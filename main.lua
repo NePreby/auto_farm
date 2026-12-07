@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.3.4"
+local RequestedScriptVersion = "2.6.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,12 +22,12 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.3.4 — STABLE EDITION
+    ⚡ HAOTOOL | BLOX FRUITS V2.6.0 — ULTRA-SMOOTH & ZERO-LEAK EDITION
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
-    UI Library  : Fluent (Dark Theme)
-    Tương thích : Delta, Solara, Wave, Fluxus, Codex
-    Ẩn/Hiện GUI : Phím RightControl
+    UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
+    Tương thích : Delta, Solara, Wave, Fluxus, Codex, Xeno
+    Ẩn/Hiện GUI : Phím RightControl hoặc nút tròn H
     ================================================================================
     LƯU Ý:
     • Không dùng VirtualUser:CaptureController() (gây đơ GUI)
@@ -238,13 +238,27 @@ local function runFeature(featureName, callback)
     return false, result
 end
 
+local trackedConnections = {}
+local function trackConnection(conn)
+    if conn then table.insert(trackedConnections, conn) end
+    return conn
+end
+
+local function disconnectAllTrackedConnections()
+    for i = #trackedConnections, 1, -1 do
+        local conn = trackedConnections[i]
+        trackedConnections[i] = nil
+        pcall(function() conn:Disconnect() end)
+    end
+end
+
 -- Character tracking
 local Character = Player.Character
-Player.CharacterAdded:Connect(function(char)
+trackConnection(Player.CharacterAdded:Connect(function(char)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     Character = char
     task.wait(0.5) -- Đợi character load xong
-end)
+end))
 
 -- Truy cập dữ liệu người chơi theo một đường duy nhất, chịu được lúc Data tải chậm.
 local function getPlayerData()
@@ -314,14 +328,44 @@ end
 
 local Fluent, SaveManager, InterfaceManager
 
+-- Helper chọn container GUI an toàn cho mọi executor (gethui -> CoreGui -> PlayerGui)
+local function getSafeGuiContainer()
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then return hui end
+    end
+    local okCore, core = pcall(function()
+        local cg = game:GetService("CoreGui")
+        local _ = cg.Name
+        return cg
+    end)
+    if okCore and core then return core end
+    return Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 15)
+end
+
+local function findInGuiContainers(name)
+    local containers = {}
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then table.insert(containers, hui) end
+    end
+    local okCore, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okCore and cg then table.insert(containers, cg) end
+    local pg = Player:FindFirstChildOfClass("PlayerGui")
+    if pg then table.insert(containers, pg) end
+
+    for _, container in ipairs(containers) do
+        local ok, found = pcall(function() return container:FindFirstChild(name) end)
+        if ok and found then return found end
+    end
+    return nil
+end
+
 -- Màn hình lỗi độc lập với Fluent: lỗi sớm vẫn được hiển thị trong game.
 local function showStartupError(message)
     RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
     pcall(function()
-        local coreGui = game:GetService("CoreGui")
-        local playerGui = Player:FindFirstChild("PlayerGui") or Player:WaitForChild("PlayerGui")
-        local old = coreGui:FindFirstChild("HAOTOOL_StartupError")
-            or playerGui:FindFirstChild("HAOTOOL_StartupError")
+        local old = findInGuiContainers("HAOTOOL_StartupError")
         if old then old:Destroy() end
 
         local gui = Instance.new("ScreenGui")
@@ -330,8 +374,8 @@ local function showStartupError(message)
         gui.DisplayOrder = 2000000
 
         local frame = Instance.new("Frame")
-        frame.Size = UDim2.fromOffset(470, 150)
-        frame.Position = UDim2.new(0.5, -235, 0.12, 0)
+        frame.Size = UDim2.fromOffset(420, 150)
+        frame.Position = UDim2.new(0.5, -210, 0.12, 0)
         frame.BackgroundColor3 = Color3.fromRGB(32, 22, 52)
         frame.Parent = gui
         local corner = Instance.new("UICorner")
@@ -347,12 +391,16 @@ local function showStartupError(message)
         label.TextXAlignment = Enum.TextXAlignment.Left
         label.TextYAlignment = Enum.TextYAlignment.Top
         label.Font = Enum.Font.Gotham
-        label.TextSize = 16
+        label.TextSize = 15
         label.Text = "HAOTOOL không thể khởi động\n\n" .. tostring(message)
         label.Parent = frame
 
-        local parentOk = pcall(function() gui.Parent = coreGui end)
-        if not parentOk or not gui.Parent then gui.Parent = playerGui end
+        local targetParent = getSafeGuiContainer()
+        local parentOk = pcall(function() gui.Parent = targetParent end)
+        if not parentOk or not gui.Parent then
+            local pg = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 10)
+            if pg then gui.Parent = pg end
+        end
     end)
 end
 RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR = showStartupError
@@ -368,26 +416,31 @@ local function executeLibrarySource(source, label)
     return result
 end
 
+-- Ưu tiên nạp Fluent nhúng sẵn (khởi động tức thì, không bị treo bởi GitHub)
 local fluentErrors = {}
-local remoteOk, remoteSource = pcall(function()
-    return game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/download/1.1.0/main.lua", true)
-end)
-if remoteOk then
-    local remoteError
-    Fluent, remoteError = executeLibrarySource(remoteSource, "Fluent mạng")
-    if remoteError then table.insert(fluentErrors, remoteError) end
-else
-    table.insert(fluentErrors, "Mạng: " .. tostring(remoteSource))
+do
+    local embeddedSource = RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE
+    if (type(embeddedSource) ~= "string" or embeddedSource == "") and type(readfile) == "function" then
+        pcall(function() embeddedSource = readfile("HaoToolHub/fluent.lua") end)
+    end
+    if type(embeddedSource) == "string" and embeddedSource ~= "" then
+        local embeddedError
+        Fluent, embeddedError = executeLibrarySource(embeddedSource, "Fluent nhúng")
+        if embeddedError then table.insert(fluentErrors, embeddedError) end
+    end
 end
 
 if not Fluent then
-    local embeddedSource = RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE
-    if not embeddedSource and type(readfile) == "function" then
-        pcall(function() embeddedSource = readfile("HaoToolHub/fluent.lua") end)
+    local remoteOk, remoteSource = pcall(function()
+        return game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/download/1.1.0/main.lua", true)
+    end)
+    if remoteOk then
+        local remoteError
+        Fluent, remoteError = executeLibrarySource(remoteSource, "Fluent mạng")
+        if remoteError then table.insert(fluentErrors, remoteError) end
+    else
+        table.insert(fluentErrors, "Mạng: " .. tostring(remoteSource))
     end
-    local embeddedError
-    Fluent, embeddedError = executeLibrarySource(embeddedSource, "Fluent nhúng")
-    if embeddedError then table.insert(fluentErrors, embeddedError) end
 end
 
 if not Fluent then
@@ -399,19 +452,54 @@ if not Fluent then
     error(message)
 end
 
+-- Di chuyển ScreenGui của Fluent sang container an toàn (gethui / CoreGui / PlayerGui)
 pcall(function()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    local oldError = CoreGui:FindFirstChild("HAOTOOL_StartupError")
-        or (playerGui and playerGui:FindFirstChild("HAOTOOL_StartupError"))
+    if Fluent and Fluent.GUI then
+        local safeParent = getSafeGuiContainer()
+        if safeParent and Fluent.GUI.Parent ~= safeParent then
+            pcall(function() Fluent.GUI.Parent = safeParent end)
+        end
+        Fluent.GUI.ResetOnSpawn = false
+        Fluent.GUI.DisplayOrder = 999999
+    end
+end)
+
+pcall(function()
+    local oldError = findInGuiContainers("HAOTOOL_StartupError")
     if oldError then oldError:Destroy() end
 end)
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = nil
 
+-- Nạp SaveManager & InterfaceManager từ cache cục bộ nếu có; tải mạng ở nền để không chặn mở UI
+local function loadAddonFromCacheOrRemote(cachePath, url)
+    if type(readfile) == "function" then
+        local okRead, cached = pcall(readfile, cachePath)
+        if okRead and type(cached) == "string" and #cached > 100 then
+            local mod = executeLibrarySource(cached, cachePath)
+            if mod then return mod end
+        end
+    end
+    local okHttp, body = pcall(function() return game:HttpGet(url, true) end)
+    if okHttp and type(body) == "string" and #body > 100 then
+        if type(writefile) == "function" then
+            pcall(writefile, cachePath, body)
+        end
+        return executeLibrarySource(body, url)
+    end
+    return nil
+end
+
 pcall(function()
-    SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
-end)
-pcall(function()
-    InterfaceManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"))()
+    if type(readfile) == "function" then
+        local okS, srcS = pcall(readfile, "HaoToolHub/SaveManager.lua")
+        if okS and type(srcS) == "string" and #srcS > 100 then
+            SaveManager = executeLibrarySource(srcS, "SaveManager cache")
+        end
+        local okI, srcI = pcall(readfile, "HaoToolHub/InterfaceManager.lua")
+        if okI and type(srcI) == "string" and #srcI > 100 then
+            InterfaceManager = executeLibrarySource(srcI, "InterfaceManager cache")
+        end
+    end
 end)
 
 ------------------------------------------------------------
@@ -508,7 +596,7 @@ setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
 setDefault("AutoHopAdmin", true)
 setDefault("AutoUpdateFromGit", false)
-setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_farm/main/dist/main.lua")
+setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua")
 
 -- Teleport
 setDefault("SelectedIsland", "")
@@ -980,23 +1068,51 @@ local function restoreCharacterCollision()
     end
 end
 
+local noclipCachedChar = nil
+local noclipCachedParts = {}
+local noclipLastScan = 0
+
+local function refreshNoclipParts(char)
+    table.clear(noclipCachedParts)
+    noclipCachedChar = char
+    noclipLastScan = os.clock()
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            table.insert(noclipCachedParts, part)
+        end
+    end
+end
+
 local function setNoclip(state)
     if state then
         if not noclipConn then
             noclipConn = RunService.Stepped:Connect(function()
-                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-                runFeature("Noclip", function()
-                    local char = Player.Character
-                    if not char then return end
-                    for _, part in ipairs(char:GetDescendants()) do
-                        if part:IsA("BasePart") then
-                            if noclipOriginal[part] == nil then
-                                noclipOriginal[part] = part.CanCollide
-                            end
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+                    if noclipConn then
+                        pcall(function() noclipConn:Disconnect() end)
+                        noclipConn = nil
+                    end
+                    restoreCharacterCollision()
+                    return
+                end
+                local char = Player.Character
+                if not char then return end
+                local now = os.clock()
+                if char ~= noclipCachedChar or (now - noclipLastScan) >= 1.0 then
+                    refreshNoclipParts(char)
+                end
+                for i = 1, #noclipCachedParts do
+                    local part = noclipCachedParts[i]
+                    if part and part.Parent then
+                        if noclipOriginal[part] == nil then
+                            noclipOriginal[part] = part.CanCollide
+                        end
+                        if part.CanCollide then
                             part.CanCollide = false
                         end
                     end
-                end)
+                end
             end)
         end
     else
@@ -1004,6 +1120,8 @@ local function setNoclip(state)
             noclipConn:Disconnect()
             noclipConn = nil
         end
+        noclipCachedChar = nil
+        table.clear(noclipCachedParts)
         restoreCharacterCollision()
     end
 end
@@ -1095,18 +1213,27 @@ local function isPointerInput(input)
         or input.UserInputType == Enum.UserInputType.Touch
 end
 
-UserInputService.InputBegan:Connect(function(input)
+trackConnection(UserInputService.InputBegan:Connect(function(input)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if sendingVirtualAttack or not isPointerInput(input) then return end
     userPointerActive = true
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
+trackConnection(UserInputService.InputEnded:Connect(function(input)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if sendingVirtualAttack or not isPointerInput(input) then return end
     userPointerActive = false
     manualPointerPauseUntil = os.clock() + 0.18
-end)
+end))
+
+local function removeFlightBV()
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if rootPart then
+        local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+        if bv then pcall(function() bv:Destroy() end) end
+    end
+end
 
 local function clearFarmTarget()
     local wasAttacking = farmState == "attacking"
@@ -1115,6 +1242,7 @@ local function clearFarmTarget()
     if wasAttacking then
         farmState = "idle"
         setNoclip(false)
+        removeFlightBV()
     end
     if wasAttacking or hadTarget then
         restoreFrozenMobs()
@@ -1138,11 +1266,26 @@ local function stopFarmMovement()
     restoreFrozenMobs()
     farmState = "idle"
     setNoclip(false)
+    removeFlightBV()
 end
 
-local function getFarmCFrame(targetRoot)
-    local height = tonumber(_G.FarmHeight) or 8
+local safeEvadingLowHP = false
+local function getFarmCFrame(targetRoot, humanoid)
+    local height = tonumber(_G.FarmHeight) or 12
     local distance = tonumber(_G.FarmDistance) or 0
+    if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
+        local hpRatio = humanoid.Health / humanoid.MaxHealth
+        if hpRatio < 0.25 then
+            safeEvadingLowHP = true
+        elseif hpRatio >= 0.45 then
+            safeEvadingLowHP = false
+        end
+        if safeEvadingLowHP then
+            return CFrame.new(targetRoot.Position + Vector3.new(0, math.max(height + 55, 70), 0))
+        end
+    else
+        safeEvadingLowHP = false
+    end
     return targetRoot.CFrame * CFrame.new(0, height, distance)
 end
 
@@ -1163,9 +1306,17 @@ local function holdFarmTarget(target)
     setNoclip(true)
 end
 
--- Giữ nhân vật đứng yên tương đối với quái mượt mà; không giật lag/chase trong lúc đánh.
-RunService.Heartbeat:Connect(function()
-    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+-- Di chuyển tiếp cận mượt theo tốc độ giới hạn an toàn (dt-based), không giật/snap gây rubberband.
+local farmHeartbeatConn
+farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+        if farmHeartbeatConn then
+            pcall(function() farmHeartbeatConn:Disconnect() end)
+            farmHeartbeatConn = nil
+        end
+        removeFlightBV()
+        return
+    end
     pcall(function()
         if farmState ~= "attacking" or not activeFarmTarget then return end
         if not _G.HoldFarmPosition then return end
@@ -1186,8 +1337,23 @@ RunService.Heartbeat:Connect(function()
             return
         end
 
-        local goalCFrame = getFarmCFrame(targetRoot)
-        rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, 0.4)
+        local clampedDt = math.clamp(dt or 0.016, 0.001, 0.08)
+        local goalCFrame = getFarmCFrame(targetRoot, humanoid)
+        local offset = goalCFrame.Position - rootPart.Position
+        local dist = offset.Magnitude
+
+        if dist > 20 then
+            -- Bay tiếp cận mượt với tốc độ giới hạn an toàn, tránh nhảy cóc 1 frame
+            local approachSpeed = _G.SafetyMode and 265 or 330
+            local step = math.min(dist, approachSpeed * clampedDt)
+            local nextPos = rootPart.Position + offset.Unit * step
+            rootPart.CFrame = CFrame.new(nextPos, targetRoot.Position)
+        else
+            -- Lơ lửng mượt độc lập theo FPS (30 FPS hay 144 FPS đều êm)
+            local alpha = 1 - math.exp(-16 * clampedDt)
+            rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
+        end
+
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
         humanoid.AutoRotate = false
@@ -1241,7 +1407,7 @@ local function toTarget(targetCFrame)
     end
 
     currentTweenTargetPos = targetPos
-    local speed = 320
+    local speed = _G.SafetyMode and 265 or 320
 
     -- Tạo BodyVelocity hỗ trợ giữ trọng lực mượt mà không bị rơi tự do / giật giật
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
@@ -1543,14 +1709,82 @@ local function restoreAttackAnimationWeights()
     end)
 end
 
--- Ưu tiên bộ điều khiển chiến đấu thật để đánh nền mà không chiếm chuột.
+-- Cache RemoteEvent đánh nhanh chuẩn Blox Fruits (Update 24+)
+local cachedRegisterAttack, cachedRegisterHit = nil, nil
+local lastNetResolveTime = 0
+
+local function resolveNetAttackRemotes()
+    if cachedRegisterAttack and cachedRegisterAttack.Parent
+        and cachedRegisterHit and cachedRegisterHit.Parent then
+        return cachedRegisterAttack, cachedRegisterHit
+    end
+    local now = os.clock()
+    if now - lastNetResolveTime < 1.5 then
+        return cachedRegisterAttack, cachedRegisterHit
+    end
+    lastNetResolveTime = now
+
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    if net then
+        local ra = net:FindFirstChild("RE/RegisterAttack") or net:FindFirstChild("RegisterAttack")
+        local rh = net:FindFirstChild("RE/RegisterHit") or net:FindFirstChild("RegisterHit")
+        if ra and ra:IsA("RemoteEvent") and rh and rh:IsA("RemoteEvent") then
+            cachedRegisterAttack = ra
+            cachedRegisterHit = rh
+        end
+    end
+    return cachedRegisterAttack, cachedRegisterHit
+end
+
+local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTargets)
+    local hitTargets = {}
+    local seen = {}
+    local primaryPart = nil
+    local cap = maxTargets or 8
+
+    local function tryAddEnemy(mob)
+        if not mob or seen[mob] or not mob.Parent then return end
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return end
+        local part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        if not part or not part:IsA("BasePart") then return end
+        if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
+        seen[mob] = true
+        if not primaryPart then primaryPart = part end
+        table.insert(hitTargets, {mob, part})
+    end
+
+    tryAddEnemy(primaryTarget)
+
+    local enemiesFolder = workspace:FindFirstChild("Enemies")
+    if enemiesFolder then
+        for _, mob in ipairs(enemiesFolder:GetChildren()) do
+            if #hitTargets >= cap then break end
+            tryAddEnemy(mob)
+        end
+    end
+
+    return primaryPart, hitTargets
+end
+
+-- Ưu tiên bộ điều khiển chiến đấu thật + Net RE/RegisterHit chuẩn Update 24+ kèm nhịp ngẫu nhiên an toàn.
+local nextAttackJitter = 0
 local function attack()
     local now = os.clock()
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.05, 0.01, 0.50)
-    if _G.SafetyMode then delay = math.max(delay, 0.05) end
+    if _G.SafetyMode then
+        delay = math.max(delay, 0.065) + nextAttackJitter
+    end
     if now - lastAttackTime < delay then return false end
     lastAttackTime = now
+    nextAttackJitter = _G.SafetyMode and (math.random(10, 34) * 0.001) or 0
     checkHaki()
+
+    if safeEvadingLowHP then
+        lastAttackMethod = "Đang né (máu thấp)"
+        return false
+    end
 
     local target = activeFarmTarget
     local targetHumanoid = target and target:FindFirstChildOfClass("Humanoid")
@@ -1569,6 +1803,12 @@ local function attack()
 
     local char = Player.Character
     if not char then return false end
+    local charRoot = char:FindFirstChild("HumanoidRootPart")
+    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 55 then
+        lastAttackMethod = "Đang bay áp sát mục tiêu"
+        return false
+    end
+
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     armSilentAttack(humanoid)
     local tool = char:FindFirstChildOfClass("Tool")
@@ -1583,7 +1823,26 @@ local function attack()
 
     local methods = {}
 
-    -- Bộ điều khiển thật: không thoát sớm chỉ vì pcall thành công.
+    -- 1. Đường Net chuẩn Blox Fruits (RE/RegisterAttack + RE/RegisterHit với mảng {{Mob, Part}})
+    local netCooldown = _G.SafetyMode and math.max(delay, 0.08) or math.max(delay, 0.05)
+    if now - lastNetAttackTime >= netCooldown then
+        local registerAttack, registerHit = resolveNetAttackRemotes()
+        if registerAttack and registerHit then
+            local netRange = _G.SafetyMode and 60 or 75
+            local netCap = _G.SafetyMode and 5 or 8
+            local primaryPart, hitTargets = collectNetHitTargets(target, charRoot, netRange, netCap)
+            if primaryPart and #hitTargets > 0 then
+                lastNetAttackTime = now
+                local netOk = pcall(function()
+                    registerAttack:FireServer(0)
+                    registerHit:FireServer(primaryPart, hitTargets)
+                end)
+                if netOk then table.insert(methods, "NetHit(" .. #hitTargets .. ")") end
+            end
+        end
+    end
+
+    -- 2. Bộ điều khiển chiến đấu (CombatFramework nếu bản game còn hỗ trợ)
     local controller = resolveCombatController(false)
     if controller then
         local controllerOk = pcall(function()
@@ -1602,10 +1861,10 @@ local function attack()
         end
     end
 
+    -- 3. Kích hoạt Tool trực tiếp + LeftClickRemote (cho vũ khí/trái mới)
     local toolOk = pcall(function() tool:Activate() end)
     if toolOk then table.insert(methods, "Tool") end
 
-    -- Một số Tool mới có remote click riêng.
     local leftClickRemote = tool:FindFirstChild("LeftClickRemote")
     if leftClickRemote and leftClickRemote:IsA("RemoteEvent") and targetRoot then
         local leftClickOk = pcall(function()
@@ -1616,9 +1875,8 @@ local function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- VirtualUser gửi đòn đánh vào bộ điều khiển game, không click lên nút menu.
-    if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
-        and not userPointerActive and now >= manualPointerPauseUntil
+    -- 4. VirtualUser: đánh nền kể cả khi đang mở menu (không chiếm chuột UI)
+    if not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
         sendingVirtualAttack = true
         local virtualOk = pcall(function()
@@ -1631,8 +1889,8 @@ local function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- Nếu chưa có damage, gửi click vào giữa màn hình nhưng chỉ khi menu đã đóng.
-        if noDamageFor >= 0.75 then
+        -- 5. Fallback VIM click giữa màn hình nếu 0.75s vẫn chưa có damage (chỉ khi đã ẩn menu)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.75 then
             sendingVirtualAttack = true
             local inputOk = pcall(function()
                 local camera = workspace.CurrentCamera
@@ -1645,25 +1903,6 @@ local function attack()
             sendingVirtualAttack = false
             if inputOk then table.insert(methods, "VIM") end
         end
-    end
-
-    -- Đường Net dùng BasePart thật trong danh sách hit; chỉ báo thành công khi remote thực sự được gửi.
-    if target and targetRoot and now - lastNetAttackTime >= math.max(delay, 0.10) then
-        lastNetAttackTime = now
-        local netFired = false
-        local netOk = pcall(function()
-            local modules = ReplicatedStorage:FindFirstChild("Modules")
-            local net = modules and modules:FindFirstChild("Net")
-            local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
-            local registerHit = net and net:FindFirstChild("RE/RegisterHit")
-            if not registerAttack or not registerHit then return end
-            if not registerAttack:IsA("RemoteEvent") or not registerHit:IsA("RemoteEvent") then return end
-            local hitList = {targetRoot}
-            registerAttack:FireServer(0)
-            registerHit:FireServer(targetRoot, hitList)
-            netFired = true
-        end)
-        if netOk and netFired then table.insert(methods, "NetHit") end
     end
 
     local damageState = lastConfirmedDamageAt > 0 and now - lastConfirmedDamageAt < 1
@@ -4034,7 +4273,7 @@ AdminDetectorModule.Check = function()
     return false
 end
 
-Players.PlayerAdded:Connect(function(plr)
+trackConnection(Players.PlayerAdded:Connect(function(plr)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if _G.AutoHopAdmin and not isHoppingForAdmin then
         task.wait(1)
@@ -4046,7 +4285,7 @@ Players.PlayerAdded:Connect(function(plr)
             serverHop(true, _G.LowServerMaxPlayers or 5)
         end
     end
-end)
+end))
 end
 
 -- ====== Tự động kiểm tra và Cập nhật Script từ GitHub ======
@@ -4060,7 +4299,7 @@ GitUpdateModule.Check = function(isManual)
 
     local url = _G.HAOTOOL_GIT_URL
     if type(url) ~= "string" or url == "" then
-        url = "https://raw.githubusercontent.com/NePreby/auto_farm/main/dist/main.lua"
+        url = "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua"
     end
 
     if not game or type(game.HttpGet) ~= "function" then
@@ -4097,7 +4336,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.3.4"
+    local currentVersion = RequestedScriptVersion or "2.6.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4138,16 +4377,16 @@ end
 -- PHẦN 5: HỆ THỐNG ESP
 ------------------------------------------------------------
 
-local playerGui = Player:WaitForChild("PlayerGui")
-local oldESPFolder = playerGui:FindFirstChild("HAOTOOL_ESP") or CoreGui:FindFirstChild("HAOTOOL_ESP")
-if oldESPFolder then oldESPFolder:Destroy() end
+local playerGui = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 15)
+local oldESPFolder = findInGuiContainers("HAOTOOL_ESP")
+if oldESPFolder then pcall(function() oldESPFolder:Destroy() end) end
 for _, obj in ipairs(workspace:GetChildren()) do
     if string.sub(obj.Name, 1, 15) == "HAOTOOL_ISLAND_" then obj:Destroy() end
 end
 
 local ESPFolder = Instance.new("Folder")
 ESPFolder.Name = "HAOTOOL_ESP"
-ESPFolder.Parent = playerGui
+ESPFolder.Parent = playerGui or getSafeGuiContainer()
 
 local espRegistry = setmetatable({}, {__mode = "k"})
 local espSerial = 0
@@ -4794,53 +5033,57 @@ local function restoreMovementStats(statName)
     if statName == nil or statName == "JumpPower" then humanoid.JumpPower = defaults.JumpPower end
 end
 
-task.spawn(function()
-    RunService.RenderStepped:Connect(function()
-        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-        runFeature("Di chuyển", function()
-            local char = Player.Character
-            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-            if not humanoid then return end
-            rememberHumanoidDefaults(humanoid)
+trackConnection(RunService.RenderStepped:Connect(function()
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if not (_G.WalkSpeedHack or _G.JumpPowerHack or _G.InfiniteEnergy) then return end
+    local char = Player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+    rememberHumanoidDefaults(humanoid)
 
-            if _G.WalkSpeedHack then humanoid.WalkSpeed = tonumber(_G.WalkSpeedVal) or 50 end
-            if _G.JumpPowerHack then humanoid.JumpPower = tonumber(_G.JumpPowerVal) or 100 end
+    if _G.WalkSpeedHack then humanoid.WalkSpeed = tonumber(_G.WalkSpeedVal) or 50 end
+    if _G.JumpPowerHack then humanoid.JumpPower = tonumber(_G.JumpPowerVal) or 100 end
 
-            if _G.InfiniteEnergy then
-                local energy = char:FindFirstChild("Energy")
-                    or Player:FindFirstChild("Energy")
-                if energy and (energy:IsA("NumberValue") or energy:IsA("IntValue")) then
-                    energy.Value = math.max(energy.Value, 5000)
-                end
-            end
-        end)
-    end)
-end)
+    if _G.InfiniteEnergy then
+        local energy = char:FindFirstChild("Energy") or Player:FindFirstChild("Energy")
+        if energy and (energy:IsA("NumberValue") or energy:IsA("IntValue")) and energy.Value < 5000 then
+            energy.Value = 5000
+        end
+    end
+end))
 
 -- ====== LOOP 14: Infinite Jump ======
-UserInputService.JumpRequest:Connect(function()
+trackConnection(UserInputService.JumpRequest:Connect(function()
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if _G.InfiniteJump then
         pcall(function()
             local char = Player.Character
-            if char and char:FindFirstChildOfClass("Humanoid") then
-                char:FindFirstChildOfClass("Humanoid"):ChangeState(Enum.HumanoidStateType.Jumping)
-            end
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
         end)
     end
-end)
+end))
 
--- ====== LOOP 15: Anti-AFK ======
-Player.Idled:Connect(function()
+-- ====== LOOP 15: Anti-AFK (tương thích PC & Mobile) ======
+trackConnection(Player.Idled:Connect(function()
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if _G.AntiAFK then
         runFeature("Anti AFK", function()
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-            task.wait(0.04)
-            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+            local okVU = pcall(function()
+                local cam = workspace.CurrentCamera
+                local cf = cam and cam.CFrame or CFrame.new()
+                VirtualUser:Button2Down(Vector2.new(0, 0), cf)
+                task.wait(0.1)
+                VirtualUser:Button2Up(Vector2.new(0, 0), cf)
+            end)
+            if not okVU then
+                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+                task.wait(0.04)
+                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+            end
         end)
     end
-end)
+end))
 
 -- ====== LOOP 16: ESP Update Loop ======
 task.spawn(function()
@@ -5056,19 +5299,40 @@ end
 -- Tách toàn bộ UI khỏi chunk chính để tránh chạm giới hạn local/register của Luau.
 local function buildMainInterface()
 RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
+
+local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
+local winWidth = math.clamp(math.floor(viewport.X - 36), 440, 720)
+local winHeight = math.clamp(math.floor(viewport.Y - 36), 310, 540)
+local tabWidth = isMobileUI and 132 or 170
+
 local Window = Fluent:CreateWindow({
     Title    = "HAOTOOL  •  BLOX FRUITS",
     SubTitle = "V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển",
-    TabWidth = 170,
-    Size     = UDim2.fromOffset(720, 540),
-    Acrylic  = true,
+    TabWidth = tabWidth,
+    Size     = UDim2.fromOffset(winWidth, winHeight),
+    Acrylic  = not isMobileUI,
     Theme    = "Amethyst",
     MinimizeKey = Enum.KeyCode.RightControl, -- Phím ẩn/hiện GUI
 })
 
 -- ====== LOGO NỔI: LUÔN CÓ THỂ MỞ LẠI MENU ======
+local launcherStatusDot = nil
+local launcherConnections = {}
+
+local function updateLauncherStatusDot(visible)
+    if launcherStatusDot then
+        pcall(function()
+            launcherStatusDot.BackgroundColor3 = visible
+                and Color3.fromRGB(52, 211, 153)
+                or Color3.fromRGB(168, 162, 188)
+        end)
+    end
+end
+
 local function setMainWindowVisible(visible)
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = visible == true
+    updateLauncherStatusDot(visible == true)
     if Fluent and Fluent.GUI then
         pcall(function() Fluent.GUI.Enabled = true end)
     end
@@ -5092,21 +5356,28 @@ end
 
 local function rebuildMainInterface()
     if RuntimeEnv.HAOTOOL_RELOADING then return false end
-    if type(readfile) ~= "function" then
-        RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Executor không hỗ trợ readfile để dựng lại menu."
-        return false
+    local cachedSource = RuntimeEnv.HAOTOOL_CACHED_SOURCE
+    if type(cachedSource) ~= "string" or cachedSource == "" then
+        if type(readfile) ~= "function" then
+            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không có bản nguồn trong RAM và executor không hỗ trợ readfile."
+            return false
+        end
     end
 
     RuntimeEnv.HAOTOOL_RELOADING = true
     task.spawn(function()
-        local readOk, source = pcall(function()
-            return readfile(TELEPORT_SCRIPT_FILE)
-        end)
-        if not readOk or type(source) ~= "string" or source == "" then
-            RuntimeEnv.HAOTOOL_RELOADING = nil
-            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không đọc được file phục hồi giao diện: " .. tostring(source)
-            warn("[HAOTOOL] " .. RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR)
-            return
+        local source = cachedSource
+        if type(source) ~= "string" or source == "" then
+            local readOk, fileSource = pcall(function()
+                return readfile(TELEPORT_SCRIPT_FILE)
+            end)
+            if not readOk or type(fileSource) ~= "string" or fileSource == "" then
+                RuntimeEnv.HAOTOOL_RELOADING = nil
+                RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không đọc được file phục hồi giao diện: " .. tostring(fileSource)
+                warn("[HAOTOOL] " .. RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR)
+                return
+            end
+            source = fileSource
         end
 
         local runner, compileError = loadstring(source)
@@ -5162,17 +5433,8 @@ end
 RuntimeEnv.HAOTOOL_TOGGLE_MENU = toggleMainWindow
 
 local function createLauncherButton()
-    local coreGui = game:GetService("CoreGui")
-    local playerGui = Player:FindFirstChild("PlayerGui")
-
-    local function destroyOld(container)
-        if container then
-            local old = container:FindFirstChild("HAOTOOL_Launcher")
-            if old then pcall(function() old:Destroy() end) end
-        end
-    end
-    destroyOld(coreGui)
-    destroyOld(playerGui)
+    local oldLauncher = findInGuiContainers("HAOTOOL_Launcher")
+    if oldLauncher then pcall(function() oldLauncher:Destroy() end) end
 
     local launcherGui = Instance.new("ScreenGui")
     launcherGui.Name = "HAOTOOL_Launcher"
@@ -5181,9 +5443,11 @@ local function createLauncherButton()
     launcherGui.DisplayOrder = 1000000
     launcherGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    local okParent = pcall(function() launcherGui.Parent = coreGui end)
+    local targetParent = getSafeGuiContainer()
+    local okParent = pcall(function() launcherGui.Parent = targetParent end)
     if not okParent or not launcherGui.Parent then
-        pcall(function() launcherGui.Parent = playerGui or Player:WaitForChild("PlayerGui") end)
+        local pg = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 10)
+        if pg then pcall(function() launcherGui.Parent = pg end) end
     end
 
     pcall(function()
@@ -5191,16 +5455,17 @@ local function createLauncherButton()
         if protect then protect(launcherGui) end
     end)
 
+    local btnSize = isMobileUI and 50 or 58
     local button = Instance.new("TextButton")
     button.Name = "LogoButton"
-    button.Size = UDim2.fromOffset(58, 58)
-    button.Position = UDim2.new(1, -78, 0.5, -29)
+    button.Size = UDim2.fromOffset(btnSize, btnSize)
+    button.Position = UDim2.new(1, -(btnSize + 18), 0.5, -math.floor(btnSize / 2))
     button.BackgroundColor3 = Color3.fromRGB(112, 72, 232)
     button.BorderSizePixel = 0
     button.AutoButtonColor = false
     button.Text = "H"
     button.TextColor3 = Color3.fromRGB(255, 255, 255)
-    button.TextSize = 26
+    button.TextSize = isMobileUI and 22 or 26
     button.Font = Enum.Font.GothamBold
     button.Active = true
     button.ZIndex = 100000
@@ -5224,41 +5489,59 @@ local function createLauncherButton()
     gradient.Rotation = 45
     gradient.Parent = button
 
-    -- Kéo thả nút mượt mà + Nhấp vào để Bật/Tắt Menu 100%
+    -- Chấm trạng thái (xanh = menu đang mở, xám tím = đang ẩn)
+    local statusDot = Instance.new("Frame")
+    statusDot.Name = "StatusDot"
+    statusDot.Size = UDim2.fromOffset(12, 12)
+    statusDot.Position = UDim2.new(1, -12, 0, 2)
+    statusDot.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+    statusDot.BorderSizePixel = 0
+    statusDot.ZIndex = 100001
+    statusDot.Parent = button
+    local dotCorner = Instance.new("UICorner")
+    dotCorner.CornerRadius = UDim.new(1, 0)
+    dotCorner.Parent = statusDot
+    local dotStroke = Instance.new("UIStroke")
+    dotStroke.Color = Color3.fromRGB(25, 18, 45)
+    dotStroke.Thickness = 2
+    dotStroke.Parent = statusDot
+    launcherStatusDot = statusDot
+
+    -- Kéo thả nút mượt mà toàn màn hình (không bị tuột khi kéo nhanh) + Nhấp để Bật/Tắt Menu
     local dragging = false
     local dragDistance = 0
     local dragStart, startPos = nil, nil
 
-    button.InputBegan:Connect(function(input)
+    table.insert(launcherConnections, button.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragDistance = 0
             dragStart = input.Position
             startPos = button.Position
         end
-    end)
+    end))
 
-    button.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    table.insert(launcherConnections, UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
             dragging = false
         end
-    end)
+    end))
 
-    button.InputChanged:Connect(function(input)
+    table.insert(launcherConnections, UserInputService.InputChanged:Connect(function(input)
         if dragging and dragStart
             and (input.UserInputType == Enum.UserInputType.MouseMovement
                 or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
-            dragDistance = delta.Magnitude
+            dragDistance = math.max(dragDistance, delta.Magnitude)
             button.Position = UDim2.new(
                 startPos.X.Scale, startPos.X.Offset + delta.X,
                 startPos.Y.Scale, startPos.Y.Offset + delta.Y
             )
         end
-    end)
+    end))
 
     local lastLauncherToggle = 0
-    button.Activated:Connect(function()
+    table.insert(launcherConnections, button.Activated:Connect(function()
         if dragDistance >= 10 then
             dragDistance = 0
             return
@@ -5267,7 +5550,7 @@ local function createLauncherButton()
         if now - lastLauncherToggle < 0.25 then return end
         lastLauncherToggle = now
         toggleMainWindow()
-    end)
+    end))
     return launcherGui
 end
 
@@ -5281,6 +5564,14 @@ end)
 
 RuntimeEnv.HAOTOOL_DESTROY_UI = function()
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = nil
+    launcherStatusDot = nil
+    pcall(stopFarmMovement)
+    pcall(function() setNoclip(false) end)
+    pcall(disconnectAllTrackedConnections)
+    for _, conn in ipairs(launcherConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(launcherConnections)
     restoreAttackAnimationWeights()
     if silentAnimationConnection then
         pcall(function() silentAnimationConnection:Disconnect() end)
@@ -6821,26 +7112,51 @@ GitUpdateSection:AddButton({
     end,
 })
 
--- Lưu/Tải cấu hình (nếu SaveManager tồn tại)
-if SaveManager and InterfaceManager then
+-- Lưu/Tải cấu hình: gắn ngay nếu đã có cache, hoặc tải nền không chặn mở UI
+local managersAttached = false
+local function attachManagersToSettings()
+    if managersAttached then return end
+    if not (SaveManager and InterfaceManager) then return end
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    managersAttached = true
     pcall(function()
         SaveManager:SetLibrary(Fluent)
         InterfaceManager:SetLibrary(Fluent)
 
-        -- Đồng bộ mặc định của trình quản lý với giao diện mới.
-        -- Cấu hình người dùng đã lưu (nếu có) vẫn được ưu tiên khi tải.
         if InterfaceManager.Settings then
             InterfaceManager.Settings.Theme = "Amethyst"
             InterfaceManager.Settings.MenuKeybind = "RightControl"
+            if isMobileUI then
+                InterfaceManager.Settings.Acrylic = false
+            end
         end
 
         SaveManager:IgnoreThemeSettings()
         InterfaceManager:SetFolder("HaoToolHub")
         SaveManager:SetFolder("HaoToolHub/BloxFruits")
         InterfaceManager:BuildInterfaceSection(SettingsTab)
-        -- InterfaceManager cung cấp sẵn chọn theme, acrylic, độ trong suốt
-        -- và phím ẩn/hiện; không cần tạo thêm điều khiển trùng lặp.
         SaveManager:BuildConfigSection(SettingsTab)
+        SaveManager:LoadAutoloadConfig()
+    end)
+end
+
+if SaveManager and InterfaceManager then
+    attachManagersToSettings()
+else
+    task.spawn(function()
+        if not SaveManager then
+            SaveManager = loadAddonFromCacheOrRemote(
+                "HaoToolHub/SaveManager.lua",
+                "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"
+            )
+        end
+        if not InterfaceManager then
+            InterfaceManager = loadAddonFromCacheOrRemote(
+                "HaoToolHub/InterfaceManager.lua",
+                "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"
+            )
+        end
+        attachManagersToSettings()
     end)
 end
 
@@ -6852,13 +7168,6 @@ end)
 
 -- Chọn tab đầu tiên
 pcall(function() Window:SelectTab(1) end)
-
--- Tải config tự động (nếu có)
-pcall(function()
-    if SaveManager then
-        SaveManager:LoadAutoloadConfig()
-    end
-end)
 
 -- Tự cập nhật trạng thái Trùm khi Trùm xuất hiện hoặc bị hạ.
 task.spawn(function()
@@ -6991,9 +7300,9 @@ notify(
 )
 
 print("=====================================")
-print("⚡ HAOTOOL v2.3.4 — ĐÃ KHỞI ĐỘNG THÀNH CÔNG")
+print("⚡ HAOTOOL v" .. RequestedScriptVersion .. " — ĐÃ KHỞI ĐỘNG THÀNH CÔNG")
 print("🌊 Biển: " .. WorldSea)
-print("📌 RightControl để ẩn hoặc hiện giao diện")
+print("📌 RightControl hoặc nút H để ẩn / hiện giao diện")
 print("=====================================")
 
 end
@@ -7032,6 +7341,7 @@ if writefile then
     pcall(function() writefile(fluentFile, HAOTOOL_FLUENT_SOURCE) end)
 end
 RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
+RuntimeEnv.HAOTOOL_CACHED_SOURCE = HAOTOOL_SOURCE
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = HAOTOOL_FLUENT_SOURCE
 
 local function failStartup(message)
