@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.1.0"
+local RequestedScriptVersion = "3.1.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.1.0 — UPDATE 30 FULL SUPPORT (MAGNET EVENT & SEA 1 REWORK)
+    ⚡ HAOTOOL | BLOX FRUITS V3.1.1 — UPDATE 30 FULL SUPPORT & SMART RESPAWN HOLD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -4879,7 +4879,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.1.0"
+    local currentVersion = RequestedScriptVersion or "3.1.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5101,6 +5101,8 @@ task.spawn(function()
 end)
 
 -- ====== LOOP 1: Auto Farm Level ======
+local lastFarmSpotPos = nil
+local lastFarmSpotSig = nil
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.05)
@@ -5121,8 +5123,9 @@ task.spawn(function()
                     return
                 end
 
+                local currentSig = questSignature(quest)
                 if method == "Quest" then
-                    local expectedSignature = questSignature(quest)
+                    local expectedSignature = currentSig
                     -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
                     -- hủy quest cũ 1 lần và xóa cờ fallback để bay sang đảo mới ngay, không quay lại đảo cũ.
                     local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
@@ -5134,6 +5137,8 @@ task.spawn(function()
                         clearFarmTarget()
                         abandonQuest()
                         acceptedQuestSignature = nil
+                        lastFarmSpotPos = nil
+                        lastFarmSpotSig = nil
                         task.wait(0.35)
                         return
                     end
@@ -5156,9 +5161,22 @@ task.spawn(function()
                 if not targetMob then
                     clearFarmTarget()
                     if method == "Quest" then
-                        lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName)
+                        lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            toTarget(CFrame.new(quest.MobPosition))
+                            -- Ưu tiên đứng chờ ngay bãi quái thực tế vừa đánh (tránh bị bay lệch ra tọa độ cũ trước Update 30)
+                            local waitPos = quest.MobPosition
+                            if lastFarmSpotPos and lastFarmSpotSig == currentSig
+                                and (lastFarmSpotPos - quest.MobPosition).Magnitude <= 500 then
+                                waitPos = lastFarmSpotPos
+                            end
+                            local char = Player.Character
+                            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                            local distToWait = rootPart and (rootPart.Position - waitPos).Magnitude or math.huge
+                            if distToWait > 60 then
+                                toTarget(CFrame.new(waitPos + Vector3.new(0, 6, 0)))
+                            else
+                                task.wait(0.15)
+                            end
                         end
                     elseif method == "Selected Mob" then
                         lastFarmStatus = "Chưa thấy quái " .. tostring(_G.SelectedMob)
@@ -5166,6 +5184,12 @@ task.spawn(function()
                         lastFarmStatus = "Chưa thấy quái gần nhân vật"
                     end
                     return
+                end
+
+                local targetRoot = targetMob:FindFirstChild("HumanoidRootPart")
+                if targetRoot and method == "Quest" then
+                    lastFarmSpotPos = targetRoot.Position
+                    lastFarmSpotSig = currentSig
                 end
 
                 local bringName = targetMob.Name
@@ -5176,6 +5200,8 @@ task.spawn(function()
         else
             if not _G.AutoFarmLevel then
                 lastFarmStatus = "Chờ bật Auto Farm Level"
+                lastFarmSpotPos = nil
+                lastFarmSpotSig = nil
             end
         end
     end
@@ -5214,7 +5240,12 @@ task.spawn(function()
                 local bossData = getBossData(_G.SelectedBoss)
                 clearFarmTarget()
                 if bossData then
-                    toTarget(CFrame.new(bossData.Position))
+                    local char = Player.Character
+                    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                    local dist = rootPart and (rootPart.Position - bossData.Position).Magnitude or math.huge
+                    if dist > 65 then
+                        toTarget(CFrame.new(bossData.Position))
+                    end
                     task.wait(0.5)
                 end
             end)
