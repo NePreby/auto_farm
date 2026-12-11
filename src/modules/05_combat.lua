@@ -472,15 +472,24 @@ function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (chỉ chạy khi chưa xác nhận Damage OK để tiết kiệm CPU)
+    -- 4. VirtualUser + VIM Touch/Click: TUYỆT ĐỐI KHÔNG BẮN KHI MENU ĐANG MỞ (kiểm tra cả cờ lẫn Window.Root.Visible!)
+    local win = RuntimeEnv.HAOTOOL_WINDOW
+    local rootVisible = win and win.Root and win.Root.Visible == true
+    local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+    local menuClosedAt = tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0
+    local menuSafelyHidden = (not menuIsOpen) and ((now - menuClosedAt) >= 0.45)
     local alreadyDamaging = lastConfirmedDamageAt > 0 and (now - lastConfirmedDamageAt) < 0.85
-    if not alreadyDamaging and not virtualTapBusy and (now - lastVirtualTapAt) >= 0.12
+    if menuSafelyHidden and not alreadyDamaging and not virtualTapBusy and (now - lastVirtualTapAt) >= 0.12
         and not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
         virtualTapBusy = true
         lastVirtualTapAt = now
-        local needTapFallback = noDamageFor >= 0.25
+        local needTapFallback = noDamageFor >= 0.35
         task.spawn(function()
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+                virtualTapBusy = false
+                return
+            end
             sendingVirtualAttack = true
             pcall(function()
                 local camera = workspace.CurrentCamera
@@ -489,23 +498,21 @@ function attack()
                 task.wait(0.01)
                 VirtualUser:Button1Up(Vector2.new(0, 0), cameraCFrame)
             end)
-            if needTapFallback then
+            if needTapFallback and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true then
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-                local tx, ty = getSafeScreenTapPoint(size)
-                if tx and ty then
-                    pcall(function()
-                        if UserInputService.TouchEnabled then
-                            VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
-                            task.wait(0.015)
-                            VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
-                        else
-                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
-                            task.wait(0.01)
-                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
-                        end
-                    end)
-                end
+                local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.28)
+                pcall(function()
+                    if UserInputService.TouchEnabled then
+                        VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                        task.wait(0.015)
+                        VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                    else
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                        task.wait(0.01)
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                    end
+                end)
             end
             sendingVirtualAttack = false
             virtualTapBusy = false

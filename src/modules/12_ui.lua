@@ -38,8 +38,12 @@ local function updateLauncherStatusDot(visible)
 end
 
 local function setMainWindowVisible(visible)
-    RuntimeEnv.HAOTOOL_MENU_VISIBLE = visible == true
-    updateLauncherStatusDot(visible == true)
+    local isVis = visible == true
+    RuntimeEnv.HAOTOOL_MENU_VISIBLE = isVis
+    if not isVis then
+        RuntimeEnv.HAOTOOL_MENU_CLOSED_AT = os.clock()
+    end
+    updateLauncherStatusDot(isVis)
     if Fluent and Fluent.GUI then
         pcall(function() Fluent.GUI.Enabled = true end)
     end
