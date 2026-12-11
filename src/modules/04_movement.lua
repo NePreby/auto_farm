@@ -176,17 +176,25 @@ local function isPointerInput(input)
         or input.UserInputType == Enum.UserInputType.Touch
 end
 
+local userPointerActiveAt = 0
 trackConnection(UserInputService.InputBegan:Connect(function(input)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if sendingVirtualAttack or not isPointerInput(input) then return end
     userPointerActive = true
+    userPointerActiveAt = os.clock()
+    -- Tự mở khóa nếu Android/Mobile không bắn InputEnded (tránh kẹt vĩnh viễn khóa đánh!)
+    task.delay(1.2, function()
+        if userPointerActive and (os.clock() - userPointerActiveAt) >= 1.15 then
+            userPointerActive = false
+        end
+    end)
 end))
 
 trackConnection(UserInputService.InputEnded:Connect(function(input)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if sendingVirtualAttack or not isPointerInput(input) then return end
     userPointerActive = false
-    manualPointerPauseUntil = os.clock() + 0.18
+    manualPointerPauseUntil = os.clock() + 0.15
 end))
 
 local function removeFlightBV()
@@ -233,7 +241,7 @@ function stopFarmMovement()
 end
 
 local function getFarmCFrame(targetRoot, humanoid)
-    local height = tonumber(_G.FarmHeight) or 8
+    local height = tonumber(_G.FarmHeight) or 5
     local distance = tonumber(_G.FarmDistance) or 0
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth

@@ -194,9 +194,42 @@ function restoreAttackAnimationWeights()
     end)
 end
 
--- Cache RemoteEvent đánh nhanh chuẩn Blox Fruits (Update 24+)
+-- Cache RemoteEvent & SendHitsToServer chuẩn Blox Fruits (Update 24–30)
 local cachedRegisterAttack, cachedRegisterHit = nil, nil
+local cachedSendHitsFn = nil
 local lastNetResolveTime = 0
+
+local function resolveSendHitsFunction()
+    if type(cachedSendHitsFn) == "function" then return cachedSendHitsFn end
+    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (Blox Fruits v24–v30 chuẩn có kèm SessionID)
+    if type(getrenv) == "function" then
+        local ok, renv = pcall(getrenv)
+        if ok and type(renv) == "table" and type(renv._G) == "table" then
+            local fn = rawget(renv._G, "SendHitsToServer")
+            if type(fn) == "function" then
+                cachedSendHitsFn = fn
+                return fn
+            end
+        end
+    end
+    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer
+    if type(getgc) == "function" and type(debug) == "table" and type(debug.getinfo) == "function" then
+        local ok, gc = pcall(getgc, false)
+        if ok and type(gc) == "table" then
+            for i = 1, #gc do
+                local v = gc[i]
+                if type(v) == "function" then
+                    local okInfo, info = pcall(debug.getinfo, v)
+                    if okInfo and type(info) == "table" and info.name == "SendHitsToServer" then
+                        cachedSendHitsFn = v
+                        return v
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
 
 local function resolveNetAttackRemotes()
     if cachedRegisterAttack and cachedRegisterAttack.Parent
@@ -319,21 +352,37 @@ function attack()
 
     local methods = {}
 
-    -- 1. Đường Net chuẩn Blox Fruits (RE/RegisterAttack + RE/RegisterHit với mảng {{Mob, Part}})
+    -- 1. Đường Net chuẩn Blox Fruits v24–v30: ưu tiên SendHitsToServer (kèm SessionID) -> fallback RE/RegisterHit
     local netCooldown = _G.SafetyMode and math.max(delay, 0.08) or math.max(delay, 0.05)
     if now - lastNetAttackTime >= netCooldown then
         local registerAttack, registerHit = resolveNetAttackRemotes()
-        if registerAttack and registerHit then
+        local sendHitsFn = resolveSendHitsFunction()
+        if registerAttack and (sendHitsFn or registerHit) then
             local netRange = _G.SafetyMode and 60 or 75
             local netCap = _G.SafetyMode and 5 or 8
             local primaryPart, hitTargets = collectNetHitTargets(target, charRoot, netRange, netCap)
             if primaryPart and #hitTargets > 0 then
                 lastNetAttackTime = now
-                local netOk = pcall(function()
-                    registerAttack:FireServer(0)
-                    registerHit:FireServer(primaryPart, hitTargets)
-                end)
-                if netOk then table.insert(methods, "NetHit(" .. #hitTargets .. ")") end
+                local firedSendHits = false
+                if sendHitsFn then
+                    local okSH = pcall(function()
+                        registerAttack:FireServer(0)
+                        sendHitsFn(primaryPart, hitTargets)
+                    end)
+                    if okSH then
+                        firedSendHits = true
+                        table.insert(methods, "SendHits(" .. #hitTargets .. ")")
+                    else
+                        cachedSendHitsFn = nil
+                    end
+                end
+                if not firedSendHits and registerHit then
+                    local netOk = pcall(function()
+                        registerAttack:FireServer(0)
+                        registerHit:FireServer(primaryPart, hitTargets)
+                    end)
+                    if netOk then table.insert(methods, "NetHit(" .. #hitTargets .. ")") end
+                end
             end
         end
     end
@@ -371,7 +420,7 @@ function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- 4. VirtualUser: đánh nền kể cả khi đang mở menu (không chiếm chuột UI)
+    -- 4. VirtualUser + VIM Touch/Click: chỉ kích khi không phải người dùng đang chạm kéo tay
     if not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
         sendingVirtualAttack = true
@@ -385,16 +434,16 @@ function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi chưa có damage (chỉ khi đã ẩn menu)
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.45 then
+        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi ẩn menu & 0.25s chưa thấy trừ máu
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.25 then
             sendingVirtualAttack = true
             local inputOk = pcall(function()
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
                 if UserInputService.TouchEnabled then
-                    local tx, ty = math.floor(size.X * 0.65), math.floor(size.Y * 0.32)
+                    local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.30)
                     VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
-                    task.wait(0.015)
+                    task.wait(0.02)
                     VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
                 else
                     local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
