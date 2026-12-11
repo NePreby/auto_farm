@@ -1099,8 +1099,8 @@ FruitAutoSection:AddToggle("FruitESPToggle", {
 })
 
 FruitAutoSection:AddToggle("AutoGachaToggle", {
-    Title = "Tự động mua Trái ngẫu nhiên",
-    Description = "Gửi yêu cầu mua trái mỗi 30 giây; game vẫn áp dụng tiền và thời gian chờ",
+    Title = "Tự động random Trái (mỗi 2 giờ)",
+    Description = "Tự động kiểm tra Lv 50+, Beli & hồi chiêu 2 giờ; random thành công sẽ tự cất kho.",
     Default = _G.AutoGachaFruit,
     Callback = function(v) _G.AutoGachaFruit = v end,
 })
@@ -1124,21 +1124,24 @@ FruitActionSection:AddButton({
 })
 
 FruitActionSection:AddButton({
-    Title = "Mua trái ngẫu nhiên",
-    Description = "Mua 1 Trái ngẫu nhiên (Blox Fruit Gacha) và tự cất kho nếu đang bật Auto cất trái.",
+    Title = "Random Trái ngẫu nhiên ngay (Gacha)",
+    Description = "Kiểm tra Lv 50+, Beli, hồi chiêu 2 giờ; tự báo tên Trái vừa quay ra và tự cất kho.",
     Callback = function()
         task.spawn(function()
-            local ok, res = safeCommF("Cousin", "Buy")
-            local msg = tostring(res or "")
-            if msg == "" then
-                local _, chk = safeCommF("Cousin", "Check")
-                msg = tostring(chk or "Đã gửi yêu cầu mua trái (kiểm tra Beli / cấp 50+ / thời gian chờ 2 giờ).")
-            end
-            notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
-            if ok and _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+            if FruitStorage and FruitStorage.RollGacha then
+                FruitStorage.RollGacha(true)
             end
         end)
+    end
+})
+
+FruitActionSection:AddButton({
+    Title = "Bay tới NPC Zioles (Blox Fruit Gacha)",
+    Description = "Bay thẳng tới NPC quay Trái tại Biển hiện tại (Jungle / Cafe / Mansion).",
+    Callback = function()
+        if FruitStorage and FruitStorage.TeleportToGacha then
+            FruitStorage.TeleportToGacha()
+        end
     end
 })
 

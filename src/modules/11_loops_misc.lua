@@ -69,38 +69,16 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit (kiểm tra ngay khi bật, không spam popup lúc đang hồi 2 giờ) ======
-local lastGachaAttemptAt = 0
-local lastGachaCooldownMsg = ""
+-- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không spam) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(2)
-        if _G.AutoGachaFruit then
-            local now = os.clock()
-            if now - lastGachaAttemptAt >= 30 then
-                lastGachaAttemptAt = now
+        task.wait(3)
+        if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha then
+            if FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
-                    local okBuy, resBuy = safeCommF("Cousin", "Buy")
-                    local msg = tostring(resBuy or "")
-                    local low = string.lower(msg)
-                    local isCooldownOrFail = (not okBuy) or msg == "" or low:find("wait", 1, true)
-                        or low:find("cooldown", 1, true) or low:find("can't", 1, true)
-                        or low:find("not enough", 1, true) or low:find("level", 1, true)
-                    if not isCooldownOrFail then
-                        lastGachaCooldownMsg = ""
-                        notify("🎰 Đã mua Trái ngẫu nhiên!", msg, 7)
-                        if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                            task.delay(0.8, function() FruitStorage.StoreNow(false) end)
-                        end
-                    elseif msg ~= "" and msg ~= lastGachaCooldownMsg then
-                        -- Chỉ báo 1 lần khi bị hồi chiêu / thiếu tiền, không spam mỗi 30 giây
-                        lastGachaCooldownMsg = msg
-                        notify("🎰 Mua Trái (đang chờ)", msg, 5)
-                    end
+                    FruitStorage.RollGacha(false)
                 end)
             end
-        else
-            lastGachaAttemptAt = 0
         end
     end
 end)

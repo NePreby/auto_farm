@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.7"
+local RequestedScriptVersion = "2.9.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.7 — FIX FRUIT GACHA, GLOBAL FRUIT ESP & AUTO COLLECT
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.8 — SMART 2H FRUIT GACHA (ZIOLES) & GLOBAL FRUIT ESP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -4213,6 +4213,161 @@ FruitStorage.StoreNow = storeOwnedFruitsNow
 FruitStorage.GetStatus = function() return lastFruitStoreStatus end
 end
 
+-- ====== HỆ THỐNG RANDOM TRÁI ÁC QUỶ (GACHA 2 GIỜ/LẦN — KIỂM TRA CẤP, BELI, TÚI ĐỒ & ZIOLES) ======
+;(function()
+    local GACHA_COOLDOWN_SECONDS = 7205 -- 2 giờ + 5 giây đệm
+    local ZIOLES_POS_BY_SEA = {
+        [1] = Vector3.new(-1319, 12, 391),      -- Jungle (Sea 1)
+        [2] = Vector3.new(-385, 73, 297),       -- Cafe (Sea 2)
+        [3] = Vector3.new(-12550, 337, -7476),  -- Mansion (Sea 3)
+    }
+
+    local nextGachaAllowedAt = 0
+    local lastGachaStatus = "Sẵn sàng kiểm tra Gacha (mỗi 2 giờ 1 lần, yêu cầu Lv 50+)"
+
+    local function formatDuration(sec)
+        sec = math.max(0, math.floor(tonumber(sec) or 0))
+        local h = math.floor(sec / 3600)
+        local m = math.floor((sec % 3600) / 60)
+        local s = sec % 60
+        if h > 0 then return string.format("%d giờ %d phút", h, m) end
+        if m > 0 then return string.format("%d phút %d giây", m, s) end
+        return string.format("%d giây", s)
+    end
+
+    local function snapshotOwnedFruitTools()
+        local counts = {}
+        local function scan(container)
+            if not container then return end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    local tip = string.lower(tostring(item.ToolTip or ""))
+                    if low:find("fruit", 1, true) or tip:find("fruit", 1, true) then
+                        counts[item.Name] = (counts[item.Name] or 0) + 1
+                    end
+                end
+            end
+        end
+        scan(Player:FindFirstChild("Backpack"))
+        scan(Player.Character)
+        return counts
+    end
+
+    local function findNewFruitTool(beforeCounts)
+        local afterCounts = snapshotOwnedFruitTools()
+        for name, cnt in pairs(afterCounts) do
+            if cnt > (beforeCounts[name] or 0) then
+                return name
+            end
+        end
+        return nil
+    end
+
+    FruitStorage.TeleportToGacha = function()
+        local pos = ZIOLES_POS_BY_SEA[WorldSea] or ZIOLES_POS_BY_SEA[1]
+        notify("🎰 Zioles Gacha", "Đang bay tới NPC Zioles (Biển " .. WorldSea .. ")...", 3)
+        task.spawn(function()
+            local arrived = manualTeleportTo(CFrame.new(pos))
+            notify(arrived and "✅ Đã tới Zioles" or "⚠️ Di chuyển bị gián đoạn", "Bạn có thể bấm Mua trái ngẫu nhiên ngay bây giờ.", 4)
+        end)
+    end
+
+    FruitStorage.GetGachaStatus = function()
+        local remain = nextGachaAllowedAt - os.clock()
+        if remain > 0 then
+            return lastGachaStatus .. " (còn " .. formatDuration(remain) .. ")"
+        end
+        return lastGachaStatus
+    end
+
+    FruitStorage.GetNextGachaWait = function()
+        return math.max(0, nextGachaAllowedAt - os.clock())
+    end
+
+    FruitStorage.RollGacha = function(isManual)
+        local now = os.clock()
+        if not isManual and now < nextGachaAllowedAt then
+            return false, FruitStorage.GetGachaStatus()
+        end
+
+        -- 1. Kiểm tra cấp độ tối thiểu (Blox Fruits yêu cầu cấp 50+)
+        local level = getPlayerLevel()
+        if level < 50 then
+            lastGachaStatus = "Chưa đủ cấp 50 để random Trái (hiện tại: Lv " .. level .. ")"
+            if not isManual then nextGachaAllowedAt = now + 300 end
+            if isManual then notify("🎰 Chưa đủ cấp", lastGachaStatus, 5) end
+            return false, lastGachaStatus
+        end
+
+        -- 2. Kiểm tra Beli ước tính (25.000 + (Lv - 50) * 150)
+        local beli = getPlayerBeli()
+        local estCost = 25000 + math.max(0, level - 50) * 150
+        if beli < estCost then
+            lastGachaStatus = string.format("Chưa đủ Beli (hiện có %d, cần khoảng %d Beli)", beli, estCost)
+            if not isManual then nextGachaAllowedAt = now + 180 end
+            if isManual then notify("🎰 Thiếu Beli", lastGachaStatus, 5) end
+            return false, lastGachaStatus
+        end
+
+        -- 3. Kiểm tra thời gian chờ 2 giờ từ máy chủ trước khi mua
+        local okChk, resChk = safeCommF("Cousin", "Check")
+        if okChk and type(resChk) == "number" and resChk > 0 then
+            -- Một số bản trả về số giây còn lại của cooldown 2 giờ
+            if resChk <= 7500 then
+                nextGachaAllowedAt = now + resChk + 5
+                lastGachaStatus = "Đang hồi chiêu Gacha 2 giờ"
+                if isManual then notify("⏳ Đang hồi chiêu Gacha", "Còn chờ: " .. formatDuration(resChk), 6) end
+                return false, lastGachaStatus
+            end
+        elseif okChk and type(resChk) == "string" then
+            local lowChk = string.lower(resChk)
+            if lowChk:find("wait", 1, true) or lowChk:find("hour", 1, true) or lowChk:find("minute", 1, true) or lowChk:find("cooldown", 1, true) then
+                lastGachaStatus = resChk
+                if not isManual then nextGachaAllowedAt = now + 300 end
+                if isManual then notify("⏳ Đang hồi chiêu Gacha", resChk, 6) end
+                return false, lastGachaStatus
+            end
+        end
+
+        -- 4. Chụp lại Balo & Beli trước khi gọi Cousin/Buy (vì Blox Fruits thường trả nil dù mua thành công!)
+        local beforeFruits = snapshotOwnedFruitTools()
+        local beforeBeli = beli
+        local okBuy, resBuy = safeCommF("Cousin", "Buy")
+        task.wait(0.65)
+
+        local newFruit = findNewFruitTool(beforeFruits)
+        local afterBeli = getPlayerBeli()
+        local beliSpent = afterBeli < beforeBeli
+
+        if newFruit or beliSpent then
+            nextGachaAllowedAt = os.clock() + GACHA_COOLDOWN_SECONDS
+            local fruitLabel = newFruit or "Trái mới trong Balo"
+            lastGachaStatus = "Đã random: " .. fruitLabel .. " (hồi chiêu 2 giờ)"
+            notify("🎉 Random Trái Thành Công!", "Nhận được: " .. fruitLabel .. "\nLần random kế tiếp sau 2 giờ.", 8)
+            if _G.AutoStoreFruit and FruitStorage.StoreNow then
+                task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+            end
+            return true, lastGachaStatus
+        end
+
+        -- 5. Không có trái mới xuất hiện: giải thích rõ thay vì im lặng/nil
+        local msg = type(resBuy) == "string" and resBuy ~= "" and resBuy or nil
+        if not msg then
+            msg = "Chưa nhận được trái (đang trong thời gian chờ 2 giờ/lần, hoặc bạn đang đứng quá xa NPC Zioles — hãy thử bấm 'Bay tới NPC Zioles')."
+        end
+        lastGachaStatus = msg
+        if not isManual then
+            -- Tự kiểm tra lại sau 5 phút thay vì spam mỗi 30 giây
+            nextGachaAllowedAt = os.clock() + 300
+        end
+        if isManual then
+            notify("🎰 Kết quả Gacha", msg, 7)
+        end
+        return false, msg
+    end
+end)()
+
 -- ====== Tự nhập mã x2 EXP / đặt lại chỉ số ======
 local RewardCodes = {}
 do
@@ -4655,7 +4810,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.7"
+    local currentVersion = RequestedScriptVersion or "2.9.8"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -6324,38 +6479,16 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit (kiểm tra ngay khi bật, không spam popup lúc đang hồi 2 giờ) ======
-local lastGachaAttemptAt = 0
-local lastGachaCooldownMsg = ""
+-- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không spam) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(2)
-        if _G.AutoGachaFruit then
-            local now = os.clock()
-            if now - lastGachaAttemptAt >= 30 then
-                lastGachaAttemptAt = now
+        task.wait(3)
+        if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha then
+            if FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
-                    local okBuy, resBuy = safeCommF("Cousin", "Buy")
-                    local msg = tostring(resBuy or "")
-                    local low = string.lower(msg)
-                    local isCooldownOrFail = (not okBuy) or msg == "" or low:find("wait", 1, true)
-                        or low:find("cooldown", 1, true) or low:find("can't", 1, true)
-                        or low:find("not enough", 1, true) or low:find("level", 1, true)
-                    if not isCooldownOrFail then
-                        lastGachaCooldownMsg = ""
-                        notify("🎰 Đã mua Trái ngẫu nhiên!", msg, 7)
-                        if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                            task.delay(0.8, function() FruitStorage.StoreNow(false) end)
-                        end
-                    elseif msg ~= "" and msg ~= lastGachaCooldownMsg then
-                        -- Chỉ báo 1 lần khi bị hồi chiêu / thiếu tiền, không spam mỗi 30 giây
-                        lastGachaCooldownMsg = msg
-                        notify("🎰 Mua Trái (đang chờ)", msg, 5)
-                    end
+                    FruitStorage.RollGacha(false)
                 end)
             end
-        else
-            lastGachaAttemptAt = 0
         end
     end
 end)
@@ -7758,8 +7891,8 @@ FruitAutoSection:AddToggle("FruitESPToggle", {
 })
 
 FruitAutoSection:AddToggle("AutoGachaToggle", {
-    Title = "Tự động mua Trái ngẫu nhiên",
-    Description = "Gửi yêu cầu mua trái mỗi 30 giây; game vẫn áp dụng tiền và thời gian chờ",
+    Title = "Tự động random Trái (mỗi 2 giờ)",
+    Description = "Tự động kiểm tra Lv 50+, Beli & hồi chiêu 2 giờ; random thành công sẽ tự cất kho.",
     Default = _G.AutoGachaFruit,
     Callback = function(v) _G.AutoGachaFruit = v end,
 })
@@ -7783,21 +7916,24 @@ FruitActionSection:AddButton({
 })
 
 FruitActionSection:AddButton({
-    Title = "Mua trái ngẫu nhiên",
-    Description = "Mua 1 Trái ngẫu nhiên (Blox Fruit Gacha) và tự cất kho nếu đang bật Auto cất trái.",
+    Title = "Random Trái ngẫu nhiên ngay (Gacha)",
+    Description = "Kiểm tra Lv 50+, Beli, hồi chiêu 2 giờ; tự báo tên Trái vừa quay ra và tự cất kho.",
     Callback = function()
         task.spawn(function()
-            local ok, res = safeCommF("Cousin", "Buy")
-            local msg = tostring(res or "")
-            if msg == "" then
-                local _, chk = safeCommF("Cousin", "Check")
-                msg = tostring(chk or "Đã gửi yêu cầu mua trái (kiểm tra Beli / cấp 50+ / thời gian chờ 2 giờ).")
-            end
-            notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
-            if ok and _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+            if FruitStorage and FruitStorage.RollGacha then
+                FruitStorage.RollGacha(true)
             end
         end)
+    end
+})
+
+FruitActionSection:AddButton({
+    Title = "Bay tới NPC Zioles (Blox Fruit Gacha)",
+    Description = "Bay thẳng tới NPC quay Trái tại Biển hiện tại (Jungle / Cafe / Mansion).",
+    Callback = function()
+        if FruitStorage and FruitStorage.TeleportToGacha then
+            FruitStorage.TeleportToGacha()
+        end
     end
 })
 
