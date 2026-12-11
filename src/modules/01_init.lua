@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.1"
+local RequestedScriptVersion = "2.8.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.1 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.2 — FIX V30 AUTO QUEST, MOBILE ATTACK & AUTO RACE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

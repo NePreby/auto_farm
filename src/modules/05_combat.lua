@@ -219,6 +219,17 @@ local function resolveNetAttackRemotes()
             cachedRegisterHit = rh
         end
     end
+    if (not cachedRegisterAttack or not cachedRegisterHit) and modules then
+        for _, obj in ipairs(modules:GetDescendants()) do
+            if obj:IsA("RemoteEvent") then
+                if obj.Name == "RE/RegisterAttack" or obj.Name == "RegisterAttack" then
+                    cachedRegisterAttack = obj
+                elseif obj.Name == "RE/RegisterHit" or obj.Name == "RegisterHit" then
+                    cachedRegisterHit = obj
+                end
+            end
+        end
+    end
     return cachedRegisterAttack, cachedRegisterHit
 end
 
@@ -289,7 +300,7 @@ function attack()
     local char = Player.Character
     if not char then return false end
     local charRoot = char:FindFirstChild("HumanoidRootPart")
-    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 55 then
+    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 65 then
         lastAttackMethod = "Đang bay áp sát mục tiêu"
         return false
     end
@@ -374,19 +385,26 @@ function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- 5. Fallback VIM click giữa màn hình nếu 0.75s vẫn chưa có damage (chỉ khi đã ẩn menu)
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.75 then
+        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi chưa có damage (chỉ khi đã ẩn menu)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.45 then
             sendingVirtualAttack = true
             local inputOk = pcall(function()
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-                local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                task.wait(0.012)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                if UserInputService.TouchEnabled then
+                    local tx, ty = math.floor(size.X * 0.65), math.floor(size.Y * 0.32)
+                    VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                    task.wait(0.015)
+                    VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                else
+                    local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
+                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                    task.wait(0.012)
+                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                end
             end)
             sendingVirtualAttack = false
-            if inputOk then table.insert(methods, "VIM") end
+            if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
         end
     end
 

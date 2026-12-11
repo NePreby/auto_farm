@@ -47,8 +47,7 @@ task.spawn(function()
 
                     if not hasActiveQuest() then
                         lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        startQuest(quest)
-                        return
+                        if not startQuest(quest) then return end
                     end
                 end
 
@@ -58,7 +57,7 @@ task.spawn(function()
                 elseif method == "Selected Mob" then
                     targetMob = findMob(_G.SelectedMob, false)
                 else
-                    targetMob = findMob(quest.MobName, false)
+                    targetMob = findMob(quest.MobName, false, quest.MobPosition)
                 end
 
                 if not targetMob then

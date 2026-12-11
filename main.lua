@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.1"
+local RequestedScriptVersion = "2.8.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.1 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.2 — FIX V30 AUTO QUEST, MOBILE ATTACK & AUTO RACE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -541,13 +541,13 @@ setDefault("FarmMethod", "Quest")
 setDefault("SelectedMob", "")
 setDefault("BringMob", true)
 setDefault("BringRadius", 300)
-setDefault("FarmHeight", 12)
+setDefault("FarmHeight", 8)
 setDefault("FarmDistance", 0)
 setDefault("HoldFarmPosition", true)
 setDefault("FreezeTarget", true)
 setDefault("AttackDelay", 0.05)
 setDefault("BackgroundAttack", true)
-setDefault("NoAttackAnimation", true)
+setDefault("NoAttackAnimation", false)
 setDefault("HitboxSize", 12)
 setDefault("SafetyMode", true)
 setDefault("AutoSkill", false)
@@ -1312,7 +1312,7 @@ function stopFarmMovement()
 end
 
 local function getFarmCFrame(targetRoot, humanoid)
-    local height = tonumber(_G.FarmHeight) or 12
+    local height = tonumber(_G.FarmHeight) or 8
     local distance = tonumber(_G.FarmDistance) or 0
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth
@@ -1327,7 +1327,8 @@ local function getFarmCFrame(targetRoot, humanoid)
     else
         safeEvadingLowHP = false
     end
-    return targetRoot.CFrame * CFrame.new(0, height, distance)
+    local offsetPos = targetRoot.Position + Vector3.new(0, height, distance == 0 and 2 or distance)
+    return CFrame.lookAt(offsetPos, targetRoot.Position)
 end
 
 function holdFarmTarget(target)
@@ -1778,6 +1779,17 @@ local function resolveNetAttackRemotes()
             cachedRegisterHit = rh
         end
     end
+    if (not cachedRegisterAttack or not cachedRegisterHit) and modules then
+        for _, obj in ipairs(modules:GetDescendants()) do
+            if obj:IsA("RemoteEvent") then
+                if obj.Name == "RE/RegisterAttack" or obj.Name == "RegisterAttack" then
+                    cachedRegisterAttack = obj
+                elseif obj.Name == "RE/RegisterHit" or obj.Name == "RegisterHit" then
+                    cachedRegisterHit = obj
+                end
+            end
+        end
+    end
     return cachedRegisterAttack, cachedRegisterHit
 end
 
@@ -1848,7 +1860,7 @@ function attack()
     local char = Player.Character
     if not char then return false end
     local charRoot = char:FindFirstChild("HumanoidRootPart")
-    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 55 then
+    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 65 then
         lastAttackMethod = "Đang bay áp sát mục tiêu"
         return false
     end
@@ -1933,19 +1945,26 @@ function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- 5. Fallback VIM click giữa màn hình nếu 0.75s vẫn chưa có damage (chỉ khi đã ẩn menu)
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.75 then
+        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi chưa có damage (chỉ khi đã ẩn menu)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.45 then
             sendingVirtualAttack = true
             local inputOk = pcall(function()
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-                local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                task.wait(0.012)
-                VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                if UserInputService.TouchEnabled then
+                    local tx, ty = math.floor(size.X * 0.65), math.floor(size.Y * 0.32)
+                    VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                    task.wait(0.015)
+                    VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                else
+                    local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
+                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                    task.wait(0.012)
+                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                end
             end)
             sendingVirtualAttack = false
-            if inputOk then table.insert(methods, "VIM") end
+            if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
         end
     end
 
@@ -2211,16 +2230,49 @@ local function getQuestData(level)
     return questTable[#questTable]
 end
 
--- ====== Kiểm tra quest đang hoạt động ======
+-- ====== Kiểm tra quest đang hoạt động (hỗ trợ cả HUD cũ & HUD React Update 30) ======
+local questAcceptedFallbackUntil = 0
+
 local function getQuestGui()
     local playerGui = Player:FindFirstChild("PlayerGui")
-    local mainGui = playerGui and playerGui:FindFirstChild("Main")
-    return mainGui and mainGui:FindFirstChild("Quest")
+    if not playerGui then return nil end
+    local mainGui = playerGui:FindFirstChild("Main")
+    local classic = mainGui and mainGui:FindFirstChild("Quest")
+    if classic then return classic end
+    return nil
+end
+
+local function hasVisibleModernQuestHud()
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    if not playerGui then return false end
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "HAOTOOL_Launcher" and gui.Name ~= "HAOTOOL_StartupError" then
+            local gName = string.lower(gui.Name)
+            if gName:find("quest", 1, true) or gName:find("hud", 1, true) or gName:find("main", 1, true) or gName:find("objective", 1, true) then
+                for _, d in ipairs(gui:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+                        local txt = string.lower(d.Text)
+                        -- Khớp khung nhiệm vụ dạng "0/5", "1/8", "defeat", "hạ gục", "mục tiêu"
+                        if txt:find("%d+%s*/%s*%d+") and (txt:find("bandit", 1, true) or txt:find("defeat", 1, true) or txt:find("hạ", 1, true) or txt:find("tiêu diệt", 1, true) or txt:find("quest", 1, true) or txt:find("mục tiêu", 1, true) or txt:find("pirate", 1, true) or txt:find("monkey", 1, true)) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function hasActiveQuest()
     local questGui = getQuestGui()
-    return questGui ~= nil and questGui.Visible == true
+    if questGui then
+        if questGui.Visible == true then return true end
+        -- Nếu khung classic tồn tại nhưng đang ẩn, kiểm tra thêm HUD mới / fallback
+    end
+    if hasVisibleModernQuestHud() then return true end
+    if os.clock() < questAcceptedFallbackUntil then return true end
+    return false
 end
 
 local function getActiveQuestText()
@@ -2243,6 +2295,7 @@ local function questSignature(quest)
 end
 
 local function abandonQuest()
+    questAcceptedFallbackUntil = 0
     runFeature("Bỏ nhiệm vụ cũ", function()
         ReplicatedStorage.Remotes.CommF_:InvokeServer("AbandonQuest")
     end)
@@ -2298,20 +2351,36 @@ local function startQuest(quest)
         return false
     end
 
-    for _ = 1, 3 do
+    local invokedOk = false
+    for _ = 1, 2 do
         if not _G.AutoFarmLevel then return false end
         if hasActiveQuest() then
             acceptedQuestSignature = questSignature(quest)
             return true
         end
 
-        pcall(function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer(
+        local ok, res = pcall(function()
+            return ReplicatedStorage.Remotes.CommF_:InvokeServer(
                 "StartQuest", quest.QuestName, quest.QuestNumber
             )
         end)
+        if ok and res ~= false then
+            invokedOk = true
+        end
 
-        task.wait(0.7)
+        task.wait(0.45)
+        if hasActiveQuest() then
+            acceptedQuestSignature = questSignature(quest)
+            return true
+        end
+    end
+
+    -- Nếu server đã nhận StartQuest nhưng HUD Update 30 không dùng PlayerGui.Main.Quest:
+    -- Cho phép bay đi đánh quái ngay trong 45s thay vì đứng im ở NPC!
+    if invokedOk then
+        acceptedQuestSignature = questSignature(quest)
+        questAcceptedFallbackUntil = os.clock() + 45
+        return true
     end
 
     if not hasActiveQuest() and tick() - lastQuestWarning > 8 then
@@ -2555,36 +2624,51 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
 end
 end
 
-local function findMob(mobName, useNearest)
-    if not workspace:FindFirstChild("Enemies") then return nil end
+local function findMob(mobName, useNearest, anchorPos)
+    local enemiesFolder = workspace:FindFirstChild("Enemies")
+    if not enemiesFolder then return nil end
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    local refPos = rootPart and rootPart.Position or anchorPos
+    local wantedNorm = normalizeMobName(mobName)
 
-    local closest = nil
-    local closestDist = math.huge
+    local exactBest, exactDist = nil, math.huge
+    local partialBest, partialDist = nil, math.huge
+    local anchorBest, anchorDist = nil, 320
 
-    for _, mob in pairs(workspace.Enemies:GetChildren()) do
-        if mob:FindFirstChild("Humanoid") and mob.Humanoid.Health > 0
-            and mob:FindFirstChild("HumanoidRootPart") then
-
-            local nameMatch = (mobName == "" or mobName == nil or mobNameMatches(mob.Name, mobName))
-            if useNearest then nameMatch = true end
-
-            if nameMatch then
-                if rootPart then
-                    local dist = (mob.HumanoidRootPart.Position - rootPart.Position).Magnitude
-                    if dist < closestDist then
-                        closestDist = dist
-                        closest = mob
+    for _, mob in ipairs(enemiesFolder:GetChildren()) do
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+        if hum and hum.Health > 0 and mobRoot then
+            local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
+            if useNearest or wantedNorm == "" then
+                if dist < exactDist then
+                    exactDist = dist
+                    exactBest = mob
+                end
+            else
+                local mobNorm = normalizeMobName(mob.Name)
+                if mobNorm == wantedNorm then
+                    if dist < exactDist then
+                        exactDist = dist
+                        exactBest = mob
                     end
-                else
-                    closest = mob
-                    break
+                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                    if dist < partialDist then
+                        partialDist = dist
+                        partialBest = mob
+                    end
+                elseif anchorPos then
+                    local dAnchor = (mobRoot.Position - anchorPos).Magnitude
+                    if dAnchor < anchorDist then
+                        anchorDist = dAnchor
+                        anchorBest = mob
+                    end
                 end
             end
         end
     end
-    return closest
+    return exactBest or partialBest or anchorBest
 end
 
 -- ====== Tìm boss ======
@@ -4387,7 +4471,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.1"
+    local currentVersion = RequestedScriptVersion or "2.8.2"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4640,8 +4724,7 @@ task.spawn(function()
 
                     if not hasActiveQuest() then
                         lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        startQuest(quest)
-                        return
+                        if not startQuest(quest) then return end
                     end
                 end
 
@@ -4651,7 +4734,7 @@ task.spawn(function()
                 elseif method == "Selected Mob" then
                     targetMob = findMob(_G.SelectedMob, false)
                 else
-                    targetMob = findMob(quest.MobName, false)
+                    targetMob = findMob(quest.MobName, false, quest.MobPosition)
                 end
 
                 if not targetMob then

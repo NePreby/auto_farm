@@ -233,7 +233,7 @@ function stopFarmMovement()
 end
 
 local function getFarmCFrame(targetRoot, humanoid)
-    local height = tonumber(_G.FarmHeight) or 12
+    local height = tonumber(_G.FarmHeight) or 8
     local distance = tonumber(_G.FarmDistance) or 0
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth
@@ -248,7 +248,8 @@ local function getFarmCFrame(targetRoot, humanoid)
     else
         safeEvadingLowHP = false
     end
-    return targetRoot.CFrame * CFrame.new(0, height, distance)
+    local offsetPos = targetRoot.Position + Vector3.new(0, height, distance == 0 and 2 or distance)
+    return CFrame.lookAt(offsetPos, targetRoot.Position)
 end
 
 function holdFarmTarget(target)
