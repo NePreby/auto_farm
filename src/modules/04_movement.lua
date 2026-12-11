@@ -342,10 +342,10 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
     end)
 end)
 
--- ====== Bay tới mục tiêu (Tween) mượt mà ổn định qua đảo/biển, tự hủy khi chuyển sang đánh ======
-local LONG_TRAVEL_DISTANCE = 500
-local MIN_SAFE_CRUISE_Y = 160
-local SAFE_CRUISE_CLEARANCE = 60
+-- ====== Bay tới mục tiêu bằng vòng kín Heartbeat (không dùng TweenService → KHÔNG giật tăng dần / KHÔNG rubberband) ======
+local LONG_TRAVEL_DISTANCE = 450
+local MIN_SAFE_CRUISE_Y = 140
+local SAFE_CRUISE_CLEARANCE = 45
 local currentTweenTargetPos = nil
 
 function toTarget(targetCFrame)
@@ -361,24 +361,20 @@ function toTarget(targetCFrame)
     end
 
     local targetPos = targetCFrame.Position
-    local currentPos = rootPart.Position
-    local distance = (currentPos - targetPos).Magnitude
+    local distance = (rootPart.Position - targetPos).Magnitude
 
     if distance < 15 then
-        if currentTween then
-            pcall(function() currentTween:Cancel() end)
-            currentTween = nil
-        end
         rootPart.CFrame = targetCFrame
         rootPart.AssemblyLinearVelocity = Vector3.zero
+        rootPart.AssemblyAngularVelocity = Vector3.zero
         farmState = "idle"
         setNoclip(false)
         removeFlightBV()
         return true
     end
 
-    -- Nếu đang tween tới điểm gần tương tự (dưới 10 studs), giữ nguyên tween để di chuyển mượt không bị khựng
-    if currentTween and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 10 then
+    -- Nếu đang bay tới cùng điểm đích (< 12 studs), chờ chuyến bay hiện tại hoàn tất
+    if farmState == "moving" and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 12 then
         return true
     end
 
@@ -386,17 +382,12 @@ function toTarget(targetCFrame)
     local requestId = movementSerial
     clearFarmTarget()
     farmState = "moving"
-
-    if currentTween then
-        pcall(function() currentTween:Cancel() end)
-        currentTween = nil
-    end
-
+    currentTween = nil
     currentTweenTargetPos = targetPos
-    -- Tốc độ bay an toàn 240 studs/s khi bật SafetyMode (tránh bị server giật lùi về đảo cũ khi ping cao)
-    local speed = _G.SafetyMode and 240 or 310
 
-    -- Giữ BodyVelocity cả 3 trục để sóng biển / va chạm không đẩy lệch nhân vật khi bay xa
+    -- Tốc độ an toàn 220 studs/s (SafetyMode) / 285 studs/s (tắt SafetyMode) tránh server kéo lùi
+    local speed = _G.SafetyMode and 220 or 285
+
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
     if not bv then
         bv = Instance.new("BodyVelocity")
@@ -406,90 +397,83 @@ function toTarget(targetCFrame)
     bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     bv.Velocity = Vector3.zero
 
-    local function tweenSegment(segmentCFrame)
-        if requestId ~= movementSerial or not rootPart.Parent then return false end
+    local function flyStepTo(goalPos, arriveRadius, timeoutSec)
+        local deadline = os.clock() + (timeoutSec or 45)
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
+            and requestId == movementSerial
+            and rootPart.Parent do
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health <= 0 then return false end
+            if os.clock() > deadline then return false end
 
-        local segmentDistance = (rootPart.Position - segmentCFrame.Position).Magnitude
-        if segmentDistance < 15 then
-            rootPart.CFrame = segmentCFrame
-            rootPart.AssemblyLinearVelocity = Vector3.zero
-            return true
-        end
-
-        local tween = TweenService:Create(
-            rootPart,
-            TweenInfo.new(segmentDistance / speed, Enum.EasingStyle.Linear),
-            {CFrame = segmentCFrame}
-        )
-        currentTween = tween
-        local tweenDone = false
-        task.spawn(function()
-            while not tweenDone do
-                task.wait(0.15)
-                local h = char and char:FindFirstChildOfClass("Humanoid")
-                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken
-                    or requestId ~= movementSerial
-                    or not rootPart.Parent
-                    or (h and h.Health <= 0) then
-                    pcall(function() tween:Cancel() end)
-                    break
-                end
+            local dt = RunService.Heartbeat:Wait()
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or requestId ~= movementSerial or not rootPart.Parent then
+                return false
             end
-        end)
-        tween:Play()
-        local playbackState = tween.Completed:Wait()
-        tweenDone = true
 
-        if currentTween == tween then currentTween = nil end
-        if requestId ~= movementSerial or playbackState == Enum.PlaybackState.Cancelled then return false end
-        return (rootPart.Position - segmentCFrame.Position).Magnitude <= 25
+            local curPos = rootPart.Position
+            local offset = goalPos - curPos
+            local dist = offset.Magnitude
+            if dist <= arriveRadius then
+                rootPart.CFrame = CFrame.new(goalPos)
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+                return true
+            end
+
+            -- Luôn tiến từ vị trí THỰC TẾ hiện tại với bước tối đa speed*dt:
+            -- Nếu server kéo lùi nhẹ sẽ tự lướt tiếp êm ái, KHÔNG BAO GIỜ giật nhảy cóc tăng dần!
+            local clampedDt = math.clamp(dt or 0.016, 0.001, 0.05)
+            local step = math.min(dist, speed * clampedDt)
+            local nextPos = curPos + offset.Unit * step
+            rootPart.CFrame = CFrame.new(nextPos)
+            rootPart.AssemblyLinearVelocity = Vector3.zero
+            rootPart.AssemblyAngularVelocity = Vector3.zero
+        end
+        return false
     end
 
     setNoclip(true)
 
-    local startPosition = rootPart.Position
-    local horizontalOffset = Vector3.new(
-        targetPos.X - startPosition.X,
-        0,
-        targetPos.Z - startPosition.Z
-    )
+    local startPos = rootPart.Position
+    local horizDist = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
+    local arrived = true
 
-    if horizontalOffset.Magnitude >= LONG_TRAVEL_DISTANCE then
+    if horizDist >= LONG_TRAVEL_DISTANCE then
         local cruiseY = math.max(
             MIN_SAFE_CRUISE_Y,
-            startPosition.Y + SAFE_CRUISE_CLEARANCE,
+            startPos.Y + SAFE_CRUISE_CLEARANCE,
             targetPos.Y + SAFE_CRUISE_CLEARANCE
         )
-        local liftCFrame = CFrame.new(startPosition.X, cruiseY, startPosition.Z)
-        local cruiseCFrame = CFrame.new(targetPos.X, cruiseY, targetPos.Z)
-
-        if not tweenSegment(liftCFrame) or not tweenSegment(cruiseCFrame) then
-            if requestId == movementSerial then
-                farmState = "idle"
-                setNoclip(false)
-                if bv then bv:Destroy() end
-            end
-            return false
+        local estTime = math.max(25, (horizDist / speed) * 2.5 + 10)
+        -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại
+        arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 18, 12)
+        -- 2. Lướt ngang mượt qua biển tới ngay trên đầu đảo đích
+        if arrived then
+            arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 22, estTime)
         end
     end
 
-    local arrived = tweenSegment(targetCFrame)
+    -- 3. Hạ cánh mượt xuống đúng điểm đích
+    if arrived then
+        arrived = flyStepTo(targetPos, 14, 18)
+    end
+
     if requestId ~= movementSerial then
-        if bv then bv:Destroy() end
+        if bv and bv.Parent then bv:Destroy() end
         return false
     end
 
     if farmState == "moving" then farmState = "idle" end
     setNoclip(false)
-    if bv then bv:Destroy() end
+    if bv and bv.Parent then bv:Destroy() end
     currentTweenTargetPos = nil
 
-    -- Nếu vừa bay đường dài sang đảo mới, chờ 0.35s để Roblox stream đủ quái/NPC trên đảo mới
-    if arrived and horizontalOffset.Magnitude >= LONG_TRAVEL_DISTANCE then
+    if arrived and horizDist >= LONG_TRAVEL_DISTANCE then
         task.wait(0.35)
     end
 
-    return arrived and (rootPart.Position - targetPos).Magnitude <= 35
+    return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 35
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
