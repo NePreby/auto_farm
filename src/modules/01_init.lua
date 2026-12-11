@@ -1,0 +1,502 @@
+local RuntimeEnv = getgenv and getgenv() or _G
+local RequestedScriptVersion = "2.8.0"
+if RuntimeEnv.HAOTOOL_RUNNING then
+    -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
+    if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
+        pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)
+    end
+    RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
+    RuntimeEnv.HAOTOOL_RUNNING = nil
+    RuntimeEnv.HAOTOOL_TOGGLE_MENU = nil
+    RuntimeEnv.HAOTOOL_DESTROY_UI = nil
+    RuntimeEnv.HAOTOOL_TELEPORT_QUEUED = nil
+    task.wait(0.1)
+end
+RuntimeEnv.HAOTOOL_RUNNING = true
+local CurrentRunToken = {}
+RuntimeEnv.HAOTOOL_RUN_TOKEN = CurrentRunToken
+RuntimeEnv.HAOTOOL_SCRIPT_VERSION = RequestedScriptVersion
+RuntimeEnv.HAOTOOL_UI_READY = false
+RuntimeEnv.HAOTOOL_TAB_COUNT = 0
+
+--[[
+    ================================================================================
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.0 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
+    --------------------------------------------------------------------------------
+    Developer   : HAOTOOL Team
+    UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
+    Tương thích : Delta, Solara, Wave, Fluxus, Codex, Xeno
+    Ẩn/Hiện GUI : Phím RightControl hoặc nút tròn H
+    ================================================================================
+    LƯU Ý:
+    • Không dùng VirtualUser:CaptureController() (gây đơ GUI)
+    • Tất cả remote đều bọc pcall để an toàn
+    • Mỗi chức năng chạy trong task.spawn riêng, crash 1 cái không ảnh hưởng cái khác
+    ================================================================================
+--]]
+
+------------------------------------------------------------
+-- PHẦN 1: KHỞI TẠO & SERVICES
+------------------------------------------------------------
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+task.wait(1)
+
+-- ====== NÂNG CẤP BẢO VỆ ANTI-BAN 100% (ANTI-KICK CLIENT HOOK) ======
+pcall(function()
+    if hookmetamethod and checkcaller then
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if not checkcaller() then
+                if (method == "Kick" or method == "kick") and self == Player then
+                    warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
+                    return nil
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+    end
+end)
+
+-- Choose team before waiting for character
+local Players             = game:GetService("Players")
+local Player              = Players.LocalPlayer
+local TweenService        = game:GetService("TweenService")
+local RunService          = game:GetService("RunService")
+local ReplicatedStorage   = game:GetService("ReplicatedStorage")
+local UserInputService    = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local VirtualUser         = game:GetService("VirtualUser")
+local TeleportService     = game:GetService("TeleportService")
+local HttpService         = game:GetService("HttpService")
+local CoreGui             = game:GetService("CoreGui")
+local Lighting            = game:GetService("Lighting")
+local Workspace           = game:GetService("Workspace")
+
+-- Chọn phe phải chạy trước khi chờ Character: Blox Fruits chỉ tạo nhân vật sau khi chọn phe.
+RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = false
+RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đang chờ màn hình chọn phe"
+
+do
+    local teleportPreference = RuntimeEnv.HAOTOOL_TELEPORT_STATE
+    local autoFromTeleport = type(teleportPreference) == "table"
+        and teleportPreference.AutoChooseTeam or nil
+    local preferredFromTeleport = type(teleportPreference) == "table"
+        and teleportPreference.PreferredTeam or nil
+    local startupAutoEnabled = autoFromTeleport ~= false and _G.AutoChooseTeam ~= false
+    local startupTeamName = (preferredFromTeleport or _G.PreferredTeam) == "Marines"
+        and "Marines" or "Pirates"
+
+    local function teamAlreadySelected()
+        return Player.Team ~= nil and Player.Neutral == false
+    end
+
+    local function findStartupTeamButton(teamName)
+        local playerGui = Player:FindFirstChildOfClass("PlayerGui")
+        local chooseGui = playerGui and playerGui:FindFirstChild("ChooseTeam", true)
+        if not chooseGui then return nil end
+
+        local direct = chooseGui:FindFirstChild(teamName, true)
+        if direct then
+            if direct:IsA("GuiButton") then return direct end
+            local directButton = direct:FindFirstChildWhichIsA("GuiButton", true)
+            if directButton then return directButton end
+        end
+
+        local keyword = teamName == "Marines" and "marine" or "pirate"
+        for _, object in ipairs(chooseGui:GetDescendants()) do
+            if object:IsA("GuiButton") then
+                local parts = {object.Name}
+                if object:IsA("TextButton") then table.insert(parts, object.Text) end
+                local ancestor = object.Parent
+                for _ = 1, 4 do
+                    if not ancestor then break end
+                    table.insert(parts, ancestor.Name)
+                    ancestor = ancestor.Parent
+                end
+                if string.find(string.lower(table.concat(parts, " ")), keyword, 1, true) then
+                    return object
+                end
+            end
+        end
+        return nil
+    end
+
+    local function clickStartupTeamButton(button)
+        if not button then return false end
+        local fired = false
+
+        if type(firesignal) == "function" then
+            local ok = pcall(function()
+                firesignal(button.Activated)
+                if button:IsA("TextButton") or button:IsA("ImageButton") then
+                    firesignal(button.MouseButton1Click)
+                end
+            end)
+            fired = ok
+        end
+
+        if not fired and type(getconnections) == "function" then
+            pcall(function()
+                for _, connection in ipairs(getconnections(button.Activated)) do
+                    if connection.Fire then
+                        connection:Fire()
+                        fired = true
+                    elseif connection.Function then
+                        task.spawn(connection.Function)
+                        fired = true
+                    end
+                end
+            end)
+        end
+
+        if not fired and button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
+            local center = button.AbsolutePosition + button.AbsoluteSize / 2
+            local ok = pcall(function()
+                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
+                task.wait(0.06)
+                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0)
+            end)
+            fired = ok
+        end
+        return fired
+    end
+
+    local function tryStartupTeam(teamName)
+        if teamAlreadySelected() then
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã có phe"
+            return true, "Nhân vật đã có phe."
+        end
+
+        local remoteSent = false
+        pcall(function()
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if commF and commF:IsA("RemoteFunction") then
+                commF:InvokeServer("SetTeam", teamName)
+                remoteSent = true
+            end
+        end)
+
+        task.wait(0.4)
+        if teamAlreadySelected() then
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " bằng máy chủ"
+            return true, "Đã chọn phe."
+        end
+
+        local button = findStartupTeamButton(teamName)
+        local clicked = clickStartupTeamButton(button)
+        if clicked then task.wait(0.65) end
+
+        if teamAlreadySelected() then
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " trên giao diện"
+            return true, "Đã chọn phe."
+        end
+
+        if remoteSent or clicked then
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã gửi yêu cầu, đang chờ game xác nhận"
+            return false, "Đã gửi yêu cầu; đang chờ game xác nhận."
+        end
+        RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Chưa tìm thấy Remote hoặc nút chọn phe"
+        return false, "Chưa tìm thấy màn hình chọn phe."
+    end
+
+    RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER = tryStartupTeam
+
+    task.spawn(function()
+        if not startupAutoEnabled then
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Tự chọn phe đang tắt"
+            return
+        end
+
+        local deadline = os.clock() + 120
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
+            and RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY ~= true
+            and not teamAlreadySelected() and os.clock() < deadline do
+            tryStartupTeam(startupTeamName)
+            task.wait(0.8)
+        end
+    end)
+end
+
+local featureErrors = {}
+local function runFeature(featureName, callback)
+    local ok, result = pcall(callback)
+    if ok then
+        featureErrors[featureName] = nil
+        return true, result
+    end
+
+    local old = featureErrors[featureName]
+    local now = os.clock()
+    featureErrors[featureName] = {Message = tostring(result), Time = now}
+    if not old or now - old.Time >= 8 then
+        warn("[HAOTOOL/" .. featureName .. "] " .. tostring(result))
+    end
+    return false, result
+end
+
+local trackedConnections = {}
+local function trackConnection(conn)
+    if conn then table.insert(trackedConnections, conn) end
+    return conn
+end
+
+local function disconnectAllTrackedConnections()
+    for i = #trackedConnections, 1, -1 do
+        local conn = trackedConnections[i]
+        trackedConnections[i] = nil
+        pcall(function() conn:Disconnect() end)
+    end
+end
+
+-- Character tracking
+local Character = Player.Character
+trackConnection(Player.CharacterAdded:Connect(function(char)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    Character = char
+    task.wait(0.5) -- Đợi character load xong
+end))
+
+-- Truy cập dữ liệu người chơi theo một đường duy nhất, chịu được lúc Data tải chậm.
+local function getPlayerData()
+    return Player:FindFirstChild("Data")
+end
+
+local function getPlayerValue(name, fallback)
+    local data = getPlayerData()
+    local valueObject = data and data:FindFirstChild(name)
+    if not valueObject then return fallback end
+    local ok, value = pcall(function() return valueObject.Value end)
+    if ok and value ~= nil then return value end
+    return fallback
+end
+
+local function getPlayerLevel()
+    return tonumber(getPlayerValue("Level", 1)) or 1
+end
+
+local function getPlayerBeli()
+    return tonumber(getPlayerValue("Beli", 0)) or 0
+end
+
+-- Nhận diện Sea hiện tại dựa trên PlaceId, Map, NPCs, Enemies và Level
+local function detectWorldSea()
+    local placeId = game.PlaceId
+    if placeId == 4442272183 then return 2 end
+    if placeId == 7449423635 then return 3 end
+    if placeId == 2753915549 then return 1 end
+
+    local map = Workspace:FindFirstChild("Map") or Workspace:FindFirstChild("WorldOrigin")
+    local npcs = Workspace:FindFirstChild("NPCs")
+    local enemies = Workspace:FindFirstChild("Enemies")
+
+    if (map and (map:FindFirstChild("Cafe") or map:FindFirstChild("Kingdom of Rose") or map:FindFirstChild("Green Zone") or map:FindFirstChild("Ice Side") or map:FindFirstChild("Hot and Cold") or map:FindFirstChild("Cursed Ship")))
+        or (npcs and (npcs:FindFirstChild("Manager") or npcs:FindFirstChild("Bartilo") or npcs:FindFirstChild("Trevor")))
+        or (enemies and (enemies:FindFirstChild("Raider") or enemies:FindFirstChild("Mercenary") or enemies:FindFirstChild("Swan Pirate") or enemies:FindFirstChild("Factory Staff") or enemies:FindFirstChild("Jeremy") or enemies:FindFirstChild("Fajita") or enemies:FindFirstChild("Don Swan"))) then
+        return 2
+    end
+
+    if (map and (map:FindFirstChild("Tiki Outpost") or map:FindFirstChild("Turtle") or map:FindFirstChild("Port Town") or map:FindFirstChild("Haunted Castle") or map:FindFirstChild("Hydra Island")))
+        or (npcs and (npcs:FindFirstChild("Horned Man") or npcs:FindFirstChild("Lunarian")))
+        or (enemies and (enemies:FindFirstChild("Pirate Millionaire") or enemies:FindFirstChild("Dragon Crew Warrior") or enemies:FindFirstChild("Marine Commodore") or enemies:FindFirstChild("Katakuri"))) then
+        return 3
+    end
+
+    local lvl = getPlayerLevel()
+    if lvl >= 1500 then return 3
+    elseif lvl >= 700 then return 2
+    else return 1
+    end
+end
+
+local WorldSea = detectWorldSea()
+
+local function getCurrentSeaPlaceId()
+    local sea = detectWorldSea()
+    if sea == 2 then return 4442272183
+    elseif sea == 3 then return 7449423635
+    else return 2753915549
+    end
+end
+
+------------------------------------------------------------
+-- PHẦN 1.5: LOAD FLUENT UI LIBRARY
+------------------------------------------------------------
+
+local Fluent, SaveManager, InterfaceManager
+
+-- Helper chọn container GUI an toàn cho mọi executor (gethui -> CoreGui -> PlayerGui)
+local function getSafeGuiContainer()
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then return hui end
+    end
+    local okCore, core = pcall(function()
+        local cg = game:GetService("CoreGui")
+        local _ = cg.Name
+        return cg
+    end)
+    if okCore and core then return core end
+    return Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 15)
+end
+
+local function findInGuiContainers(name)
+    local containers = {}
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then table.insert(containers, hui) end
+    end
+    local okCore, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okCore and cg then table.insert(containers, cg) end
+    local pg = Player:FindFirstChildOfClass("PlayerGui")
+    if pg then table.insert(containers, pg) end
+
+    for _, container in ipairs(containers) do
+        local ok, found = pcall(function() return container:FindFirstChild(name) end)
+        if ok and found then return found end
+    end
+    return nil
+end
+
+-- Màn hình lỗi độc lập với Fluent: lỗi sớm vẫn được hiển thị trong game.
+local function showStartupError(message)
+    RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
+    pcall(function()
+        local old = findInGuiContainers("HAOTOOL_StartupError")
+        if old then old:Destroy() end
+
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "HAOTOOL_StartupError"
+        gui.ResetOnSpawn = false
+        gui.DisplayOrder = 2000000
+
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.fromOffset(420, 150)
+        frame.Position = UDim2.new(0.5, -210, 0.12, 0)
+        frame.BackgroundColor3 = Color3.fromRGB(32, 22, 52)
+        frame.Parent = gui
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 14)
+        corner.Parent = frame
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, -28, 1, -28)
+        label.Position = UDim2.fromOffset(14, 14)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.fromRGB(245, 238, 255)
+        label.TextWrapped = true
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.TextYAlignment = Enum.TextYAlignment.Top
+        label.Font = Enum.Font.Gotham
+        label.TextSize = 15
+        label.Text = "HAOTOOL không thể khởi động\n\n" .. tostring(message)
+        label.Parent = frame
+
+        local targetParent = getSafeGuiContainer()
+        local parentOk = pcall(function() gui.Parent = targetParent end)
+        if not parentOk or not gui.Parent then
+            local pg = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 10)
+            if pg then gui.Parent = pg end
+        end
+    end)
+end
+RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR = showStartupError
+
+local function executeLibrarySource(source, label)
+    if type(source) ~= "string" or source == "" then
+        return nil, label .. ": không có mã nguồn"
+    end
+    local runner, compileError = loadstring(source)
+    if not runner then return nil, label .. ": " .. tostring(compileError) end
+    local ok, result = pcall(runner)
+    if not ok then return nil, label .. ": " .. tostring(result) end
+    return result
+end
+
+-- Ưu tiên nạp Fluent nhúng sẵn (khởi động tức thì, không bị treo bởi GitHub)
+local fluentErrors = {}
+do
+    local embeddedSource = RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE
+    if (type(embeddedSource) ~= "string" or embeddedSource == "") and type(readfile) == "function" then
+        pcall(function() embeddedSource = readfile("HaoToolHub/fluent.lua") end)
+    end
+    if type(embeddedSource) == "string" and embeddedSource ~= "" then
+        local embeddedError
+        Fluent, embeddedError = executeLibrarySource(embeddedSource, "Fluent nhúng")
+        if embeddedError then table.insert(fluentErrors, embeddedError) end
+    end
+end
+
+if not Fluent then
+    local remoteOk, remoteSource = pcall(function()
+        return game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/download/1.1.0/main.lua", true)
+    end)
+    if remoteOk then
+        local remoteError
+        Fluent, remoteError = executeLibrarySource(remoteSource, "Fluent mạng")
+        if remoteError then table.insert(fluentErrors, remoteError) end
+    else
+        table.insert(fluentErrors, "Mạng: " .. tostring(remoteSource))
+    end
+end
+
+if not Fluent then
+    RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
+    RuntimeEnv.HAOTOOL_RUNNING = nil
+    local message = "Không nạp được Fluent UI. " .. table.concat(fluentErrors, " | ")
+    showStartupError(message)
+    warn("[HAOTOOL] " .. message)
+    error(message)
+end
+
+-- Di chuyển ScreenGui của Fluent sang container an toàn (gethui / CoreGui / PlayerGui)
+pcall(function()
+    if Fluent and Fluent.GUI then
+        local safeParent = getSafeGuiContainer()
+        if safeParent and Fluent.GUI.Parent ~= safeParent then
+            pcall(function() Fluent.GUI.Parent = safeParent end)
+        end
+        Fluent.GUI.ResetOnSpawn = false
+        Fluent.GUI.DisplayOrder = 999999
+    end
+end)
+
+pcall(function()
+    local oldError = findInGuiContainers("HAOTOOL_StartupError")
+    if oldError then oldError:Destroy() end
+end)
+RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = nil
+
+-- Nạp SaveManager & InterfaceManager từ cache cục bộ nếu có; tải mạng ở nền để không chặn mở UI
+local function loadAddonFromCacheOrRemote(cachePath, url)
+    if type(readfile) == "function" then
+        local okRead, cached = pcall(readfile, cachePath)
+        if okRead and type(cached) == "string" and #cached > 100 then
+            local mod = executeLibrarySource(cached, cachePath)
+            if mod then return mod end
+        end
+    end
+    local okHttp, body = pcall(function() return game:HttpGet(url, true) end)
+    if okHttp and type(body) == "string" and #body > 100 then
+        if type(writefile) == "function" then
+            pcall(writefile, cachePath, body)
+        end
+        return executeLibrarySource(body, url)
+    end
+    return nil
+end
+
+pcall(function()
+    if type(readfile) == "function" then
+        local okS, srcS = pcall(readfile, "HaoToolHub/SaveManager.lua")
+        if okS and type(srcS) == "string" and #srcS > 100 then
+            SaveManager = executeLibrarySource(srcS, "SaveManager cache")
+        end
+        local okI, srcI = pcall(readfile, "HaoToolHub/InterfaceManager.lua")
+        if okI and type(srcI) == "string" and #srcI > 100 then
+            InterfaceManager = executeLibrarySource(srcI, "InterfaceManager cache")
+        end
+    end
+end)

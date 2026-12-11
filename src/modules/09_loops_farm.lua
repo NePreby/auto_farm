@@ -1,0 +1,404 @@
+------------------------------------------------------------
+-- PHẦN 6: VÒNG LẶP NỀN (BACKGROUND LOOPS)
+------------------------------------------------------------
+
+-- ====== LOOP 0: Tự động làm Saber Puzzle ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.2)
+        if _G.AutoSaberQuest and modeCanMove("saber") then
+            runFeature("Saber Puzzle", SaberQuest.Step)
+        end
+    end
+end)
+
+-- ====== LOOP 1: Auto Farm Level ======
+local lastFarmStatus = "Chờ bật Auto Farm Level"
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.05)
+
+        if _G.AutoFarmLevel and modeCanMove("level") then
+            runFeature("Auto Farm Level", function()
+                local level = getPlayerLevel()
+                if Sea2Quest.ShouldRun(level) then
+                    Sea2Quest.Step()
+                    lastFarmStatus = Sea2Quest.GetStatus()
+                    return
+                end
+
+                local quest = getQuestData(level)
+                local method = _G.FarmMethod or "Quest"
+                if not quest then
+                    lastFarmStatus = "Không có dữ liệu quest cho cấp " .. level
+                    return
+                end
+
+                if method == "Quest" then
+                    local expectedSignature = questSignature(quest)
+                    if hasActiveQuest() and acceptedQuestSignature ~= expectedSignature then
+                        lastFarmStatus = "Đang đổi sang quest đúng cấp: "
+                            .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
+                        abandonQuest()
+                        acceptedQuestSignature = nil
+                        task.wait(0.35)
+                        return
+                    end
+
+                    if not hasActiveQuest() then
+                        lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
+                        startQuest(quest)
+                        return
+                    end
+                end
+
+                local targetMob
+                if method == "Nearest" then
+                    targetMob = findMob("", true)
+                elseif method == "Selected Mob" then
+                    targetMob = findMob(_G.SelectedMob, false)
+                else
+                    targetMob = findMob(quest.MobName, false)
+                end
+
+                if not targetMob then
+                    clearFarmTarget()
+                    if method == "Quest" then
+                        lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName)
+                        if ensureQuestArea(quest) then
+                            toTarget(CFrame.new(quest.MobPosition))
+                        end
+                    elseif method == "Selected Mob" then
+                        lastFarmStatus = "Chưa thấy quái " .. tostring(_G.SelectedMob)
+                    else
+                        lastFarmStatus = "Chưa thấy quái gần nhân vật"
+                    end
+                    return
+                end
+
+                local bringName = method == "Quest" and quest.MobName
+                    or method == "Selected Mob" and _G.SelectedMob
+                    or targetMob.Name
+                lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
+                    .. " • " .. tostring(lastAttackMethod)
+                engageTarget(targetMob, bringName, _G.SelectWeapon)
+            end)
+        else
+            if not _G.AutoFarmLevel then
+                lastFarmStatus = "Chờ bật Auto Farm Level"
+            end
+        end
+    end
+end)
+
+-- ====== LOOP 2: Auto Farm Mastery ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.03)
+
+        if _G.AutoFarmMastery and modeCanMove("mastery") then
+            runFeature("Auto Farm Mastery", function()
+                local targetMob = findMob("", true)
+                if targetMob then
+                    engageTarget(targetMob, targetMob.Name, _G.MasteryWeapon)
+                else
+                    clearFarmTarget()
+                end
+            end)
+        end
+    end
+end)
+-- ====== LOOP 3: Auto Farm Boss ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.03)
+
+        if _G.AutoFarmBoss and modeCanMove("boss") then
+            runFeature("Auto Farm Boss", function()
+                local boss = findBoss(_G.SelectedBoss)
+                if boss then
+                    engageTarget(boss, boss.Name, _G.SelectWeapon)
+                    return
+                end
+
+                local bossData = getBossData(_G.SelectedBoss)
+                clearFarmTarget()
+                if bossData then
+                    toTarget(CFrame.new(bossData.Position))
+                    task.wait(0.5)
+                end
+            end)
+        end
+    end
+end)
+-- ====== LOOP 4: Auto Farm Sea Beast ======
+local lastSeaBeastWarning = 0
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.05)
+
+        if _G.AutoFarmSeaBeast and modeCanMove("sea_beast") then
+            runFeature("Auto Sea Beast", function()
+                if WorldSea == 1 then
+                    if os.clock() - lastSeaBeastWarning >= 15 then
+                        lastSeaBeastWarning = os.clock()
+                        notify("Quái biển", "Quái biển chỉ xuất hiện tại Biển 2 và Biển 3.", 5)
+                    end
+                    return
+                end
+                local candidates = {}
+                for _, obj in ipairs(workspace:GetChildren()) do
+                    table.insert(candidates, obj)
+                    if obj:IsA("Folder") and string.find(string.lower(obj.Name), "sea", 1, true) then
+                        for _, child in ipairs(obj:GetChildren()) do table.insert(candidates, child) end
+                    end
+                end
+
+                for _, obj in ipairs(candidates) do
+                    local humanoid = obj:FindFirstChildOfClass("Humanoid")
+                    local rootPart = obj:FindFirstChild("HumanoidRootPart")
+                    local lowerName = string.lower(obj.Name)
+                    if humanoid and humanoid.Health > 0 and rootPart
+                        and (string.find(lowerName, "sea beast", 1, true)
+                            or string.find(lowerName, "seabeast", 1, true)) then
+                        engageTarget(obj, obj.Name, _G.SelectWeapon, true)
+                        return
+                    end
+                end
+                clearFarmTarget()
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 6: Auto Farm Factory Sea 2 ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.05)
+        if _G.AutoFactory and modeCanMove("factory") then
+            runFeature("Auto Factory", function()
+                if WorldSea ~= 2 then
+                    notify("Auto Factory", "Chỉ hoạt động tại Biển 2 (Kingdom of Rose).", 4)
+                    _G.AutoFactory = false
+                    stopFarmMovement()
+                    return
+                end
+                FactoryModule.Step()
+            end)
+        end
+    end
+end)
+
+-- Hoàn nguyên mục tiêu cũ khi đổi chế độ, tránh hai chế độ dùng chung tween/noclip.
+local supervisedMovementMode = nil
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.15)
+        local mode = getActiveMovementMode()
+        if mode ~= supervisedMovementMode then
+            if farmState ~= "idle" or activeFarmTarget or currentTween then
+                stopFarmMovement()
+            end
+            supervisedMovementMode = mode
+        elseif mode == nil and (farmState ~= "idle" or activeFarmTarget or currentTween) then
+            stopFarmMovement()
+        end
+    end
+end)
+-- ====== LOOP 0: Tự động cập nhật WorldSea khi chuyển vùng / load map ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(1)
+        local detectedSea = detectWorldSea()
+        if detectedSea and detectedSea ~= WorldSea then
+            WorldSea = detectedSea
+            pcall(function()
+                if Window and type(Window.SetSubTitle) == "function" then
+                    Window:SetSubTitle("V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển")
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== Tự động kiểm tra bản cập nhật từ Git khi khởi động ======
+task.spawn(function()
+    task.wait(3)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and _G.AutoUpdateFromGit then
+        pcall(function()
+            GitUpdateModule.Check(false)
+        end)
+    end
+end)
+
+-- ====== Tự động quét Admin / Staff trong server định kỳ ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(2)
+        if _G.AutoHopAdmin then
+            pcall(function()
+                AdminDetectorModule.Check()
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 5: Duy trì Haki / Observation ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.75)
+        if _G.AutoHaki or _G.AutoKen or _G.AutoObsV2 then
+            checkHaki()
+        end
+        if _G.AutoFarmObs then activateObservation(false) end
+    end
+end)
+
+-- ====== LOOP 6: Auto Farm Bone ======
+local BoneMobNames = {
+    ["reborn skeleton"] = true,
+    ["living zombie"] = true,
+    ["demonic soul"] = true,
+    ["posessed mummy"] = true,
+    ["evil wraith"] = true,
+}
+local lastBoneWarning = 0
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.08)
+        if _G.AutoFarmBone and modeCanMove("bone") then
+            runFeature("Auto Farm Bone", function()
+                if WorldSea ~= 3 then
+                    if os.clock() - lastBoneWarning >= 12 then
+                        lastBoneWarning = os.clock()
+                        notify("Kiếm Xương", "Chỉ kiếm Xương ổn định tại Lâu đài ma ở Biển 3.", 5)
+                    end
+                    return
+                end
+
+                local target = nil
+                local nearest = math.huge
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                local enemies = workspace:FindFirstChild("Enemies")
+                if enemies then
+                    for _, mob in ipairs(enemies:GetChildren()) do
+                        local humanoid = mob:FindFirstChildOfClass("Humanoid")
+                        local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+                        if BoneMobNames[normalizeMobName(mob.Name)] and humanoid
+                            and humanoid.Health > 0 and mobRoot then
+                            local distance = rootPart and (mobRoot.Position - rootPart.Position).Magnitude or 0
+                            if distance < nearest then
+                                nearest = distance
+                                target = mob
+                            end
+                        end
+                    end
+                end
+
+                if target then
+                    engageTarget(target, target.Name, _G.SelectWeapon)
+                else
+                    clearFarmTarget()
+                    toTarget(CFrame.new(IslandsSea3["Haunted Castle"]))
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 7: Auto Fruit Finder & Collector ======
+local announcedFruits = setmetatable({}, {__mode = "k"})
+local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.5)
+
+        if not _G.AutoCollectFruit then activeFruitTarget = nil end
+        if _G.AutoFruitFinder or _G.AutoCollectFruit then
+            runFeature("Theo dõi trái", function()
+                local fruits = getSpawnedFruits()
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                lastFruitStatus = #fruits > 0 and ("Tìm thấy " .. #fruits .. " trái") or "Không có trái trên bản đồ"
+
+                if _G.AutoFruitFinder then
+                    for _, fruit in ipairs(fruits) do
+                        if not announcedFruits[fruit] then
+                            announcedFruits[fruit] = true
+                            local handle = getFruitHandle(fruit)
+                            local distance = rootPart and handle
+                                and math.floor((handle.Position - rootPart.Position).Magnitude) or 0
+                            notify("🍎 Phát hiện trái", fruit.Name .. " [" .. distance .. "m]", 6)
+                        end
+                    end
+                end
+
+                if _G.AutoCollectFruit then
+                    local fruit = findNearestFruit()
+                    activeFruitTarget = fruit
+                    local handle = getFruitHandle(fruit)
+                    if fruit and handle and modeCanMove("fruit") then
+                        lastFruitStatus = "Đang nhặt " .. fruit.Name
+                        local arrived = moveToFruitSafely(fruit, false, function(status)
+                            lastFruitStatus = status
+                        end)
+                        if arrived then
+                            task.wait(0.12)
+                            touchFruit(fruit)
+                        end
+                        if not fruit.Parent or not getFruitHandle(fruit) then
+                            activeFruitTarget = nil
+                            lastFruitStatus = "Đã nhặt " .. fruit.Name
+                        elseif not arrived then
+                            lastFruitStatus = "Di chuyển tới " .. fruit.Name .. " bị gián đoạn"
+                        end
+                    elseif not fruit then
+                        activeFruitTarget = nil
+                    end
+                end
+            end)
+        end
+    end
+end)
+-- ====== LOOP 8: Auto Raid / Farm Fragment ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        local movementMode = getActiveMovementMode()
+        local wantsRaid = (_G.AutoFarmFragment and movementMode == "fragment")
+            or (_G.AutoRaid and (movementMode == nil or movementMode == "raid"))
+        local wantsCombat = (_G.AutoRaidFarm and movementMode == "raid")
+            or (_G.AutoFarmFragment and movementMode == "fragment")
+        task.wait((wantsRaid and wantsCombat) and 0.05 or 0.8)
+
+        if wantsRaid then
+            runFeature("Auto Raid", function()
+                if not isInRaid() then
+                    startSelectedRaid()
+                    return
+                end
+
+                if wantsCombat then
+                    local targetMob = findMob("", true)
+                    if targetMob then
+                        engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
+                    else
+                        clearFarmTarget()
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 9: Auto Awakening ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(5)
+        if _G.AutoAwakening then
+            runFeature("Auto Awakening", function()
+                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Check")
+                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Awaken")
+            end)
+        end
+    end
+end)

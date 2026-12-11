@@ -1,0 +1,350 @@
+-- ====== LOOP 10: Auto Stats ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.3)
+        if _G.AutoStats then
+            runFeature("Auto Stats", function()
+                local data = getPlayerData()
+                local pointsObj = data and data:FindFirstChild("Points")
+                if pointsObj and pointsObj.Value > 0 then
+                    local statName = _G.StatToUpgrade == "Blox Fruit"
+                        and "Demon Fruit" or _G.StatToUpgrade
+                    ReplicatedStorage.Remotes.CommF_:InvokeServer(
+                        "AddPoint", statName, math.min(pointsObj.Value, 3)
+                    )
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 11: Auto Farm Chest ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.5)
+        if _G.AutoFarmChest and modeCanMove("chest") then
+            runFeature("Auto Farm Chest", function()
+                local targetChest = nil
+                local char = Player.Character
+                local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                local closestDist = math.huge
+
+                for _, obj in pairs(workspace:GetDescendants()) do
+                    if obj:IsA("BasePart") and obj.Name:lower():find("chest") then
+                        if rootPart then
+                            local d = (obj.Position - rootPart.Position).Magnitude
+                            if d < closestDist then
+                                closestDist = d
+                                targetChest = obj
+                            end
+                        else
+                            targetChest = obj
+                            break
+                        end
+                    end
+                end
+
+                if targetChest then
+                    toTarget(targetChest.CFrame)
+                    task.wait(0.3)
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 12: Auto Gacha Fruit ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(30)
+        if _G.AutoGachaFruit then
+            runFeature("Auto Gacha", function()
+                local res = nil
+                pcall(function()
+                    res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
+                end)
+                local msg = tostring(res or "Đã gửi yêu cầu mua trái ngẫu nhiên.")
+                notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
+            end)
+        end
+    end
+end)
+
+-- ====== LOOP 13: Speed / Jump / Energy ======
+local humanoidDefaults = setmetatable({}, {__mode = "k"})
+local function rememberHumanoidDefaults(humanoid)
+    if humanoid and not humanoidDefaults[humanoid] then
+        humanoidDefaults[humanoid] = {
+            WalkSpeed = humanoid.WalkSpeed,
+            JumpPower = humanoid.JumpPower,
+        }
+    end
+end
+
+local function restoreMovementStats(statName)
+    local humanoid = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
+    local defaults = humanoid and humanoidDefaults[humanoid]
+    if not humanoid or not defaults then return end
+    if statName == nil or statName == "WalkSpeed" then humanoid.WalkSpeed = defaults.WalkSpeed end
+    if statName == nil or statName == "JumpPower" then humanoid.JumpPower = defaults.JumpPower end
+end
+
+trackConnection(RunService.RenderStepped:Connect(function()
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if not (_G.WalkSpeedHack or _G.JumpPowerHack or _G.InfiniteEnergy) then return end
+    local char = Player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+    rememberHumanoidDefaults(humanoid)
+
+    if _G.WalkSpeedHack then humanoid.WalkSpeed = tonumber(_G.WalkSpeedVal) or 50 end
+    if _G.JumpPowerHack then humanoid.JumpPower = tonumber(_G.JumpPowerVal) or 100 end
+
+    if _G.InfiniteEnergy then
+        local energy = char:FindFirstChild("Energy") or Player:FindFirstChild("Energy")
+        if energy and (energy:IsA("NumberValue") or energy:IsA("IntValue")) and energy.Value < 5000 then
+            energy.Value = 5000
+        end
+    end
+end))
+
+-- ====== LOOP 14: Infinite Jump ======
+trackConnection(UserInputService.JumpRequest:Connect(function()
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if _G.InfiniteJump then
+        pcall(function()
+            local char = Player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end)
+    end
+end))
+
+-- ====== LOOP 15: Anti-AFK (tương thích PC & Mobile) ======
+trackConnection(Player.Idled:Connect(function()
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if _G.AntiAFK then
+        runFeature("Anti AFK", function()
+            local okVU = pcall(function()
+                local cam = workspace.CurrentCamera
+                local cf = cam and cam.CFrame or CFrame.new()
+                VirtualUser:Button2Down(Vector2.new(0, 0), cf)
+                task.wait(0.1)
+                VirtualUser:Button2Up(Vector2.new(0, 0), cf)
+            end)
+            if not okVU then
+                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+                task.wait(0.04)
+                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+            end
+        end)
+    end
+end))
+
+-- ====== LOOP 16: ESP Update Loop ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(1.5)
+        runFeature("ESP", function()
+            local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return end
+            local seen = {}
+            local maxDistance = math.max(100, tonumber(_G.ESPDistance) or 2000)
+
+            if _G.ESPPlayer then
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    local char = plr.Character
+                    local targetRoot = char and char:FindFirstChild("HumanoidRootPart")
+                    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                    local sameTeam = _G.ESPTeamCheck and plr.Team ~= nil and plr.Team == Player.Team
+                    if plr ~= Player and targetRoot and humanoid and humanoid.Health > 0 and not sameTeam
+                        and (targetRoot.Position - rootPart.Position).Magnitude <= maxDistance then
+                        seen[char] = true
+                        createESP(char, "player", _G.ESPPlayerColor,
+                            plr.DisplayName .. "  HP " .. math.floor(humanoid.Health))
+                    end
+                end
+            end
+
+            local enemies = workspace:FindFirstChild("Enemies")
+            if (_G.ESPMob or _G.ESPBoss) and enemies then
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    local humanoid = mob:FindFirstChildOfClass("Humanoid")
+                    local targetRoot = mob:FindFirstChild("HumanoidRootPart")
+                    if humanoid and humanoid.Health > 0 and targetRoot
+                        and (targetRoot.Position - rootPart.Position).Magnitude <= maxDistance then
+                        local lowerName = string.lower(mob.Name)
+                        local isBoss = string.find(lowerName, "[boss]", 1, true) ~= nil
+                            or string.find(lowerName, "[raid boss]", 1, true) ~= nil
+                            or getBossData(mob.Name) ~= nil
+                        if isBoss and _G.ESPBoss then
+                            seen[mob] = true
+                            createESP(mob, "boss", _G.ESPBossColor,
+                                "⭐ " .. normalizeMobName(mob.Name) .. "  HP " .. math.floor(humanoid.Health))
+                        elseif not isBoss and _G.ESPMob then
+                            seen[mob] = true
+                            createESP(mob, "mob", _G.ESPMobColor, normalizeMobName(mob.Name))
+                        end
+                    end
+                end
+            end
+
+            if _G.FruitESP then
+                for _, fruit in ipairs(getSpawnedFruits()) do
+                    local handle = getFruitHandle(fruit)
+                    if handle and (handle.Position - rootPart.Position).Magnitude <= maxDistance then
+                        seen[fruit] = true
+                        createESP(fruit, "fruit", _G.ESPFruitColor, "🍎 " .. fruit.Name)
+                    end
+                end
+            end
+
+            if _G.ESPChest or _G.ESPFlower then
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    if obj:IsA("BasePart") and (obj.Position - rootPart.Position).Magnitude <= maxDistance then
+                        local lowerName = string.lower(obj.Name)
+                        if _G.ESPChest and string.find(lowerName, "chest", 1, true) then
+                            seen[obj] = true
+                            createESP(obj, "chest", _G.ESPChestColor, "📦 Chest")
+                        elseif _G.ESPFlower and (string.find(lowerName, "flower", 1, true)
+                            or string.find(lowerName, "flora", 1, true)) then
+                            seen[obj] = true
+                            createESP(obj, "flower", _G.ESPFlowerColor, "🌸 " .. obj.Name)
+                        end
+                    end
+                end
+            end
+
+            pruneESP(seen)
+            if _G.ESPIsland and #islandParts == 0 then setIslandESP(true) end
+            if not _G.ESPIsland and #islandParts > 0 then clearIslandESP() end
+        end)
+    end
+end)
+-- ====== LOOP 17: Auto Dodge ======
+local lastDodgeTime = 0
+local HazardWords = {"projectile", "bullet", "missile", "blast", "attack", "slash", "beam"}
+local function looksLikeHazard(part)
+    if not part:IsA("BasePart") or part.Anchored then return false end
+    local lowerName = string.lower(part.Name)
+    for _, word in ipairs(HazardWords) do
+        if string.find(lowerName, word, 1, true) then return true end
+    end
+    return false
+end
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.15)
+        if _G.AutoDodge and getActiveMovementMode() == nil
+            and os.clock() - lastDodgeTime >= 0.8 then
+            runFeature("Auto Dodge", function()
+                local char = Player.Character
+                local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                if not humanoid or humanoid.Health <= 0 or not rootPart then return end
+
+                local containers = {workspace:FindFirstChild("_WorldOrigin"), workspace:FindFirstChild("Effects")}
+                for _, container in ipairs(containers) do
+                    if container then
+                        for _, obj in ipairs(container:GetDescendants()) do
+                            if looksLikeHazard(obj) and (obj.Position - rootPart.Position).Magnitude < 28 then
+                                local side = math.random(0, 1) == 0 and -10 or 10
+                                rootPart.CFrame = rootPart.CFrame * CFrame.new(side, 0, 0)
+                                rootPart.AssemblyLinearVelocity = Vector3.zero
+                                lastDodgeTime = os.clock()
+                                return
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+-- ====== LOOP 18: Server Hop khi hết mob/trái ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(30)
+        if _G.ServerHopNoFruit then
+            runFeature("Server Hop Fruit", function()
+                local hasFruit = #getSpawnedFruits() > 0
+                if not hasFruit then
+                    notify("Đổi máy chủ", "Không có Trái, đang chuyển máy chủ ít người...", 3)
+                    task.wait(2)
+                    serverHop(true, _G.LowServerMaxPlayers)
+                end
+            end)
+        end
+    end
+end)
+
+-- ====== Sự kiện khi chết → thông báo + tiếp tục farm ======
+Player.CharacterAdded:Connect(function(char)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    task.wait(1)
+    if _G.AutoChooseTeam and not teamIsSelected() then
+        choosePreferredTeam(false)
+    end
+    if _G.AutoFarmLevel or _G.AutoFarmMastery or _G.AutoFarmBoss then
+        notify("💀 Đã hồi sinh", "Tiếp tục hoạt động tự động...", 3)
+    end
+end)
+
+local function buildSystemDiagnostic()
+    local passed, failed, notes = 0, {}, {}
+    local function check(name, condition)
+        if condition then
+            passed = passed + 1
+        else
+            table.insert(failed, name)
+        end
+    end
+
+    local char = Player.Character
+    check("Nhân vật", char and char:FindFirstChildOfClass("Humanoid")
+        and char:FindFirstChild("HumanoidRootPart"))
+    check("Player.Data.Level", Player:FindFirstChild("Data")
+        and Player.Data:FindFirstChild("Level"))
+    check("Remote CommF_", ReplicatedStorage:FindFirstChild("Remotes")
+        and ReplicatedStorage.Remotes:FindFirstChild("CommF_"))
+    check("Folder Enemies", workspace:FindFirstChild("Enemies"))
+    check("Dữ liệu quest Sea hiện tại", getQuestData(
+        getPlayerLevel()
+    ) ~= nil)
+    check("VirtualInputManager", VirtualInputManager ~= nil)
+
+    if type(firetouchinterest) ~= "function" then
+        table.insert(notes, "Nhặt trái: dùng fallback chạm trực tiếp")
+    end
+    if type(fireclickdetector) ~= "function" then
+        table.insert(notes, "Raid: cần tự bấm nút khởi động")
+    end
+    if not teleportReloadReady then
+        table.insert(notes, "Đổi server: executor không hỗ trợ tự nạp")
+    end
+
+    local runtimeErrors = {}
+    for featureName, info in pairs(featureErrors) do
+        table.insert(runtimeErrors, featureName .. ": " .. tostring(info.Message))
+    end
+    table.sort(runtimeErrors)
+
+    if RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR then
+        table.insert(notes, "Lỗi khởi động: " .. tostring(RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR))
+    end
+
+    local status = "Kiểm tra lõi: " .. passed .. "/" .. (passed + #failed)
+    if #failed > 0 then status = status .. "\nThiếu: " .. table.concat(failed, ", ") end
+    if #notes > 0 then status = status .. "\nLưu ý: " .. table.concat(notes, "; ") end
+    if #runtimeErrors > 0 then
+        status = status .. "\nLỗi gần nhất: " .. table.concat(runtimeErrors, " | ")
+    else
+        status = status .. "\nKhông ghi nhận lỗi vòng chạy."
+    end
+    status = status .. "\nChế độ di chuyển: " .. tostring(getActiveMovementMode() or "không")
+    status = status .. "\nFarm: " .. tostring(lastFarmStatus)
+    status = status .. "\nTrái: " .. tostring(lastFruitStatus)
+    status = status .. "\nĐánh: " .. tostring(lastAttackMethod)
+    return status
+end

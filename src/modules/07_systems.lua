@@ -1,0 +1,1650 @@
+-- ====== Cửa hàng cận chiến & kỹ năng ======
+local CombatShop = {}
+do
+local styleEntries = {
+    {
+        Id = "Dark Step",
+        Label = "Dark Step — 150.000 Beli",
+        Price = "150.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Command = "BuyBlackLeg",
+    },
+    {
+        Id = "Electric",
+        Label = "Electric — 500.000 Beli",
+        Price = "500.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Command = "BuyElectro",
+    },
+    {
+        Id = "Water Kung Fu",
+        Label = "Water Kung Fu — 750.000 Beli",
+        Price = "750.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Command = "BuyFishmanKarate",
+    },
+    {
+        Id = "Dragon Breath",
+        Label = "Dragon Breath — 1.500 Mảnh",
+        Price = "1.500 Mảnh",
+        Requirement = "Từ Biển 2.",
+        Special = "DragonBreath",
+    },
+    {
+        Id = "Superhuman",
+        Label = "Superhuman — 3.000.000 Beli",
+        Price = "3.000.000 Beli",
+        Requirement = "300 thông thạo Dark Step, Electric, Water Kung Fu và Dragon Breath.",
+        Command = "BuySuperhuman",
+    },
+    {
+        Id = "Death Step",
+        Label = "Death Step — 2.500.000 Beli + 5.000 Mảnh",
+        Price = "2.500.000 Beli + 5.000 Mảnh",
+        Requirement = "400 thông thạo Dark Step và đã mở phòng bằng Library Key.",
+        Command = "BuyDeathStep",
+    },
+    {
+        Id = "Sharkman Karate",
+        Label = "Sharkman Karate — 2.500.000 Beli + 5.000 Mảnh",
+        Price = "2.500.000 Beli + 5.000 Mảnh",
+        Requirement = "400 thông thạo Water Kung Fu và Water Key.",
+        Command = "BuySharkmanKarate",
+    },
+    {
+        Id = "Electric Claw",
+        Label = "Electric Claw — 3.000.000 Beli + 5.000 Mảnh",
+        Price = "3.000.000 Beli + 5.000 Mảnh",
+        Requirement = "400 thông thạo Electric và hoàn thành nhiệm vụ Previous Hero.",
+        Command = "BuyElectricClaw",
+    },
+    {
+        Id = "Dragon Talon",
+        Label = "Dragon Talon — 3.000.000 Beli + 5.000 Mảnh",
+        Price = "3.000.000 Beli + 5.000 Mảnh",
+        Requirement = "400 thông thạo Dragon Breath và Fire Essence.",
+        Command = "BuyDragonTalon",
+    },
+    {
+        Id = "Godhuman",
+        Label = "Godhuman — 5.000.000 Beli + 5.000 Mảnh",
+        Price = "5.000.000 Beli + 5.000 Mảnh",
+        Requirement = "400 thông thạo 5 phong cách nâng cao; 20 Fish Tail, 20 Magma Ore, 10 Dragon Scale, 10 Mystic Droplet.",
+        Command = "BuyGodhuman",
+    },
+    {
+        Id = "Sanguine Art",
+        Label = "Sanguine Art — 5.000.000 Beli + 5.000 Mảnh",
+        Price = "5.000.000 Beli + 5.000 Mảnh",
+        Requirement = "Leviathan Heart; 2 Dark Fragment, 20 Vampire Fang và 20 Demonic Wisp.",
+        Command = "BuySanguineArt",
+    },
+}
+
+local abilityEntries = {
+    {
+        Id = "AirJump",
+        Name = "Nhảy trên không",
+        Price = "10.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Args = {"BuyHaki", "Geppo"},
+    },
+    {
+        Id = "Aura",
+        Name = "Haki Vũ Trang / Aura",
+        Price = "25.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Args = {"BuyHaki", "Buso"},
+    },
+    {
+        Id = "FlashStep",
+        Name = "Bước nhanh / Flash Step",
+        Price = "100.000 Beli",
+        Requirement = "Không yêu cầu.",
+        Args = {"BuyHaki", "Soru"},
+    },
+    {
+        Id = "Instinct",
+        Name = "Haki Quan Sát / Instinct",
+        Price = "750.000 Beli",
+        Requirement = "Cấp 300 trở lên và đã hoàn thành Saber Puzzle.",
+        Args = {"KenTalk", "Buy"},
+    },
+}
+
+local styleById, styleIdByLabel, abilityById = {}, {}, {}
+CombatShop.StyleLabels = {}
+for _, entry in ipairs(styleEntries) do
+    styleById[entry.Id] = entry
+    styleIdByLabel[entry.Label] = entry.Id
+    table.insert(CombatShop.StyleLabels, entry.Label)
+end
+for _, entry in ipairs(abilityEntries) do
+    abilityById[entry.Id] = entry
+end
+
+local function invokeCombatShop(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF or not commF:IsA("RemoteFunction") then
+        return false, "Không tìm thấy hệ thống cửa hàng của game."
+    end
+
+    local args = table.pack(...)
+    local ok, result = pcall(function()
+        return commF:InvokeServer(table.unpack(args, 1, args.n))
+    end)
+    return ok, result
+end
+
+local styleToolNames = {
+    ["Dark Step"] = "Black Leg",
+    ["Electric"] = "Electro",
+    ["Water Kung Fu"] = "Fishman Karate",
+    ["Dragon Breath"] = "Dragon Claw",
+    ["Superhuman"] = "Superhuman",
+    ["Death Step"] = "Death Step",
+    ["Sharkman Karate"] = "Sharkman Karate",
+    ["Electric Claw"] = "Electric Claw",
+    ["Dragon Talon"] = "Dragon Talon",
+    ["Godhuman"] = "Godhuman",
+    ["Sanguine Art"] = "Sanguine Art",
+}
+
+local shopCosts = {
+    ["Dark Step"] = {Beli = 150000},
+    ["Electric"] = {Beli = 500000},
+    ["Water Kung Fu"] = {Beli = 750000},
+    ["Dragon Breath"] = {Fragments = 1500},
+    ["Superhuman"] = {Beli = 3000000},
+    ["Death Step"] = {Beli = 2500000, Fragments = 5000},
+    ["Sharkman Karate"] = {Beli = 2500000, Fragments = 5000},
+    ["Electric Claw"] = {Beli = 3000000, Fragments = 5000},
+    ["Dragon Talon"] = {Beli = 3000000, Fragments = 5000},
+    ["Godhuman"] = {Beli = 5000000, Fragments = 5000},
+    ["Sanguine Art"] = {Beli = 5000000, Fragments = 5000},
+    ["AirJump"] = {Beli = 10000},
+    ["Aura"] = {Beli = 25000},
+    ["FlashStep"] = {Beli = 100000},
+    ["Instinct"] = {Beli = 750000},
+}
+
+local function formatShopAmount(value)
+    local text = tostring(math.floor(tonumber(value) or 0))
+    local replacements
+    repeat
+        text, replacements = text:gsub("^(-?%d+)(%d%d%d)", "%1.%2")
+    until replacements == 0
+    return text
+end
+
+local function findStyleTool(entry)
+    if not entry then return nil end
+    local mainToolName = styleToolNames[entry.Id] or entry.Id
+    local character = Player.Character
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local tool = (character and (character:FindFirstChild(mainToolName) or character:FindFirstChild(entry.Id)))
+        or (backpack and (backpack:FindFirstChild(mainToolName) or backpack:FindFirstChild(entry.Id)))
+    if tool and tool:IsA("Tool") then return tool end
+    return nil
+end
+
+local function waitForStyleTool(entry, timeout)
+    local deadline = os.clock() + (timeout or 2.5)
+    repeat
+        local tool = findStyleTool(entry)
+        if tool then return tool end
+        task.wait(0.1)
+    until os.clock() >= deadline
+    return findStyleTool(entry)
+end
+
+local function missingCurrencyText(entry)
+    local cost = entry and shopCosts[entry.Id]
+    if not cost then return nil end
+    local missing = {}
+    local beli = getPlayerBeli()
+    local fragments = tonumber(getPlayerValue("Fragments", 0)) or 0
+    if cost.Beli and beli < cost.Beli then
+        table.insert(missing, string.format(
+            "Beli: có %s, cần %s (thiếu %s)",
+            formatShopAmount(beli),
+            formatShopAmount(cost.Beli),
+            formatShopAmount(cost.Beli - beli)
+        ))
+    end
+    if cost.Fragments and fragments < cost.Fragments then
+        table.insert(missing, string.format(
+            "Mảnh: có %s, cần %s (thiếu %s)",
+            formatShopAmount(fragments),
+            formatShopAmount(cost.Fragments),
+            formatShopAmount(cost.Fragments - fragments)
+        ))
+    end
+    return #missing > 0 and ("Không đủ tiền:\n" .. table.concat(missing, "\n")) or nil
+end
+
+local function resultText(ok, result, entry, verifiedTool)
+    if not ok then return "Lỗi kết nối cửa hàng: " .. tostring(result) end
+    if verifiedTool then
+        return "Thành công: đã mua / trang bị " .. entry.Id .. "."
+    end
+    local missingCurrency = missingCurrencyText(entry)
+    if result == 0 or tostring(result) == "0" then
+        return missingCurrency
+            or "Game từ chối giao dịch. Hãy kiểm tra điều kiện, nhiệm vụ và nguyên liệu."
+    end
+    if result == nil or tostring(result) == "" then return "Game đã nhận yêu cầu mua." end
+    return "Phản hồi game: " .. tostring(result)
+end
+
+CombatShop.GetStyleId = function(label)
+    return styleIdByLabel[label] or label
+end
+
+CombatShop.GetStyleLabel = function(styleId)
+    local realId = CombatShop.GetStyleId(styleId)
+    local entry = styleById[realId] or styleById[styleId]
+    return entry and entry.Label or CombatShop.StyleLabels[1]
+end
+
+CombatShop.GetStyleInfo = function(styleId)
+    local realId = CombatShop.GetStyleId(styleId)
+    return styleById[realId] or styleById[styleId]
+end
+
+CombatShop.BuyStyle = function(styleId)
+    local realId = CombatShop.GetStyleId(styleId)
+    local entry = styleById[realId] or styleById[styleId]
+    if not entry then
+        notify("Cửa hàng cận chiến", "Chưa chọn phong cách hợp lệ.", 4)
+        return false
+    end
+
+    local ok, result
+    if entry.Special == "DragonBreath" then
+        invokeCombatShop("BlackbeardReward", "DragonClaw", "1")
+        ok, result = invokeCombatShop("BlackbeardReward", "DragonClaw", "2")
+    else
+        -- Trong Blox Fruits, gửi true để xác nhận mua/trang bị võ
+        ok, result = invokeCombatShop(entry.Command, true)
+        if not ok or result == 0 or tostring(result) == "0" or result == nil then
+            -- Fallback thử chuỗi "1"/"2" hoặc tham số mặc định
+            invokeCombatShop(entry.Command, "1")
+            local ok2, result2 = invokeCombatShop(entry.Command, "2")
+            if ok2 and result2 ~= nil and result2 ~= 0 then
+                ok, result = ok2, result2
+            else
+                local ok3, result3 = invokeCombatShop(entry.Command)
+                if ok3 and result3 ~= nil then
+                    ok, result = ok3, result3
+                end
+            end
+        end
+    end
+
+    local verifiedTool = ok and waitForStyleTool(entry, 2.5) or nil
+
+    notify(
+        "Mua " .. entry.Id,
+        "Giá: " .. entry.Price .. "\nĐiều kiện: " .. entry.Requirement
+            .. "\n" .. resultText(ok, result, entry, verifiedTool),
+        7
+    )
+    return ok, result
+end
+
+CombatShop.ShowStyleInfo = function(styleId)
+    local realId = CombatShop.GetStyleId(styleId)
+    local entry = styleById[realId] or styleById[styleId]
+    if not entry then return end
+    notify(
+        entry.Id,
+        "Giá: " .. entry.Price .. "\nĐiều kiện: " .. entry.Requirement,
+        8
+    )
+end
+
+CombatShop.BuyAbility = function(abilityId)
+    local entry = abilityById[abilityId]
+    if not entry then return false end
+    local ok, result = invokeCombatShop(table.unpack(entry.Args))
+    notify(
+        "Mua " .. entry.Name,
+        "Giá: " .. entry.Price .. "\nĐiều kiện: " .. entry.Requirement
+            .. "\n" .. resultText(ok, result, entry),
+        6
+    )
+    return ok, result
+end
+
+CombatShop.BuyAllAbilities = function()
+    local summary = {}
+    for _, entry in ipairs(abilityEntries) do
+        local ok, result = invokeCombatShop(table.unpack(entry.Args))
+        table.insert(summary, entry.Name .. ": " .. resultText(ok, result, entry))
+        task.wait(0.2)
+    end
+    notify(
+        "Mua toàn bộ kỹ năng cơ bản",
+        "Tổng giá khi chưa sở hữu: 885.000 Beli\n" .. table.concat(summary, "\n"),
+        10
+    )
+end
+end
+
+-- ====== Tự động mở Sea 2 khi Auto Farm Level đạt cấp 700 ======
+local Sea2Quest = {}
+do
+local lastSea2QuestStatus = "Chờ đạt cấp 700 tại Biển 1"
+local lastDetectiveAttempt = -math.huge
+local lastTravelAttempt = -math.huge
+local lastProgressCheck = -math.huge
+local cachedProgressOk = false
+local cachedProgress = nil
+local iceAdmiralEngaged = false
+
+local SEA2_POINTS = {
+    Detective = CFrame.new(4849.299, 5.651, 719.612),
+    IceDoor = CFrame.new(1347.712, 37.375, -1325.649),
+}
+
+local function setSea2QuestStatus(message)
+    lastSea2QuestStatus = tostring(message or "Đang kiểm tra nhiệm vụ mở Biển 2")
+end
+
+local function getSea2CommF()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if commF and commF:IsA("RemoteFunction") then return commF end
+    return nil
+end
+
+local function invokeSea2Remote(...)
+    local commF = getSea2CommF()
+    if not commF then return false, "Không tìm thấy RemoteFunction CommF_." end
+    local args = table.pack(...)
+    return pcall(function()
+        return commF:InvokeServer(table.unpack(args, 1, args.n))
+    end)
+end
+
+local function getDressrosaProgress()
+    if os.clock() - lastProgressCheck < 1 then
+        return cachedProgressOk, cachedProgress
+    end
+    lastProgressCheck = os.clock()
+    cachedProgressOk, cachedProgress = invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
+    return cachedProgressOk, cachedProgress
+end
+
+local function findSea2Tool(toolName)
+    local character = Player.Character
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local tool = character and character:FindFirstChild(toolName)
+    if tool and tool:IsA("Tool") then return tool end
+    tool = backpack and backpack:FindFirstChild(toolName)
+    if tool and tool:IsA("Tool") then return tool end
+    return nil
+end
+
+local function equipSea2Tool(toolName)
+    local tool = findSea2Tool(toolName)
+    local character = Player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not tool or not humanoid then return nil end
+    if tool.Parent ~= character then
+        pcall(function() humanoid:EquipTool(tool) end)
+        task.wait(0.2)
+    end
+    return (character and character:FindFirstChild(toolName)) or tool
+end
+
+local function getIceDoor()
+    local map = Workspace:FindFirstChild("Map")
+    local ice = map and map:FindFirstChild("Ice")
+    local door = ice and ice:FindFirstChild("Door", true)
+    if door and door:IsA("BasePart") then return door end
+    return nil
+end
+
+local function iceDoorIsOpen(door)
+    return door and door.CanCollide == false and door.Transparency >= 0.9
+end
+
+local function progressIsComplete(progress)
+    return tonumber(progress) == 0
+end
+
+local function sea2QuestCanContinue()
+    return _G.AutoFarmLevel
+        and WorldSea == 1
+        and getPlayerLevel() >= 700
+        and modeCanMove("level")
+end
+
+local function travelSea2Quest(label, targetCFrame)
+    if not sea2QuestCanContinue() then return false end
+    clearFarmTarget()
+    setSea2QuestStatus("Mở Biển 2: đang đến " .. label)
+    return toTarget(targetCFrame)
+end
+
+local function touchKeyToDoor(key, door)
+    if not key or not door then return end
+    local handle = key:FindFirstChild("Handle")
+    if handle and type(firetouchinterest) == "function" then
+        pcall(function()
+            firetouchinterest(handle, door, 0)
+            task.wait(0.1)
+            firetouchinterest(handle, door, 1)
+        end)
+    end
+end
+
+local function tryTravelDressrosa()
+    if os.clock() - lastTravelAttempt < 4 then return end
+    lastTravelAttempt = os.clock()
+    clearFarmTarget()
+    setSea2QuestStatus("Mở Biển 2: đã hạ Ice Admiral, đang chuyển sang Biển 2")
+    invokeSea2Remote("TravelDressrosa")
+    task.wait(4)
+end
+
+Sea2Quest.ShouldRun = function(level)
+    return WorldSea == 1 and (tonumber(level) or getPlayerLevel()) >= 700
+end
+
+Sea2Quest.Step = function()
+    if not sea2QuestCanContinue() then return false end
+
+    if hasActiveQuest() then
+        setSea2QuestStatus("Mở Biển 2: đang bỏ nhiệm vụ luyện cấp cũ")
+        abandonQuest()
+        acceptedQuestSignature = nil
+        task.wait(0.5)
+        return true
+    end
+
+    local progressOk, progress = getDressrosaProgress()
+    if progressOk and progressIsComplete(progress) then
+        tryTravelDressrosa()
+        return true
+    end
+
+    local door = getIceDoor()
+    if not door then
+        setSea2QuestStatus("Mở Biển 2: đang chờ khu Frozen Village tải xong")
+        task.wait(0.8)
+        return true
+    end
+
+    if not iceDoorIsOpen(door) then
+        local key = findSea2Tool("Key")
+        if not key then
+            if travelSea2Quest("Military Detective", SEA2_POINTS.Detective)
+                and os.clock() - lastDetectiveAttempt >= 1 then
+                lastDetectiveAttempt = os.clock()
+                setSea2QuestStatus("Mở Biển 2: đang nhận Key từ Military Detective")
+                invokeSea2Remote("DressrosaQuestProgress", "Detective")
+                lastProgressCheck = -math.huge
+                task.wait(0.8)
+            end
+            return true
+        end
+
+        key = equipSea2Tool("Key")
+        setSea2QuestStatus("Mở Biển 2: đang mang Key đến cửa Ice Admiral")
+        if travelSea2Quest("cửa Ice Admiral", SEA2_POINTS.IceDoor) then
+            key = equipSea2Tool("Key") or key
+            touchKeyToDoor(key, door)
+            task.wait(1)
+        end
+        return true
+    end
+
+    local iceAdmiral = findBoss("Ice Admiral")
+    if iceAdmiral then
+        iceAdmiralEngaged = true
+        setSea2QuestStatus("Mở Biển 2: đang đánh Ice Admiral")
+        equipWeapon(_G.SelectWeapon)
+        engageTarget(iceAdmiral, iceAdmiral.Name, _G.SelectWeapon)
+        return true
+    end
+
+    if iceAdmiralEngaged then
+        tryTravelDressrosa()
+        return true
+    end
+
+    clearFarmTarget()
+    travelSea2Quest("phòng Ice Admiral", SEA2_POINTS.IceDoor)
+    setSea2QuestStatus("Mở Biển 2: đang chờ Ice Admiral xuất hiện")
+    task.wait(0.8)
+    return true
+end
+
+Sea2Quest.GetStatus = function()
+    return lastSea2QuestStatus
+end
+end
+-- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát ======
+local SaberQuest = {}
+do
+local lastSaberQuestStatus = "Chờ bật Tự động làm Saber Puzzle"
+local saberCompletionNotified = false
+local lastSaberInventoryCheck = -math.huge
+local cachedSaberOwned = false
+
+local SABER_POINTS = {
+    JungleStart = CFrame.new(-1612.559, 36.977, 148.720),
+    Torch = CFrame.new(-1610.008, 11.505, 164.002),
+    BurnWall = CFrame.new(1114.615, 5.047, 4350.228),
+    Water = CFrame.new(1397.229, 37.348, -1320.852),
+    SickMan = CFrame.new(1458.543, 88.252, -1390.349),
+    RichMan = CFrame.new(-910.980, 13.752, 4078.146),
+    MobLeader = CFrame.new(-2852.902, 7.562, 5367.724),
+    RelicSlot = CFrame.new(-1405.420, 29.852, 5.624),
+    SaberExpert = CFrame.new(-1458.895, 29.887, -50.634),
+}
+
+local function setSaberQuestStatus(message)
+    lastSaberQuestStatus = tostring(message or "Đang kiểm tra tiến độ Saber Puzzle")
+end
+
+local function getSaberCommF()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if commF and commF:IsA("RemoteFunction") then return commF end
+    return nil
+end
+
+local function invokeSaberProgress(action, ...)
+    local commF = getSaberCommF()
+    if not commF then return false, "Không tìm thấy RemoteFunction CommF_." end
+    local args = table.pack(...)
+    return pcall(function()
+        return commF:InvokeServer("ProQuestProgress", action, table.unpack(args, 1, args.n))
+    end)
+end
+
+local function findQuestTool(toolName)
+    local character = Player.Character
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local tool = character and character:FindFirstChild(toolName)
+    if tool and tool:IsA("Tool") then return tool end
+    tool = backpack and backpack:FindFirstChild(toolName)
+    if tool and tool:IsA("Tool") then return tool end
+    return nil
+end
+
+local function equipQuestTool(toolName)
+    local tool = findQuestTool(toolName)
+    local character = Player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not tool or not humanoid then return nil end
+    if tool.Parent ~= character then
+        pcall(function() humanoid:EquipTool(tool) end)
+        task.wait(0.15)
+    end
+    return (character and character:FindFirstChild(toolName)) or tool
+end
+
+local function inventoryContainsSaber(inventory)
+    if type(inventory) ~= "table" then return false end
+    for _, entry in pairs(inventory) do
+        if type(entry) == "table" then
+            local name = entry.Name or entry.name
+            if name == "Saber" then return true end
+        elseif tostring(entry) == "Saber" then
+            return true
+        end
+    end
+    return false
+end
+
+local function playerOwnsSaber()
+    if findQuestTool("Saber") then
+        cachedSaberOwned = true
+        return true
+    end
+    if cachedSaberOwned then return true end
+    if os.clock() - lastSaberInventoryCheck < 5 then return false end
+    lastSaberInventoryCheck = os.clock()
+    local commF = getSaberCommF()
+    if not commF then return false end
+    local ok, inventory = pcall(function()
+        return commF:InvokeServer("getInventoryWeapons")
+    end)
+    cachedSaberOwned = ok and inventoryContainsSaber(inventory) or false
+    return cachedSaberOwned
+end
+
+local function resolveQuestPart(object)
+    if not object then return nil end
+    if object:IsA("BasePart") then return object end
+    if object:IsA("Model") and object.PrimaryPart then return object.PrimaryPart end
+    return object:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function questPartIsOpen(part)
+    return part and (part.CanCollide == false or part.Transparency >= 0.95)
+end
+
+local function touchQuestPart(part, tool)
+    if not part then return false end
+    local character = Player.Character
+    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return false end
+    local toolHandle = tool and (tool:FindFirstChild("Handle") or resolveQuestPart(tool))
+    local toucher = toolHandle or rootPart
+    if type(firetouchinterest) == "function" then
+        pcall(function()
+            firetouchinterest(toucher, part, 0)
+            task.wait(0.1)
+            firetouchinterest(toucher, part, 1)
+        end)
+    end
+    pcall(function()
+        rootPart.CFrame = part.CFrame * CFrame.new(0, 2, 0)
+        rootPart.AssemblyLinearVelocity = Vector3.zero
+    end)
+    return true
+end
+
+local function travelSaberQuest(label, targetCFrame)
+    if not _G.AutoSaberQuest or not modeCanMove("saber") then return false end
+    setSaberQuestStatus("Đang đến " .. label)
+    return toTarget(targetCFrame)
+end
+
+local function finishSaberQuest()
+    _G.AutoSaberQuest = false
+    stopFarmMovement()
+    setSaberQuestStatus("Hoàn thành: đã sở hữu Saber; có thể mua Haki Quan Sát khi đủ cấp 300 và 750.000 Beli.")
+    if not saberCompletionNotified then
+        saberCompletionNotified = true
+        notify(
+            "Saber Puzzle hoàn thành",
+            "Đã nhận Saber. Khi đạt cấp 300 và có 750.000 Beli, hãy bấm Mua Haki Quan Sát.",
+            8
+        )
+    end
+end
+
+local function pressJunglePlates(jungle)
+    local plates = jungle and jungle:FindFirstChild("QuestPlates")
+    if not plates then
+        setSaberQuestStatus("Không tìm thấy QuestPlates tại Jungle.")
+        return false
+    end
+    setSaberQuestStatus("Đang kích hoạt 5 nút Jungle")
+    for index = 1, 5 do
+        if not _G.AutoSaberQuest or not modeCanMove("saber") then return false end
+        local plate = plates:FindFirstChild("Plate" .. index)
+        local button = plate and resolveQuestPart(plate:FindFirstChild("Button") or plate)
+        if button then
+            if not toTarget(button.CFrame * CFrame.new(0, 2, 0)) then return false end
+            touchQuestPart(button)
+            task.wait(0.35)
+        end
+    end
+    setSaberQuestStatus("Đã bấm 5 nút; đang chờ cửa bí mật mở")
+    task.wait(0.8)
+    return true
+end
+
+local function handleTorchStage(jungle, desert, burnPart)
+    local torch = findQuestTool("Torch")
+    if not torch then
+        local torchObject = jungle and jungle:FindFirstChild("Torch", true)
+        local torchPart = resolveQuestPart(torchObject)
+        local target = torchPart and (torchPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.Torch
+        if travelSaberQuest("phòng Torch ở Jungle", target) then
+            touchQuestPart(torchPart)
+            setSaberQuestStatus("Đang nhặt Torch")
+            task.wait(0.6)
+        end
+        return
+    end
+
+    torch = equipQuestTool("Torch")
+    local target = burnPart and (burnPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.BurnWall
+    if travelSaberQuest("bức tường cháy tại Desert", target) then
+        touchQuestPart(burnPart, torch)
+        setSaberQuestStatus("Đang dùng Torch mở phòng Cup")
+        task.wait(0.8)
+    end
+end
+
+local function handleSickManStage(desert)
+    local cup = findQuestTool("Cup")
+    if not cup then
+        invokeSaberProgress("GetCup")
+        task.wait(0.5)
+        cup = findQuestTool("Cup")
+        if not cup then
+            local cupObject = desert and desert:FindFirstChild("Cup", true)
+            local cupPart = resolveQuestPart(cupObject)
+            local target = cupPart and (cupPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.BurnWall
+            if travelSaberQuest("Cup trong căn nhà Desert", target) then
+                touchQuestPart(cupPart)
+                setSaberQuestStatus("Đang nhặt Cup")
+                task.wait(0.6)
+            end
+            return
+        end
+    end
+
+    cup = equipQuestTool("Cup")
+    local isFull = cup and (cup:FindFirstChild("Water", true) or cup:FindFirstChild("Liquid", true) or cup:FindFirstChild("Full", true)) ~= nil
+
+    if not isFull then
+        if travelSaberQuest("nguồn nước tại Frozen Village", SABER_POINTS.Water) then
+            local equippedCup = equipQuestTool("Cup") or cup
+            
+            -- Chạm vào giọt nước đọng trong hang nếu có
+            local map = workspace:FindFirstChild("Map")
+            local frozen = map and map:FindFirstChild("Frozen Village")
+            local waterDrop = frozen and frozen:FindFirstChild("Water", true)
+            if waterDrop then
+                touchQuestPart(resolveQuestPart(waterDrop), equippedCup)
+            end
+
+            invokeSaberProgress("FillCup", equippedCup)
+            setSaberQuestStatus("Đang hứng nước tại Frozen Village...")
+            task.wait(0.8)
+        end
+        return
+    end
+
+    if travelSaberQuest("Sick Man tại Frozen Village", SABER_POINTS.SickMan) then
+        local equippedCup = equipQuestTool("Cup") or cup
+        invokeSaberProgress("SickMan", equippedCup)
+        setSaberQuestStatus("Đã đưa Cup đầy nước cho Sick Man")
+        task.wait(0.7)
+    end
+end
+
+local function handleRichSonStage(richStatus)
+    if richStatus == 0 or tostring(richStatus) == "0" then
+        local mobLeader = findBoss("Mob Leader")
+        if mobLeader then
+            setSaberQuestStatus("Đang đánh Mob Leader")
+            engageTarget(mobLeader, mobLeader.Name, _G.SelectWeapon)
+        else
+            clearFarmTarget()
+            travelSaberQuest("điểm xuất hiện Mob Leader", SABER_POINTS.MobLeader)
+            setSaberQuestStatus("Đang chờ Mob Leader xuất hiện")
+            task.wait(0.5)
+        end
+        return
+    end
+
+    if travelSaberQuest("Rich Man tại Pirate Village", SABER_POINTS.RichMan) then
+        invokeSaberProgress("RichSon")
+        if richStatus == 1 or tostring(richStatus) == "1" then
+            setSaberQuestStatus("Đã nhận Relic từ Rich Man")
+        else
+            setSaberQuestStatus("Đã nói chuyện với Rich Man")
+        end
+        task.wait(0.7)
+    end
+end
+
+SaberQuest.Step = function()
+    if not _G.AutoSaberQuest then return end
+    if WorldSea ~= 1 then
+        setSaberQuestStatus("Saber Puzzle chỉ thực hiện tại Biển 1.")
+        clearFarmTarget()
+        return
+    end
+    local level = getPlayerLevel()
+    if level < 200 then
+        setSaberQuestStatus("Cần đạt cấp 200 để làm Saber Puzzle; hiện tại cấp " .. level .. ".")
+        clearFarmTarget()
+        return
+    end
+    if playerOwnsSaber() then
+        finishSaberQuest()
+        return
+    end
+
+    local map = workspace:FindFirstChild("Map")
+    local jungle = map and map:FindFirstChild("Jungle")
+    local desert = map and map:FindFirstChild("Desert")
+    if not jungle or not desert then
+        setSaberQuestStatus("Đang chờ bản đồ Jungle và Desert tải xong.")
+        return
+    end
+
+    local finalFolder = jungle:FindFirstChild("Final")
+    local finalPart = finalFolder and resolveQuestPart(finalFolder:FindFirstChild("Part") or finalFolder)
+    if questPartIsOpen(finalPart) then
+        local saberExpert = findBoss("Saber Expert")
+        if saberExpert then
+            setSaberQuestStatus("Đang đánh Saber Expert")
+            engageTarget(saberExpert, saberExpert.Name, _G.SelectWeapon)
+        else
+            clearFarmTarget()
+            travelSaberQuest("phòng Saber Expert", SABER_POINTS.SaberExpert)
+            setSaberQuestStatus("Đang chờ Saber Expert xuất hiện")
+            task.wait(0.5)
+        end
+        return
+    end
+
+    local relic = findQuestTool("Relic")
+    if relic then
+        relic = equipQuestTool("Relic")
+        if travelSaberQuest("khe đặt Relic tại Jungle", SABER_POINTS.RelicSlot) then
+            touchQuestPart(finalPart, relic)
+            invokeSaberProgress("PlaceRelic")
+            setSaberQuestStatus("Đã đặt Relic; đang chờ phòng Saber Expert mở")
+            task.wait(0.8)
+        end
+        return
+    end
+
+    local plates = jungle:FindFirstChild("QuestPlates")
+    local plateDoor = plates and resolveQuestPart(plates:FindFirstChild("Door"))
+    if not questPartIsOpen(plateDoor) then
+        if not travelSaberQuest("khu nút Jungle", SABER_POINTS.JungleStart) then return end
+        pressJunglePlates(jungle)
+        return
+    end
+
+    local burnFolder = desert:FindFirstChild("Burn")
+    local burnPart = burnFolder and resolveQuestPart(burnFolder:FindFirstChild("Part") or burnFolder)
+    if not questPartIsOpen(burnPart) then
+        handleTorchStage(jungle, desert, burnPart)
+        return
+    end
+
+    local sickOk, sickStatus = invokeSaberProgress("SickMan")
+    if not sickOk then
+        setSaberQuestStatus("Không đọc được tiến độ Sick Man: " .. tostring(sickStatus))
+        task.wait(1)
+        return
+    end
+    if sickStatus ~= 0 and tostring(sickStatus) ~= "0" then
+        handleSickManStage(desert)
+        return
+    end
+
+    local richOk, richStatus = invokeSaberProgress("RichSon")
+    if not richOk then
+        setSaberQuestStatus("Không đọc được tiến độ Rich Man: " .. tostring(richStatus))
+        task.wait(1)
+        return
+    end
+    handleRichSonStage(richStatus)
+end
+
+SaberQuest.GetStatus = function()
+    return lastSaberQuestStatus
+end
+
+SaberQuest.PrepareStart = function()
+    saberCompletionNotified = false
+    cachedSaberOwned = false
+    lastSaberInventoryCheck = -math.huge
+    setSaberQuestStatus("Đang kiểm tra tiến độ Saber Puzzle")
+end
+end
+
+-- ====== Tự cất trái: bỏ qua trái trùng và giữ trái trùng trên tay ======
+local FruitStorage = {}
+do
+local fruitStoreState = setmetatable({}, {__mode = "k"})
+local lastFruitStoreStatus = "Chưa kiểm tra trái đang giữ"
+
+local FruitIdentityAliases = {
+    kilo = "rocket", rocket = "rocket",
+    chop = "blade", blade = "blade",
+    falcon = "eagle", eagle = "eagle",
+    barrier = "creation", creation = "creation",
+    door = "portal", portal = "portal",
+    paw = "pain", pain = "pain",
+    soul = "spirit", spirit = "spirit",
+    revive = "ghost", ghost = "ghost",
+    string = "spider", spider = "spider",
+}
+
+local LegacyFruitInternalNames = {
+    buddha = "Human-Human: Buddha",
+    phoenix = "Bird-Bird: Phoenix",
+    falcon = "Bird-Bird: Falcon",
+}
+
+local function fruitBaseName(value)
+    if type(value) ~= "string" then return "" end
+    local text = string.lower(value)
+    text = text:gsub("^%s+", ""):gsub("%s+$", "")
+    text = text:gsub("%s+fruit%s*$", "")
+
+    local afterColon = text:match(":%s*(.+)$")
+    if afterColon and afterColon ~= "" then
+        text = afterColon
+    elseif string.find(text, "-", 1, true) then
+        text = text:match("^([^%-]+)") or text
+    end
+
+    text = text:gsub("[^%w]", "")
+    return FruitIdentityAliases[text] or text
+end
+
+local function fruitToolIdentityValues(tool)
+    local values, seen = {}, {}
+    local function add(value)
+        if type(value) == "string" and value ~= "" and not seen[value] then
+            seen[value] = true
+            table.insert(values, value)
+        end
+    end
+
+    add(tool and tool.Name)
+    if tool then
+        for _, attributeName in ipairs({"FruitName", "OriginalName", "InternalName", "ItemName"}) do
+            local ok, value = pcall(function() return tool:GetAttribute(attributeName) end)
+            if ok then add(value) end
+        end
+        for _, child in ipairs(tool:GetDescendants()) do
+            if child:IsA("StringValue") then
+                local lowerName = string.lower(child.Name)
+                if string.find(lowerName, "fruit", 1, true)
+                    or string.find(lowerName, "original", 1, true)
+                    or string.find(lowerName, "item", 1, true) then
+                    add(child.Value)
+                end
+            end
+        end
+    end
+    return values
+end
+
+local function getFruitRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    return commF and commF:IsA("RemoteFunction") and commF or nil
+end
+
+local function buildFruitNameSet(data)
+    local names = {}
+    if type(data) ~= "table" then return names end
+
+    for key, entry in pairs(data) do
+        local rawName = nil
+        if type(entry) == "string" then
+            rawName = entry
+        elseif type(entry) == "table" then
+            rawName = entry.Name or entry.name or entry.FruitName or entry.ItemName
+        elseif type(key) == "string" then
+            rawName = key
+        end
+
+        local base = fruitBaseName(rawName)
+        if base ~= "" then names[base] = rawName end
+    end
+    return names
+end
+
+local function fetchStoredFruitNames()
+    local commF = getFruitRemote()
+    if not commF then return nil, "Không tìm thấy kho trái của game." end
+
+    local ok, inventory = pcall(function()
+        return commF:InvokeServer("getInventoryFruits")
+    end)
+    if not ok or type(inventory) ~= "table" then
+        return nil, "Chưa đọc được danh sách trái trong kho."
+    end
+    return buildFruitNameSet(inventory), inventory
+end
+
+local function resolveFruitInternalName(tool)
+    local identityValues = fruitToolIdentityValues(tool)
+    local wantedBases = {}
+    local directInternalName = nil
+    for _, value in ipairs(identityValues) do
+        local base = fruitBaseName(value)
+        if base ~= "" then wantedBases[base] = true end
+        local lowerValue = string.lower(value)
+        if string.find(value, "-", 1, true)
+            and not string.find(lowerValue, " fruit", 1, true) then
+            directInternalName = directInternalName or value
+        end
+    end
+
+    local commF = getFruitRemote()
+    if commF then
+        local ok, catalog = pcall(function() return commF:InvokeServer("GetFruits") end)
+        if ok and type(catalog) == "table" then
+            for _, entry in pairs(catalog) do
+                local name = type(entry) == "table" and (entry.Name or entry.name) or nil
+                if name and wantedBases[fruitBaseName(name)] then
+                    return name
+                end
+            end
+        end
+    end
+
+    if directInternalName then return directInternalName end
+
+    for base in pairs(wantedBases) do
+        if LegacyFruitInternalNames[base] then
+            return LegacyFruitInternalNames[base]
+        end
+    end
+
+    local displayName = tool and tool.Name or ""
+    displayName = displayName:gsub("%s+[Ff][Rr][Uu][Ii][Tt]%s*$", "")
+    displayName = displayName:gsub("^%s+", ""):gsub("%s+$", "")
+    if displayName == "" then return nil end
+    if string.find(displayName, "-", 1, true) then return displayName end
+    return displayName .. "-" .. displayName
+end
+
+local function getOwnedFruitTools()
+    local tools, seen = {}, {}
+    local function scan(container)
+        if not container then return end
+        for _, object in ipairs(container:GetChildren()) do
+            if object:IsA("Tool") and isFruitObject(object) and not seen[object] then
+                seen[object] = true
+                table.insert(tools, object)
+            end
+        end
+    end
+    scan(Player.Character)
+    scan(Player:FindFirstChildOfClass("Backpack"))
+    return tools
+end
+
+local function holdDuplicateFruit(tool)
+    if not tool or not tool.Parent then return end
+    local character = Player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    if humanoid and backpack and tool.Parent == backpack then
+        pcall(function() humanoid:EquipTool(tool) end)
+    end
+end
+
+local function storeOwnedFruitTool(tool, force)
+    if not tool or not tool.Parent or not isFruitObject(tool) then return "ignored" end
+    local state = fruitStoreState[tool]
+    if not state then
+        state = {nextAttempt = 0, duplicateNotified = false}
+        fruitStoreState[tool] = state
+    end
+    if not force and os.clock() < state.nextAttempt then return "waiting" end
+    state.nextAttempt = os.clock() + 5
+
+    local storedNames, inventoryError = fetchStoredFruitNames()
+    if not storedNames then
+        lastFruitStoreStatus = inventoryError
+        return "failed"
+    end
+
+    local toolBase = ""
+    for _, value in ipairs(fruitToolIdentityValues(tool)) do
+        toolBase = fruitBaseName(value)
+        if toolBase ~= "" then break end
+    end
+    if toolBase == "" then
+        lastFruitStoreStatus = "Không nhận diện được " .. tostring(tool.Name)
+        return "failed"
+    end
+
+    if storedNames[toolBase] then
+        holdDuplicateFruit(tool)
+        lastFruitStoreStatus = tool.Name .. " đã có trong kho — giữ ngoài tay"
+        if not state.duplicateNotified then
+            state.duplicateNotified = true
+            notify("Trái đã có trong kho", tool.Name .. " được giữ ngoài tay, không cất lại.", 5)
+        end
+        return "duplicate"
+    end
+
+    local internalName = resolveFruitInternalName(tool)
+    local commF = getFruitRemote()
+    if not internalName or not commF then
+        lastFruitStoreStatus = "Chưa xác định được tên kho của " .. tool.Name
+        return "failed"
+    end
+
+    local ok, result = pcall(function()
+        return commF:InvokeServer("StoreFruit", internalName, tool)
+    end)
+    if not ok then
+        lastFruitStoreStatus = "Cất " .. tool.Name .. " thất bại"
+        return "failed"
+    end
+
+    task.wait(0.35)
+    local afterNames = fetchStoredFruitNames()
+    local stored = not tool.Parent or (afterNames and afterNames[toolBase] ~= nil)
+    if stored then
+        lastFruitStoreStatus = "Đã cất " .. tool.Name .. " vào kho"
+        notify("Đã cất trái", tool.Name .. " → kho trái", 4)
+        return "stored"
+    end
+
+    local resultText = string.lower(tostring(result or ""))
+    if string.find(resultText, "already", 1, true)
+        or string.find(resultText, "đã có", 1, true) then
+        holdDuplicateFruit(tool)
+        lastFruitStoreStatus = tool.Name .. " đã có trong kho — giữ ngoài tay"
+        return "duplicate"
+    end
+
+    lastFruitStoreStatus = "Game chưa xác nhận cất " .. tool.Name
+    return "failed"
+end
+
+local function storeOwnedFruitsNow(force)
+    local stored, duplicates, failed = 0, 0, 0
+    for _, tool in ipairs(getOwnedFruitTools()) do
+        local result = storeOwnedFruitTool(tool, force)
+        if result == "stored" then
+            stored = stored + 1
+        elseif result == "duplicate" then
+            duplicates = duplicates + 1
+        elseif result == "failed" then
+            failed = failed + 1
+        end
+        task.wait(0.15)
+    end
+    return stored, duplicates, failed
+end
+
+task.spawn(function()
+    task.wait(2)
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if _G.AutoStoreFruit then
+            runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
+            task.wait(0.8)
+        else
+            task.wait(1.5)
+        end
+    end
+end)
+
+FruitStorage.StoreNow = storeOwnedFruitsNow
+FruitStorage.GetStatus = function() return lastFruitStoreStatus end
+end
+
+-- ====== Tự nhập mã x2 EXP / đặt lại chỉ số ======
+local RewardCodes = {}
+do
+-- Danh sách đối chiếu ngày 31/07/2026; game tự bỏ qua mã đã dùng hoặc hết hạn.
+local ActiveExpCodes = {
+    "EASTEREXP", "LIGHTNINGABUSE", "KITTGAMING", "SUB2FER999",
+    "ENYU_IS_PRO", "MAGICBUS", "JCWK", "STARCODEHEO", "BLUXXY",
+    "SUB2GAMERROBOT_EXP1", "SUB2NOOBMASTER123", "SUB2DAIGROCK",
+    "AXIORE", "TANTAIGAMING", "STRAWHATMAINE", "SUB2OFFICIALNOOBIE",
+    "THEGREATACE", "SUB2CAPTAINMAUi",
+}
+local ActiveResetCodes = {
+    "KITT_RESET", "SUB2GAMERROBOT_RESET1", "SUB2UNCLEKIZARU",
+}
+
+local redeemAttemptedByCode = {}
+local codeCategoryAttempted = {exp = false, reset = false}
+local redeemBatchBusy = false
+local lastCodeStatus = "Chưa nhập mã"
+
+local function redeemRewardCode(code)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local redeem = remotes and remotes:FindFirstChild("Redeem")
+    if not redeem then return false, "Không tìm thấy hệ thống nhập mã." end
+
+    if redeem:IsA("RemoteFunction") then
+        local ok, result = pcall(function() return redeem:InvokeServer(code) end)
+        return ok, result
+    end
+    if redeem:IsA("RemoteEvent") then
+        local ok, result = pcall(function()
+            redeem:FireServer(code)
+            return "Đã gửi"
+        end)
+        return ok, result
+    end
+    return false, "Remote nhập mã không hợp lệ."
+end
+
+local function redeemCodeBatch(codes, label, force)
+    if redeemBatchBusy then return false, "Hệ thống đang nhập nhóm mã khác." end
+    redeemBatchBusy = true
+
+    local submitted, accepted, rejected, failed = 0, 0, 0, 0
+    for _, code in ipairs(codes) do
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+        if force or not redeemAttemptedByCode[code] then
+            redeemAttemptedByCode[code] = true
+            submitted = submitted + 1
+            local ok, result = redeemRewardCode(code)
+            if ok then
+                local resultText = string.lower(tostring(result or ""))
+                if string.find(resultText, "already", 1, true)
+                    or string.find(resultText, "invalid", 1, true)
+                    or string.find(resultText, "expired", 1, true) then
+                    rejected = rejected + 1
+                else
+                    accepted = accepted + 1
+                end
+            else
+                failed = failed + 1
+            end
+            task.wait(0.18)
+        end
+    end
+
+    redeemBatchBusy = false
+    lastCodeStatus = string.format(
+        "%s: gửi %d • nhận %d • đã dùng/hết hạn %d • lỗi %d",
+        label, submitted, accepted, rejected, failed
+    )
+    notify("Nhập mã " .. label, lastCodeStatus, 6)
+    return true, lastCodeStatus
+end
+
+task.spawn(function()
+    local teamWaitStarted = os.clock()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
+        and Player.Team == nil and os.clock() - teamWaitStarted < 20 do
+        task.wait(0.5)
+    end
+    task.wait(1)
+
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if _G.AutoRedeemExpCodes and not codeCategoryAttempted.exp then
+            codeCategoryAttempted.exp = true
+            redeemCodeBatch(ActiveExpCodes, "x2 EXP", false)
+        elseif _G.AutoRedeemResetCodes and not codeCategoryAttempted.reset then
+            codeCategoryAttempted.reset = true
+            redeemCodeBatch(ActiveResetCodes, "đặt lại chỉ số", false)
+        end
+        task.wait(1)
+    end
+end)
+
+RewardCodes.SetPending = function(category)
+    if category == "exp" or category == "reset" then
+        codeCategoryAttempted[category] = false
+    end
+end
+RewardCodes.RedeemExp = function(force)
+    return redeemCodeBatch(ActiveExpCodes, "x2 EXP", force == true)
+end
+RewardCodes.RedeemReset = function(force)
+    return redeemCodeBatch(ActiveResetCodes, "đặt lại chỉ số", force == true)
+end
+end
+
+-- ====== Tự chọn phe khi vào game / đổi máy chủ ======
+local lastTeamAttempt = 0
+
+local function normalizedPreferredTeam()
+    return _G.PreferredTeam == "Marines" and "Marines" or "Pirates"
+end
+
+local function teamIsSelected()
+    return Player.Team ~= nil and Player.Neutral == false
+end
+
+local function choosePreferredTeam(force)
+    if not force and not _G.AutoChooseTeam then
+        return false, "Tự chọn phe đang tắt."
+    end
+    if teamIsSelected() and not force then
+        return true, "Nhân vật đã có phe."
+    end
+
+    local now = os.clock()
+    if not force and now - lastTeamAttempt < 1 then
+        return false, "Đang chờ lần thử kế tiếp."
+    end
+    lastTeamAttempt = now
+
+    local picker = RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER
+    if type(picker) == "function" then
+        local ok, selected, message = pcall(picker, normalizedPreferredTeam())
+        if ok then return selected == true, tostring(message or "") end
+    end
+
+    local sent = false
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if commF and commF:IsA("RemoteFunction") then
+            commF:InvokeServer("SetTeam", normalizedPreferredTeam())
+            sent = true
+        end
+    end)
+    task.wait(0.5)
+    if teamIsSelected() then return true, "Đã chọn phe." end
+    return false, sent and "Đã gửi yêu cầu; đang chờ game xác nhận."
+        or "Không tìm thấy hệ thống chọn phe."
+end
+
+RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = true
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if _G.AutoChooseTeam and not teamIsSelected() then
+            choosePreferredTeam(false)
+            task.wait(0.7)
+        else
+            task.wait(2)
+        end
+    end
+end)
+-- ====== Raid helpers: mua chip rồi bấm nút raid thật trên bản đồ ======
+local lastRaidStartAttempt = 0
+local lastRaidCapabilityWarning = 0
+
+local function isInRaid()
+    local mainGui = Player:FindFirstChild("PlayerGui")
+        and Player.PlayerGui:FindFirstChild("Main")
+    local raidTimer = mainGui and mainGui:FindFirstChild("RaidTimer", true)
+    if raidTimer and raidTimer.Visible then return true end
+
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    if locations then
+        for index = 1, 5 do
+            if locations:FindFirstChild("Island " .. index) then return true end
+        end
+    end
+    return false
+end
+
+local function hasRaidChip()
+    local function containsChip(container)
+        if not container then return false end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") and string.find(string.lower(item.Name), "microchip", 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+    return containsChip(Player:FindFirstChild("Backpack")) or containsChip(Player.Character)
+end
+
+local function findRaidStartDetector()
+    for _, item in ipairs(workspace:GetDescendants()) do
+        if item:IsA("ClickDetector") then
+            local fullName = string.lower(item:GetFullName())
+            if string.find(fullName, "raidsummon", 1, true) then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
+local function purchaseRaidChip()
+    if hasRaidChip() then return true end
+    local ok = runFeature("Mua chip raid", function()
+        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Check")
+        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Select", _G.RaidChip)
+    end)
+    if ok then task.wait(1) end
+    return hasRaidChip()
+end
+
+local function startSelectedRaid()
+    local now = os.clock()
+    if isInRaid() then return false end
+    local level = getPlayerLevel()
+    if WorldSea == 1 or level < 1100 then
+        if now - lastRaidCapabilityWarning >= 15 then
+            lastRaidCapabilityWarning = now
+            notify("Đột kích chưa mở khóa", "Cần đạt cấp 1100 và ở Biển 2 hoặc Biển 3 để tự mua chip.", 6)
+        end
+        return false
+    end
+    if now - lastRaidStartAttempt < 8 then return false end
+    lastRaidStartAttempt = now
+
+    if not purchaseRaidChip() then return false end
+    local detector = findRaidStartDetector()
+    if detector and type(fireclickdetector) == "function" then
+        local ok = runFeature("Bắt đầu raid", function()
+            fireclickdetector(detector)
+        end)
+        if ok then task.wait(2) end
+        return ok
+    end
+
+    if now - lastRaidCapabilityWarning >= 15 then
+        lastRaidCapabilityWarning = now
+        notify("Đột kích cần thao tác", "Đã mua chip nhưng trình thực thi không bấm được nút; hãy đứng tại phòng đột kích và bấm nút một lần.", 6)
+    end
+    return false
+end
+
+-- ====== Tự động đánh Nhà Máy (Sea 2) — Đứng trên nóc An Toàn Anti-Ban ======
+local FactoryModule = {}
+do
+local lastFactoryStatus = "Chờ Nhà Máy xuất hiện"
+local FACTORY_ROOF_POS = Vector3.new(424.387, 275.000, -429.620) -- Đứng trên nóc Nhà Máy an toàn
+
+local function findFactoryCore()
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        local core = enemies:FindFirstChild("Core")
+        if core and core:FindFirstChild("Humanoid") and core.Humanoid.Health > 0 then
+            return core
+        end
+    end
+    local map = workspace:FindFirstChild("Map")
+    local factory = map and map:FindFirstChild("Factory")
+    if factory then
+        local core = factory:FindFirstChild("Core", true)
+        if core and core:FindFirstChild("Humanoid") and core.Humanoid.Health > 0 then
+            return core
+        end
+    end
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child.Name == "Core" and child:FindFirstChild("Humanoid") and child.Humanoid.Health > 0 then
+            return child
+        end
+    end
+    return nil
+end
+
+FactoryModule.ShouldRun = function()
+    return _G.AutoFactory and WorldSea == 2 and findFactoryCore() ~= nil
+end
+
+FactoryModule.Step = function()
+    if not _G.AutoFactory then return end
+    if WorldSea ~= 2 then
+        lastFactoryStatus = "Auto Factory chỉ hoạt động tại Biển 2."
+        return
+    end
+
+    local core = findFactoryCore()
+    if core then
+        if modeCanMove("factory") then
+            lastFactoryStatus = "Đã phát hiện Lõi! Đang đánh Lõi Nhà Máy từ trên nóc (Anti-Ban)"
+            equipWeapon(_G.SelectWeapon)
+            toTarget(CFrame.new(FACTORY_ROOF_POS))
+
+            local primaryPart = core.PrimaryPart or core:FindFirstChildWhichIsA("BasePart")
+            if primaryPart then
+                pcall(function()
+                    local sz = math.max(_G.HitboxSize or 15, 60)
+                    primaryPart.Size = Vector3.new(sz, sz, sz)
+                    primaryPart.CanCollide = false
+                end)
+            end
+
+            lastAttackTime = os.clock()
+            lastAttackMethod = "Đánh từ nóc"
+            sendFastAttack(core)
+            if _G.AutoSkill then
+                useSkills(core)
+            end
+        end
+    else
+        lastFactoryStatus = "Đang chờ Nhà Máy mở cửa (Vẫn farm level/nhiệm vụ bình thường)"
+    end
+end
+
+FactoryModule.GetStatus = function()
+    return lastFactoryStatus
+end
+end
+
+-- ====== Tự động Đổi Máy Chủ Khi Phát Hiện Admin / Staff ======
+local AdminDetectorModule = {}
+do
+local BLOX_FRUITS_GROUP_ID = 4372130
+local KNOWN_ADMIN_IDS = {
+    [15302636] = "mygame43",
+    [115264609] = "rip_indra",
+    [65691062] = "Zioles",
+    [174780521] = "Uzoth",
+}
+local isHoppingForAdmin = false
+
+local function isPlayerAdmin(plr)
+    if not plr or plr == Player then return false end
+    if KNOWN_ADMIN_IDS[plr.UserId] then return true, KNOWN_ADMIN_IDS[plr.UserId] end
+
+    local okRank, rank = pcall(function() return plr:GetRankInGroup(BLOX_FRUITS_GROUP_ID) end)
+    if okRank and rank and rank >= 2 then
+        local okRole, role = pcall(function() return plr:GetRoleInGroup(BLOX_FRUITS_GROUP_ID) end)
+        return true, okRole and role or ("Blox Fruits Staff (Rank " .. tostring(rank) .. ")")
+    end
+
+    local okRole2, role2 = pcall(function() return plr:GetRoleInGroup(BLOX_FRUITS_GROUP_ID) end)
+    if okRole2 and type(role2) == "string" then
+        local l = role2:lower()
+        if l:find("admin") or l:find("mod") or l:find("staff") or l:find("owner")
+            or l:find("developer") or l:find("tester") then
+            return true, role2
+        end
+    end
+
+    return false
+end
+
+AdminDetectorModule.Check = function()
+    if not _G.AutoHopAdmin or isHoppingForAdmin then return false end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local isAdmin, adminRole = isPlayerAdmin(plr)
+        if isAdmin then
+            isHoppingForAdmin = true
+            notify("⚠️ CẢNH BÁO ADMIN", string.format("Phát hiện Quản trị viên '%s' (%s)! Đang tự động chuyển máy chủ...", plr.Name, tostring(adminRole)), 10)
+            task.wait(0.5)
+            serverHop(true, _G.LowServerMaxPlayers or 5)
+            return true
+        end
+    end
+    return false
+end
+
+trackConnection(Players.PlayerAdded:Connect(function(plr)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if _G.AutoHopAdmin and not isHoppingForAdmin then
+        task.wait(1)
+        local isAdmin, adminRole = isPlayerAdmin(plr)
+        if isAdmin then
+            isHoppingForAdmin = true
+            notify("⚠️ CẢNH BÁO ADMIN", string.format("Quản trị viên '%s' (%s) vừa vào server! Đang tự động chuyển máy chủ...", plr.Name, tostring(adminRole)), 10)
+            task.wait(0.5)
+            serverHop(true, _G.LowServerMaxPlayers or 5)
+        end
+    end
+end))
+end
+
+-- ====== Tự động kiểm tra và Cập nhật Script từ GitHub ======
+local GitUpdateModule = {}
+do
+local isUpdating = false
+
+GitUpdateModule.Check = function(isManual)
+    if isUpdating then return false end
+    isUpdating = true
+
+    local url = _G.HAOTOOL_GIT_URL
+    if type(url) ~= "string" or url == "" then
+        url = "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua"
+    end
+
+    if not game or type(game.HttpGet) ~= "function" then
+        isUpdating = false
+        if isManual then
+            notify("Tự Động Cập Nhật", "Trình thực thi không hỗ trợ game:HttpGet.", 5)
+        end
+        return false
+    end
+
+    if isManual then
+        notify("Tự Động Cập Nhật", "Đang kết nối GitHub để tải phiên bản mới nhất...", 4)
+    end
+
+    local fetchOk, remoteSource = pcall(function()
+        return game:HttpGet(url .. "?t=" .. os.time())
+    end)
+
+    if not fetchOk or type(remoteSource) ~= "string" or #remoteSource < 200 then
+        isUpdating = false
+        if isManual then
+            notify("Cập Nhật Thất Bại", "Không tải được mã nguồn từ GitHub. Hãy kiểm tra kết nối mạng hoặc URL.", 6)
+        end
+        return false
+    end
+
+    local runner, compileError = loadstring(remoteSource, "@HAOTOOL_GitAutoUpdate")
+    if not runner then
+        isUpdating = false
+        if isManual then
+            notify("Lỗi Biên Dịch Git", "Mã nguồn trên GitHub bị lỗi: " .. tostring(compileError), 6)
+        end
+        return false
+    end
+
+    local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
+    local currentVersion = RequestedScriptVersion or "2.8.0"
+
+    if isManual or remoteVersion ~= currentVersion then
+        if type(writefile) == "function" then
+            pcall(function()
+                writefile(TELEPORT_SCRIPT_FILE, remoteSource)
+            end)
+        end
+
+        notify("Cập Nhật Thành Công!", "Đã nạp phiên bản v" .. remoteVersion .. " từ GitHub. Đang khởi động lại giao diện...", 5)
+        task.wait(0.8)
+
+        local destroyOldUI = RuntimeEnv.HAOTOOL_DESTROY_UI
+        RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
+        RuntimeEnv.HAOTOOL_RUNNING = nil
+        RuntimeEnv.HAOTOOL_TOGGLE_MENU = nil
+        RuntimeEnv.HAOTOOL_DESTROY_UI = nil
+        if type(destroyOldUI) == "function" then pcall(destroyOldUI) end
+        task.wait(0.2)
+
+        local runOk, runError = pcall(runner)
+        isUpdating = false
+        if not runOk then
+            notify("Lỗi Khởi Chạy", "Không thể khởi chạy bản mới: " .. tostring(runError), 6)
+            return false
+        end
+        return true
+    else
+        isUpdating = false
+        if isManual then
+            notify("Đã Mới Nhất", "Bạn đang sử dụng phiên bản mới nhất từ Git (v" .. currentVersion .. ").", 4)
+        end
+        return false
+    end
+end
+end

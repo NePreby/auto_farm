@@ -1,0 +1,2219 @@
+------------------------------------------------------------
+-- PHẦN 7: GIAO DIỆN FLUENT — BỐ CỤC MODERN DASHBOARD
+------------------------------------------------------------
+
+-- Tách toàn bộ UI khỏi chunk chính để tránh chạm giới hạn local/register của Luau.
+local function buildMainInterface()
+RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
+
+local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
+local winWidth = math.clamp(math.floor(viewport.X - 36), 440, 720)
+local winHeight = math.clamp(math.floor(viewport.Y - 36), 310, 540)
+local tabWidth = isMobileUI and 132 or 170
+
+local Window = Fluent:CreateWindow({
+    Title    = "HAOTOOL  •  BLOX FRUITS",
+    SubTitle = "V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển",
+    TabWidth = tabWidth,
+    Size     = UDim2.fromOffset(winWidth, winHeight),
+    Acrylic  = false,
+    Theme    = "Amethyst",
+    MinimizeKey = Enum.KeyCode.RightControl, -- Phím ẩn/hiện GUI
+})
+
+-- ====== LOGO NỔI: LUÔN CÓ THỂ MỞ LẠI MENU ======
+local launcherStatusDot = nil
+local launcherConnections = {}
+
+local function updateLauncherStatusDot(visible)
+    if launcherStatusDot then
+        pcall(function()
+            launcherStatusDot.BackgroundColor3 = visible
+                and Color3.fromRGB(52, 211, 153)
+                or Color3.fromRGB(168, 162, 188)
+        end)
+    end
+end
+
+local function setMainWindowVisible(visible)
+    RuntimeEnv.HAOTOOL_MENU_VISIBLE = visible == true
+    updateLauncherStatusDot(visible == true)
+    if Fluent and Fluent.GUI then
+        pcall(function() Fluent.GUI.Enabled = true end)
+    end
+    if not Window then return false end
+
+    local changed = false
+    if Window.Root then
+        local okVisible = pcall(function()
+            Window.Root.Visible = visible
+        end)
+        local okEnabled = pcall(function()
+            if Window.Root:IsA("ScreenGui") then
+                Window.Root.Enabled = visible
+            end
+        end)
+        changed = okVisible or okEnabled
+    end
+    Window.Minimized = not visible
+    return changed
+end
+
+local function rebuildMainInterface()
+    if RuntimeEnv.HAOTOOL_RELOADING then return false end
+    local cachedSource = RuntimeEnv.HAOTOOL_CACHED_SOURCE
+    if type(cachedSource) ~= "string" or cachedSource == "" then
+        if type(readfile) ~= "function" then
+            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không có bản nguồn trong RAM và executor không hỗ trợ readfile."
+            return false
+        end
+    end
+
+    RuntimeEnv.HAOTOOL_RELOADING = true
+    task.spawn(function()
+        local source = cachedSource
+        if type(source) ~= "string" or source == "" then
+            local readOk, fileSource = pcall(function()
+                return readfile(TELEPORT_SCRIPT_FILE)
+            end)
+            if not readOk or type(fileSource) ~= "string" or fileSource == "" then
+                RuntimeEnv.HAOTOOL_RELOADING = nil
+                RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không đọc được file phục hồi giao diện: " .. tostring(fileSource)
+                warn("[HAOTOOL] " .. RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR)
+                return
+            end
+            source = fileSource
+        end
+
+        local runner, compileError = loadstring(source)
+        if not runner then
+            RuntimeEnv.HAOTOOL_RELOADING = nil
+            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = "Không biên dịch được file phục hồi: " .. tostring(compileError)
+            warn("[HAOTOOL] " .. RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR)
+            return
+        end
+
+        pcall(stopFarmMovement)
+        pcall(clearAllESP)
+        saveTeleportState()
+        pcall(function()
+            RuntimeEnv.HAOTOOL_TELEPORT_STATE = HttpService:JSONDecode(
+                readfile(TELEPORT_STATE_FILE)
+            )
+        end)
+
+        local destroyOldUI = RuntimeEnv.HAOTOOL_DESTROY_UI
+        RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
+        RuntimeEnv.HAOTOOL_RUNNING = nil
+        RuntimeEnv.HAOTOOL_TOGGLE_MENU = nil
+        RuntimeEnv.HAOTOOL_DESTROY_UI = nil
+        if type(destroyOldUI) == "function" then pcall(destroyOldUI) end
+        task.wait()
+
+        local runOk, runError = pcall(runner)
+        RuntimeEnv.HAOTOOL_RELOADING = nil
+        if not runOk then
+            RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
+            RuntimeEnv.HAOTOOL_RUNNING = nil
+            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(runError)
+            warn("[HAOTOOL] Phục hồi giao diện lỗi: " .. tostring(runError))
+        else
+            RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
+        end
+    end)
+    return true
+end
+
+local function toggleMainWindow()
+    if Window and Window.Root and Window.Root.Parent then
+        local isCurrentlyVisible = false
+        pcall(function() isCurrentlyVisible = Window.Root.Visible == true end)
+        if Window.Minimized == true then isCurrentlyVisible = false end
+        setMainWindowVisible(not isCurrentlyVisible)
+    else
+        rebuildMainInterface()
+    end
+end
+
+RuntimeEnv.HAOTOOL_TOGGLE_MENU = toggleMainWindow
+
+local function createLauncherButton()
+    local oldLauncher = findInGuiContainers("HAOTOOL_Launcher")
+    if oldLauncher then pcall(function() oldLauncher:Destroy() end) end
+
+    local launcherGui = Instance.new("ScreenGui")
+    launcherGui.Name = "HAOTOOL_Launcher"
+    launcherGui.ResetOnSpawn = false
+    launcherGui.IgnoreGuiInset = true
+    launcherGui.DisplayOrder = 1000000
+    launcherGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local targetParent = getSafeGuiContainer()
+    local okParent = pcall(function() launcherGui.Parent = targetParent end)
+    if not okParent or not launcherGui.Parent then
+        local pg = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 10)
+        if pg then pcall(function() launcherGui.Parent = pg end) end
+    end
+
+    pcall(function()
+        local protect = protectgui or (syn and syn.protect_gui)
+        if protect then protect(launcherGui) end
+    end)
+
+    local btnSize = isMobileUI and 50 or 58
+    local button = Instance.new("TextButton")
+    button.Name = "LogoButton"
+    button.Size = UDim2.fromOffset(btnSize, btnSize)
+    button.Position = UDim2.new(1, -(btnSize + 18), 0.5, -math.floor(btnSize / 2))
+    button.BackgroundColor3 = Color3.fromRGB(112, 72, 232)
+    button.BorderSizePixel = 0
+    button.AutoButtonColor = false
+    button.Text = "H"
+    button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    button.TextSize = isMobileUI and 22 or 26
+    button.Font = Enum.Font.GothamBold
+    button.Active = true
+    button.ZIndex = 100000
+    button.Parent = launcherGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = button
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(205, 188, 255)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.15
+    stroke.Parent = button
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(139, 92, 246)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(66, 45, 140)),
+    })
+    gradient.Rotation = 45
+    gradient.Parent = button
+
+    -- Chấm trạng thái (xanh = menu đang mở, xám tím = đang ẩn)
+    local statusDot = Instance.new("Frame")
+    statusDot.Name = "StatusDot"
+    statusDot.Size = UDim2.fromOffset(12, 12)
+    statusDot.Position = UDim2.new(1, -12, 0, 2)
+    statusDot.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+    statusDot.BorderSizePixel = 0
+    statusDot.ZIndex = 100001
+    statusDot.Parent = button
+    local dotCorner = Instance.new("UICorner")
+    dotCorner.CornerRadius = UDim.new(1, 0)
+    dotCorner.Parent = statusDot
+    local dotStroke = Instance.new("UIStroke")
+    dotStroke.Color = Color3.fromRGB(25, 18, 45)
+    dotStroke.Thickness = 2
+    dotStroke.Parent = statusDot
+    launcherStatusDot = statusDot
+
+    -- Kéo thả nút mượt mà toàn màn hình (không bị tuột khi kéo nhanh) + Nhấp để Bật/Tắt Menu
+    local dragging = false
+    local dragDistance = 0
+    local dragStart, startPos = nil, nil
+
+    table.insert(launcherConnections, button.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragDistance = 0
+            dragStart = input.Position
+            startPos = button.Position
+        end
+    end))
+
+    table.insert(launcherConnections, UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+        end
+    end))
+
+    table.insert(launcherConnections, UserInputService.InputChanged:Connect(function(input)
+        if dragging and dragStart
+            and (input.UserInputType == Enum.UserInputType.MouseMovement
+                or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            dragDistance = math.max(dragDistance, delta.Magnitude)
+            button.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end))
+
+    local lastLauncherToggle = 0
+    table.insert(launcherConnections, button.Activated:Connect(function()
+        if dragDistance >= 10 then
+            dragDistance = 0
+            return
+        end
+        local now = os.clock()
+        if now - lastLauncherToggle < 0.25 then return end
+        lastLauncherToggle = now
+        toggleMainWindow()
+    end))
+    return launcherGui
+end
+
+local LauncherGui = createLauncherButton()
+
+pcall(function()
+    if Window and Window.Root then
+        Window.Root.Name = "HAOTOOL_MainWindow"
+    end
+end)
+
+RuntimeEnv.HAOTOOL_DESTROY_UI = function()
+    RuntimeEnv.HAOTOOL_MENU_VISIBLE = nil
+    launcherStatusDot = nil
+    pcall(stopFarmMovement)
+    pcall(function() setNoclip(false) end)
+    pcall(disconnectAllTrackedConnections)
+    for _, conn in ipairs(launcherConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(launcherConnections)
+    restoreAttackAnimationWeights()
+    if silentAnimationConnection then
+        pcall(function() silentAnimationConnection:Disconnect() end)
+        silentAnimationConnection = nil
+    end
+    silentAnimator = nil
+    pcall(function()
+        if LauncherGui and LauncherGui.Parent then LauncherGui:Destroy() end
+    end)
+    pcall(function()
+        if Fluent and Fluent.GUI and typeof(Fluent.GUI) == "Instance" then
+            Fluent.GUI:Destroy()
+        elseif Window and Window.Root and Window.Root.Parent then
+            Window.Root:Destroy()
+        end
+    end)
+end
+
+-- Nút X an toàn phủ lên nút hủy mặc định của Fluent.
+pcall(function()
+    local originalClose = Window.TitleBar and Window.TitleBar.CloseButton
+        and Window.TitleBar.CloseButton.Frame
+    if originalClose then
+        if type(getconnections) == "function" then
+            for _, connection in ipairs(getconnections(originalClose.MouseButton1Click)) do
+                pcall(function()
+                    if connection.Disable then
+                        connection:Disable()
+                    elseif connection.Disconnect then
+                        connection:Disconnect()
+                    end
+                end)
+            end
+        end
+        originalClose.Active = false
+        originalClose.Visible = false
+    end
+
+
+    local safeClose = Instance.new("TextButton")
+    safeClose.Name = "SafeMinimizeButton"
+    safeClose.Size = UDim2.fromOffset(34, 34)
+    safeClose.AnchorPoint = Vector2.new(1, 0)
+    safeClose.Position = UDim2.new(1, -4, 0, 4)
+    safeClose.BackgroundTransparency = 1
+    safeClose.BorderSizePixel = 0
+    safeClose.Text = "×"
+    safeClose.TextColor3 = Color3.fromRGB(230, 224, 255)
+    safeClose.TextSize = 24
+    safeClose.Font = Enum.Font.Gotham
+    safeClose.Active = true
+    safeClose.ZIndex = 10000
+    safeClose.Parent = Window.Root
+    safeClose.Activated:Connect(function()
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        setMainWindowVisible(false)
+    end)
+end)
+
+-- ==================== TAB 1: MAIN ====================
+-- Tên tab ngắn, đồng nhất và ưu tiên tiếng Việt để dễ quét nhanh.
+local createdTabCount = 0
+local function addTabSafe(name, title)
+    -- Không dùng icon mạng ở đây: một icon tải lỗi không được phép chặn các tab sau.
+    local ok, tabOrError = pcall(function()
+        return Window:AddTab({Title = title})
+    end)
+    if ok and tabOrError then
+        createdTabCount = createdTabCount + 1
+        return tabOrError
+    end
+
+    featureErrors["Tab " .. name] = tostring(tabOrError)
+    return nil
+end
+
+-- Tạo tuần tự toàn bộ tab trước khi thêm điều khiển.
+local UITabs = {}
+UITabs.Main = addTabSafe("Tổng quan", "Tổng quan")
+UITabs.Farm = addTabSafe("Luyện cấp", "Tự động luyện cấp")
+UITabs.Raid = addTabSafe("Đột kích", "Đột kích")
+UITabs.Fruit = addTabSafe("Trái ác quỷ", "Trái ác quỷ")
+UITabs.ESP = addTabSafe("Đánh dấu", "Đánh dấu đối tượng")
+UITabs.Teleport = addTabSafe("Di chuyển", "Di chuyển")
+UITabs.Combat = addTabSafe("Chiến đấu", "Chiến đấu")
+UITabs.Misc = addTabSafe("Tiện ích", "Tiện ích")
+UITabs.Settings = addTabSafe("Cài đặt", "Cài đặt")
+RuntimeEnv.HAOTOOL_TAB_COUNT = createdTabCount
+local currentBossNames = {}
+local bossStatusLabels = {}
+local bossStatusLabelToName = {}
+local bossNameToStatusLabel = {}
+local bossStatusSummary = ""
+local bossStatusSignature = ""
+local bossStatusParagraph = nil
+local refreshBossInterface = nil
+local islandNames
+
+local weaponLabels = {"Cận chiến", "Kiếm", "Súng", "Trái ác quỷ"}
+local weaponLabelToValue = {
+    ["Cận chiến"] = "Melee",
+    ["Kiếm"] = "Sword",
+    ["Súng"] = "Gun",
+    ["Trái ác quỷ"] = "Blox Fruit",
+}
+local weaponValueToLabel = {
+    ["Melee"] = "Cận chiến",
+    ["Sword"] = "Kiếm",
+    ["Gun"] = "Súng",
+    ["Blox Fruit"] = "Trái ác quỷ",
+}
+local farmMethodLabels = {"Nhiệm vụ", "Quái gần nhất", "Quái đã chọn"}
+local farmMethodLabelToValue = {
+    ["Nhiệm vụ"] = "Quest",
+    ["Quái gần nhất"] = "Nearest",
+    ["Quái đã chọn"] = "Selected Mob",
+}
+local farmMethodValueToLabel = {
+    ["Quest"] = "Nhiệm vụ",
+    ["Nearest"] = "Quái gần nhất",
+    ["Selected Mob"] = "Quái đã chọn",
+}
+local statLabels = {"Cận chiến", "Phòng thủ", "Kiếm", "Súng", "Trái ác quỷ"}
+local statLabelToValue = {
+    ["Cận chiến"] = "Melee",
+    ["Phòng thủ"] = "Defense",
+    ["Kiếm"] = "Sword",
+    ["Súng"] = "Gun",
+    ["Trái ác quỷ"] = "Blox Fruit",
+}
+local statValueToLabel = {
+    ["Melee"] = "Cận chiến",
+    ["Defense"] = "Phòng thủ",
+    ["Sword"] = "Kiếm",
+    ["Gun"] = "Súng",
+    ["Blox Fruit"] = "Trái ác quỷ",
+}
+local teamLabels = {"Hải Tặc", "Hải Quân"}
+local teamLabelToValue = {
+    ["Hải Tặc"] = "Pirates",
+    ["Hải Quân"] = "Marines",
+}
+local teamValueToLabel = {
+    ["Pirates"] = "Hải Tặc",
+    ["Marines"] = "Hải Quân",
+}
+
+local function refreshBossCache()
+    currentBossNames = getBossList()
+    bossStatusLabels, bossStatusLabelToName, bossNameToStatusLabel,
+        bossStatusSummary, bossStatusSignature = getBossStatusList(currentBossNames)
+end
+refreshBossCache()
+
+local MainTab = UITabs.Main
+runFeature("Giao diện Tổng quan", function()
+
+local tabStatus = "Đã tạo " .. createdTabCount .. "/9 tab"
+if createdTabCount < 9 then
+    for featureName, message in pairs(featureErrors) do
+        if string.sub(featureName, 1, 4) == "Tab " then
+            tabStatus = tabStatus .. "\n" .. featureName .. ": " .. string.sub(tostring(message), 1, 220)
+            break
+        end
+    end
+end
+MainTab:AddParagraph({
+    Title = "Trạng thái giao diện • V" .. RequestedScriptVersion,
+    Content = tabStatus,
+})
+MainTab:AddParagraph({
+    Title = "⚡  Xin chào, " .. Player.DisplayName,
+    Content = "BIỂN  " .. WorldSea
+        .. "    •    CẤP  " .. tostring(getPlayerLevel())
+        .. "    •    TIỀN  " .. tostring(getPlayerBeli())
+        .. "\nMáy chủ  " .. game.JobId:sub(1, 8) .. "..."
+        .. "\n\nRightControl hoặc nút H  •  Ẩn / hiện bảng điều khiển"
+})
+
+local ServerSection = MainTab:AddSection("Kết nối máy chủ")
+
+ServerSection:AddParagraph({
+    Title = "Máy chủ hiện tại",
+    Content = tostring(#Players:GetPlayers()) .. " người đang chơi",
+})
+
+ServerSection:AddParagraph({
+    Title = "Trạng thái tự chọn phe",
+    Content = tostring(RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS or "Chưa chạy"),
+})
+
+ServerSection:AddSlider("LowServerMaxPlayersSlider", {
+    Title = "Số người tối đa mong muốn",
+    Description = "Hệ thống ưu tiên máy chủ có số người bằng hoặc thấp hơn mức này.",
+    Min = 1,
+    Max = 12,
+    Default = _G.LowServerMaxPlayers,
+    Rounding = 0,
+    Callback = function(v) _G.LowServerMaxPlayers = v end,
+})
+
+ServerSection:AddToggle("AutoChooseTeamToggle", {
+    Title = "Tự chọn phe khi vào game",
+    Description = "Tự chọn lại phe sau khi vào game hoặc đổi máy chủ.",
+    Default = _G.AutoChooseTeam,
+    Callback = function(v)
+        _G.AutoChooseTeam = v
+        if v and not teamIsSelected() then
+            task.spawn(function() choosePreferredTeam(true) end)
+        end
+    end,
+})
+
+ServerSection:AddDropdown("PreferredTeamDrop", {
+    Title = "Phe ưu tiên",
+    Description = "Phe sẽ tự chọn ở màn hình bắt đầu.",
+    Values = teamLabels,
+    Default = teamValueToLabel[_G.PreferredTeam] or teamLabels[1],
+    Callback = function(v)
+        _G.PreferredTeam = teamLabelToValue[v] or _G.PreferredTeam
+    end,
+})
+
+ServerSection:AddButton({
+    Title = "Chọn phe ngay",
+    Description = "Gửi lại yêu cầu nếu đang dừng ở màn hình chọn phe.",
+    Callback = function()
+        task.spawn(function()
+            local ok, message = choosePreferredTeam(true)
+            local label = teamValueToLabel[normalizedPreferredTeam()] or normalizedPreferredTeam()
+            notify(ok and "Đã chọn phe" or "Chưa chọn được phe", ok and label or tostring(message), 4)
+        end)
+    end,
+})
+
+ServerSection:AddToggle("AutoHopAdminToggle", {
+    Title = "Tự động đổi máy chủ khi Admin/Staff vào",
+    Description = "Tự động phát hiện Quản trị viên/Admin/Mod Blox Fruits và đổi máy chủ bảo vệ nick.",
+    Default = _G.AutoHopAdmin,
+    Callback = function(v)
+        _G.AutoHopAdmin = v
+    end,
+})
+
+ServerSection:AddButton({
+    Title = "Chuyển sang máy chủ ít người",
+    Description = "Quét tối đa 300 máy chủ và chọn máy có ít người nhất.",
+    Callback = function()
+        notify("Đổi máy chủ", "Đang tìm máy chủ ít người...", 3)
+        local ok, message = serverHop(true, _G.LowServerMaxPlayers)
+        if not ok then notify("Không thể đổi máy chủ", tostring(message), 5) end
+    end,
+})
+
+ServerSection:AddButton({
+    Title = "Vào lại máy chủ",
+    Description = "Kết nối lại đúng máy chủ hiện tại.",
+    Callback = function()
+        pcall(function()
+            local targetPlaceId = getCurrentSeaPlaceId()
+            game:GetService("TeleportService"):TeleportToPlaceInstance(targetPlaceId, game.JobId, Player)
+        end)
+    end
+})
+
+ServerSection:AddButton({
+    Title = "Chuyển máy chủ ngẫu nhiên",
+    Description = "Chuyển sang một máy chủ công khai khác.",
+    Callback = function()
+        notify("Đổi máy chủ", "Đang tìm máy chủ...", 3)
+        serverHop()
+    end
+})
+ServerSection:AddButton({
+    Title = "Buộc dựng lại toàn bộ menu",
+    Description = "Xóa cửa sổ hiện tại và nạp lại đủ 9 tab từ bản đã lưu.",
+    Callback = function()
+        RuntimeEnv.HAOTOOL_UI_READY = false
+        rebuildMainInterface()
+    end
+})
+
+end)
+
+-- ==================== TAB 2: FARM ====================
+local FarmTab = UITabs.Farm
+runFeature("Giao diện Farm", function()
+
+local FarmCoreSection = FarmTab:AddSection("Luyện cấp và thông thạo")
+local changingCoreFarmMode = false
+
+local function disableOtherCoreFarm(optionId, globalKey)
+    _G[globalKey] = false
+    local option = Fluent.Options and Fluent.Options[optionId]
+    if option and option.SetValue then
+        pcall(function() option:SetValue(false) end)
+    end
+end
+
+FarmCoreSection:AddToggle("AutoFarmLevel", {
+    Title = "Tự động luyện cấp",
+    Description = "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2",
+    Default = _G.AutoFarmLevel,
+    Callback = function(v)
+        _G.AutoFarmLevel = v
+        if v and not changingCoreFarmMode then
+            changingCoreFarmMode = true
+            disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
+            changingCoreFarmMode = false
+        end
+        if v and hasActiveQuest() then
+            abandonQuest()
+            acceptedQuestSignature = nil
+        end
+        if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
+            and not _G.AutoFarmSeaBeast then
+            stopFarmMovement()
+        end
+    end,
+})
+
+FarmCoreSection:AddToggle("AutoFarmMastery", {
+    Title = "Tự động luyện thông thạo",
+    Description = "Tự động tăng thông thạo cho vũ khí được chọn",
+    Default = _G.AutoFarmMastery,
+    Callback = function(v)
+        _G.AutoFarmMastery = v
+        if v and not changingCoreFarmMode then
+            changingCoreFarmMode = true
+            disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
+            changingCoreFarmMode = false
+        end
+        if not v and not _G.AutoFarmLevel and not _G.AutoFarmBoss
+            and not _G.AutoFarmSeaBeast then
+            stopFarmMovement()
+        end
+    end,
+})
+
+FarmCoreSection:AddDropdown("MasteryWeaponDrop", {
+    Title = "Vũ khí luyện thông thạo",
+    Values = weaponLabels,
+    Default = weaponValueToLabel[_G.MasteryWeapon] or weaponLabels[1],
+    Callback = function(v) _G.MasteryWeapon = weaponLabelToValue[v] or _G.MasteryWeapon end,
+})
+
+FarmCoreSection:AddDropdown("SelectWeaponDrop", {
+    Title = "Chọn vũ khí để đánh",
+    Values = weaponLabels,
+    Default = weaponValueToLabel[_G.SelectWeapon] or weaponLabels[1],
+    Callback = function(v) _G.SelectWeapon = weaponLabelToValue[v] or _G.SelectWeapon end,
+})
+
+FarmCoreSection:AddDropdown("FarmMethodDrop", {
+    Title = "Phương thức luyện cấp",
+    Values = farmMethodLabels,
+    Default = farmMethodValueToLabel[_G.FarmMethod] or farmMethodLabels[1],
+    Callback = function(v) _G.FarmMethod = farmMethodLabelToValue[v] or _G.FarmMethod end,
+})
+
+local currentEnemyNames = getEnemyList()
+if _G.SelectedMob == "" and currentEnemyNames[1] ~= "(Không có quái)" then
+    _G.SelectedMob = currentEnemyNames[1]
+end
+FarmCoreSection:AddDropdown("SelectedMobDrop", {
+    Title = "Chọn quái (khi dùng Quái đã chọn)",
+    Values = currentEnemyNames,
+    Default = (_G.SelectedMob ~= "" and _G.SelectedMob or 1),
+    Callback = function(v) _G.SelectedMob = v end,
+})
+
+local FarmPositionSection = FarmTab:AddSection("Vị trí & chiến đấu")
+
+FarmPositionSection:AddSlider("FarmHeightSlider", {
+    Title = "Độ cao so với quái",
+    Description = "Số âm đứng thấp hơn, số dương đứng cao hơn.",
+    Min = -20,
+    Max = 30,
+    Default = _G.FarmHeight,
+    Rounding = 0,
+    Callback = function(v) _G.FarmHeight = v end,
+})
+
+FarmPositionSection:AddSlider("FarmDistanceSlider", {
+    Title = "Khoảng cách trước / sau",
+    Description = "0 là ngay trên quái; tăng để lùi ra sau.",
+    Min = 0,
+    Max = 25,
+    Default = _G.FarmDistance,
+    Rounding = 0,
+    Callback = function(v) _G.FarmDistance = v end,
+})
+
+FarmPositionSection:AddToggle("HoldFarmPositionToggle", {
+    Title = "Giữ vị trí khi đánh",
+    Description = "Ngăn nhân vật vừa đánh vừa chạy hoặc giật quanh quái.",
+    Default = _G.HoldFarmPosition,
+    Callback = function(v) _G.HoldFarmPosition = v end,
+})
+
+FarmPositionSection:AddToggle("FreezeTargetToggle", {
+    Title = "Khóa di chuyển của quái",
+    Description = "Giữ mục tiêu đứng yên trong lúc đánh.",
+    Default = _G.FreezeTarget,
+    Callback = function(v)
+        _G.FreezeTarget = v
+        if not v then restoreFrozenMobs() end
+    end,
+})
+
+FarmPositionSection:AddToggle("SafetyModeToggle", {
+    Title = "Giới hạn hoạt động",
+    Description = "Giới hạn tốc độ, vùng đánh và phạm vi gom quái để giảm thao tác quá nhanh.",
+    Default = _G.SafetyMode,
+    Callback = function(v)
+        _G.SafetyMode = v
+        notify(
+            v and "Đã bật giới hạn an toàn" or "Đã tắt giới hạn an toàn",
+            v and "Tốc độ tối thiểu 0.05, hitbox tối đa 18, gom quái tối đa 350."
+                or "Tốc độ và phạm vi cao hơn có thể làm tăng rủi ro.",
+            5
+        )
+    end,
+})
+
+FarmPositionSection:AddToggle("BackgroundAttackToggle", {
+    Title = "Đánh nền, không chiếm chuột",
+    Description = "Ưu tiên bộ điều khiển chiến đấu của game và tự dùng phương án dự phòng khi cần.",
+    Default = _G.BackgroundAttack,
+    Callback = function(v) _G.BackgroundAttack = v end,
+})
+
+FarmPositionSection:AddToggle("NoAttackAnimationToggle", {
+    Title = "Ẩn hoạt ảnh đánh thường",
+    Description = "Ẩn chuyển động đấm/chém nhưng không dừng mốc sát thương; tạm nhường khi dùng kỹ năng.",
+    Default = _G.NoAttackAnimation,
+    Callback = function(v)
+        _G.NoAttackAnimation = v
+        if not v then restoreAttackAnimationWeights() end
+    end,
+})
+
+FarmPositionSection:AddSlider("AttackDelaySlider", {
+    Title = "Độ trễ đánh thường",
+    Description = "Thấp hơn sẽ nhanh hơn; khi giới hạn an toàn bật, mức thực tế không thấp hơn 0.05.",
+    Min = 0.01,
+    Max = 0.50,
+    Default = _G.AttackDelay,
+    Rounding = 2,
+    Callback = function(v) _G.AttackDelay = v end,
+})
+
+FarmPositionSection:AddSlider("HitboxSizeSlider", {
+    Title = "Kích thước vùng tiếp xúc",
+    Min = 2,
+    Max = 30,
+    Default = _G.HitboxSize,
+    Rounding = 0,
+    Callback = function(v) _G.HitboxSize = v end,
+})
+
+FarmPositionSection:AddToggle("BringMobToggle", {
+    Title = "Gom quái cùng loại",
+    Description = "Kéo các quái cùng tên về mục tiêu đang đánh.",
+    Default = _G.BringMob,
+    Callback = function(v)
+        _G.BringMob = v
+        if not v then restoreFrozenMobs() end
+    end,
+})
+
+FarmPositionSection:AddSlider("BringRadiusSlider", {
+    Title = "Bán kính gom quái",
+    Min = 50,
+    Max = 1000,
+    Default = _G.BringRadius,
+    Rounding = 0,
+    Callback = function(v) _G.BringRadius = v end,
+})
+
+FarmPositionSection:AddToggle("AutoSkillToggle", {
+    Title = "Tự dùng kỹ năng Z, X, C, V",
+    Description = "Dùng lần lượt các kỹ năng khi đang giữ vị trí.",
+    Default = _G.AutoSkill,
+    Callback = function(v) _G.AutoSkill = v end,
+})
+
+FarmPositionSection:AddSlider("SkillCDSlider", {
+    Title = "Hồi chiêu kỹ năng",
+    Min = 0.5,
+    Max = 5,
+    Default = _G.SkillCooldown,
+    Rounding = 1,
+    Callback = function(v) _G.SkillCooldown = v end,
+})
+
+local FarmBossSection = FarmTab:AddSection("Trùm và tài nguyên")
+
+refreshBossCache()
+if #currentBossNames > 0 and (_G.SelectedBoss == "" or not table.find(currentBossNames, _G.SelectedBoss)) then
+    _G.SelectedBoss = currentBossNames[1]
+end
+
+bossStatusParagraph = FarmBossSection:AddParagraph({
+    Title = "Trạng thái Trùm trong máy chủ",
+    Content = bossStatusSummary,
+})
+
+FarmBossSection:AddToggle("AutoFarmBoss", {
+    Title = "Tự động đánh Trùm",
+    Description = "Tự động tìm và đánh Trùm được chọn",
+    Default = _G.AutoFarmBoss,
+    Callback = function(v)
+        _G.AutoFarmBoss = v
+        if not v and not _G.AutoFarmLevel and not _G.AutoFarmMastery
+            and not _G.AutoFarmSeaBeast then
+            stopFarmMovement()
+        end
+    end,
+})
+
+FarmBossSection:AddDropdown("SelectedBossDrop", {
+    Title = "Chọn Trùm",
+    Values = bossStatusLabels,
+    Default = bossNameToStatusLabel[_G.SelectedBoss] or bossStatusLabels[1],
+    Callback = function(v)
+        _G.SelectedBoss = bossStatusLabelToName[v] or _G.SelectedBoss
+    end,
+})
+
+refreshBossInterface = function(showNotice)
+    local previousSignature = bossStatusSignature
+    refreshBossCache()
+    if not showNotice and previousSignature == bossStatusSignature then return end
+
+    if #currentBossNames > 0 and not table.find(currentBossNames, _G.SelectedBoss) then
+        _G.SelectedBoss = currentBossNames[1]
+    end
+    if #currentBossNames > 0 and not table.find(currentBossNames, _G.SelectedBossTP) then
+        _G.SelectedBossTP = currentBossNames[1]
+    end
+
+    local selectedByOption = {
+        SelectedBossDrop = _G.SelectedBoss,
+        BossTPDrop = _G.SelectedBossTP,
+    }
+    for optionId, selectedName in pairs(selectedByOption) do
+        local option = Fluent.Options and Fluent.Options[optionId]
+        if option then
+            pcall(function() option:SetValues(bossStatusLabels) end)
+            local selectedLabel = bossNameToStatusLabel[selectedName] or bossStatusLabels[1]
+            if selectedLabel and option.SetValue then
+                pcall(function() option:SetValue(selectedLabel) end)
+            end
+        end
+    end
+
+    if bossStatusParagraph and bossStatusParagraph.SetDesc then
+        pcall(function() bossStatusParagraph:SetDesc(bossStatusSummary) end)
+    end
+    if showNotice then
+        notify("Danh sách Trùm", "Đã cập nhật trạng thái " .. #currentBossNames .. " Trùm.", 3)
+    end
+end
+
+FarmBossSection:AddButton({
+    Title = "Làm mới danh sách Trùm",
+    Description = "Cập nhật ngay trạng thái đang xuất hiện hoặc chưa xuất hiện.",
+    Callback = function() refreshBossInterface(true) end,
+})
+FarmBossSection:AddToggle("AutoFarmSeaBeast", {
+    Title = "Tự động đánh Quái biển",
+    Default = _G.AutoFarmSeaBeast,
+    Callback = function(v)
+        _G.AutoFarmSeaBeast = v
+        if not v and not _G.AutoFarmLevel and not _G.AutoFarmMastery
+            and not _G.AutoFarmBoss and not _G.AutoFactory then
+            stopFarmMovement()
+        end
+    end,
+})
+
+FarmBossSection:AddToggle("AutoFactory", {
+    Title = "Tự động đánh Nhà Máy (Sea 2)",
+    Description = "Tự động bay đến khu vực Nhà Máy và phá hủy Lõi (Core) khi sự kiện mở ra.",
+    Default = _G.AutoFactory,
+    Callback = function(v)
+        _G.AutoFactory = v
+        if not v and not _G.AutoFarmLevel and not _G.AutoFarmMastery
+            and not _G.AutoFarmBoss and not _G.AutoFarmSeaBeast then
+            stopFarmMovement()
+        end
+    end,
+})
+
+FarmBossSection:AddToggle("AutoFarmObs", {
+    Title = "Tự động luyện Haki quan sát",
+    Description = "Duy trì Haki quan sát; kinh nghiệm chỉ tăng khi né đòn trong game",
+    Default = _G.AutoFarmObs,
+    Callback = function(v) _G.AutoFarmObs = v end,
+})
+
+FarmBossSection:AddToggle("AutoFarmBone", {
+    Title = "Tự động kiếm Xương",
+    Default = _G.AutoFarmBone,
+    Callback = function(v) _G.AutoFarmBone = v end,
+})
+
+FarmBossSection:AddToggle("AutoFarmFragment", {
+    Title = "Tự động kiếm Mảnh qua đột kích",
+    Description = "Mua chip, bắt đầu đột kích và đánh quái để nhận Mảnh.",
+    Default = _G.AutoFarmFragment,
+    Callback = function(v) _G.AutoFarmFragment = v end,
+})
+
+FarmBossSection:AddToggle("AutoFarmChest", {
+    Title = "Tự động nhặt Rương",
+    Description = "Tự động tìm và mở rương",
+    Default = _G.AutoFarmChest,
+    Callback = function(v) _G.AutoFarmChest = v end,
+})
+
+local FarmEventSection = FarmTab:AddSection("Sự kiện (Auto Events)")
+
+local eventStatusParagraph = FarmEventSection:AddParagraph({
+    Title = "Trạng thái sự kiện máy chủ",
+    Content = EventModule.GetSummary and EventModule.GetSummary() or "Đang quét...",
+})
+
+local lastEventSummaryRendered = nil
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(4)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and eventStatusParagraph and eventStatusParagraph.SetDesc and EventModule.GetSummary then
+            local summary = EventModule.GetSummary()
+            if summary ~= lastEventSummaryRendered then
+                lastEventSummaryRendered = summary
+                pcall(function() eventStatusParagraph:SetDesc(summary) end)
+            end
+        end
+    end
+end)
+
+FarmEventSection:AddButton({
+    Title = "Quét lại sự kiện ngay",
+    Description = "Kiểm tra Trăng tròn, Mirage, Kitsune, Prehistoric, Factory, Pirate Raid, Boss hiếm và Quà mùa.",
+    Callback = function()
+        task.spawn(function()
+            local summary = EventModule.Scan and EventModule.Scan(true) or "Không có dữ liệu."
+            if eventStatusParagraph and eventStatusParagraph.SetDesc then
+                pcall(function() eventStatusParagraph:SetDesc(summary) end)
+            end
+        end)
+    end,
+})
+
+FarmEventSection:AddToggle("EventNotifierToggle", {
+    Title = "Cảnh báo sự kiện tự động",
+    Description = "Tự hiện thông báo khi xuất hiện Full Moon, Mirage, Kitsune, Prehistoric, Boss hiếm hoặc Quà sự kiện.",
+    Default = _G.EventNotifier,
+    Callback = function(v) _G.EventNotifier = v end,
+})
+
+FarmEventSection:AddToggle("AutoHolidayEventToggle", {
+    Title = "Tự động sự kiện theo mùa (Giáng sinh / Quà / Kẹo)",
+    Description = "Tự tìm & nhặt hộp quà, kẹo, trứng, bí ngô rơi trên map và đánh quái/boss sự kiện mùa.",
+    Default = _G.AutoHolidayEvent,
+    Callback = function(v)
+        _G.AutoHolidayEvent = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoEventBossToggle", {
+    Title = "Tự động săn Boss sự kiện hiếm",
+    Description = "Ưu tiên đánh ngay khi xuất hiện rip_indra, Dough King, Cake Prince, Darkbeard, Soul Reaper.",
+    Default = _G.AutoEventBoss,
+    Callback = function(v)
+        _G.AutoEventBoss = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoPirateRaidToggle", {
+    Title = "Tự động đánh Pirate Raid (Sea 3)",
+    Description = "Tự bay về Castle on the Sea dọn đợt Pirate Raid để nhận Trái ác quỷ.",
+    Default = _G.AutoPirateRaid,
+    Callback = function(v)
+        _G.AutoPirateRaid = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoCakePrinceToggle", {
+    Title = "Tự động săn Cake Prince / Dough King (Sea 3)",
+    Description = "Tự đánh quái tại Cake Land tích 500 kill và đánh ngay khi Cake Prince / Dough King xuất hiện.",
+    Default = _G.AutoCakePrince,
+    Callback = function(v)
+        _G.AutoCakePrince = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoEliteHunterToggle", {
+    Title = "Tự động săn Elite Hunter (Sea 3)",
+    Description = "Tự nhận nhiệm vụ Elite Hunter và hạ Diablo, Deandre, Urban (cày Yama / God's Chalice).",
+    Default = _G.AutoEliteHunter,
+    Callback = function(v)
+        _G.AutoEliteHunter = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+end)
+
+-- ==================== TAB 3: RAID ====================
+local RaidTab = UITabs.Raid
+runFeature("Giao diện Raid", function()
+
+local RaidMainSection = RaidTab:AddSection("Đột kích & thức tỉnh")
+
+RaidMainSection:AddToggle("AutoRaidToggle", {
+    Title = "Tự động bắt đầu đột kích",
+    Description = "Tự động bắt đầu đột kích với chip được chọn",
+    Default = _G.AutoRaid,
+    Callback = function(v) _G.AutoRaid = v end,
+})
+
+RaidMainSection:AddToggle("AutoRaidFarmToggle", {
+    Title = "Tự động đánh trong đột kích",
+    Description = "Tự động đánh quái bên trong khu đột kích",
+    Default = _G.AutoRaidFarm,
+    Callback = function(v)
+        _G.AutoRaidFarm = v
+        if not v and not _G.AutoFarmLevel and not _G.AutoFarmMastery
+            and not _G.AutoFarmBoss and not _G.AutoFarmSeaBeast then
+            stopFarmMovement()
+        end
+    end,
+})
+
+RaidMainSection:AddDropdown("RaidChipDrop", {
+    Title = "Chọn chip đột kích",
+    Values = RaidChips,
+    Default = _G.RaidChip,
+    Callback = function(v) _G.RaidChip = v end,
+})
+
+RaidMainSection:AddToggle("AutoAwakeningToggle", {
+    Title = "Tự động thức tỉnh",
+    Description = "Tự kiểm tra và thức tỉnh kỹ năng khi đang ở phòng Thức tỉnh",
+    Default = _G.AutoAwakening,
+    Callback = function(v) _G.AutoAwakening = v end,
+})
+
+RaidMainSection:AddButton({
+    Title = "🔄 Bắt đầu đột kích ngay",
+    Description = "Bắt đầu đột kích với chip đã chọn",
+    Callback = function()
+        if WorldSea == 1 then
+            notify("Đột kích", "Đột kích chỉ mở tại Biển 2 hoặc Biển 3.", 4)
+        elseif startSelectedRaid() then
+            notify("⚡ Đột kích", "Đã gửi thao tác bắt đầu đột kích " .. _G.RaidChip .. ".", 3)
+        end
+    end
+})
+
+end)
+
+-- ==================== TAB 4: FRUIT ====================
+local FruitTab = UITabs.Fruit
+runFeature("Giao diện Trái", function()
+
+local FruitAutoSection = FruitTab:AddSection("Theo dõi & tự động nhặt")
+
+FruitAutoSection:AddToggle("AutoFindFruitToggle", {
+    Title = "Báo khi Trái xuất hiện",
+    Description = "Thông báo khi có Trái ác quỷ xuất hiện trên bản đồ",
+    Default = _G.AutoFruitFinder,
+    Callback = function(v) _G.AutoFruitFinder = v end,
+})
+
+FruitAutoSection:AddToggle("AutoCollectFruitToggle", {
+    Title = "Tự động nhặt Trái",
+    Description = "Nếu đang dưới biển: nổi lên, ghé bờ rồi mới bay tới Trái; sau đó quay lại luyện cấp",
+    Default = _G.AutoCollectFruit,
+    Callback = function(v)
+        local wasFruitMode = getActiveMovementMode() == "fruit"
+        _G.AutoCollectFruit = v
+        if not v then
+            activeFruitTarget = nil
+            if wasFruitMode then stopFarmMovement() end
+        end
+    end,
+})
+
+FruitAutoSection:AddToggle("AutoStoreFruitToggle", {
+    Title = "Tự động cất Trái vào kho",
+    Description = "Cất trái vừa nhặt; nếu kho đã có trái đó thì giữ trái trùng ngoài tay.",
+    Default = _G.AutoStoreFruit,
+    Callback = function(v) _G.AutoStoreFruit = v end,
+})
+
+FruitAutoSection:AddToggle("FruitESPToggle", {
+    Title = "Đánh dấu Trái ác quỷ",
+    Description = "Hiển thị vị trí Trái ác quỷ trên bản đồ",
+    Default = _G.FruitESP,
+    Callback = function(v) _G.FruitESP = v end,
+})
+
+FruitAutoSection:AddToggle("AutoGachaToggle", {
+    Title = "Tự động mua Trái ngẫu nhiên",
+    Description = "Gửi yêu cầu mua trái mỗi 30 giây; game vẫn áp dụng tiền và thời gian chờ",
+    Default = _G.AutoGachaFruit,
+    Callback = function(v) _G.AutoGachaFruit = v end,
+})
+
+local FruitActionSection = FruitTab:AddSection("Thao tác nhanh")
+
+FruitActionSection:AddButton({
+    Title = "Kiểm tra và cất trái đang giữ",
+    Description = "Cất trái chưa có trong kho; trái trùng sẽ được giữ ngoài tay.",
+    Callback = function()
+        task.spawn(function()
+            local stored, duplicates, failed = FruitStorage.StoreNow(true)
+            notify(
+                "Kiểm tra kho trái",
+                string.format("Đã cất %d • Trùng %d • Lỗi %d\n%s",
+                    stored, duplicates, failed, FruitStorage.GetStatus()),
+                6
+            )
+        end)
+    end,
+})
+
+FruitActionSection:AddButton({
+    Title = "Mua trái ngẫu nhiên",
+    Description = "Mua một Trái ngẫu nhiên từ người bán Trái ác quỷ",
+    Callback = function()
+        pcall(function()
+            local res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
+            notify("🎰 Mua Trái ngẫu nhiên", tostring(res or "Đã gửi yêu cầu Mua trái"), 6)
+        end)
+    end
+})
+
+FruitActionSection:AddButton({
+    Title = "Quét trái trên toàn bản đồ",
+    Description = "Quét các Trái thật đang nằm trên bản đồ",
+    Callback = function()
+        local fruits = getSpawnedFruits()
+        if #fruits == 0 then
+            notify("🔍 Quét xong", "Không tìm thấy trái nào trên map", 3)
+            return
+        end
+        for index, fruit in ipairs(fruits) do
+            local handle = getFruitHandle(fruit)
+            notify("🍎 Trái #" .. index, fruit.Name .. " tại " .. tostring(handle and handle.Position), 5)
+        end
+        notify("🔍 Quét xong", "Tìm thấy " .. #fruits .. " trái!", 3)
+    end
+})
+
+
+FruitActionSection:AddButton({
+    Title = "Mở cửa hàng trái",
+    Description = "Nạp dữ liệu và mở cửa hàng Trái nếu game đã tạo giao diện.",
+    Callback = function()
+        local opened = false
+        runFeature("Mở cửa hàng trái", function()
+            pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("GetFruits") end)
+            local pGui = Player:FindFirstChild("PlayerGui")
+            local mainGui = pGui and pGui:FindFirstChild("Main")
+            if mainGui then
+                for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "Shop", "FruitInventory", "ShopFrame"}) do
+                    local shop = mainGui:FindFirstChild(name, true)
+                    if shop and shop:IsA("GuiObject") then
+                        shop.Visible = true
+                        opened = true
+                    end
+                end
+            end
+        end)
+        if opened then
+            notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
+        else
+            notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
+        end
+    end
+})
+
+end)
+
+-- ==================== TAB 5: ESP ====================
+local ESPTab = UITabs.ESP
+runFeature("Giao diện ESP", function()
+
+local ESPTargetSection = ESPTab:AddSection("Đối tượng hiển thị")
+
+ESPTargetSection:AddToggle("ESPPlayerToggle", {
+    Title = "Đánh dấu người chơi",
+    Description = "Hiển thị người chơi khác và có thể bỏ qua đồng đội",
+    Default = _G.ESPPlayer,
+    Callback = function(v) _G.ESPPlayer = v; if not v then clearESPKind("player") end end,
+})
+
+ESPTargetSection:AddToggle("ESPTeamCheckToggle", {
+    Title = "Bỏ qua đồng đội",
+    Description = "Bỏ qua đồng đội",
+    Default = _G.ESPTeamCheck,
+    Callback = function(v) _G.ESPTeamCheck = v end,
+})
+
+ESPTargetSection:AddToggle("ESPMobToggle", {
+    Title = "Đánh dấu quái",
+    Description = "Hiển thị quái thường",
+    Default = _G.ESPMob,
+    Callback = function(v) _G.ESPMob = v; if not v then clearESPKind("mob") end end,
+})
+
+ESPTargetSection:AddToggle("ESPBossToggle", {
+    Title = "Đánh dấu Trùm",
+    Description = "Hiển thị các Trùm thường, Trùm đột kích và Trùm trong dữ liệu",
+    Default = _G.ESPBoss,
+    Callback = function(v) _G.ESPBoss = v; if not v then clearESPKind("boss") end end,
+})
+
+ESPTargetSection:AddToggle("ESPChestToggle", {
+    Title = "Đánh dấu Rương",
+    Description = "Hiển thị rương",
+    Default = _G.ESPChest,
+    Callback = function(v) _G.ESPChest = v; if not v then clearESPKind("chest") end end,
+})
+
+ESPTargetSection:AddToggle("ESPFlowerToggle", {
+    Title = "Đánh dấu Hoa",
+    Description = "Hiển thị hoa",
+    Default = _G.ESPFlower,
+    Callback = function(v) _G.ESPFlower = v; if not v then clearESPKind("flower") end end,
+})
+
+ESPTargetSection:AddToggle("ESPIslandToggle", {
+    Title = "Đánh dấu Đảo",
+    Description = "Hiển thị tên đảo",
+    Default = _G.ESPIsland,
+    Callback = function(v)
+        _G.ESPIsland = v
+        setIslandESP(v)
+    end,
+})
+
+local ESPStyleSection = ESPTab:AddSection("Khoảng cách & màu sắc")
+
+ESPStyleSection:AddSlider("ESPDistSlider", {
+    Title = "Khoảng cách hiển thị",
+    Min = 100,
+    Max = 10000,
+    Default = _G.ESPDistance,
+    Rounding = 0,
+    Callback = function(v) _G.ESPDistance = v end,
+})
+
+ESPStyleSection:AddColorpicker("ESPPlayerColor", {
+    Title = "Màu người chơi",
+    Default = _G.ESPPlayerColor,
+    Callback = function(v) _G.ESPPlayerColor = v end,
+})
+
+ESPStyleSection:AddColorpicker("ESPMobColorPick", {
+    Title = "Màu quái",
+    Default = _G.ESPMobColor,
+    Callback = function(v) _G.ESPMobColor = v end,
+})
+
+ESPStyleSection:AddColorpicker("ESPBossColorPick", {
+    Title = "Màu Trùm",
+    Default = _G.ESPBossColor,
+    Callback = function(v) _G.ESPBossColor = v end,
+})
+
+ESPStyleSection:AddColorpicker("ESPFruitColorPick", {
+    Title = "Màu Trái",
+    Default = _G.ESPFruitColor,
+    Callback = function(v) _G.ESPFruitColor = v end,
+})
+
+ESPStyleSection:AddButton({
+    Title = "Tắt và xóa toàn bộ đánh dấu",
+    Callback = function()
+        _G.ESPPlayer = false
+        _G.ESPMob = false
+        _G.ESPBoss = false
+        _G.ESPChest = false
+        _G.ESPFlower = false
+        _G.ESPIsland = false
+        _G.FruitESP = false
+        for _, optionId in ipairs({
+            "ESPPlayerToggle", "ESPMobToggle", "ESPBossToggle",
+            "ESPChestToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
+        }) do
+            local option = Fluent.Options and Fluent.Options[optionId]
+            if option and option.SetValue then pcall(function() option:SetValue(false) end) end
+        end
+        clearAllESP()
+        notify("ESP", "Đã tắt và xóa tất cả ESP", 2)
+    end
+})
+
+end)
+
+-- ==================== TAB 6: TELEPORT ====================
+local TeleportTab = UITabs.Teleport
+runFeature("Giao diện Di chuyển", function()
+
+local IslandSection = TeleportTab:AddSection("Đảo tại Biển " .. WorldSea)
+
+-- Lấy danh sách đảo theo Sea hiện tại
+local currentIslands = getSeaIslands()
+islandNames = {}
+for name, _ in pairs(currentIslands) do
+    table.insert(islandNames, name)
+end
+table.sort(islandNames)
+if #islandNames > 0 and (_G.SelectedIsland == "" or not currentIslands[_G.SelectedIsland]) then
+    _G.SelectedIsland = islandNames[1]
+end
+
+IslandSection:AddDropdown("IslandDrop", {
+    Title = "Chọn Đảo (Biển " .. WorldSea .. ")",
+    Values = islandNames,
+    Default = (_G.SelectedIsland ~= "" and _G.SelectedIsland or 1),
+    Callback = function(v) _G.SelectedIsland = v end,
+})
+
+IslandSection:AddButton({
+    Title = "✈️ Bay Tới Đảo",
+    Description = "Bay tới đảo đã chọn",
+    Callback = function()
+        local targetPos = currentIslands[_G.SelectedIsland]
+        if targetPos then
+            notify("✈️ Teleport", "Đang bay tới " .. _G.SelectedIsland .. "...", 3)
+            local arrived = manualTeleportTo(CFrame.new(targetPos))
+            notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", _G.SelectedIsland, 2)
+        else
+            notify("❌ Lỗi", "Không tìm thấy đảo", 2)
+        end
+    end
+})
+
+-- Teleport NPC quan trọng
+if #ImportantNPCs > 0 then
+    local NPCSection = TeleportTab:AddSection("NPC quan trọng")
+
+    local npcNames = {}
+    for _, npc in ipairs(ImportantNPCs) do
+        table.insert(npcNames, npc.Name)
+    end
+    if _G.SelectedNPC == "" or not table.find(npcNames, _G.SelectedNPC) then
+        _G.SelectedNPC = npcNames[1]
+    end
+
+    NPCSection:AddDropdown("NPCDrop", {
+        Title = "Chọn NPC",
+        Values = npcNames,
+        Default = (_G.SelectedNPC ~= "" and _G.SelectedNPC or 1),
+        Callback = function(v) _G.SelectedNPC = v end,
+    })
+
+    NPCSection:AddButton({
+        Title = "👤 Bay Tới NPC",
+        Callback = function()
+            for _, npc in ipairs(ImportantNPCs) do
+                if npc.Name == _G.SelectedNPC then
+                    notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
+                    local arrived = manualTeleportTo(CFrame.new(npc.Position))
+                    notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+                    break
+                end
+            end
+        end
+    })
+end
+
+-- Teleport Boss
+local BossTeleportSection = TeleportTab:AddSection("Trùm")
+
+if _G.SelectedBossTP == "" or not table.find(currentBossNames, _G.SelectedBossTP) then
+    _G.SelectedBossTP = currentBossNames[1] or ""
+end
+
+BossTeleportSection:AddDropdown("BossTPDrop", {
+    Title = "Chọn Trùm",
+    Values = bossStatusLabels,
+    Default = bossNameToStatusLabel[_G.SelectedBossTP] or bossStatusLabels[1],
+    Callback = function(v)
+        _G.SelectedBossTP = bossStatusLabelToName[v] or _G.SelectedBossTP
+    end,
+})
+
+BossTeleportSection:AddButton({
+    Title = "💀 Bay tới Trùm",
+    Callback = function()
+        local bossData = getBossData(_G.SelectedBossTP)
+        if bossData then
+            notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
+            local arrived = manualTeleportTo(CFrame.new(bossData.Position))
+            notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+        end
+    end
+})
+
+-- Teleport tới Fruit
+local FruitTeleportSection = TeleportTab:AddSection("Trái ác quỷ")
+
+FruitTeleportSection:AddButton({
+    Title = "🍎 Bay Tới Trái Gần Nhất",
+    Description = "Tìm và bay tới trái ác quỷ gần nhất",
+    Callback = function()
+        local closestFruit = findNearestFruit()
+        local handle = getFruitHandle(closestFruit)
+        if closestFruit and handle then
+            notify("Dịch chuyển Trái", "Đang kiểm tra đường đi tới " .. closestFruit.Name, 3)
+            local arrived = moveToFruitSafely(closestFruit, true)
+            notify(arrived and "✅ Đã đến trái" or "⚠️ Di chuyển bị gián đoạn", closestFruit.Name, 2)
+        else
+            notify("❌", "Không tìm thấy trái trên map", 2)
+        end
+    end
+})
+
+
+-- Quick Teleport đến các Sea khác
+local SeaSection = TeleportTab:AddSection("Chuyển vùng biển")
+
+SeaSection:AddButton({
+    Title = "🌊 Đi Biển 1",
+    Callback = function()
+        pcall(function()
+            game:GetService("TeleportService"):Teleport(2753915549, Player)
+        end)
+    end
+})
+
+SeaSection:AddButton({
+    Title = "🌊 Đi Biển 2",
+    Callback = function()
+        pcall(function()
+            game:GetService("TeleportService"):Teleport(4442272183, Player)
+        end)
+    end
+})
+
+SeaSection:AddButton({
+    Title = "🌊 Đi Biển 3",
+    Callback = function()
+        pcall(function()
+            game:GetService("TeleportService"):Teleport(7449423635, Player)
+        end)
+    end
+})
+
+end)
+
+-- ==================== TAB 7: COMBAT ====================
+local CombatTab = UITabs.Combat
+runFeature("Giao diện Chiến đấu", function()
+
+local CombatAutoSection = CombatTab:AddSection("Haki & phòng thủ tự động")
+
+CombatAutoSection:AddToggle("AutoBusoToggle", {
+    Title = "Tự động bật Haki vũ trang",
+    Description = "Tự động bật Buso Haki (Haki Vũ Trang)",
+    Default = _G.AutoHaki,
+    Callback = function(v) _G.AutoHaki = v end,
+})
+
+CombatAutoSection:AddToggle("AutoKenToggle", {
+    Title = "Tự động bật Haki quan sát",
+    Description = "Tự động bật Ken Haki (Haki Quan Sát)",
+    Default = _G.AutoKen,
+    Callback = function(v) _G.AutoKen = v; if v then activateObservation(true) end end,
+})
+
+CombatAutoSection:AddToggle("AutoObsV2Toggle", {
+    Title = "Duy trì Haki quan sát",
+    Description = "Duy trì Observation sau khi hồi sinh; không tự mở khóa V2",
+    Default = _G.AutoObsV2,
+    Callback = function(v) _G.AutoObsV2 = v; if v then activateObservation(true) end end,
+})
+
+CombatAutoSection:AddToggle("AutoDodgeToggle", {
+    Title = "Tự động né đòn",
+    Description = "Tự động né tránh đạn/đòn đánh",
+    Default = _G.AutoDodge,
+    Callback = function(v) _G.AutoDodge = v end,
+})
+
+local SaberQuestSection = CombatTab:AddSection("Saber Puzzle & Haki Quan Sát")
+
+SaberQuestSection:AddToggle("AutoSaberQuestToggle", {
+    Title = "Tự động làm nhiệm vụ lấy Saber",
+    Description = "Dành cho Biển 1, cấp 200 trở lên; tự làm puzzle, đánh Mob Leader và Saber Expert.",
+    Default = _G.AutoSaberQuest,
+    Callback = function(v)
+        _G.AutoSaberQuest = v
+        stopFarmMovement()
+        if v then
+            SaberQuest.PrepareStart()
+            notify(
+                "Saber Puzzle",
+                "Đã bắt đầu. Tính năng Saber được ưu tiên di chuyển hơn các chế độ Auto Farm khác.",
+                6
+            )
+        else
+            notify("Saber Puzzle", "Đã dừng: " .. SaberQuest.GetStatus(), 4)
+        end
+    end,
+})
+
+SaberQuestSection:AddButton({
+    Title = "Xem tiến độ Saber hiện tại",
+    Description = "Hiển thị bước mà hệ thống đang thực hiện hoặc điều kiện còn thiếu.",
+    Callback = function()
+        notify("Tiến độ Saber Puzzle", SaberQuest.GetStatus(), 7)
+    end,
+})
+
+local CombatShopSection = CombatTab:AddSection("Cửa hàng phong cách cận chiến")
+
+CombatShopSection:AddDropdown("FightingStyleShopDrop", {
+    Title = "Chọn phong cách muốn mua",
+    Description = "Giá được hiển thị ngay cạnh tên; mua lại phong cách đã sở hữu thường sẽ trang bị lại.",
+    Values = CombatShop.StyleLabels,
+    Default = CombatShop.GetStyleLabel(_G.SelectedFightingStyleShop),
+    Callback = function(v)
+        _G.SelectedFightingStyleShop = CombatShop.GetStyleId(v)
+    end,
+})
+
+CombatShopSection:AddButton({
+    Title = "Mua / trang bị phong cách đã chọn",
+    Description = "Game tự kiểm tra tiền, Mảnh, thông thạo, nhiệm vụ và nguyên liệu.",
+    Callback = function()
+        task.spawn(function() CombatShop.BuyStyle(_G.SelectedFightingStyleShop) end)
+    end,
+})
+
+CombatShopSection:AddButton({
+    Title = "Xem giá và điều kiện",
+    Description = "Hiện đầy đủ điều kiện của phong cách đang chọn.",
+    Callback = function()
+        CombatShop.ShowStyleInfo(_G.SelectedFightingStyleShop)
+    end,
+})
+
+local AbilityShopSection = CombatTab:AddSection("Cửa hàng Haki & kỹ năng cơ bản")
+
+AbilityShopSection:AddButton({
+    Title = "Mua Nhảy trên không — 10.000 Beli",
+    Description = "Tên nội bộ: Geppo / Air Jump.",
+    Callback = function() CombatShop.BuyAbility("AirJump") end,
+})
+
+AbilityShopSection:AddButton({
+    Title = "Mua Haki Vũ Trang — 25.000 Beli",
+    Description = "Aura/Buso giúp đánh trúng mục tiêu hệ Nguyên tố.",
+    Callback = function() CombatShop.BuyAbility("Aura") end,
+})
+
+AbilityShopSection:AddButton({
+    Title = "Mua Bước nhanh — 100.000 Beli",
+    Description = "Flash Step/Soru.",
+    Callback = function() CombatShop.BuyAbility("FlashStep") end,
+})
+
+AbilityShopSection:AddButton({
+    Title = "Mua Haki Quan Sát — 750.000 Beli",
+    Description = "Yêu cầu cấp 300 trở lên và hoàn thành Saber Puzzle.",
+    Callback = function() CombatShop.BuyAbility("Instinct") end,
+})
+
+AbilityShopSection:AddButton({
+    Title = "Mua toàn bộ kỹ năng cơ bản — 885.000 Beli",
+    Description = "Mua Air Jump, Aura, Flash Step và Instinct; game tự kiểm tra kỹ năng đã sở hữu.",
+    Callback = function()
+        task.spawn(function() CombatShop.BuyAllAbilities() end)
+    end,
+})
+
+local CombatActionSection = CombatTab:AddSection("Kích hoạt nhanh")
+
+CombatActionSection:AddButton({
+    Title = "Bật Buso Haki",
+    Callback = function()
+        pcall(function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+            notify("🥋", "Đã bật Buso Haki", 2)
+        end)
+    end
+})
+
+CombatActionSection:AddButton({
+    Title = "Bật Ken Haki",
+    Callback = function()
+        if activateObservation(true) then
+            notify("👁️", "Đã gửi thao tác bật Observation", 2)
+        end
+    end
+})
+
+CombatActionSection:AddButton({
+    Title = "Duy trì Haki quan sát",
+    Description = "Chỉ bật/duy trì Observation hiện có; không tự mở khóa V2.",
+    Callback = function()
+        if activateObservation(true) then
+            notify("🔮", "Đã gửi thao tác duy trì Observation", 2)
+        end
+    end
+})
+
+local RaceUpgradeSection = CombatTab:AddSection("Nâng Tộc (Race V2 / V3 / V4)")
+
+local raceStatusParagraph = RaceUpgradeSection:AddParagraph({
+    Title = "Trạng thái Nâng Tộc",
+    Content = RaceModule.GetStatus and RaceModule.GetStatus() or "Đang kiểm tra tộc...",
+})
+
+local lastRaceStatusRendered = nil
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(2.5)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and raceStatusParagraph and raceStatusParagraph.SetDesc and RaceModule.GetStatus then
+            local statusText = RaceModule.GetStatus()
+            if statusText ~= lastRaceStatusRendered then
+                lastRaceStatusRendered = statusText
+                pcall(function() raceStatusParagraph:SetDesc(statusText) end)
+            end
+        end
+    end
+end)
+
+RaceUpgradeSection:AddToggle("AutoRaceV2Toggle", {
+    Title = "Tự động nâng Tộc V2 (Sea 2)",
+    Description = "Tự nhận quest Alchemist, tìm 3 Hoa (Xanh ban đêm, Đỏ ban ngày, Vàng đánh Swan Pirate) và trả quest nâng V2.",
+    Default = _G.AutoRaceV2,
+    Callback = function(v)
+        _G.AutoRaceV2 = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+RaceUpgradeSection:AddToggle("AutoRaceV3Toggle", {
+    Title = "Tự động nâng Tộc V3 (Sea 2)",
+    Description = "Tự nhận quest Arowe và làm đúng nhiệm vụ tộc (Mink 30 Rương, Human 3 Boss, Shark Sea Beast, Cyborg/Angel/Ghoul tự trả).",
+    Default = _G.AutoRaceV3,
+    Callback = function(v)
+        _G.AutoRaceV3 = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+RaceUpgradeSection:AddToggle("AutoMirageGearToggle", {
+    Title = "Tự động săn Blue Gear — Mirage V4 (Sea 3)",
+    Description = "Khi Mirage Island xuất hiện: tự lên đỉnh nhìn Mặt trăng, bật Tộc V3 kích sáng và bay nhặt Blue Gear.",
+    Default = _G.AutoMirageGear,
+    Callback = function(v)
+        _G.AutoMirageGear = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+RaceUpgradeSection:AddToggle("AutoRaceTrialToggle", {
+    Title = "Tự động vượt ải Trial V4 (Sea 3)",
+    Description = "Tự bay tới đích (Mink/Angel) hoặc tự đánh quái trong phòng Trial (Human/Shark/Ghoul/Cyborg).",
+    Default = _G.AutoRaceTrial,
+    Callback = function(v)
+        _G.AutoRaceTrial = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+RaceUpgradeSection:AddToggle("AutoRaceV3SkillToggle", {
+    Title = "Tự động bật kỹ năng Tộc V3 / Awakening V4",
+    Description = "Tự kích hoạt buff Tộc (CommE + phím T) liên tục khi hồi chiêu.",
+    Default = _G.AutoRaceV3Skill,
+    Callback = function(v) _G.AutoRaceV3Skill = v end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Bay tới NPC Alchemist (V2 • Sea 2)",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("Alchemist") end end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Bay tới NPC Arowe (V3 • Sea 2)",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("Arowe") end end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Di chuyển tới Temple of Time (V4 • Sea 3)",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("TempleOfTime") end end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Di chuyển tới Cửa Trial đúng Tộc (V4 • Sea 3)",
+    Description = "Tự nhận diện tộc hiện tại và bay đúng cửa phòng Trial.",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("RaceDoor") end end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Di chuyển tới Cần Gạt — Pull Lever (V4 • Sea 3)",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("Lever") end end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "Bay lên đỉnh Mirage Island (Sea 3)",
+    Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("MirageTop") end end,
+})
+
+end)
+
+-- ==================== TAB 8: MISC ====================
+local MiscTab = UITabs.Misc
+runFeature("Giao diện Tiện ích", function()
+
+local MovementSection = MiscTab:AddSection("Di chuyển nhân vật")
+
+-- Speed & Jump
+MovementSection:AddToggle("WalkSpeedToggle", {
+    Title = "Điều chỉnh tốc độ chạy",
+    Default = _G.WalkSpeedHack,
+    Callback = function(v) _G.WalkSpeedHack = v; if not v then restoreMovementStats("WalkSpeed") end end,
+})
+
+MovementSection:AddSlider("WalkSpeedSlider", {
+    Title = "Tốc Độ Chạy",
+    Min = 16,
+    Max = 300,
+    Default = _G.WalkSpeedVal,
+    Rounding = 0,
+    Callback = function(v) _G.WalkSpeedVal = v end,
+})
+
+MovementSection:AddToggle("JumpPowerToggle", {
+    Title = "Điều chỉnh sức nhảy",
+    Default = _G.JumpPowerHack,
+    Callback = function(v) _G.JumpPowerHack = v; if not v then restoreMovementStats("JumpPower") end end,
+})
+
+MovementSection:AddSlider("JumpPowerSlider", {
+    Title = "Sức Nhảy",
+    Min = 50,
+    Max = 500,
+    Default = _G.JumpPowerVal,
+    Rounding = 0,
+    Callback = function(v) _G.JumpPowerVal = v end,
+})
+
+MovementSection:AddToggle("InfiniteJumpToggle", {
+    Title = "Nhảy vô hạn",
+    Description = "Nhảy không giới hạn trên không",
+    Default = _G.InfiniteJump,
+    Callback = function(v) _G.InfiniteJump = v end,
+})
+
+MovementSection:AddToggle("InfiniteEnergyToggle", {
+    Title = "Năng lượng vô hạn",
+    Description = "Năng lượng không giới hạn",
+    Default = _G.InfiniteEnergy,
+    Callback = function(v) _G.InfiniteEnergy = v end,
+})
+
+-- Stats
+local StatsSection = MiscTab:AddSection("Chỉ số tự động")
+
+StatsSection:AddToggle("AutoStatsToggle", {
+    Title = "Tự động cộng điểm chỉ số",
+    Default = _G.AutoStats,
+    Callback = function(v) _G.AutoStats = v end,
+})
+
+StatsSection:AddDropdown("StatDropdown", {
+    Title = "Chọn chỉ số",
+    Values = statLabels,
+    Default = statValueToLabel[_G.StatToUpgrade] or statLabels[1],
+    Callback = function(v) _G.StatToUpgrade = statLabelToValue[v] or _G.StatToUpgrade end,
+})
+
+-- Mã quà tặng
+local RewardCodeSection = MiscTab:AddSection("Mã x2 EXP & đặt lại chỉ số")
+
+RewardCodeSection:AddParagraph({
+    Title = "Danh sách mã đang hoạt động",
+    Content = "Đã đối chiếu ngày 31/07/2026 • 18 mã x2 EXP • 3 mã đặt lại chỉ số."
+})
+
+RewardCodeSection:AddToggle("AutoRedeemExpCodesToggle", {
+    Title = "Tự nhập mã x2 EXP",
+    Description = "Tự nhập một lần sau khi vào game; thời gian x2 EXP hợp lệ sẽ cộng dồn.",
+    Default = _G.AutoRedeemExpCodes,
+    Callback = function(v)
+        _G.AutoRedeemExpCodes = v
+        if v then RewardCodes.SetPending("exp") end
+    end,
+})
+
+RewardCodeSection:AddToggle("AutoRedeemResetCodesToggle", {
+    Title = "Tự nhập mã đặt lại chỉ số",
+    Description = "Cảnh báo: mã hợp lệ sẽ đặt lại toàn bộ điểm đã cộng. Mặc định tắt.",
+    Default = _G.AutoRedeemResetCodes,
+    Callback = function(v)
+        _G.AutoRedeemResetCodes = v
+        if v then RewardCodes.SetPending("reset") end
+    end,
+})
+
+RewardCodeSection:AddButton({
+    Title = "Nhập lại toàn bộ mã x2 EXP",
+    Description = "Thử lại cả mã mới lẫn mã đã thử trong phiên hiện tại.",
+    Callback = function()
+        task.spawn(function() RewardCodes.RedeemExp(true) end)
+    end,
+})
+
+RewardCodeSection:AddButton({
+    Title = "Nhập mã đặt lại chỉ số ngay",
+    Description = "Chỉ dùng khi bạn thực sự muốn xóa cách cộng điểm hiện tại.",
+    Callback = function()
+        task.spawn(function() RewardCodes.RedeemReset(true) end)
+    end,
+})
+
+-- Anti-AFK
+local ProtectionSection = MiscTab:AddSection("Bảo vệ phiên chơi")
+
+ProtectionSection:AddToggle("AntiAFKToggle", {
+    Title = "Chống mất kết nối khi đứng yên",
+    Description = "Ngăn game ngắt kết nối do đứng yên quá lâu",
+    Default = _G.AntiAFK,
+    Callback = function(v) _G.AntiAFK = v end,
+})
+
+-- FPS Boost
+local PerformanceSection = MiscTab:AddSection("Hiệu năng & hiển thị")
+
+PerformanceSection:AddButton({
+    Title = "Tối ưu FPS",
+    Description = "Tắt họa tiết và hiệu ứng hạt để giảm giật; vào lại máy chủ để hoàn tác.",
+    Callback = function()
+        pcall(function()
+            local removed = 0
+            for _, obj in pairs(game:GetDescendants()) do
+                if obj:IsA("Decal") or obj:IsA("Texture") then
+                    obj:Destroy()
+                    removed = removed + 1
+                elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke")
+                    or obj:IsA("Fire") or obj:IsA("Sparkles") then
+                    obj:Destroy()
+                    removed = removed + 1
+                end
+            end
+            -- Đơn giản hóa material
+            for _, obj in pairs(workspace:GetDescendants()) do
+                if obj:IsA("BasePart") then
+                    obj.Material = Enum.Material.SmoothPlastic
+                end
+            end
+            -- Giảm chất lượng ánh sáng
+            pcall(function()
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            end)
+            notify("⚡ FPS Boost", "Đã xóa " .. removed .. " hiệu ứng + đơn giản hóa vật liệu", 3)
+        end)
+    end
+})
+
+PerformanceSection:AddButton({
+    Title = "Chế độ nền trắng",
+    Description = "Xóa bầu trời và đổi nền thành màu trắng",
+    Callback = function()
+        pcall(function()
+            Lighting.Ambient = Color3.new(1, 1, 1)
+            Lighting.Brightness = 2
+            Lighting.FogEnd = 100000
+            Lighting.GlobalShadows = false
+            for _, obj in pairs(Lighting:GetChildren()) do
+                if obj:IsA("Sky") or obj:IsA("Atmosphere") or obj:IsA("Clouds")
+                    or obj:IsA("BloomEffect") or obj:IsA("BlurEffect")
+                    or obj:IsA("SunRaysEffect") or obj:IsA("ColorCorrectionEffect") then
+                    obj:Destroy()
+                end
+            end
+            notify("⬜", "White Screen đã bật", 2)
+        end)
+    end
+})
+
+PerformanceSection:AddButton({
+    Title = "Chế độ nền đen",
+    Description = "Xóa bầu trời và đổi nền thành màu đen",
+    Callback = function()
+        pcall(function()
+            Lighting.Ambient = Color3.new(0, 0, 0)
+            Lighting.Brightness = 0
+            Lighting.FogEnd = 100000
+            Lighting.GlobalShadows = false
+            Lighting.OutdoorAmbient = Color3.new(0, 0, 0)
+            for _, obj in pairs(Lighting:GetChildren()) do
+                if obj:IsA("Sky") or obj:IsA("Atmosphere") or obj:IsA("Clouds")
+                    or obj:IsA("BloomEffect") or obj:IsA("BlurEffect")
+                    or obj:IsA("SunRaysEffect") or obj:IsA("ColorCorrectionEffect") then
+                    obj:Destroy()
+                end
+            end
+            notify("⬛", "Black Screen đã bật", 2)
+        end)
+    end
+})
+
+-- Server Hop
+local MiscServerSection = MiscTab:AddSection("Tự động đổi máy chủ")
+
+MiscServerSection:AddButton({
+    Title = "Đổi máy chủ ngay",
+    Description = "Chuyển sang máy chủ công khai khác",
+    Callback = function()
+        notify("Đổi máy chủ", "Đang tìm máy chủ...", 2)
+        serverHop()
+    end
+})
+
+MiscServerSection:AddToggle("ServerHopNoFruitToggle", {
+    Title = "Tự đổi máy chủ khi không có Trái",
+    Description = "Tự động chuyển sang máy chủ ít người nếu không tìm thấy Trái",
+    Default = _G.ServerHopNoFruit,
+    Callback = function(v) _G.ServerHopNoFruit = v end,
+})
+
+end)
+
+-- ==================== TAB 9: SETTINGS ====================
+local SettingsTab = UITabs.Settings
+runFeature("Giao diện Cài đặt", function()
+
+SettingsTab:AddParagraph({
+    Title = "Cá nhân hóa HAOTOOL",
+    Content = "Đổi giao diện, phím tắt và lưu cấu hình của bạn."
+})
+
+local UtilitySection = SettingsTab:AddSection("Thông tin & dữ liệu")
+
+UtilitySection:AddButton({
+    Title = "Xem thông tin nhân vật",
+    Description = "Xem thông tin nhân vật hiện tại",
+    Callback = function()
+        pcall(function()
+            local lvl = getPlayerLevel()
+            local beli = getPlayerBeli()
+            local frag = "?"
+            pcall(function() frag = Player.Data.Fragments.Value end)
+
+            notify("📋 Thông Tin", string.format(
+                "Cấp: %s\nTiền: %s\nMảnh: %s\nBiển: %d\nMáy chủ: %s",
+                tostring(lvl), tostring(beli), tostring(frag), WorldSea, game.JobId:sub(1,12)
+            ), 6)
+        end)
+    end
+})
+
+UtilitySection:AddButton({
+    Title = "Kiểm tra hệ thống",
+    Description = "Kiểm tra dịch vụ lõi, khả năng executor và lỗi gần nhất của từng vòng chạy.",
+    Callback = function()
+        local report = buildSystemDiagnostic()
+        print("[HAOTOOL DIAGNOSTIC]\n" .. report)
+        notify("🩺 Kiểm tra hệ thống", report, 10)
+    end
+})
+UtilitySection:AddButton({
+    Title = "Làm mới danh sách quái",
+    Description = "Cập nhật danh sách quái hiện có",
+    Callback = function()
+        local enemies = getEnemyList()
+        pcall(function()
+            local option = Fluent.Options and Fluent.Options.SelectedMobDrop
+            if option then
+                option:SetValues(enemies)
+                if not table.find(enemies, _G.SelectedMob) and enemies[1] ~= "(Không có quái)" then
+                    _G.SelectedMob = enemies[1]
+                    if option.SetValue then option:SetValue(enemies[1]) end
+                end
+            end
+        end)
+        notify("🔄", "Đã cập nhật danh sách quái: " .. #enemies .. " loại", 2)
+    end
+})
+
+local GitUpdateSection = SettingsTab:AddSection("Cập nhật tự động từ GitHub")
+
+GitUpdateSection:AddInput("GitUrlInput", {
+    Title = "Đường dẫn GitHub Raw Script",
+    Description = "Đường dẫn Raw file main.lua/dist trên GitHub.",
+    Default = _G.HAOTOOL_GIT_URL,
+    Placeholder = "https://raw.githubusercontent.com/...",
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            _G.HAOTOOL_GIT_URL = v
+        end
+    end,
+})
+
+GitUpdateSection:AddToggle("AutoUpdateFromGit", {
+    Title = "Tự động kiểm tra bản mới từ GitHub khi mở script",
+    Description = "Tự động kết nối Git để kiểm tra và nạp bản mới nếu có.",
+    Default = _G.AutoUpdateFromGit,
+    Callback = function(v)
+        _G.AutoUpdateFromGit = v
+    end,
+})
+
+GitUpdateSection:AddButton({
+    Title = "Kiểm tra & Cập nhật ngay từ GitHub",
+    Description = "Tải trực tiếp mã nguồn mới nhất từ Git và tự động nạp lại giao diện.",
+    Callback = function()
+        task.spawn(function()
+            GitUpdateModule.Check(true)
+        end)
+    end,
+})
+
+-- Lưu/Tải cấu hình: gắn ngay nếu đã có cache, hoặc tải nền không chặn mở UI
+local managersAttached = false
+local function attachManagersToSettings()
+    if managersAttached then return end
+    if not (SaveManager and InterfaceManager) then return end
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    managersAttached = true
+    pcall(function()
+        SaveManager:SetLibrary(Fluent)
+        InterfaceManager:SetLibrary(Fluent)
+
+        if InterfaceManager.Settings then
+            InterfaceManager.Settings.Theme = "Amethyst"
+            InterfaceManager.Settings.MenuKeybind = "RightControl"
+            InterfaceManager.Settings.Acrylic = false
+        end
+
+        SaveManager:IgnoreThemeSettings()
+        InterfaceManager:SetFolder("HaoToolHub")
+        SaveManager:SetFolder("HaoToolHub/BloxFruits")
+        InterfaceManager:BuildInterfaceSection(SettingsTab)
+        SaveManager:BuildConfigSection(SettingsTab)
+        SaveManager:LoadAutoloadConfig()
+    end)
+end
+
+if SaveManager and InterfaceManager then
+    attachManagersToSettings()
+else
+    task.spawn(function()
+        if not SaveManager then
+            SaveManager = loadAddonFromCacheOrRemote(
+                "HaoToolHub/SaveManager.lua",
+                "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"
+            )
+        end
+        if not InterfaceManager then
+            InterfaceManager = loadAddonFromCacheOrRemote(
+                "HaoToolHub/InterfaceManager.lua",
+                "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"
+            )
+        end
+        attachManagersToSettings()
+    end)
+end
+
+end)
+
+------------------------------------------------------------
+-- PHẦN 8: HOÀN TẤT
+------------------------------------------------------------
+
+-- Chọn tab đầu tiên
+pcall(function() Window:SelectTab(1) end)
+
+-- Tự cập nhật trạng thái Trùm chỉ khi menu đang mở (tiết kiệm CPU/layout khi ẩn menu).
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(4)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and refreshBossInterface then
+            pcall(refreshBossInterface, false)
+        end
+    end
+end)
+
+-- Đồng bộ lại giao diện theo đúng trạng thái trước khi chuyển server.
+if type(teleportState) == "table" and Fluent and Fluent.Options then
+    local teleportOptionMap = {
+        AutoFarmLevel = "AutoFarmLevel",
+        AutoFarmMastery = "AutoFarmMastery",
+        MasteryWeaponDrop = "MasteryWeapon",
+        SelectWeaponDrop = "SelectWeapon",
+        FarmMethodDrop = "FarmMethod",
+        SelectedMobDrop = "SelectedMob",
+        FarmHeightSlider = "FarmHeight",
+        FarmDistanceSlider = "FarmDistance",
+        HoldFarmPositionToggle = "HoldFarmPosition",
+        FreezeTargetToggle = "FreezeTarget",
+        SafetyModeToggle = "SafetyMode",
+        BackgroundAttackToggle = "BackgroundAttack",
+        NoAttackAnimationToggle = "NoAttackAnimation",
+        AttackDelaySlider = "AttackDelay",
+        HitboxSizeSlider = "HitboxSize",
+        BringMobToggle = "BringMob",
+        BringRadiusSlider = "BringRadius",
+        AutoSkillToggle = "AutoSkill",
+        SkillCDSlider = "SkillCooldown",
+        AutoFarmBoss = "AutoFarmBoss",
+        SelectedBossDrop = "SelectedBoss",
+        AutoFarmSeaBeast = "AutoFarmSeaBeast",
+        AutoFactory = "AutoFactory",
+        EventNotifierToggle = "EventNotifier",
+        AutoHolidayEventToggle = "AutoHolidayEvent",
+        AutoEventBossToggle = "AutoEventBoss",
+        AutoPirateRaidToggle = "AutoPirateRaid",
+        AutoCakePrinceToggle = "AutoCakePrince",
+        AutoEliteHunterToggle = "AutoEliteHunter",
+        AutoHopAdminToggle = "AutoHopAdmin",
+        AutoUpdateFromGit = "AutoUpdateFromGit",
+        GitUrlInput = "HAOTOOL_GIT_URL",
+        AutoFarmObs = "AutoFarmObs",
+        AutoFarmBone = "AutoFarmBone",
+        AutoFarmFragment = "AutoFarmFragment",
+        AutoFarmChest = "AutoFarmChest",
+        AutoRaidToggle = "AutoRaid",
+        AutoRaidFarmToggle = "AutoRaidFarm",
+        RaidChipDrop = "RaidChip",
+        AutoAwakeningToggle = "AutoAwakening",
+        AutoFindFruitToggle = "AutoFruitFinder",
+        AutoCollectFruitToggle = "AutoCollectFruit",
+        AutoStoreFruitToggle = "AutoStoreFruit",
+        FruitESPToggle = "FruitESP",
+        AutoGachaToggle = "AutoGachaFruit",
+        ESPPlayerToggle = "ESPPlayer",
+        ESPTeamCheckToggle = "ESPTeamCheck",
+        ESPMobToggle = "ESPMob",
+        ESPBossToggle = "ESPBoss",
+        ESPChestToggle = "ESPChest",
+        ESPFlowerToggle = "ESPFlower",
+        ESPIslandToggle = "ESPIsland",
+        ESPDistSlider = "ESPDistance",
+        IslandDrop = "SelectedIsland",
+        NPCDrop = "SelectedNPC",
+        BossTPDrop = "SelectedBossTP",
+        AutoBusoToggle = "AutoHaki",
+        AutoKenToggle = "AutoKen",
+        AutoObsV2Toggle = "AutoObsV2",
+        AutoDodgeToggle = "AutoDodge",
+        AutoRaceV2Toggle = "AutoRaceV2",
+        AutoRaceV3Toggle = "AutoRaceV3",
+        AutoMirageGearToggle = "AutoMirageGear",
+        AutoRaceTrialToggle = "AutoRaceTrial",
+        AutoRaceV3SkillToggle = "AutoRaceV3Skill",
+        FightingStyleShopDrop = "SelectedFightingStyleShop",
+        WalkSpeedToggle = "WalkSpeedHack",
+        WalkSpeedSlider = "WalkSpeedVal",
+        JumpPowerToggle = "JumpPowerHack",
+        JumpPowerSlider = "JumpPowerVal",
+        InfiniteJumpToggle = "InfiniteJump",
+        InfiniteEnergyToggle = "InfiniteEnergy",
+        AutoStatsToggle = "AutoStats",
+        StatDropdown = "StatToUpgrade",
+        AntiAFKToggle = "AntiAFK",
+        ServerHopNoFruitToggle = "ServerHopNoFruit",
+        LowServerMaxPlayersSlider = "LowServerMaxPlayers",
+        AutoRedeemExpCodesToggle = "AutoRedeemExpCodes",
+        AutoRedeemResetCodesToggle = "AutoRedeemResetCodes",
+        AutoChooseTeamToggle = "AutoChooseTeam",
+        PreferredTeamDrop = "PreferredTeam",
+        ESPPlayerColor = "ESPPlayerColor",
+        ESPMobColorPick = "ESPMobColor",
+        ESPBossColorPick = "ESPBossColor",
+        ESPFruitColorPick = "ESPFruitColor",
+    }
+
+    for optionId, stateKey in pairs(teleportOptionMap) do
+        local option = Fluent.Options[optionId]
+        local value = teleportState[stateKey]
+        if option and value ~= nil and option.SetValue then
+            local displayValue = value
+            if optionId == "MasteryWeaponDrop" or optionId == "SelectWeaponDrop" then
+                displayValue = weaponValueToLabel[value] or value
+            elseif optionId == "FarmMethodDrop" then
+                displayValue = farmMethodValueToLabel[value] or value
+            elseif optionId == "StatDropdown" then
+                displayValue = statValueToLabel[value] or value
+            elseif optionId == "PreferredTeamDrop" then
+                displayValue = teamValueToLabel[value] or value
+            elseif optionId == "FightingStyleShopDrop" then
+                displayValue = CombatShop.GetStyleLabel(value)
+            elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then
+                displayValue = bossNameToStatusLabel[value] or value
+            end
+            pcall(function() option:SetValue(displayValue) end)
+        end
+    end
+end
+
+
+if Window and Window.SelectTab then
+    pcall(function() Window:SelectTab(1) end)
+end
+
+RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == 9
+RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
+
+-- Thông báo load thành công
+notify(
+    "HAOTOOL • Sẵn sàng",
+    "Biển " .. WorldSea
+        .. "  •  " .. #(WorldSea == 1 and QuestsSea1 or WorldSea == 2 and QuestsSea2 or QuestsSea3) .. " nhiệm vụ"
+        .. "  •  " .. #islandNames .. " đảo"
+        .. "\nGiao diện: " .. createdTabCount .. "/9 tab"
+        .. "\nRightControl hoặc nút H để ẩn / hiện giao diện"
+        .. (teleportReloadReady and "  •  Tự nạp khi đổi máy chủ: BẬT" or "  •  Trình thực thi không hỗ trợ tự nạp"),
+    6
+)
+
+print("=====================================")
+print("⚡ HAOTOOL v" .. RequestedScriptVersion .. " — ĐÃ KHỞI ĐỘNG THÀNH CÔNG")
+print("🌊 Biển: " .. WorldSea)
+print("📌 RightControl hoặc nút H để ẩn / hiện giao diện")
+print("=====================================")
+
+end
+
+buildMainInterface()
