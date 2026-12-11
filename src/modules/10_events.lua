@@ -1,5 +1,5 @@
 -- ====== HỆ THỐNG AUTO SỰ KIỆN (WORLD EVENTS + SEASONAL/HOLIDAY EVENTS) ======
-do
+;(function()
     local CASTLE_SEA_POS = Vector3.new(-5540, 314, -2800)
     local CAKE_LAND_POS = Vector3.new(-2020, 70, -12100)
     local ELITE_NAMES = {"Diablo", "Deandre", "Urban"}
@@ -361,4 +361,4 @@ do
             end
         end
     end)
-end
+end)()

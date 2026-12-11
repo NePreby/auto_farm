@@ -25,6 +25,14 @@ local function failStartup(message)
     RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
     if type(RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR) == "function" then
         pcall(RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR, message)
+    else
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "HAOTOOL Lỗi khởi động",
+                Text = tostring(message):sub(1, 180),
+                Duration = 10,
+            })
+        end)
     end
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
         pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)

@@ -1284,17 +1284,19 @@ end
 end
 
 -- ====== Tự chọn phe khi vào game / đổi máy chủ ======
+local normalizedPreferredTeam, teamIsSelected, choosePreferredTeam
+;(function()
 local lastTeamAttempt = 0
 
-local function normalizedPreferredTeam()
+function normalizedPreferredTeam()
     return _G.PreferredTeam == "Marines" and "Marines" or "Pirates"
 end
 
-local function teamIsSelected()
+function teamIsSelected()
     return Player.Team ~= nil and Player.Neutral == false
 end
 
-local function choosePreferredTeam(force)
+function choosePreferredTeam(force)
     if not force and not _G.AutoChooseTeam then
         return false, "Tự chọn phe đang tắt."
     end
@@ -1340,11 +1342,14 @@ task.spawn(function()
         end
     end
 end)
+end)()
 -- ====== Raid helpers: mua chip rồi bấm nút raid thật trên bản đồ ======
+local isInRaid, startSelectedRaid
+;(function()
 local lastRaidStartAttempt = 0
 local lastRaidCapabilityWarning = 0
 
-local function isInRaid()
+function isInRaid()
     local mainGui = Player:FindFirstChild("PlayerGui")
         and Player.PlayerGui:FindFirstChild("Main")
     local raidTimer = mainGui and mainGui:FindFirstChild("RaidTimer", true)
@@ -1395,7 +1400,7 @@ local function purchaseRaidChip()
     return hasRaidChip()
 end
 
-local function startSelectedRaid()
+function startSelectedRaid()
     local now = os.clock()
     if isInRaid() then return false end
     local level = getPlayerLevel()
@@ -1425,6 +1430,7 @@ local function startSelectedRaid()
     end
     return false
 end
+end)()
 
 -- ====== Tự động đánh Nhà Máy (Sea 2) — Đứng trên nóc An Toàn Anti-Ban ======
 local FactoryModule = {}
@@ -1612,7 +1618,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.0"
+    local currentVersion = RequestedScriptVersion or "2.8.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

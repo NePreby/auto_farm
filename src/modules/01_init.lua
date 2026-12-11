@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.0"
+local RequestedScriptVersion = "2.8.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.0 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.1 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -237,19 +237,22 @@ local function runFeature(featureName, callback)
     return false, result
 end
 
-local trackedConnections = {}
-local function trackConnection(conn)
-    if conn then table.insert(trackedConnections, conn) end
-    return conn
-end
-
-local function disconnectAllTrackedConnections()
-    for i = #trackedConnections, 1, -1 do
-        local conn = trackedConnections[i]
-        trackedConnections[i] = nil
-        pcall(function() conn:Disconnect() end)
+local trackConnection, disconnectAllTrackedConnections
+;(function()
+    local trackedConnections = {}
+    function trackConnection(conn)
+        if conn then table.insert(trackedConnections, conn) end
+        return conn
     end
-end
+
+    function disconnectAllTrackedConnections()
+        for i = #trackedConnections, 1, -1 do
+            local conn = trackedConnections[i]
+            trackedConnections[i] = nil
+            pcall(function() conn:Disconnect() end)
+        end
+    end
+end)()
 
 -- Character tracking
 local Character = Player.Character
@@ -360,8 +363,9 @@ local function findInGuiContainers(name)
     return nil
 end
 
--- Màn hình lỗi độc lập với Fluent: lỗi sớm vẫn được hiển thị trong game.
-local function showStartupError(message)
+local loadAddonFromCacheOrRemote
+;(function()
+    local function showStartupError(message)
     RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
     pcall(function()
         local old = findInGuiContainers("HAOTOOL_StartupError")
@@ -470,7 +474,7 @@ end)
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = nil
 
 -- Nạp SaveManager & InterfaceManager từ cache cục bộ nếu có; tải mạng ở nền để không chặn mở UI
-local function loadAddonFromCacheOrRemote(cachePath, url)
+function loadAddonFromCacheOrRemote(cachePath, url)
     if type(readfile) == "function" then
         local okRead, cached = pcall(readfile, cachePath)
         if okRead and type(cached) == "string" and #cached > 100 then
@@ -500,3 +504,4 @@ pcall(function()
         end
     end
 end)
+end)()

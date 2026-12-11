@@ -3,6 +3,8 @@
 ------------------------------------------------------------
 
 -- ====== Noclip ======
+local setNoclip
+;(function()
 local noclipConn = nil
 local noclipOriginal = setmetatable({}, {__mode = "k"})
 local function restoreCharacterCollision()
@@ -30,7 +32,7 @@ local function refreshNoclipParts(char)
     end
 end
 
-local function setNoclip(state)
+function setNoclip(state)
     if state then
         if not noclipConn then
             noclipConn = RunService.Stepped:Connect(function()
@@ -71,6 +73,7 @@ local function setNoclip(state)
         restoreCharacterCollision()
     end
 end
+end)()
 
 -- ====== Trạng thái farm: tách di chuyển và chiến đấu ======
 local currentTween = nil
@@ -165,6 +168,9 @@ local function modeCanMove(mode)
     return getActiveMovementMode() == mode
 end
 
+local clearFarmTarget, stopFarmMovement, holdFarmTarget, toTarget, manualTeleportTo
+local safeEvadingLowHP = false
+;(function()
 local function isPointerInput(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch
@@ -192,7 +198,7 @@ local function removeFlightBV()
     end
 end
 
-local function clearFarmTarget()
+function clearFarmTarget()
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -213,7 +219,7 @@ local function clearFarmTarget()
     end
 end
 
-local function stopFarmMovement()
+function stopFarmMovement()
     movementSerial = movementSerial + 1
     if currentTween then
         pcall(function() currentTween:Cancel() end)
@@ -226,7 +232,6 @@ local function stopFarmMovement()
     removeFlightBV()
 end
 
-local safeEvadingLowHP = false
 local function getFarmCFrame(targetRoot, humanoid)
     local height = tonumber(_G.FarmHeight) or 12
     local distance = tonumber(_G.FarmDistance) or 0
@@ -246,7 +251,7 @@ local function getFarmCFrame(targetRoot, humanoid)
     return targetRoot.CFrame * CFrame.new(0, height, distance)
 end
 
-local function holdFarmTarget(target)
+function holdFarmTarget(target)
     if not target or not target.Parent then
         clearFarmTarget()
         return
@@ -324,7 +329,7 @@ local MIN_SAFE_CRUISE_Y = 350
 local SAFE_CRUISE_CLEARANCE = 120
 local currentTweenTargetPos = nil
 
-local function toTarget(targetCFrame)
+function toTarget(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -443,7 +448,7 @@ local function toTarget(targetCFrame)
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, tránh vòng farm hủy tween ngay sau khi bấm nút.
-local function manualTeleportTo(targetCFrame)
+function manualTeleportTo(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -471,3 +476,4 @@ local function manualTeleportTo(targetCFrame)
     end
     return arrived
 end
+end)()

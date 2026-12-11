@@ -3,6 +3,9 @@
 ------------------------------------------------------------
 
 local playerGui = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 15)
+local islandParts = {}
+local createESP, clearESPKind, clearIslandESP, setIslandESP, clearAllESP, pruneESP
+;(function()
 local oldESPFolder = findInGuiContainers("HAOTOOL_ESP")
 if oldESPFolder then pcall(function() oldESPFolder:Destroy() end) end
 for _, obj in ipairs(workspace:GetChildren()) do
@@ -15,7 +18,6 @@ ESPFolder.Parent = playerGui or getSafeGuiContainer()
 
 local espRegistry = setmetatable({}, {__mode = "k"})
 local espSerial = 0
-local islandParts = {}
 
 local function destroyESPEntry(target)
     local entry = espRegistry[target]
@@ -25,7 +27,7 @@ local function destroyESPEntry(target)
     espRegistry[target] = nil
 end
 
-local function createESP(target, kind, color, baseText)
+function createESP(target, kind, color, baseText)
     if not target or not target.Parent then return nil end
     local adornee = target:FindFirstChild("HumanoidRootPart")
         or target:FindFirstChild("Handle")
@@ -86,7 +88,7 @@ local function createESP(target, kind, color, baseText)
     return entry
 end
 
-local function clearESPKind(kind)
+function clearESPKind(kind)
     local targets = {}
     for target, entry in pairs(espRegistry) do
         if entry.Kind == kind then table.insert(targets, target) end
@@ -94,7 +96,7 @@ local function clearESPKind(kind)
     for _, target in ipairs(targets) do destroyESPEntry(target) end
 end
 
-local function clearIslandESP()
+function clearIslandESP()
     for _, part in ipairs(islandParts) do
         if part and part.Parent then part:Destroy() end
     end
@@ -107,7 +109,7 @@ local function clearIslandESP()
     end
 end
 
-local function setIslandESP(enabled)
+function setIslandESP(enabled)
     clearIslandESP()
     if not enabled then return end
 
@@ -145,14 +147,14 @@ local function setIslandESP(enabled)
     end
 end
 
-local function clearAllESP()
+function clearAllESP()
     local targets = {}
     for target in pairs(espRegistry) do table.insert(targets, target) end
     for _, target in ipairs(targets) do destroyESPEntry(target) end
     clearIslandESP()
 end
 
-local function pruneESP(seen)
+function pruneESP(seen)
     local targets = {}
     for target, entry in pairs(espRegistry) do
         if not target.Parent or not entry.Adornee or not entry.Adornee.Parent
@@ -162,3 +164,4 @@ local function pruneESP(seen)
     end
     for _, target in ipairs(targets) do destroyESPEntry(target) end
 end
+end)()

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.0"
+local RequestedScriptVersion = "2.8.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.0 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.1 — AUTO RACE V2/V3/V4, AUTO EVENTS & INSTANT UI
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -238,19 +238,22 @@ local function runFeature(featureName, callback)
     return false, result
 end
 
-local trackedConnections = {}
-local function trackConnection(conn)
-    if conn then table.insert(trackedConnections, conn) end
-    return conn
-end
-
-local function disconnectAllTrackedConnections()
-    for i = #trackedConnections, 1, -1 do
-        local conn = trackedConnections[i]
-        trackedConnections[i] = nil
-        pcall(function() conn:Disconnect() end)
+local trackConnection, disconnectAllTrackedConnections
+;(function()
+    local trackedConnections = {}
+    function trackConnection(conn)
+        if conn then table.insert(trackedConnections, conn) end
+        return conn
     end
-end
+
+    function disconnectAllTrackedConnections()
+        for i = #trackedConnections, 1, -1 do
+            local conn = trackedConnections[i]
+            trackedConnections[i] = nil
+            pcall(function() conn:Disconnect() end)
+        end
+    end
+end)()
 
 -- Character tracking
 local Character = Player.Character
@@ -361,8 +364,9 @@ local function findInGuiContainers(name)
     return nil
 end
 
--- Màn hình lỗi độc lập với Fluent: lỗi sớm vẫn được hiển thị trong game.
-local function showStartupError(message)
+local loadAddonFromCacheOrRemote
+;(function()
+    local function showStartupError(message)
     RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
     pcall(function()
         local old = findInGuiContainers("HAOTOOL_StartupError")
@@ -471,7 +475,7 @@ end)
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = nil
 
 -- Nạp SaveManager & InterfaceManager từ cache cục bộ nếu có; tải mạng ở nền để không chặn mở UI
-local function loadAddonFromCacheOrRemote(cachePath, url)
+function loadAddonFromCacheOrRemote(cachePath, url)
     if type(readfile) == "function" then
         local okRead, cached = pcall(readfile, cachePath)
         if okRead and type(cached) == "string" and #cached > 100 then
@@ -501,11 +505,13 @@ pcall(function()
         end
     end
 end)
+end)()
 
 ------------------------------------------------------------
 -- PHẦN 2: BIẾN CẤU HÌNH TOÀN CỤC
 ------------------------------------------------------------
 
+;(function()
 local function setDefault(key, value)
     if _G[key] == nil then
         _G[key] = value
@@ -615,6 +621,7 @@ setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_fa
 setDefault("SelectedIsland", "")
 setDefault("SelectedNPC", "")
 setDefault("SelectedBossTP", "")
+end)()
 -- ====== GIỮ TRẠNG THÁI KHI CHUYỂN SERVER ======
 local teleportState = RuntimeEnv.HAOTOOL_TELEPORT_STATE
 RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
@@ -630,6 +637,10 @@ if _G.AutoFarmLevel and _G.AutoFarmMastery then
     _G.AutoFarmMastery = false
 end
 
+local TELEPORT_STATE_FILE = "HaoToolHub/session.json"
+local TELEPORT_SCRIPT_FILE = "HaoToolHub/autoload.lua"
+local saveTeleportState, teleportReloadReady
+;(function()
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
@@ -655,8 +666,6 @@ local TELEPORT_STATE_KEYS = {
 }
 
 local TELEPORT_FOLDER = "HaoToolHub"
-local TELEPORT_STATE_FILE = TELEPORT_FOLDER .. "/session.json"
-local TELEPORT_SCRIPT_FILE = TELEPORT_FOLDER .. "/autoload.lua"
 local lastTeleportStateJson = ""
 
 local function collectTeleportState()
@@ -679,7 +688,7 @@ local function ensureTeleportFolder()
     end)
 end
 
-local function saveTeleportState()
+function saveTeleportState()
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
@@ -740,7 +749,7 @@ end
     return queued
 end
 
-local teleportReloadReady = setupTeleportReload()
+teleportReloadReady = setupTeleportReload()
 saveTeleportState()
 pcall(function()
     Player.OnTeleport:Connect(function()
@@ -748,6 +757,7 @@ pcall(function()
         saveTeleportState()
     end)
 end)
+end)()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -1072,6 +1082,8 @@ end
 ------------------------------------------------------------
 
 -- ====== Noclip ======
+local setNoclip
+;(function()
 local noclipConn = nil
 local noclipOriginal = setmetatable({}, {__mode = "k"})
 local function restoreCharacterCollision()
@@ -1099,7 +1111,7 @@ local function refreshNoclipParts(char)
     end
 end
 
-local function setNoclip(state)
+function setNoclip(state)
     if state then
         if not noclipConn then
             noclipConn = RunService.Stepped:Connect(function()
@@ -1140,6 +1152,7 @@ local function setNoclip(state)
         restoreCharacterCollision()
     end
 end
+end)()
 
 -- ====== Trạng thái farm: tách di chuyển và chiến đấu ======
 local currentTween = nil
@@ -1234,6 +1247,9 @@ local function modeCanMove(mode)
     return getActiveMovementMode() == mode
 end
 
+local clearFarmTarget, stopFarmMovement, holdFarmTarget, toTarget, manualTeleportTo
+local safeEvadingLowHP = false
+;(function()
 local function isPointerInput(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch
@@ -1261,7 +1277,7 @@ local function removeFlightBV()
     end
 end
 
-local function clearFarmTarget()
+function clearFarmTarget()
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -1282,7 +1298,7 @@ local function clearFarmTarget()
     end
 end
 
-local function stopFarmMovement()
+function stopFarmMovement()
     movementSerial = movementSerial + 1
     if currentTween then
         pcall(function() currentTween:Cancel() end)
@@ -1295,7 +1311,6 @@ local function stopFarmMovement()
     removeFlightBV()
 end
 
-local safeEvadingLowHP = false
 local function getFarmCFrame(targetRoot, humanoid)
     local height = tonumber(_G.FarmHeight) or 12
     local distance = tonumber(_G.FarmDistance) or 0
@@ -1315,7 +1330,7 @@ local function getFarmCFrame(targetRoot, humanoid)
     return targetRoot.CFrame * CFrame.new(0, height, distance)
 end
 
-local function holdFarmTarget(target)
+function holdFarmTarget(target)
     if not target or not target.Parent then
         clearFarmTarget()
         return
@@ -1393,7 +1408,7 @@ local MIN_SAFE_CRUISE_Y = 350
 local SAFE_CRUISE_CLEARANCE = 120
 local currentTweenTargetPos = nil
 
-local function toTarget(targetCFrame)
+function toTarget(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -1512,7 +1527,7 @@ local function toTarget(targetCFrame)
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, tránh vòng farm hủy tween ngay sau khi bấm nút.
-local function manualTeleportTo(targetCFrame)
+function manualTeleportTo(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -1540,12 +1555,15 @@ local function manualTeleportTo(targetCFrame)
     end
     return arrived
 end
+end)()
 
--- ====== Haki (Buso & Observation) ======
+-- ====== Haki (Buso & Observation) + Combat Core ======
+local activateObservation, checkHaki, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
+;(function()
 local lastBusoAttempt = 0
 local lastObservationAttempt = 0
 
-local function activateObservation(force)
+function activateObservation(force)
     local now = os.clock()
     if not force and now - lastObservationAttempt < 2 then return false end
     if userPointerActive or UserInputService:GetFocusedTextBox() then return false end
@@ -1564,7 +1582,7 @@ local function activateObservation(force)
     end)
 end
 
-local function checkHaki()
+function checkHaki()
     local char = Player.Character
     if not char then return end
     local now = os.clock()
@@ -1722,7 +1740,7 @@ local function armSilentAttack(humanoid)
     end
 end
 
-local function restoreAttackAnimationWeights()
+function restoreAttackAnimationWeights()
     suppressAttackAnimationUntil = 0
     local animator = silentAnimator
     if not animator or not animator.Parent then return end
@@ -1796,7 +1814,7 @@ end
 
 -- Ưu tiên bộ điều khiển chiến đấu thật + Net RE/RegisterHit chuẩn Update 24+ kèm nhịp ngẫu nhiên an toàn.
 local nextAttackJitter = 0
-local function attack()
+function attack()
     local now = os.clock()
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.05, 0.01, 0.50)
     if _G.SafetyMode then
@@ -1937,7 +1955,7 @@ local function attack()
     return #methods > 0
 end-- ====== Auto Skill (dùng Z, X, C, V) ======
 local lastSkillTime = 0
-local function useSkills(force)
+function useSkills(force)
     if not force and not _G.AutoSkill then return end
     if skillSequenceBusy or userPointerActive or os.clock() < manualPointerPauseUntil
         or UserInputService:GetFocusedTextBox() then return end
@@ -2017,7 +2035,7 @@ equipWeapon = function(weaponType)
 end
 
 -- Chuẩn hóa tên model như "Monkey [Lv. 14]" hoặc "The Gorilla King [Boss]".
-local function normalizeMobName(name)
+function normalizeMobName(name)
     local normalized = string.lower(tostring(name or ""))
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
@@ -2028,7 +2046,7 @@ local function normalizeMobName(name)
     return normalized
 end
 
-local function mobNameMatches(actualName, wantedName)
+function mobNameMatches(actualName, wantedName)
     if not actualName or not wantedName or wantedName == "" then return false end
     return normalizeMobName(actualName) == normalizeMobName(wantedName)
 end
@@ -2139,7 +2157,7 @@ local function bringMobsNear(targetName, centerCFrame)
     end)
 end
 
-local function engageTarget(target, targetName, weaponType, forceSkills)
+function engageTarget(target, targetName, weaponType, forceSkills)
     if not target or not target.Parent then
         clearFarmTarget()
         return false
@@ -2174,6 +2192,7 @@ local function engageTarget(target, targetName, weaponType, forceSkills)
     useSkills(forceSkills)
     return true
 end
+end)()
 -- ====== Lấy quest phù hợp level ======
 local function getQuestData(level)
     local questTable
@@ -4034,17 +4053,19 @@ end
 end
 
 -- ====== Tự chọn phe khi vào game / đổi máy chủ ======
+local normalizedPreferredTeam, teamIsSelected, choosePreferredTeam
+;(function()
 local lastTeamAttempt = 0
 
-local function normalizedPreferredTeam()
+function normalizedPreferredTeam()
     return _G.PreferredTeam == "Marines" and "Marines" or "Pirates"
 end
 
-local function teamIsSelected()
+function teamIsSelected()
     return Player.Team ~= nil and Player.Neutral == false
 end
 
-local function choosePreferredTeam(force)
+function choosePreferredTeam(force)
     if not force and not _G.AutoChooseTeam then
         return false, "Tự chọn phe đang tắt."
     end
@@ -4090,11 +4111,14 @@ task.spawn(function()
         end
     end
 end)
+end)()
 -- ====== Raid helpers: mua chip rồi bấm nút raid thật trên bản đồ ======
+local isInRaid, startSelectedRaid
+;(function()
 local lastRaidStartAttempt = 0
 local lastRaidCapabilityWarning = 0
 
-local function isInRaid()
+function isInRaid()
     local mainGui = Player:FindFirstChild("PlayerGui")
         and Player.PlayerGui:FindFirstChild("Main")
     local raidTimer = mainGui and mainGui:FindFirstChild("RaidTimer", true)
@@ -4145,7 +4169,7 @@ local function purchaseRaidChip()
     return hasRaidChip()
 end
 
-local function startSelectedRaid()
+function startSelectedRaid()
     local now = os.clock()
     if isInRaid() then return false end
     local level = getPlayerLevel()
@@ -4175,6 +4199,7 @@ local function startSelectedRaid()
     end
     return false
 end
+end)()
 
 -- ====== Tự động đánh Nhà Máy (Sea 2) — Đứng trên nóc An Toàn Anti-Ban ======
 local FactoryModule = {}
@@ -4362,7 +4387,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.0"
+    local currentVersion = RequestedScriptVersion or "2.8.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4404,6 +4429,9 @@ end
 ------------------------------------------------------------
 
 local playerGui = Player:FindFirstChildOfClass("PlayerGui") or Player:WaitForChild("PlayerGui", 15)
+local islandParts = {}
+local createESP, clearESPKind, clearIslandESP, setIslandESP, clearAllESP, pruneESP
+;(function()
 local oldESPFolder = findInGuiContainers("HAOTOOL_ESP")
 if oldESPFolder then pcall(function() oldESPFolder:Destroy() end) end
 for _, obj in ipairs(workspace:GetChildren()) do
@@ -4416,7 +4444,6 @@ ESPFolder.Parent = playerGui or getSafeGuiContainer()
 
 local espRegistry = setmetatable({}, {__mode = "k"})
 local espSerial = 0
-local islandParts = {}
 
 local function destroyESPEntry(target)
     local entry = espRegistry[target]
@@ -4426,7 +4453,7 @@ local function destroyESPEntry(target)
     espRegistry[target] = nil
 end
 
-local function createESP(target, kind, color, baseText)
+function createESP(target, kind, color, baseText)
     if not target or not target.Parent then return nil end
     local adornee = target:FindFirstChild("HumanoidRootPart")
         or target:FindFirstChild("Handle")
@@ -4487,7 +4514,7 @@ local function createESP(target, kind, color, baseText)
     return entry
 end
 
-local function clearESPKind(kind)
+function clearESPKind(kind)
     local targets = {}
     for target, entry in pairs(espRegistry) do
         if entry.Kind == kind then table.insert(targets, target) end
@@ -4495,7 +4522,7 @@ local function clearESPKind(kind)
     for _, target in ipairs(targets) do destroyESPEntry(target) end
 end
 
-local function clearIslandESP()
+function clearIslandESP()
     for _, part in ipairs(islandParts) do
         if part and part.Parent then part:Destroy() end
     end
@@ -4508,7 +4535,7 @@ local function clearIslandESP()
     end
 end
 
-local function setIslandESP(enabled)
+function setIslandESP(enabled)
     clearIslandESP()
     if not enabled then return end
 
@@ -4546,14 +4573,14 @@ local function setIslandESP(enabled)
     end
 end
 
-local function clearAllESP()
+function clearAllESP()
     local targets = {}
     for target in pairs(espRegistry) do table.insert(targets, target) end
     for _, target in ipairs(targets) do destroyESPEntry(target) end
     clearIslandESP()
 end
 
-local function pruneESP(seen)
+function pruneESP(seen)
     local targets = {}
     for target, entry in pairs(espRegistry) do
         if not target.Parent or not entry.Adornee or not entry.Adornee.Parent
@@ -4563,6 +4590,7 @@ local function pruneESP(seen)
     end
     for _, target in ipairs(targets) do destroyESPEntry(target) end
 end
+end)()
 ------------------------------------------------------------
 -- PHẦN 6: VÒNG LẶP NỀN (BACKGROUND LOOPS)
 ------------------------------------------------------------
@@ -4969,7 +4997,7 @@ task.spawn(function()
 end)
 
 -- ====== HỆ THỐNG AUTO SỰ KIỆN (WORLD EVENTS + SEASONAL/HOLIDAY EVENTS) ======
-do
+;(function()
     local CASTLE_SEA_POS = Vector3.new(-5540, 314, -2800)
     local CAKE_LAND_POS = Vector3.new(-2020, 70, -12100)
     local ELITE_NAMES = {"Diablo", "Deandre", "Urban"}
@@ -5331,10 +5359,10 @@ do
             end
         end
     end)
-end
+end)()
 
 -- ====== HỆ THỐNG AUTO NÂNG TỘC (RACE V2 / V3 / V4 — MIRAGE GEAR & TRIAL) ======
-do
+;(function()
     local ALCHEMIST_POS = Vector3.new(-2779, 73, -3577)
     local AROWE_POS     = Vector3.new(-1924, 15, -1623)
     local SWAN_PIRATE_POS = Vector3.new(1065, 138, 1324)
@@ -5928,7 +5956,7 @@ do
             end
         end
     end)
-end
+end)()
 -- ====== LOOP 10: Auto Stats ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -8541,6 +8569,14 @@ local function failStartup(message)
     RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = tostring(message)
     if type(RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR) == "function" then
         pcall(RuntimeEnv.HAOTOOL_SHOW_STARTUP_ERROR, message)
+    else
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "HAOTOOL Lỗi khởi động",
+                Text = tostring(message):sub(1, 180),
+                Duration = 10,
+            })
+        end)
     end
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
         pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)

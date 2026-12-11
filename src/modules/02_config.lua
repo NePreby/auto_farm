@@ -2,6 +2,7 @@
 -- PHẦN 2: BIẾN CẤU HÌNH TOÀN CỤC
 ------------------------------------------------------------
 
+;(function()
 local function setDefault(key, value)
     if _G[key] == nil then
         _G[key] = value
@@ -111,6 +112,7 @@ setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_fa
 setDefault("SelectedIsland", "")
 setDefault("SelectedNPC", "")
 setDefault("SelectedBossTP", "")
+end)()
 -- ====== GIỮ TRẠNG THÁI KHI CHUYỂN SERVER ======
 local teleportState = RuntimeEnv.HAOTOOL_TELEPORT_STATE
 RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
@@ -126,6 +128,10 @@ if _G.AutoFarmLevel and _G.AutoFarmMastery then
     _G.AutoFarmMastery = false
 end
 
+local TELEPORT_STATE_FILE = "HaoToolHub/session.json"
+local TELEPORT_SCRIPT_FILE = "HaoToolHub/autoload.lua"
+local saveTeleportState, teleportReloadReady
+;(function()
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
@@ -151,8 +157,6 @@ local TELEPORT_STATE_KEYS = {
 }
 
 local TELEPORT_FOLDER = "HaoToolHub"
-local TELEPORT_STATE_FILE = TELEPORT_FOLDER .. "/session.json"
-local TELEPORT_SCRIPT_FILE = TELEPORT_FOLDER .. "/autoload.lua"
 local lastTeleportStateJson = ""
 
 local function collectTeleportState()
@@ -175,7 +179,7 @@ local function ensureTeleportFolder()
     end)
 end
 
-local function saveTeleportState()
+function saveTeleportState()
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
@@ -236,7 +240,7 @@ end
     return queued
 end
 
-local teleportReloadReady = setupTeleportReload()
+teleportReloadReady = setupTeleportReload()
 saveTeleportState()
 pcall(function()
     Player.OnTeleport:Connect(function()
@@ -244,6 +248,7 @@ pcall(function()
         saveTeleportState()
     end)
 end)
+end)()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do

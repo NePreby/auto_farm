@@ -1,5 +1,5 @@
 -- ====== HỆ THỐNG AUTO NÂNG TỘC (RACE V2 / V3 / V4 — MIRAGE GEAR & TRIAL) ======
-do
+;(function()
     local ALCHEMIST_POS = Vector3.new(-2779, 73, -3577)
     local AROWE_POS     = Vector3.new(-1924, 15, -1623)
     local SWAN_PIRATE_POS = Vector3.new(1065, 138, 1324)
@@ -593,4 +593,4 @@ do
             end
         end
     end)
-end
+end)()

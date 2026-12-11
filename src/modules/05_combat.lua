@@ -1,8 +1,10 @@
--- ====== Haki (Buso & Observation) ======
+-- ====== Haki (Buso & Observation) + Combat Core ======
+local activateObservation, checkHaki, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
+;(function()
 local lastBusoAttempt = 0
 local lastObservationAttempt = 0
 
-local function activateObservation(force)
+function activateObservation(force)
     local now = os.clock()
     if not force and now - lastObservationAttempt < 2 then return false end
     if userPointerActive or UserInputService:GetFocusedTextBox() then return false end
@@ -21,7 +23,7 @@ local function activateObservation(force)
     end)
 end
 
-local function checkHaki()
+function checkHaki()
     local char = Player.Character
     if not char then return end
     local now = os.clock()
@@ -179,7 +181,7 @@ local function armSilentAttack(humanoid)
     end
 end
 
-local function restoreAttackAnimationWeights()
+function restoreAttackAnimationWeights()
     suppressAttackAnimationUntil = 0
     local animator = silentAnimator
     if not animator or not animator.Parent then return end
@@ -253,7 +255,7 @@ end
 
 -- Ưu tiên bộ điều khiển chiến đấu thật + Net RE/RegisterHit chuẩn Update 24+ kèm nhịp ngẫu nhiên an toàn.
 local nextAttackJitter = 0
-local function attack()
+function attack()
     local now = os.clock()
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.05, 0.01, 0.50)
     if _G.SafetyMode then
@@ -394,7 +396,7 @@ local function attack()
     return #methods > 0
 end-- ====== Auto Skill (dùng Z, X, C, V) ======
 local lastSkillTime = 0
-local function useSkills(force)
+function useSkills(force)
     if not force and not _G.AutoSkill then return end
     if skillSequenceBusy or userPointerActive or os.clock() < manualPointerPauseUntil
         or UserInputService:GetFocusedTextBox() then return end
@@ -474,7 +476,7 @@ equipWeapon = function(weaponType)
 end
 
 -- Chuẩn hóa tên model như "Monkey [Lv. 14]" hoặc "The Gorilla King [Boss]".
-local function normalizeMobName(name)
+function normalizeMobName(name)
     local normalized = string.lower(tostring(name or ""))
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
@@ -485,7 +487,7 @@ local function normalizeMobName(name)
     return normalized
 end
 
-local function mobNameMatches(actualName, wantedName)
+function mobNameMatches(actualName, wantedName)
     if not actualName or not wantedName or wantedName == "" then return false end
     return normalizeMobName(actualName) == normalizeMobName(wantedName)
 end
@@ -596,7 +598,7 @@ local function bringMobsNear(targetName, centerCFrame)
     end)
 end
 
-local function engageTarget(target, targetName, weaponType, forceSkills)
+function engageTarget(target, targetName, weaponType, forceSkills)
     if not target or not target.Parent then
         clearFarmTarget()
         return false
@@ -631,3 +633,4 @@ local function engageTarget(target, targetName, weaponType, forceSkills)
     useSkills(forceSkills)
     return true
 end
+end)()
