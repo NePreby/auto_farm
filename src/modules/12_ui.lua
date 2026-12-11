@@ -1319,11 +1319,14 @@ IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
     Description = "Bay tới đảo đã chọn",
     Callback = function()
-        local targetPos = currentIslands[_G.SelectedIsland]
+        local selected = _G.SelectedIsland
+        local targetPos = currentIslands[selected]
         if targetPos then
-            notify("✈️ Teleport", "Đang bay tới " .. _G.SelectedIsland .. "...", 3)
-            local arrived = manualTeleportTo(CFrame.new(targetPos))
-            notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", _G.SelectedIsland, 2)
+            notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
+            task.spawn(function()
+                local arrived = manualTeleportTo(CFrame.new(targetPos))
+                notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
+            end)
         else
             notify("❌ Lỗi", "Không tìm thấy đảo", 2)
         end
@@ -1352,11 +1355,14 @@ if #ImportantNPCs > 0 then
     NPCSection:AddButton({
         Title = "👤 Bay Tới NPC",
         Callback = function()
+            local selectedNpc = _G.SelectedNPC
             for _, npc in ipairs(ImportantNPCs) do
-                if npc.Name == _G.SelectedNPC then
+                if npc.Name == selectedNpc then
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
-                    local arrived = manualTeleportTo(CFrame.new(npc.Position))
-                    notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+                    task.spawn(function()
+                        local arrived = manualTeleportTo(CFrame.new(npc.Position))
+                        notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+                    end)
                     break
                 end
             end
@@ -1386,8 +1392,10 @@ BossTeleportSection:AddButton({
         local bossData = getBossData(_G.SelectedBossTP)
         if bossData then
             notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
-            local arrived = manualTeleportTo(CFrame.new(bossData.Position))
-            notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+            task.spawn(function()
+                local arrived = manualTeleportTo(CFrame.new(bossData.Position))
+                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+            end)
         end
     end
 })
@@ -1403,8 +1411,10 @@ FruitTeleportSection:AddButton({
         local handle = getFruitHandle(closestFruit)
         if closestFruit and handle then
             notify("Dịch chuyển Trái", "Đang kiểm tra đường đi tới " .. closestFruit.Name, 3)
-            local arrived = moveToFruitSafely(closestFruit, true)
-            notify(arrived and "✅ Đã đến trái" or "⚠️ Di chuyển bị gián đoạn", closestFruit.Name, 2)
+            task.spawn(function()
+                local arrived = moveToFruitSafely(closestFruit, true)
+                notify(arrived and "✅ Đã đến trái" or "⚠️ Di chuyển bị gián đoạn", closestFruit.Name, 2)
+            end)
         else
             notify("❌", "Không tìm thấy trái trên map", 2)
         end
@@ -1412,34 +1422,42 @@ FruitTeleportSection:AddButton({
 })
 
 
--- Quick Teleport đến các Sea khác
+-- Quick Teleport đến các Sea khác (dùng đúng remote CommF_ của Blox Fruits, tránh lỗi Error 773)
 local SeaSection = TeleportTab:AddSection("Chuyển vùng biển")
 
-SeaSection:AddButton({
-    Title = "🌊 Đi Biển 1",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(2753915549, Player)
+local function travelToSea(remoteCmd, seaLabel)
+    task.spawn(function()
+        saveTeleportState()
+        notify("🌊 Chuyển Biển", "Đang gửi yêu cầu chuyển sang " .. seaLabel .. "...", 4)
+        local ok, res = pcall(function()
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if commF then
+                return commF:InvokeServer(remoteCmd)
+            end
+            return nil
         end)
-    end
+        if not ok then
+            notify("❌ Chuyển Biển", "Không thể chuyển sang " .. seaLabel .. " (kiểm tra đã mở khóa biển này chưa).", 5)
+        end
+    end)
+end
+
+SeaSection:AddButton({
+    Title = "🌊 Đi Biển 1 (First Sea)",
+    Callback = function() travelToSea("TravelMain", "Biển 1") end,
 })
 
 SeaSection:AddButton({
-    Title = "🌊 Đi Biển 2",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(4442272183, Player)
-        end)
-    end
+    Title = "🌊 Đi Biển 2 (Second Sea)",
+    Description = "Yêu cầu đã mở khóa Biển 2 (Lv 700+).",
+    Callback = function() travelToSea("TravelDressrosa", "Biển 2") end,
 })
 
 SeaSection:AddButton({
-    Title = "🌊 Đi Biển 3",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(7449423635, Player)
-        end)
-    end
+    Title = "🌊 Đi Biển 3 (Third Sea)",
+    Description = "Yêu cầu đã mở khóa Biển 3 (Lv 1500+).",
+    Callback = function() travelToSea("TravelZou", "Biển 3") end,
 })
 
 end)

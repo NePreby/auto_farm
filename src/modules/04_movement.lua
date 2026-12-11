@@ -333,10 +333,10 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
     end)
 end)
 
--- ====== Bay tới mục tiêu (Tween) mượt mà siêu tốc, tự hủy khi chuyển sang đánh ======
+-- ====== Bay tới mục tiêu (Tween) mượt mà ổn định qua đảo/biển, tự hủy khi chuyển sang đánh ======
 local LONG_TRAVEL_DISTANCE = 500
-local MIN_SAFE_CRUISE_Y = 350
-local SAFE_CRUISE_CLEARANCE = 120
+local MIN_SAFE_CRUISE_Y = 180
+local SAFE_CRUISE_CLEARANCE = 80
 local currentTweenTargetPos = nil
 
 function toTarget(targetCFrame)
@@ -345,7 +345,11 @@ function toTarget(targetCFrame)
 
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not rootPart then return false end
+    if humanoid and humanoid.Sit then
+        pcall(function() humanoid.Sit = false end)
+    end
 
     local targetPos = targetCFrame.Position
     local currentPos = rootPart.Position
@@ -360,6 +364,7 @@ function toTarget(targetCFrame)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         farmState = "idle"
         setNoclip(false)
+        removeFlightBV()
         return true
     end
 
@@ -379,17 +384,17 @@ function toTarget(targetCFrame)
     end
 
     currentTweenTargetPos = targetPos
-    local speed = _G.SafetyMode and 265 or 320
+    local speed = _G.SafetyMode and 275 or 330
 
-    -- Tạo BodyVelocity hỗ trợ giữ trọng lực mượt mà không bị rơi tự do / giật giật
+    -- Giữ BodyVelocity cả 3 trục để sóng biển / va chạm không đẩy lệch nhân vật khi bay xa
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
     if not bv then
         bv = Instance.new("BodyVelocity")
         bv.Name = "HAOTOOL_FlightBV"
-        bv.MaxForce = Vector3.new(0, 9e8, 0)
-        bv.Velocity = Vector3.zero
         bv.Parent = rootPart
     end
+    bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+    bv.Velocity = Vector3.zero
 
     local function tweenSegment(segmentCFrame)
         if requestId ~= movementSerial or not rootPart.Parent then return false end
@@ -457,7 +462,7 @@ function toTarget(targetCFrame)
     return arrived and (rootPart.Position - targetPos).Magnitude <= 25
 end
 
--- Dịch chuyển thủ công có quyền ưu tiên, tránh vòng farm hủy tween ngay sau khi bấm nút.
+-- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
 function manualTeleportTo(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
@@ -465,24 +470,13 @@ function manualTeleportTo(targetCFrame)
     manualTravelSerial = manualTravelSerial + 1
     local travelId = manualTravelSerial
     manualMovementActive = true
-    manualMovementPauseUntil = os.clock() + 3
+    manualMovementPauseUntil = os.clock() + 2
     stopFarmMovement()
-
-    local char = Player.Character
-    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-    if rootPart and (rootPart.Position - targetCFrame.Position).Magnitude > 3500 then
-        pcall(function()
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            local commF = remotes and remotes:FindFirstChild("CommF_")
-            if commF then commF:InvokeServer("requestEntrance", targetCFrame.Position) end
-        end)
-        task.wait(0.8)
-    end
 
     local arrived = toTarget(targetCFrame)
     if travelId == manualTravelSerial then
         manualMovementActive = false
-        manualMovementPauseUntil = os.clock() + 3
+        manualMovementPauseUntil = os.clock() + 2
     end
     return arrived
 end

@@ -191,14 +191,15 @@ task.spawn(function()
     end
 end)
 
--- Hoàn nguyên mục tiêu cũ khi đổi chế độ, tránh hai chế độ dùng chung tween/noclip.
+-- Hoàn nguyên mục tiêu cũ khi đổi giữa hai chế độ farm; KHÔNG hủy chuyến bay thủ công hoặc chuyến bay vừa khởi động.
 local supervisedMovementMode = nil
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.15)
         local mode = getActiveMovementMode()
         if mode ~= supervisedMovementMode then
-            if farmState ~= "idle" or activeFarmTarget or currentTween then
+            if supervisedMovementMode ~= nil and mode ~= "manual"
+                and (farmState == "attacking" or activeFarmTarget) then
                 stopFarmMovement()
             end
             supervisedMovementMode = mode

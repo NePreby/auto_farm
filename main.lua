@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.0"
+local RequestedScriptVersion = "2.9.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.0 — FAST AOE ATTACK, MULTI-MOB STACK & AUTO RACE
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.1 — FIX CROSS-MAP FLIGHT, SEA TRAVEL & FAST AOE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1414,10 +1414,10 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
     end)
 end)
 
--- ====== Bay tới mục tiêu (Tween) mượt mà siêu tốc, tự hủy khi chuyển sang đánh ======
+-- ====== Bay tới mục tiêu (Tween) mượt mà ổn định qua đảo/biển, tự hủy khi chuyển sang đánh ======
 local LONG_TRAVEL_DISTANCE = 500
-local MIN_SAFE_CRUISE_Y = 350
-local SAFE_CRUISE_CLEARANCE = 120
+local MIN_SAFE_CRUISE_Y = 180
+local SAFE_CRUISE_CLEARANCE = 80
 local currentTweenTargetPos = nil
 
 function toTarget(targetCFrame)
@@ -1426,7 +1426,11 @@ function toTarget(targetCFrame)
 
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not rootPart then return false end
+    if humanoid and humanoid.Sit then
+        pcall(function() humanoid.Sit = false end)
+    end
 
     local targetPos = targetCFrame.Position
     local currentPos = rootPart.Position
@@ -1441,6 +1445,7 @@ function toTarget(targetCFrame)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         farmState = "idle"
         setNoclip(false)
+        removeFlightBV()
         return true
     end
 
@@ -1460,17 +1465,17 @@ function toTarget(targetCFrame)
     end
 
     currentTweenTargetPos = targetPos
-    local speed = _G.SafetyMode and 265 or 320
+    local speed = _G.SafetyMode and 275 or 330
 
-    -- Tạo BodyVelocity hỗ trợ giữ trọng lực mượt mà không bị rơi tự do / giật giật
+    -- Giữ BodyVelocity cả 3 trục để sóng biển / va chạm không đẩy lệch nhân vật khi bay xa
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
     if not bv then
         bv = Instance.new("BodyVelocity")
         bv.Name = "HAOTOOL_FlightBV"
-        bv.MaxForce = Vector3.new(0, 9e8, 0)
-        bv.Velocity = Vector3.zero
         bv.Parent = rootPart
     end
+    bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+    bv.Velocity = Vector3.zero
 
     local function tweenSegment(segmentCFrame)
         if requestId ~= movementSerial or not rootPart.Parent then return false end
@@ -1538,7 +1543,7 @@ function toTarget(targetCFrame)
     return arrived and (rootPart.Position - targetPos).Magnitude <= 25
 end
 
--- Dịch chuyển thủ công có quyền ưu tiên, tránh vòng farm hủy tween ngay sau khi bấm nút.
+-- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
 function manualTeleportTo(targetCFrame)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
@@ -1546,24 +1551,13 @@ function manualTeleportTo(targetCFrame)
     manualTravelSerial = manualTravelSerial + 1
     local travelId = manualTravelSerial
     manualMovementActive = true
-    manualMovementPauseUntil = os.clock() + 3
+    manualMovementPauseUntil = os.clock() + 2
     stopFarmMovement()
-
-    local char = Player.Character
-    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-    if rootPart and (rootPart.Position - targetCFrame.Position).Magnitude > 3500 then
-        pcall(function()
-            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-            local commF = remotes and remotes:FindFirstChild("CommF_")
-            if commF then commF:InvokeServer("requestEntrance", targetCFrame.Position) end
-        end)
-        task.wait(0.8)
-    end
 
     local arrived = toTarget(targetCFrame)
     if travelId == manualTravelSerial then
         manualMovementActive = false
-        manualMovementPauseUntil = os.clock() + 3
+        manualMovementPauseUntil = os.clock() + 2
     end
     return arrived
 end
@@ -4582,7 +4576,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.0"
+    local currentVersion = RequestedScriptVersion or "2.9.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4979,14 +4973,15 @@ task.spawn(function()
     end
 end)
 
--- Hoàn nguyên mục tiêu cũ khi đổi chế độ, tránh hai chế độ dùng chung tween/noclip.
+-- Hoàn nguyên mục tiêu cũ khi đổi giữa hai chế độ farm; KHÔNG hủy chuyến bay thủ công hoặc chuyến bay vừa khởi động.
 local supervisedMovementMode = nil
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.15)
         local mode = getActiveMovementMode()
         if mode ~= supervisedMovementMode then
-            if farmState ~= "idle" or activeFarmTarget or currentTween then
+            if supervisedMovementMode ~= nil and mode ~= "manual"
+                and (farmState == "attacking" or activeFarmTarget) then
                 stopFarmMovement()
             end
             supervisedMovementMode = mode
@@ -7829,11 +7824,14 @@ IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
     Description = "Bay tới đảo đã chọn",
     Callback = function()
-        local targetPos = currentIslands[_G.SelectedIsland]
+        local selected = _G.SelectedIsland
+        local targetPos = currentIslands[selected]
         if targetPos then
-            notify("✈️ Teleport", "Đang bay tới " .. _G.SelectedIsland .. "...", 3)
-            local arrived = manualTeleportTo(CFrame.new(targetPos))
-            notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", _G.SelectedIsland, 2)
+            notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
+            task.spawn(function()
+                local arrived = manualTeleportTo(CFrame.new(targetPos))
+                notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
+            end)
         else
             notify("❌ Lỗi", "Không tìm thấy đảo", 2)
         end
@@ -7862,11 +7860,14 @@ if #ImportantNPCs > 0 then
     NPCSection:AddButton({
         Title = "👤 Bay Tới NPC",
         Callback = function()
+            local selectedNpc = _G.SelectedNPC
             for _, npc in ipairs(ImportantNPCs) do
-                if npc.Name == _G.SelectedNPC then
+                if npc.Name == selectedNpc then
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
-                    local arrived = manualTeleportTo(CFrame.new(npc.Position))
-                    notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+                    task.spawn(function()
+                        local arrived = manualTeleportTo(CFrame.new(npc.Position))
+                        notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+                    end)
                     break
                 end
             end
@@ -7896,8 +7897,10 @@ BossTeleportSection:AddButton({
         local bossData = getBossData(_G.SelectedBossTP)
         if bossData then
             notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
-            local arrived = manualTeleportTo(CFrame.new(bossData.Position))
-            notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+            task.spawn(function()
+                local arrived = manualTeleportTo(CFrame.new(bossData.Position))
+                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+            end)
         end
     end
 })
@@ -7913,8 +7916,10 @@ FruitTeleportSection:AddButton({
         local handle = getFruitHandle(closestFruit)
         if closestFruit and handle then
             notify("Dịch chuyển Trái", "Đang kiểm tra đường đi tới " .. closestFruit.Name, 3)
-            local arrived = moveToFruitSafely(closestFruit, true)
-            notify(arrived and "✅ Đã đến trái" or "⚠️ Di chuyển bị gián đoạn", closestFruit.Name, 2)
+            task.spawn(function()
+                local arrived = moveToFruitSafely(closestFruit, true)
+                notify(arrived and "✅ Đã đến trái" or "⚠️ Di chuyển bị gián đoạn", closestFruit.Name, 2)
+            end)
         else
             notify("❌", "Không tìm thấy trái trên map", 2)
         end
@@ -7922,34 +7927,42 @@ FruitTeleportSection:AddButton({
 })
 
 
--- Quick Teleport đến các Sea khác
+-- Quick Teleport đến các Sea khác (dùng đúng remote CommF_ của Blox Fruits, tránh lỗi Error 773)
 local SeaSection = TeleportTab:AddSection("Chuyển vùng biển")
 
-SeaSection:AddButton({
-    Title = "🌊 Đi Biển 1",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(2753915549, Player)
+local function travelToSea(remoteCmd, seaLabel)
+    task.spawn(function()
+        saveTeleportState()
+        notify("🌊 Chuyển Biển", "Đang gửi yêu cầu chuyển sang " .. seaLabel .. "...", 4)
+        local ok, res = pcall(function()
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if commF then
+                return commF:InvokeServer(remoteCmd)
+            end
+            return nil
         end)
-    end
+        if not ok then
+            notify("❌ Chuyển Biển", "Không thể chuyển sang " .. seaLabel .. " (kiểm tra đã mở khóa biển này chưa).", 5)
+        end
+    end)
+end
+
+SeaSection:AddButton({
+    Title = "🌊 Đi Biển 1 (First Sea)",
+    Callback = function() travelToSea("TravelMain", "Biển 1") end,
 })
 
 SeaSection:AddButton({
-    Title = "🌊 Đi Biển 2",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(4442272183, Player)
-        end)
-    end
+    Title = "🌊 Đi Biển 2 (Second Sea)",
+    Description = "Yêu cầu đã mở khóa Biển 2 (Lv 700+).",
+    Callback = function() travelToSea("TravelDressrosa", "Biển 2") end,
 })
 
 SeaSection:AddButton({
-    Title = "🌊 Đi Biển 3",
-    Callback = function()
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(7449423635, Player)
-        end)
-    end
+    Title = "🌊 Đi Biển 3 (Third Sea)",
+    Description = "Yêu cầu đã mở khóa Biển 3 (Lv 1500+).",
+    Callback = function() travelToSea("TravelZou", "Biển 3") end,
 })
 
 end)
