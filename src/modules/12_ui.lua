@@ -596,7 +596,7 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
         end
         if v then
             acceptedQuestSignature = nil
-            questAcceptedFallbackUntil = 0
+            if QuestTracker and QuestTracker.Reset then QuestTracker.Reset() end
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then

@@ -16,7 +16,7 @@ local function getQuestData(level)
     return questTable[#questTable]
 end
 
--- ====== Kiểm tra quest đang hoạt động (ổn định cho cả HUD cũ & Update 30) ======
+-- ====== Theo dõi trạng thái nhiệm vụ theo thời gian thực (HUD cũ + React HUD Update 30 + Đếm kill / thưởng Beli) ======
 local questAcceptedFallbackUntil = 0
 local lastAbandonQuestAt = 0
 
@@ -32,10 +32,233 @@ local function hasClassicQuestGuiVisible()
     return questGui ~= nil and questGui.Visible == true
 end
 
+local QuestTracker = {}
+;(function()
+    local activeQuest = nil
+    local activeMobNorm = ""
+    local requiredKills = 8
+    local minRewardBeli = 2500
+    local killCount = 0
+    local acceptedAt = 0
+    local lastSeenBeli = 0
+    local completedFlag = false
+    local sawReactQuest = false
+    local trackedMobs = setmetatable({}, {__mode = "k"})
+    local lastReactScanAt = 0
+    local cachedReactState = nil -- "active", "done", or nil
+
+    local function isGuiChainVisible(obj)
+        local cur = obj
+        while cur do
+            if cur:IsA("ScreenGui") then
+                if not cur.Enabled then return false end
+                local ln = string.lower(cur.Name)
+                if ln:find("haotool", 1, true) or ln:find("chat", 1, true)
+                    or ln:find("topbar", 1, true) or ln:find("touchgui", 1, true)
+                    or ln:find("backpack", 1, true) or ln:find("freecam", 1, true) then
+                    return false
+                end
+                return true
+            elseif cur:IsA("GuiObject") then
+                if not cur.Visible then return false end
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function scanReactQuestHud()
+        local now = os.clock()
+        if (now - lastReactScanAt) < 0.25 then
+            return cachedReactState
+        end
+        lastReactScanAt = now
+        cachedReactState = nil
+
+        local playerGui = Player:FindFirstChild("PlayerGui")
+        if not playerGui then return nil end
+
+        for _, gui in ipairs(playerGui:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled then
+                local gLow = string.lower(gui.Name)
+                if not gLow:find("haotool", 1, true) and not gLow:find("chat", 1, true)
+                    and not gLow:find("topbar", 1, true) and not gLow:find("touchgui", 1, true)
+                    and not gLow:find("backpack", 1, true) then
+                    for _, desc in ipairs(gui:GetDescendants()) do
+                        if desc:IsA("TextLabel") and desc.Visible then
+                            local txt = tostring(desc.Text or "")
+                            if #txt >= 3 and #txt <= 140 then
+                                local low = string.lower(txt)
+                                -- Loại bỏ thanh EXP, Cấp độ, Máu, Năng lượng, Beli, Thông thạo
+                                local isStatText = low:find("exp", 1, true) or low:find("2x", 1, true)
+                                    or low:find("cấp", 1, true) or low:find("level", 1, true)
+                                    or low:find("máu", 1, true) or low:find("năng lượng", 1, true)
+                                    or low:find("health", 1, true) or low:find("energy", 1, true)
+                                    or low:find("mastery", 1, true) or low:find("thông thạo", 1, true)
+                                    or low:find("beli", 1, true) or low:find("$", 1, true)
+                                if not isStatText then
+                                    local curStr, reqStr = txt:match("(%d+)%s*/%s*(%d+)")
+                                    local curN = tonumber(curStr)
+                                    local reqN = tonumber(reqStr)
+                                    if curN and reqN and reqN >= 1 and reqN <= 15 then
+                                        local matchesQuest = (activeMobNorm ~= "" and low:find(activeMobNorm, 1, true) ~= nil)
+                                            or low:find("đánh bại", 1, true) ~= nil
+                                            or low:find("defeat", 1, true) ~= nil
+                                            or low:find("kill", 1, true) ~= nil
+                                        if not matchesQuest and desc.Parent then
+                                            -- Kiểm tra nhãn anh em (ví dụ: tiêu đề "Mục tiêu" / "Objective" / "Quest" cùng khung)
+                                            for _, sib in ipairs(desc.Parent:GetChildren()) do
+                                                if sib:IsA("TextLabel") and sib ~= desc then
+                                                    local sl = string.lower(tostring(sib.Text or ""))
+                                                    if sl:find("mục tiêu", 1, true) or sl:find("objective", 1, true)
+                                                        or sl:find("quest", 1, true) or sl:find("nhiệm vụ", 1, true)
+                                                        or (activeMobNorm ~= "" and sl:find(activeMobNorm, 1, true)) then
+                                                        matchesQuest = true
+                                                        break
+                                                    end
+                                                end
+                                            end
+                                        end
+                                        if matchesQuest and isGuiChainVisible(desc) then
+                                            sawReactQuest = true
+                                            if curN >= reqN then
+                                                cachedReactState = "done"
+                                            else
+                                                cachedReactState = "active"
+                                            end
+                                            return cachedReactState
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    function QuestTracker.Reset()
+        activeQuest = nil
+        activeMobNorm = ""
+        killCount = 0
+        acceptedAt = 0
+        completedFlag = false
+        sawReactQuest = false
+        cachedReactState = nil
+        lastReactScanAt = 0
+        table.clear(trackedMobs)
+        questAcceptedFallbackUntil = 0
+    end
+
+    function QuestTracker.OnAccepted(quest)
+        activeQuest = quest
+        activeMobNorm = quest and normalizeMobName(quest.MobName) or ""
+        requiredKills = (quest and tonumber(quest.KillCount)) or 8
+        minRewardBeli = (quest and tonumber(quest.MinReward)) or 3500
+        killCount = 0
+        acceptedAt = os.clock()
+        lastSeenBeli = getPlayerBeli()
+        completedFlag = false
+        sawReactQuest = false
+        cachedReactState = nil
+        lastReactScanAt = 0
+        table.clear(trackedMobs)
+        -- Thời hạn an toàn tối đa 180s (KHÔNG bao giờ ngắt giữa chừng ở 35s!)
+        questAcceptedFallbackUntil = acceptedAt + 180
+    end
+
+    function QuestTracker.TrackCombatProgress(quest)
+        if not activeQuest or completedFlag then return end
+        local now = os.clock()
+
+        -- 1. Ghi nhận tất cả quái đúng loại trong vòng đánh AOE gần nhân vật
+        local char = Player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if root and enemies and activeMobNorm ~= "" then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if not trackedMobs[mob] and normalizeMobName(mob.Name) == activeMobNorm then
+                    local mRoot = mob:FindFirstChild("HumanoidRootPart")
+                    local mHum = mob:FindFirstChildOfClass("Humanoid")
+                    if mRoot and mHum and mHum.Health > 0 and (mRoot.Position - root.Position).Magnitude <= 65 then
+                        trackedMobs[mob] = true
+                    end
+                end
+            end
+        end
+
+        -- 2. Đếm chính xác từng con vừa chết trong cụm AOE
+        for mob in pairs(trackedMobs) do
+            local mHum = mob.Parent and mob:FindFirstChildOfClass("Humanoid") or nil
+            if (not mob.Parent) or (not mHum) or mHum.Health <= 0 then
+                trackedMobs[mob] = nil
+                killCount = killCount + 1
+            end
+        end
+
+        -- 3. Phát hiện thưởng Beli khi trả nhiệm vụ (thưởng quest luôn cao gấp 10–20 lần 1 con quái)
+        local curBeli = getPlayerBeli()
+        local deltaBeli = curBeli - lastSeenBeli
+        lastSeenBeli = curBeli
+        if (now - acceptedAt) >= 2.0 and deltaBeli >= minRewardBeli and not _G.AutoFarmChest then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return
+        end
+
+        -- 4. Đủ số quái yêu cầu của nhiệm vụ -> đánh dấu xong ngay để nhận nhiệm vụ kế tiếp!
+        if killCount >= requiredKills then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+        end
+    end
+
+    function QuestTracker.IsActive()
+        -- 1. HUD cổ điển (PlayerGui.Main.Quest): chính xác tuyệt đối 100%
+        local classicGui = getQuestGui()
+        if classicGui then
+            if classicGui.Visible then
+                return true
+            end
+            -- Nếu GUI cổ điển tồn tại và đã ẩn đi -> nhiệm vụ vừa xong!
+            if activeQuest then
+                completedFlag = true
+            end
+            return false
+        end
+
+        -- 2. HUD mới (Update 30 React Quest HUD): kiểm tra trực tiếp nhãn tiến độ (cur/req)
+        local reactState = scanReactQuestHud()
+        if reactState == "active" then
+            return true
+        elseif reactState == "done" then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return false
+        elseif sawReactQuest then
+            -- Đã từng thấy HUD nhiệm vụ đang chạy, nay vừa biến mất -> vừa hoàn thành nhiệm vụ!
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return false
+        end
+
+        -- 3. Fallback khi chưa bắt được nhãn HUD: dựa vào đếm kill AOE + thưởng Beli, KHÔNG cắt ngang giữa chừng!
+        if completedFlag or not activeQuest then
+            return false
+        end
+        return os.clock() < questAcceptedFallbackUntil
+    end
+
+    function QuestTracker.GetProgressText()
+        if not activeQuest then return "" end
+        return string.format(" (%d/%d)", math.min(killCount, requiredKills), requiredKills)
+    end
+end)()
+
 local function hasActiveQuest()
-    if hasClassicQuestGuiVisible() then return true end
-    if os.clock() < questAcceptedFallbackUntil then return true end
-    return false
+    return QuestTracker.IsActive()
 end
 
 local function getActiveQuestText()
@@ -58,7 +281,7 @@ local function questSignature(quest)
 end
 
 local function abandonQuest()
-    questAcceptedFallbackUntil = 0
+    QuestTracker.Reset()
     runFeature("Bỏ nhiệm vụ cũ", function()
         safeCommF("AbandonQuest")
     end)
@@ -189,7 +412,8 @@ local WorldResolver = {}
                 for _, sp in ipairs(enemySpawns:GetChildren()) do
                     if sp:IsA("BasePart") then
                         local spNorm = normalizeMobName(sp.Name)
-                        if spNorm ~= "" and (spNorm:find(wantedNorm, 1, true) or wantedNorm:find(spNorm, 1, true)) then
+                        -- CHỈ khớp khi tên điểm spawn chứa ĐẦY ĐỦ tên quái nhiệm vụ (KHÔNG dùng ngược lại kẻo "snow bandit" khớp nhầm "bandit" ở Đảo Khởi Đầu!)
+                        if spNorm ~= "" and spNorm:find(wantedNorm, 1, true) then
                             table.insert(results, sp.Position)
                         end
                     end
@@ -271,9 +495,10 @@ local WorldResolver = {}
         local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
         local containers = {workspace:FindFirstChild("NPCs"), workspace}
 
-        -- 1. Tìm đúng tên NPC trong workspace.NPCs / workspace
+        -- 1. Tìm đúng tên NPC trong bán kính tối đa 450 studs quanh tọa độ nhiệm vụ (KHÔNG bao giờ kéo sang đảo khác như Đảo Khởi Đầu!)
         if wantedLow ~= "" then
-            local bestExact, bestExactDist = nil, math.huge
+            local maxRadius = fallbackPos and 450 or math.huge
+            local bestExact, bestExactDist = nil, maxRadius
             for _, container in ipairs(containers) do
                 if container then
                     for _, obj in ipairs(container:GetChildren()) do
@@ -389,6 +614,7 @@ local function startQuest(quest)
         if not _G.AutoFarmLevel then return false end
         if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
+            QuestTracker.OnAccepted(quest)
             return true
         end
 
@@ -400,14 +626,14 @@ local function startQuest(quest)
         task.wait(0.35)
         if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
+            QuestTracker.OnAccepted(quest)
             return true
         end
     end
 
-    -- Nếu server đã nhận StartQuest (hoặc HUD v30 không dùng PlayerGui.Main.Quest):
-    -- Chuyển thẳng sang đánh quái trong 35s thay vì đứng im ở NPC!
+    -- Đã gửi StartQuest trên Update 30 (React HUD): theo dõi hoàn thành thực tế thay vì cắt ngang ở 35s
     acceptedQuestSignature = questSignature(quest)
-    questAcceptedFallbackUntil = os.clock() + (invokedOk and 35 or 15)
+    QuestTracker.OnAccepted(quest)
     return true
 end
 
@@ -697,19 +923,16 @@ local function findMob(mobName, useNearest, anchorPos)
                     exactBest = mob
                 end
             else
-                -- Luôn khớp ĐÚNG tên quái nhiệm vụ (KHÔNG bao giờ đánh nhầm bãi quái khác như Desert Bandit vs Desert Officer!)
+                -- Luôn khớp ĐÚNG tên quái nhiệm vụ (KHÔNG dùng ngược wantedNorm:find(mobNorm) kẻo "Snow Bandit" khớp nhầm "Bandit" ở Đảo Khởi Đầu!)
                 local mobNorm = normalizeMobName(mob.Name)
+                local dAnchor = anchorPos and (mobRoot.Position - anchorPos).Magnitude or 0
                 if mobNorm == wantedNorm then
-                    local score = dist
-                    if anchorPos then
-                        local dAnchor = (mobRoot.Position - anchorPos).Magnitude
-                        score = dist + dAnchor * 0.25
-                    end
+                    local score = dist + dAnchor * 0.25
                     if score < exactDist then
                         exactDist = score
                         exactBest = mob
                     end
-                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                elseif mobNorm:find(wantedNorm, 1, true) and (not anchorPos or dAnchor <= 1400) then
                     if dist < partialDist then
                         partialDist = dist
                         partialBest = mob

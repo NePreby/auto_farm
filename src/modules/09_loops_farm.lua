@@ -40,9 +40,12 @@ task.spawn(function()
 
                 local currentSig = questSignature(quest)
                 if method == "Quest" then
+                    -- Cập nhật tiến độ giết quái / thưởng Beli mỗi tick để nhận nhiệm vụ mới NGAY LẬP TỨC khi xong
+                    QuestTracker.TrackCombatProgress(quest)
+
                     local expectedSignature = currentSig
                     -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
-                    -- hủy quest cũ 1 lần và xóa cờ fallback để bay sang đảo mới ngay, không quay lại đảo cũ.
+                    -- hủy quest cũ 1 lần và xóa cờ để bay sang đảo mới ngay, không quay lại đảo cũ.
                     local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
                         or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
                     if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
@@ -59,7 +62,7 @@ task.spawn(function()
                     end
 
                     if not hasActiveQuest() then
-                        lastFarmStatus = "Đang bay nhận quest " .. tostring(quest.MobName)
+                        lastFarmStatus = "Vừa xong/chưa có nhiệm vụ → đang nhận " .. tostring(quest.MobName)
                         if not startQuest(quest) then return end
                     end
                 end
@@ -99,6 +102,8 @@ task.spawn(function()
 
                             if horizDist > 55 or tooLowOverSea then
                                 toTarget(CFrame.new(safeWaitPos))
+                                -- Vừa tới điểm chờ là giữ lơ lửng ngay tại bãi quái (không rơi, không bay đi nơi khác!)
+                                holdWaitHover(safeWaitPos)
                             else
                                 -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
                                 holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
@@ -121,6 +126,7 @@ task.spawn(function()
 
                 local bringName = targetMob.Name
                 lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
+                    .. (method == "Quest" and QuestTracker.GetProgressText() or "")
                     .. " • " .. tostring(lastAttackMethod)
                 engageTarget(targetMob, bringName, _G.SelectWeapon)
             end)

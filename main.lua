@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.0"
+local RequestedScriptVersion = "3.2.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.0 — FULL 3-SEA AUDIT, LIVE WORLD RESOLVER & ANTI-SEA GUARD
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.1 — EXACT MOB MATCH, REALTIME QUEST COMPLETION & WAIT HOVER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -877,32 +877,32 @@ end
 
 -- ==================== QUEST DATA — SEA 1 (Lv 1–700 • UPDATE 30 FIRST SEA REWORK) ====================
 local QuestsSea1 = {
-    {MinLevel=1, MaxLevel=9, QuestName="BanditQuest1", QuestNumber=1, MobName="Bandit", Island="Pirate Starter", NpcName="Bandit Quest Giver", QuestNpc=Vector3.new(1059.372,18.0,1550.423), MobPosition=Vector3.new(1045.963,27.003,1560.820)},
-    {MinLevel=10, MaxLevel=14, QuestName="JungleQuest", QuestNumber=1, MobName="Monkey", Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1448.518,67.853,11.466)},
-    {MinLevel=15, MaxLevel=29, QuestName="JungleQuest", QuestNumber=2, MobName="Gorilla", Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1129.884,40.464,-525.424)},
-    {MinLevel=30, MaxLevel=39, QuestName="BuggyQuest1", QuestNumber=1, MobName="Pirate", Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1201.084,40.629,3857.598)},
-    {MinLevel=40, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=2, MobName="Brute", Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1146.497,96.094,4312.138)},
-    {MinLevel=60, MaxLevel=74, QuestName="DesertQuest", QuestNumber=1, MobName="Desert Bandit", Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(924.800,20.0,4481.586)},
-    {MinLevel=75, MaxLevel=89, QuestName="DesertQuest", QuestNumber=2, MobName="Desert Officer", Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(1547.151,20.0,4381.800)},
-    {MinLevel=90, MaxLevel=99, QuestName="SnowQuest", QuestNumber=1, MobName="Snow Bandit", Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1354.348,87.273,-1393.947)},
-    {MinLevel=100, MaxLevel=119, QuestName="SnowQuest", QuestNumber=2, MobName="Snowman", Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1201.641,144.580,-1550.067)},
-    {MinLevel=120, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=1, MobName="Chief Petty Officer", Island="Marine Fortress", NpcName="Marine", QuestNpc=Vector3.new(-5039.586,28.0,4324.680), MobPosition=Vector3.new(-4881.231,26.0,4273.752)},
-    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4953.207,295.744,-2899.229)},
-    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5259.845,391.398,-2229.035)},
-    {MinLevel=190, MaxLevel=209, QuestName="PrisonerQuest", QuestNumber=1, MobName="Prisoner", Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5098.974,20.0,474.237)},
-    {MinLevel=210, MaxLevel=249, QuestName="PrisonerQuest", QuestNumber=2, MobName="Dangerous Prisoner", Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5654.563,20.0,866.299)},
-    {MinLevel=250, MaxLevel=274, QuestName="ColosseumQuest", QuestNumber=1, MobName="Toga Warrior", Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1820.215,51.684,-2740.665)},
-    {MinLevel=275, MaxLevel=299, QuestName="ColosseumQuest", QuestNumber=2, MobName="Gladiator", Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1292.838,56.381,-3339.031)},
-    {MinLevel=300, MaxLevel=324, QuestName="MagmaQuest", QuestNumber=1, MobName="Military Soldier", Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5411.165,20.0,8454.293)},
-    {MinLevel=325, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=2, MobName="Military Spy", Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5802.868,86.262,8828.859)},
-    {MinLevel=375, MaxLevel=399, QuestName="FishmanQuest", QuestNumber=1, MobName="Fishman Warrior", Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(60878.301,18.483,1543.757), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=400, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=2, MobName="Fishman Commando", Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61922.633,18.483,1493.934), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
-    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=625, MaxLevel=649, QuestName="FountainQuest", QuestNumber=1, MobName="Galley Pirate", Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5551.022,78.901,3930.413)},
-    {MinLevel=650, MaxLevel=math.huge, QuestName="FountainQuest", QuestNumber=2, MobName="Galley Captain", Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5441.952,42.502,4950.094)},
+    {MinLevel=1, MaxLevel=9, QuestName="BanditQuest1", QuestNumber=1, MobName="Bandit", KillCount=5, MinReward=300, Island="Pirate Starter", NpcName="Bandit Quest Giver", QuestNpc=Vector3.new(1059.372,18.0,1550.423), MobPosition=Vector3.new(1045.963,27.003,1560.820)},
+    {MinLevel=10, MaxLevel=14, QuestName="JungleQuest", QuestNumber=1, MobName="Monkey", KillCount=6, MinReward=700, Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1448.518,67.853,11.466)},
+    {MinLevel=15, MaxLevel=29, QuestName="JungleQuest", QuestNumber=2, MobName="Gorilla", KillCount=8, MinReward=1000, Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1129.884,40.464,-525.424)},
+    {MinLevel=30, MaxLevel=39, QuestName="BuggyQuest1", QuestNumber=1, MobName="Pirate", KillCount=8, MinReward=2500, Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1201.084,40.629,3857.598)},
+    {MinLevel=40, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=2, MobName="Brute", KillCount=8, MinReward=3000, Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1146.497,96.094,4312.138)},
+    {MinLevel=60, MaxLevel=74, QuestName="DesertQuest", QuestNumber=1, MobName="Desert Bandit", KillCount=8, MinReward=3500, Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(924.800,20.0,4481.586)},
+    {MinLevel=75, MaxLevel=89, QuestName="DesertQuest", QuestNumber=2, MobName="Desert Officer", KillCount=6, MinReward=4000, Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(1547.151,20.0,4381.800)},
+    {MinLevel=90, MaxLevel=99, QuestName="SnowQuest", QuestNumber=1, MobName="Snow Bandit", KillCount=7, MinReward=4500, Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1354.348,87.273,-1393.947)},
+    {MinLevel=100, MaxLevel=119, QuestName="SnowQuest", QuestNumber=2, MobName="Snowman", KillCount=8, MinReward=5000, Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1201.641,144.580,-1550.067)},
+    {MinLevel=120, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=1, MobName="Chief Petty Officer", KillCount=8, MinReward=5500, Island="Marine Fortress", NpcName="Marine", QuestNpc=Vector3.new(-5039.586,28.0,4324.680), MobPosition=Vector3.new(-4881.231,26.0,4273.752)},
+    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", KillCount=7, MinReward=6000, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4953.207,295.744,-2899.229)},
+    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", KillCount=8, MinReward=6500, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5259.845,391.398,-2229.035)},
+    {MinLevel=190, MaxLevel=209, QuestName="PrisonerQuest", QuestNumber=1, MobName="Prisoner", KillCount=8, MinReward=6500, Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5098.974,20.0,474.237)},
+    {MinLevel=210, MaxLevel=249, QuestName="PrisonerQuest", QuestNumber=2, MobName="Dangerous Prisoner", KillCount=8, MinReward=7000, Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5654.563,20.0,866.299)},
+    {MinLevel=250, MaxLevel=274, QuestName="ColosseumQuest", QuestNumber=1, MobName="Toga Warrior", KillCount=7, MinReward=6500, Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1820.215,51.684,-2740.665)},
+    {MinLevel=275, MaxLevel=299, QuestName="ColosseumQuest", QuestNumber=2, MobName="Gladiator", KillCount=8, MinReward=7000, Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1292.838,56.381,-3339.031)},
+    {MinLevel=300, MaxLevel=324, QuestName="MagmaQuest", QuestNumber=1, MobName="Military Soldier", KillCount=7, MinReward=7500, Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5411.165,20.0,8454.293)},
+    {MinLevel=325, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=2, MobName="Military Spy", KillCount=8, MinReward=8000, Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5802.868,86.262,8828.859)},
+    {MinLevel=375, MaxLevel=399, QuestName="FishmanQuest", QuestNumber=1, MobName="Fishman Warrior", KillCount=8, MinReward=7500, Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(60878.301,18.483,1543.757), Entrance=Vector3.new(61163.852,11.680,1819.785)},
+    {MinLevel=400, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=2, MobName="Fishman Commando", KillCount=7, MinReward=8000, Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61922.633,18.483,1493.934), Entrance=Vector3.new(61163.852,11.680,1819.785)},
+    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", KillCount=7, MinReward=8000, Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
+    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", KillCount=9, MinReward=8500, Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", KillCount=8, MinReward=8500, Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", KillCount=8, MinReward=9000, Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=625, MaxLevel=649, QuestName="FountainQuest", QuestNumber=1, MobName="Galley Pirate", KillCount=8, MinReward=9000, Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5551.022,78.901,3930.413)},
+    {MinLevel=650, MaxLevel=math.huge, QuestName="FountainQuest", QuestNumber=2, MobName="Galley Captain", KillCount=9, MinReward=9500, Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5441.952,42.502,4950.094)},
 }
 
 local QuestsSea2 = {
@@ -2475,7 +2475,7 @@ local function getQuestData(level)
     return questTable[#questTable]
 end
 
--- ====== Kiểm tra quest đang hoạt động (ổn định cho cả HUD cũ & Update 30) ======
+-- ====== Theo dõi trạng thái nhiệm vụ theo thời gian thực (HUD cũ + React HUD Update 30 + Đếm kill / thưởng Beli) ======
 local questAcceptedFallbackUntil = 0
 local lastAbandonQuestAt = 0
 
@@ -2491,10 +2491,233 @@ local function hasClassicQuestGuiVisible()
     return questGui ~= nil and questGui.Visible == true
 end
 
+local QuestTracker = {}
+;(function()
+    local activeQuest = nil
+    local activeMobNorm = ""
+    local requiredKills = 8
+    local minRewardBeli = 2500
+    local killCount = 0
+    local acceptedAt = 0
+    local lastSeenBeli = 0
+    local completedFlag = false
+    local sawReactQuest = false
+    local trackedMobs = setmetatable({}, {__mode = "k"})
+    local lastReactScanAt = 0
+    local cachedReactState = nil -- "active", "done", or nil
+
+    local function isGuiChainVisible(obj)
+        local cur = obj
+        while cur do
+            if cur:IsA("ScreenGui") then
+                if not cur.Enabled then return false end
+                local ln = string.lower(cur.Name)
+                if ln:find("haotool", 1, true) or ln:find("chat", 1, true)
+                    or ln:find("topbar", 1, true) or ln:find("touchgui", 1, true)
+                    or ln:find("backpack", 1, true) or ln:find("freecam", 1, true) then
+                    return false
+                end
+                return true
+            elseif cur:IsA("GuiObject") then
+                if not cur.Visible then return false end
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function scanReactQuestHud()
+        local now = os.clock()
+        if (now - lastReactScanAt) < 0.25 then
+            return cachedReactState
+        end
+        lastReactScanAt = now
+        cachedReactState = nil
+
+        local playerGui = Player:FindFirstChild("PlayerGui")
+        if not playerGui then return nil end
+
+        for _, gui in ipairs(playerGui:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled then
+                local gLow = string.lower(gui.Name)
+                if not gLow:find("haotool", 1, true) and not gLow:find("chat", 1, true)
+                    and not gLow:find("topbar", 1, true) and not gLow:find("touchgui", 1, true)
+                    and not gLow:find("backpack", 1, true) then
+                    for _, desc in ipairs(gui:GetDescendants()) do
+                        if desc:IsA("TextLabel") and desc.Visible then
+                            local txt = tostring(desc.Text or "")
+                            if #txt >= 3 and #txt <= 140 then
+                                local low = string.lower(txt)
+                                -- Loại bỏ thanh EXP, Cấp độ, Máu, Năng lượng, Beli, Thông thạo
+                                local isStatText = low:find("exp", 1, true) or low:find("2x", 1, true)
+                                    or low:find("cấp", 1, true) or low:find("level", 1, true)
+                                    or low:find("máu", 1, true) or low:find("năng lượng", 1, true)
+                                    or low:find("health", 1, true) or low:find("energy", 1, true)
+                                    or low:find("mastery", 1, true) or low:find("thông thạo", 1, true)
+                                    or low:find("beli", 1, true) or low:find("$", 1, true)
+                                if not isStatText then
+                                    local curStr, reqStr = txt:match("(%d+)%s*/%s*(%d+)")
+                                    local curN = tonumber(curStr)
+                                    local reqN = tonumber(reqStr)
+                                    if curN and reqN and reqN >= 1 and reqN <= 15 then
+                                        local matchesQuest = (activeMobNorm ~= "" and low:find(activeMobNorm, 1, true) ~= nil)
+                                            or low:find("đánh bại", 1, true) ~= nil
+                                            or low:find("defeat", 1, true) ~= nil
+                                            or low:find("kill", 1, true) ~= nil
+                                        if not matchesQuest and desc.Parent then
+                                            -- Kiểm tra nhãn anh em (ví dụ: tiêu đề "Mục tiêu" / "Objective" / "Quest" cùng khung)
+                                            for _, sib in ipairs(desc.Parent:GetChildren()) do
+                                                if sib:IsA("TextLabel") and sib ~= desc then
+                                                    local sl = string.lower(tostring(sib.Text or ""))
+                                                    if sl:find("mục tiêu", 1, true) or sl:find("objective", 1, true)
+                                                        or sl:find("quest", 1, true) or sl:find("nhiệm vụ", 1, true)
+                                                        or (activeMobNorm ~= "" and sl:find(activeMobNorm, 1, true)) then
+                                                        matchesQuest = true
+                                                        break
+                                                    end
+                                                end
+                                            end
+                                        end
+                                        if matchesQuest and isGuiChainVisible(desc) then
+                                            sawReactQuest = true
+                                            if curN >= reqN then
+                                                cachedReactState = "done"
+                                            else
+                                                cachedReactState = "active"
+                                            end
+                                            return cachedReactState
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    function QuestTracker.Reset()
+        activeQuest = nil
+        activeMobNorm = ""
+        killCount = 0
+        acceptedAt = 0
+        completedFlag = false
+        sawReactQuest = false
+        cachedReactState = nil
+        lastReactScanAt = 0
+        table.clear(trackedMobs)
+        questAcceptedFallbackUntil = 0
+    end
+
+    function QuestTracker.OnAccepted(quest)
+        activeQuest = quest
+        activeMobNorm = quest and normalizeMobName(quest.MobName) or ""
+        requiredKills = (quest and tonumber(quest.KillCount)) or 8
+        minRewardBeli = (quest and tonumber(quest.MinReward)) or 3500
+        killCount = 0
+        acceptedAt = os.clock()
+        lastSeenBeli = getPlayerBeli()
+        completedFlag = false
+        sawReactQuest = false
+        cachedReactState = nil
+        lastReactScanAt = 0
+        table.clear(trackedMobs)
+        -- Thời hạn an toàn tối đa 180s (KHÔNG bao giờ ngắt giữa chừng ở 35s!)
+        questAcceptedFallbackUntil = acceptedAt + 180
+    end
+
+    function QuestTracker.TrackCombatProgress(quest)
+        if not activeQuest or completedFlag then return end
+        local now = os.clock()
+
+        -- 1. Ghi nhận tất cả quái đúng loại trong vòng đánh AOE gần nhân vật
+        local char = Player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if root and enemies and activeMobNorm ~= "" then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if not trackedMobs[mob] and normalizeMobName(mob.Name) == activeMobNorm then
+                    local mRoot = mob:FindFirstChild("HumanoidRootPart")
+                    local mHum = mob:FindFirstChildOfClass("Humanoid")
+                    if mRoot and mHum and mHum.Health > 0 and (mRoot.Position - root.Position).Magnitude <= 65 then
+                        trackedMobs[mob] = true
+                    end
+                end
+            end
+        end
+
+        -- 2. Đếm chính xác từng con vừa chết trong cụm AOE
+        for mob in pairs(trackedMobs) do
+            local mHum = mob.Parent and mob:FindFirstChildOfClass("Humanoid") or nil
+            if (not mob.Parent) or (not mHum) or mHum.Health <= 0 then
+                trackedMobs[mob] = nil
+                killCount = killCount + 1
+            end
+        end
+
+        -- 3. Phát hiện thưởng Beli khi trả nhiệm vụ (thưởng quest luôn cao gấp 10–20 lần 1 con quái)
+        local curBeli = getPlayerBeli()
+        local deltaBeli = curBeli - lastSeenBeli
+        lastSeenBeli = curBeli
+        if (now - acceptedAt) >= 2.0 and deltaBeli >= minRewardBeli and not _G.AutoFarmChest then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return
+        end
+
+        -- 4. Đủ số quái yêu cầu của nhiệm vụ -> đánh dấu xong ngay để nhận nhiệm vụ kế tiếp!
+        if killCount >= requiredKills then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+        end
+    end
+
+    function QuestTracker.IsActive()
+        -- 1. HUD cổ điển (PlayerGui.Main.Quest): chính xác tuyệt đối 100%
+        local classicGui = getQuestGui()
+        if classicGui then
+            if classicGui.Visible then
+                return true
+            end
+            -- Nếu GUI cổ điển tồn tại và đã ẩn đi -> nhiệm vụ vừa xong!
+            if activeQuest then
+                completedFlag = true
+            end
+            return false
+        end
+
+        -- 2. HUD mới (Update 30 React Quest HUD): kiểm tra trực tiếp nhãn tiến độ (cur/req)
+        local reactState = scanReactQuestHud()
+        if reactState == "active" then
+            return true
+        elseif reactState == "done" then
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return false
+        elseif sawReactQuest then
+            -- Đã từng thấy HUD nhiệm vụ đang chạy, nay vừa biến mất -> vừa hoàn thành nhiệm vụ!
+            completedFlag = true
+            questAcceptedFallbackUntil = 0
+            return false
+        end
+
+        -- 3. Fallback khi chưa bắt được nhãn HUD: dựa vào đếm kill AOE + thưởng Beli, KHÔNG cắt ngang giữa chừng!
+        if completedFlag or not activeQuest then
+            return false
+        end
+        return os.clock() < questAcceptedFallbackUntil
+    end
+
+    function QuestTracker.GetProgressText()
+        if not activeQuest then return "" end
+        return string.format(" (%d/%d)", math.min(killCount, requiredKills), requiredKills)
+    end
+end)()
+
 local function hasActiveQuest()
-    if hasClassicQuestGuiVisible() then return true end
-    if os.clock() < questAcceptedFallbackUntil then return true end
-    return false
+    return QuestTracker.IsActive()
 end
 
 local function getActiveQuestText()
@@ -2517,7 +2740,7 @@ local function questSignature(quest)
 end
 
 local function abandonQuest()
-    questAcceptedFallbackUntil = 0
+    QuestTracker.Reset()
     runFeature("Bỏ nhiệm vụ cũ", function()
         safeCommF("AbandonQuest")
     end)
@@ -2648,7 +2871,8 @@ local WorldResolver = {}
                 for _, sp in ipairs(enemySpawns:GetChildren()) do
                     if sp:IsA("BasePart") then
                         local spNorm = normalizeMobName(sp.Name)
-                        if spNorm ~= "" and (spNorm:find(wantedNorm, 1, true) or wantedNorm:find(spNorm, 1, true)) then
+                        -- CHỈ khớp khi tên điểm spawn chứa ĐẦY ĐỦ tên quái nhiệm vụ (KHÔNG dùng ngược lại kẻo "snow bandit" khớp nhầm "bandit" ở Đảo Khởi Đầu!)
+                        if spNorm ~= "" and spNorm:find(wantedNorm, 1, true) then
                             table.insert(results, sp.Position)
                         end
                     end
@@ -2730,9 +2954,10 @@ local WorldResolver = {}
         local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
         local containers = {workspace:FindFirstChild("NPCs"), workspace}
 
-        -- 1. Tìm đúng tên NPC trong workspace.NPCs / workspace
+        -- 1. Tìm đúng tên NPC trong bán kính tối đa 450 studs quanh tọa độ nhiệm vụ (KHÔNG bao giờ kéo sang đảo khác như Đảo Khởi Đầu!)
         if wantedLow ~= "" then
-            local bestExact, bestExactDist = nil, math.huge
+            local maxRadius = fallbackPos and 450 or math.huge
+            local bestExact, bestExactDist = nil, maxRadius
             for _, container in ipairs(containers) do
                 if container then
                     for _, obj in ipairs(container:GetChildren()) do
@@ -2848,6 +3073,7 @@ local function startQuest(quest)
         if not _G.AutoFarmLevel then return false end
         if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
+            QuestTracker.OnAccepted(quest)
             return true
         end
 
@@ -2859,14 +3085,14 @@ local function startQuest(quest)
         task.wait(0.35)
         if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
+            QuestTracker.OnAccepted(quest)
             return true
         end
     end
 
-    -- Nếu server đã nhận StartQuest (hoặc HUD v30 không dùng PlayerGui.Main.Quest):
-    -- Chuyển thẳng sang đánh quái trong 35s thay vì đứng im ở NPC!
+    -- Đã gửi StartQuest trên Update 30 (React HUD): theo dõi hoàn thành thực tế thay vì cắt ngang ở 35s
     acceptedQuestSignature = questSignature(quest)
-    questAcceptedFallbackUntil = os.clock() + (invokedOk and 35 or 15)
+    QuestTracker.OnAccepted(quest)
     return true
 end
 
@@ -3156,19 +3382,16 @@ local function findMob(mobName, useNearest, anchorPos)
                     exactBest = mob
                 end
             else
-                -- Luôn khớp ĐÚNG tên quái nhiệm vụ (KHÔNG bao giờ đánh nhầm bãi quái khác như Desert Bandit vs Desert Officer!)
+                -- Luôn khớp ĐÚNG tên quái nhiệm vụ (KHÔNG dùng ngược wantedNorm:find(mobNorm) kẻo "Snow Bandit" khớp nhầm "Bandit" ở Đảo Khởi Đầu!)
                 local mobNorm = normalizeMobName(mob.Name)
+                local dAnchor = anchorPos and (mobRoot.Position - anchorPos).Magnitude or 0
                 if mobNorm == wantedNorm then
-                    local score = dist
-                    if anchorPos then
-                        local dAnchor = (mobRoot.Position - anchorPos).Magnitude
-                        score = dist + dAnchor * 0.25
-                    end
+                    local score = dist + dAnchor * 0.25
                     if score < exactDist then
                         exactDist = score
                         exactBest = mob
                     end
-                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                elseif mobNorm:find(wantedNorm, 1, true) and (not anchorPos or dAnchor <= 1400) then
                     if dist < partialDist then
                         partialDist = dist
                         partialBest = mob
@@ -5196,7 +5419,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.0"
+    local currentVersion = RequestedScriptVersion or "3.2.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5442,9 +5665,12 @@ task.spawn(function()
 
                 local currentSig = questSignature(quest)
                 if method == "Quest" then
+                    -- Cập nhật tiến độ giết quái / thưởng Beli mỗi tick để nhận nhiệm vụ mới NGAY LẬP TỨC khi xong
+                    QuestTracker.TrackCombatProgress(quest)
+
                     local expectedSignature = currentSig
                     -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
-                    -- hủy quest cũ 1 lần và xóa cờ fallback để bay sang đảo mới ngay, không quay lại đảo cũ.
+                    -- hủy quest cũ 1 lần và xóa cờ để bay sang đảo mới ngay, không quay lại đảo cũ.
                     local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
                         or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
                     if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
@@ -5461,7 +5687,7 @@ task.spawn(function()
                     end
 
                     if not hasActiveQuest() then
-                        lastFarmStatus = "Đang bay nhận quest " .. tostring(quest.MobName)
+                        lastFarmStatus = "Vừa xong/chưa có nhiệm vụ → đang nhận " .. tostring(quest.MobName)
                         if not startQuest(quest) then return end
                     end
                 end
@@ -5501,6 +5727,8 @@ task.spawn(function()
 
                             if horizDist > 55 or tooLowOverSea then
                                 toTarget(CFrame.new(safeWaitPos))
+                                -- Vừa tới điểm chờ là giữ lơ lửng ngay tại bãi quái (không rơi, không bay đi nơi khác!)
+                                holdWaitHover(safeWaitPos)
                             else
                                 -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
                                 holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
@@ -5523,6 +5751,7 @@ task.spawn(function()
 
                 local bringName = targetMob.Name
                 lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
+                    .. (method == "Quest" and QuestTracker.GetProgressText() or "")
                     .. " • " .. tostring(lastAttackMethod)
                 engageTarget(targetMob, bringName, _G.SelectWeapon)
             end)
@@ -7980,7 +8209,7 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
         end
         if v then
             acceptedQuestSignature = nil
-            questAcceptedFallbackUntil = 0
+            if QuestTracker and QuestTracker.Reset then QuestTracker.Reset() end
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then
