@@ -80,33 +80,44 @@ task.spawn(function()
                 end
 
                 if not targetMob then
-                    clearFarmTarget()
+                    if activeFarmTarget ~= nil or farmState == "attacking" then
+                        clearFarmTarget()
+                    end
                     if method == "Quest" then
-                        lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
+                        lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (tự raycast chống rơi xuống biển)
-                            local waitPos = liveMobPos
-                            if lastFarmSpotPos and lastFarmSpotSig == currentSig
-                                and (lastFarmSpotPos - liveMobPos).Magnitude <= 450
-                                and (isSubmerged or lastFarmSpotPos.Y > 4) then
-                                waitPos = lastFarmSpotPos
-                            end
-                            local safeWaitPos = WorldResolver.EnsureSafeAboveWater(waitPos, isSubmerged, 18)
-
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-                            local horizDist = rootPart
-                                and Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
-                                or math.huge
-                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 12)
+                            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                            if not rootPart then return end
 
-                            if horizDist > 55 or tooLowOverSea then
-                                toTarget(CFrame.new(safeWaitPos))
-                                -- Vừa tới điểm chờ là giữ lơ lửng ngay tại bãi quái (không rơi, không bay đi nơi khác!)
-                                holdWaitHover(safeWaitPos)
+                            -- Nếu đã đánh quái của nhiệm vụ này và đang ở ngay bãi quái -> ĐỨNG IM TẠI CHỖ, KHÔNG BAY ĐI ĐÂU!
+                            local atLiveFarmSpot = lastFarmSpotPos ~= nil
+                                and lastFarmSpotSig == currentSig
+                                and Vector3.new(rootPart.Position.X - lastFarmSpotPos.X, 0, rootPart.Position.Z - lastFarmSpotPos.Z).Magnitude <= 220
+
+                            if atLiveFarmSpot then
+                                local isSwimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
+                                if farmState ~= "waiting" or isSwimming then
+                                    local curPos = rootPart.Position
+                                    local holdY = curPos.Y
+                                    if (not isSubmerged) and (isSwimming or holdY < 4) then
+                                        holdY = math.max(lastFarmSpotPos.Y + (_G.FarmHeight or 5), 16)
+                                    end
+                                    holdWaitHover(Vector3.new(curPos.X, holdY, curPos.Z))
+                                end
+                                task.wait(0.15)
                             else
-                                -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
-                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                -- Chưa tới bãi quái (vừa nhận quest từ NPC hoặc mới sang đảo) -> bay ĐÚNG 1 LẦN tới bãi quái rồi đứng im chờ!
+                                local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
+                                local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, math.max(6, tonumber(_G.FarmHeight) or 5))
+                                local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
+                                if horizDist > 45 then
+                                    toTarget(CFrame.new(safeWaitPos))
+                                    holdWaitHover(safeWaitPos)
+                                elseif farmState ~= "waiting" then
+                                    holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                end
                                 task.wait(0.15)
                             end
                         end
@@ -257,7 +268,7 @@ task.spawn(function()
         local mode = getActiveMovementMode()
         if mode ~= supervisedMovementMode then
             if supervisedMovementMode ~= nil and mode ~= "manual"
-                and (farmState == "attacking" or activeFarmTarget) then
+                and (farmState == "attacking" or farmState == "waiting" or activeFarmTarget) then
                 stopFarmMovement()
             end
             supervisedMovementMode = mode

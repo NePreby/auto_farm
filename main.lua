@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.1"
+local RequestedScriptVersion = "3.2.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.1 — EXACT MOB MATCH, REALTIME QUEST COMPLETION & WAIT HOVER
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.2 — STATIONARY RESPAWN WAIT & REALTIME QUEST TRACKER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1306,7 +1306,9 @@ trackConnection(UserInputService.InputEnded:Connect(function(input)
     manualPointerPauseUntil = os.clock() + 0.15
 end))
 
+local waitHoverCFrame = nil
 local function removeFlightBV()
+    waitHoverCFrame = nil
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if rootPart then
@@ -1317,11 +1319,24 @@ local function removeFlightBV()
     end
 end
 
--- Giữ nhân vật lơ lửng tại chỗ trên không khi đang chờ quái hồi sinh (tránh rơi xuống biển)
+-- Khóa nhân vật ĐỨNG IM tuyệt đối ngay tại bãi quái đang chờ hồi sinh (không bay đi đâu, không trôi, không rơi biển)
 function holdWaitHover(safePos)
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart then return end
+
+    local anchorCF
+    if typeof(safePos) == "CFrame" then
+        anchorCF = CFrame.new(safePos.Position)
+    elseif typeof(safePos) == "Vector3" then
+        anchorCF = CFrame.new(safePos)
+    else
+        anchorCF = CFrame.new(rootPart.Position)
+    end
+
+    waitHoverCFrame = anchorCF
+    farmState = "waiting"
+
     local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
     if not wbv then
         wbv = Instance.new("BodyVelocity")
@@ -1330,12 +1345,8 @@ function holdWaitHover(safePos)
     end
     wbv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     wbv.Velocity = Vector3.zero
-    if typeof(safePos) == "Vector3" then
-        local cur = rootPart.Position
-        if cur.Y < safePos.Y - 3 then
-            rootPart.CFrame = CFrame.new(cur.X, safePos.Y, cur.Z)
-        end
-    end
+
+    rootPart.CFrame = anchorCF
     rootPart.AssemblyLinearVelocity = Vector3.zero
     rootPart.AssemblyAngularVelocity = Vector3.zero
 end
@@ -1434,6 +1445,23 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             end
             return
         end
+        if farmState == "waiting" and waitHoverCFrame then
+            if not _G.AutoFarmLevel and not _G.AutoFarmBoss then
+                farmState = "idle"
+                removeFlightBV()
+                return
+            end
+            local char = Player.Character
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            if rootPart and humanoid and humanoid.Health > 0 then
+                rootPart.CFrame = waitHoverCFrame
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+                humanoid:Move(Vector3.zero, false)
+            end
+            return
+        end
         if farmState ~= "attacking" or not activeFarmTarget then return end
         if not _G.HoldFarmPosition then return end
         if not activeFarmTarget.Parent then
@@ -1516,6 +1544,7 @@ function toTarget(targetCFrame)
     movementSerial = movementSerial + 1
     local requestId = movementSerial
     clearFarmTarget()
+    waitHoverCFrame = nil
     do
         local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
         if wbv then pcall(function() wbv:Destroy() end) end
@@ -5419,7 +5448,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.1"
+    local currentVersion = RequestedScriptVersion or "3.2.2"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5705,33 +5734,44 @@ task.spawn(function()
                 end
 
                 if not targetMob then
-                    clearFarmTarget()
+                    if activeFarmTarget ~= nil or farmState == "attacking" then
+                        clearFarmTarget()
+                    end
                     if method == "Quest" then
-                        lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
+                        lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (tự raycast chống rơi xuống biển)
-                            local waitPos = liveMobPos
-                            if lastFarmSpotPos and lastFarmSpotSig == currentSig
-                                and (lastFarmSpotPos - liveMobPos).Magnitude <= 450
-                                and (isSubmerged or lastFarmSpotPos.Y > 4) then
-                                waitPos = lastFarmSpotPos
-                            end
-                            local safeWaitPos = WorldResolver.EnsureSafeAboveWater(waitPos, isSubmerged, 18)
-
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-                            local horizDist = rootPart
-                                and Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
-                                or math.huge
-                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 12)
+                            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                            if not rootPart then return end
 
-                            if horizDist > 55 or tooLowOverSea then
-                                toTarget(CFrame.new(safeWaitPos))
-                                -- Vừa tới điểm chờ là giữ lơ lửng ngay tại bãi quái (không rơi, không bay đi nơi khác!)
-                                holdWaitHover(safeWaitPos)
+                            -- Nếu đã đánh quái của nhiệm vụ này và đang ở ngay bãi quái -> ĐỨNG IM TẠI CHỖ, KHÔNG BAY ĐI ĐÂU!
+                            local atLiveFarmSpot = lastFarmSpotPos ~= nil
+                                and lastFarmSpotSig == currentSig
+                                and Vector3.new(rootPart.Position.X - lastFarmSpotPos.X, 0, rootPart.Position.Z - lastFarmSpotPos.Z).Magnitude <= 220
+
+                            if atLiveFarmSpot then
+                                local isSwimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
+                                if farmState ~= "waiting" or isSwimming then
+                                    local curPos = rootPart.Position
+                                    local holdY = curPos.Y
+                                    if (not isSubmerged) and (isSwimming or holdY < 4) then
+                                        holdY = math.max(lastFarmSpotPos.Y + (_G.FarmHeight or 5), 16)
+                                    end
+                                    holdWaitHover(Vector3.new(curPos.X, holdY, curPos.Z))
+                                end
+                                task.wait(0.15)
                             else
-                                -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
-                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                -- Chưa tới bãi quái (vừa nhận quest từ NPC hoặc mới sang đảo) -> bay ĐÚNG 1 LẦN tới bãi quái rồi đứng im chờ!
+                                local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
+                                local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, math.max(6, tonumber(_G.FarmHeight) or 5))
+                                local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
+                                if horizDist > 45 then
+                                    toTarget(CFrame.new(safeWaitPos))
+                                    holdWaitHover(safeWaitPos)
+                                elseif farmState ~= "waiting" then
+                                    holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                end
                                 task.wait(0.15)
                             end
                         end
@@ -5882,7 +5922,7 @@ task.spawn(function()
         local mode = getActiveMovementMode()
         if mode ~= supervisedMovementMode then
             if supervisedMovementMode ~= nil and mode ~= "manual"
-                and (farmState == "attacking" or activeFarmTarget) then
+                and (farmState == "attacking" or farmState == "waiting" or activeFarmTarget) then
                 stopFarmMovement()
             end
             supervisedMovementMode = mode

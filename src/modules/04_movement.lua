@@ -197,7 +197,9 @@ trackConnection(UserInputService.InputEnded:Connect(function(input)
     manualPointerPauseUntil = os.clock() + 0.15
 end))
 
+local waitHoverCFrame = nil
 local function removeFlightBV()
+    waitHoverCFrame = nil
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if rootPart then
@@ -208,11 +210,24 @@ local function removeFlightBV()
     end
 end
 
--- Giữ nhân vật lơ lửng tại chỗ trên không khi đang chờ quái hồi sinh (tránh rơi xuống biển)
+-- Khóa nhân vật ĐỨNG IM tuyệt đối ngay tại bãi quái đang chờ hồi sinh (không bay đi đâu, không trôi, không rơi biển)
 function holdWaitHover(safePos)
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart then return end
+
+    local anchorCF
+    if typeof(safePos) == "CFrame" then
+        anchorCF = CFrame.new(safePos.Position)
+    elseif typeof(safePos) == "Vector3" then
+        anchorCF = CFrame.new(safePos)
+    else
+        anchorCF = CFrame.new(rootPart.Position)
+    end
+
+    waitHoverCFrame = anchorCF
+    farmState = "waiting"
+
     local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
     if not wbv then
         wbv = Instance.new("BodyVelocity")
@@ -221,12 +236,8 @@ function holdWaitHover(safePos)
     end
     wbv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     wbv.Velocity = Vector3.zero
-    if typeof(safePos) == "Vector3" then
-        local cur = rootPart.Position
-        if cur.Y < safePos.Y - 3 then
-            rootPart.CFrame = CFrame.new(cur.X, safePos.Y, cur.Z)
-        end
-    end
+
+    rootPart.CFrame = anchorCF
     rootPart.AssemblyLinearVelocity = Vector3.zero
     rootPart.AssemblyAngularVelocity = Vector3.zero
 end
@@ -325,6 +336,23 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             end
             return
         end
+        if farmState == "waiting" and waitHoverCFrame then
+            if not _G.AutoFarmLevel and not _G.AutoFarmBoss then
+                farmState = "idle"
+                removeFlightBV()
+                return
+            end
+            local char = Player.Character
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            if rootPart and humanoid and humanoid.Health > 0 then
+                rootPart.CFrame = waitHoverCFrame
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+                humanoid:Move(Vector3.zero, false)
+            end
+            return
+        end
         if farmState ~= "attacking" or not activeFarmTarget then return end
         if not _G.HoldFarmPosition then return end
         if not activeFarmTarget.Parent then
@@ -407,6 +435,7 @@ function toTarget(targetCFrame)
     movementSerial = movementSerial + 1
     local requestId = movementSerial
     clearFarmTarget()
+    waitHoverCFrame = nil
     do
         local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
         if wbv then pcall(function() wbv:Destroy() end) end
