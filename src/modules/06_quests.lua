@@ -99,20 +99,79 @@ local function ensureQuestArea(quest)
     return true
 end
 
--- ====== Đọc tọa độ bãi quái & NPC thực tế trên bản đồ (chuẩn Update 30 First Sea Rework) ======
-local resolveLiveMobAnchor
+-- ====== Hệ thống đọc tọa độ bãi quái, NPC, Boss & chống rơi biển theo bản đồ thực tế (Update 30+) ======
+local WorldResolver = {}
 ;(function()
     local spawnCacheByName = {}
     local spawnCacheTime = 0
+    local BOSS_NAME_ALIASES = {
+        orbitus = {"orbitus", "fajita"},
+        fajita = {"orbitus", "fajita"},
+        ["the gorilla king"] = {"the gorilla king", "gorilla king"},
+        ["gorilla king"] = {"the gorilla king", "gorilla king"},
+    }
+
+    function WorldResolver.GetBossAliases(bossName)
+        local norm = normalizeMobName(bossName)
+        return BOSS_NAME_ALIASES[norm] or {norm}
+    end
+
+    function WorldResolver.EnsureSafeAboveWater(pos, isSubmerged, extraY)
+        if typeof(pos) ~= "Vector3" then return pos end
+        local lift = tonumber(extraY) or 14
+        if isSubmerged then
+            return Vector3.new(pos.X, pos.Y + lift, pos.Z)
+        end
+        local minY = math.max(pos.Y + lift, 24)
+        local ok, safePos = pcall(function()
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {Player.Character}
+            params.IgnoreWater = false
+            local origin = Vector3.new(pos.X, math.max(pos.Y + 90, 140), pos.Z)
+            local hit = Workspace:Raycast(origin, Vector3.new(0, -300, 0), params)
+            if hit then
+                local isWater = hit.Material == Enum.Material.Water
+                if not isWater and hit.Instance then
+                    local lname = string.lower(hit.Instance.Name)
+                    isWater = (lname == "sea" or lname:find("water", 1, true) ~= nil or lname:find("ocean", 1, true) ~= nil)
+                end
+                if isWater then
+                    return Vector3.new(pos.X, math.max(minY, hit.Position.Y + 26), pos.Z)
+                end
+                return Vector3.new(pos.X, math.max(pos.Y, hit.Position.Y + lift), pos.Z)
+            end
+            return Vector3.new(pos.X, minY, pos.Z)
+        end)
+        return (ok and safePos) or Vector3.new(pos.X, minY, pos.Z)
+    end
+
+    function WorldResolver.GetLiveIslandPos(islandName)
+        if type(islandName) ~= "string" or islandName == "" then return nil end
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        local locations = origin and origin:FindFirstChild("Locations")
+        if not locations then return nil end
+        local exact = locations:FindFirstChild(islandName)
+        if exact and exact:IsA("BasePart") then
+            return exact.Position
+        end
+        local lowWanted = string.lower(islandName)
+        for _, loc in ipairs(locations:GetChildren()) do
+            if loc:IsA("BasePart") and string.lower(loc.Name):find(lowWanted, 1, true) then
+                return loc.Position
+            end
+        end
+        return nil
+    end
 
     local function getLiveSpawnParts(wantedNorm)
         local now = os.clock()
-        if (now - spawnCacheTime) > 12 then
+        if (now - spawnCacheTime) > 15 then
             table.clear(spawnCacheByName)
             spawnCacheTime = now
         end
         local cached = spawnCacheByName[wantedNorm]
-        if cached then return cached end
+        if cached and #cached > 0 then return cached end
 
         local results = {}
         local origin = workspace:FindFirstChild("_WorldOrigin")
@@ -137,21 +196,23 @@ local resolveLiveMobAnchor
                 end
             end
         end
-        spawnCacheByName[wantedNorm] = results
+        -- KHÔNG lưu cache rỗng khi đảo chưa stream in!
+        if #results > 0 then
+            spawnCacheByName[wantedNorm] = results
+        end
         return results
     end
 
-    function resolveLiveMobAnchor(mobName, fallbackPos, isSubmerged)
+    function WorldResolver.GetLiveMobAnchor(mobName, fallbackPos, isSubmerged, islandName)
         local wantedNorm = normalizeMobName(mobName)
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
 
-        -- 1. Ưu tiên đọc bãi spawn thật trực tiếp từ _WorldOrigin.EnemySpawns (luôn đúng 100% sau Update 30!)
+        -- 1. Đọc trực tiếp từ _WorldOrigin.EnemySpawns (chuẩn 100% mọi đảo Update 30!)
         if wantedNorm ~= "" then
             local spawns = getLiveSpawnParts(wantedNorm)
             if #spawns > 0 then
-                -- Nếu người chơi đang ở gần một điểm spawn của đúng loại quái này, ưu tiên điểm gần nhất
                 if myPos then
                     local nearest, nearestDist = nil, math.huge
                     for _, pos in ipairs(spawns) do
@@ -165,11 +226,9 @@ local resolveLiveMobAnchor
                         return nearest
                     end
                 end
-                -- Tính tâm cụm các điểm spawn thật của loại quái này
                 local sum = Vector3.zero
                 for _, pos in ipairs(spawns) do sum = sum + pos end
                 local center = sum / #spawns
-                -- Chọn điểm spawn thật gần tâm nhất (tránh tâm rơi vào khoảng trống/mặt nước giữa 2 bờ)
                 local bestPos, bestDist = spawns[1], math.huge
                 for _, pos in ipairs(spawns) do
                     local d = (pos - center).Magnitude
@@ -181,7 +240,7 @@ local resolveLiveMobAnchor
                 return bestPos
             end
 
-            -- 2. Fallback: quái đang sống hoặc nằm trong ReplicatedStorage
+            -- 2. Quái đang sống trên map hoặc đang chờ trong ReplicatedStorage
             for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
                 if container then
                     for _, mob in ipairs(container:GetChildren()) do
@@ -194,13 +253,110 @@ local resolveLiveMobAnchor
             end
         end
 
-        if fallbackPos then
-            if not isSubmerged and fallbackPos.Y < 14 then
-                return Vector3.new(fallbackPos.X, 18, fallbackPos.Z)
+        -- 3. Nếu EnemySpawns chưa stream in (đang ở đảo khác), bay tới trung tâm đảo thật thay vì tọa độ cũ ngoài biển
+        if islandName then
+            local islandPos = WorldResolver.GetLiveIslandPos(islandName)
+            if islandPos then
+                return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28)
             end
-            return fallbackPos
+        end
+
+        if fallbackPos then
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 14)
         end
         return nil
+    end
+
+    function WorldResolver.FindLiveNpcPos(npcName, fallbackPos, isSubmerged, islandName)
+        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
+        local containers = {workspace:FindFirstChild("NPCs"), workspace}
+
+        -- 1. Tìm đúng tên NPC trong workspace.NPCs / workspace
+        if wantedLow ~= "" then
+            local bestExact, bestExactDist = nil, math.huge
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") then
+                            local low = string.lower(obj.Name)
+                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                                if part then
+                                    local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
+                                    if d < bestExactDist then
+                                        bestExactDist = d
+                                        bestExact = part.Position + Vector3.new(0, 3, 0)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestExact then return bestExact end
+        end
+
+        -- 2. Quét NPC Quest Giver gần tọa độ nhiệm vụ (trong 400 studs)
+        if fallbackPos then
+            local bestNear, bestDist = nil, 400
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") then
+                            local low = string.lower(obj.Name)
+                            if low:find("quest", 1, true) or low:find("adventurer", 1, true)
+                                or low:find("giver", 1, true) or low:find("mayor", 1, true)
+                                or low:find("keeper", 1, true) or low:find("villager", 1, true)
+                                or low:find("neptune", 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+                                if part then
+                                    local d = (part.Position - fallbackPos).Magnitude
+                                    if d < bestDist then
+                                        bestDist = d
+                                        bestNear = part.Position + Vector3.new(0, 3, 0)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestNear then return bestNear end
+        end
+
+        -- 3. Fallback an toàn trên mặt đất/mặt biển
+        if fallbackPos then
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 12)
+        end
+        if islandName then
+            local islandPos = WorldResolver.GetLiveIslandPos(islandName)
+            if islandPos then return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28) end
+        end
+        return nil
+    end
+
+    function WorldResolver.GetLiveBossPos(bossName, fallbackPos)
+        local aliases = WorldResolver.GetBossAliases(bossName)
+        -- 1. Boss đang sống trong workspace.Enemies hoặc đang chờ trong ReplicatedStorage
+        for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
+            if container then
+                for _, mob in ipairs(container:GetChildren()) do
+                    local mNorm = normalizeMobName(mob.Name)
+                    for _, al in ipairs(aliases) do
+                        if mNorm == al or mNorm:find(al, 1, true) then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            if root then return root.Position end
+                        end
+                    end
+                end
+            end
+        end
+        -- 2. Điểm spawn boss trong _WorldOrigin.EnemySpawns
+        for _, al in ipairs(aliases) do
+            local sp = WorldResolver.GetLiveMobAnchor(al, nil, false, nil)
+            if sp then return sp end
+        end
+        return fallbackPos and WorldResolver.EnsureSafeAboveWater(fallbackPos, false, 14) or nil
     end
 end)()
 
@@ -208,45 +364,23 @@ local function startQuest(quest)
     clearFarmTarget()
     if not ensureQuestArea(quest) then return false end
 
-    local npcPos = quest.QuestNpc
-    -- Đảm bảo tọa độ nhận nhiệm vụ không bị tụt xuống mặt nước (trừ Submerged Island)
-    if quest.Travel ~= "Submerged" and npcPos.Y < 12 then
-        npcPos = Vector3.new(npcPos.X, 14, npcPos.Z)
-    end
-    -- Nếu NPC nhiệm vụ đã được dời nhẹ sau Update 30, quét model NPC gần nhất trong workspace/NPCs
-    pcall(function()
-        local bestNpcPos, bestDist = nil, 350
-        for _, container in ipairs({workspace:FindFirstChild("NPCs"), workspace}) do
-            if container then
-                for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") then
-                        local low = string.lower(obj.Name)
-                        if low:find("quest", 1, true) or low:find("adventurer", 1, true)
-                            or low:find("giver", 1, true) or low:find("pirate", 1, true)
-                            or low:find("marine", 1, true) or low:find("warden", 1, true)
-                            or low:find("gladiator", 1, true) or low:find("king", 1, true) then
-                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
-                            if part then
-                                local d = (part.Position - quest.QuestNpc).Magnitude
-                                if d < bestDist then
-                                    bestDist = d
-                                    bestNpcPos = part.Position + Vector3.new(0, 3, 0)
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if bestNpcPos then npcPos = bestNpcPos end
-    end)
+    local isSubmerged = quest.Travel == "Submerged"
+    local npcPos = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
+    if not npcPos then return false end
 
     if not toTarget(CFrame.new(npcPos)) then return false end
     if not _G.AutoFarmLevel then return false end
 
+    -- Sau khi bay tới đảo và NPC kịp stream in, kiểm tra lại vị trí NPC thật 1 lần nếu lệch > 35 studs
+    local liveNpcAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
+    if liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 35 and (liveNpcAfter - npcPos).Magnitude < 600 then
+        npcPos = liveNpcAfter
+        toTarget(CFrame.new(npcPos))
+    end
+
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-    if not rootPart or (rootPart.Position - npcPos).Magnitude > 65 then
+    if not rootPart or (rootPart.Position - npcPos).Magnitude > 85 then
         return false
     end
 
@@ -587,14 +721,24 @@ local function findMob(mobName, useNearest, anchorPos)
     return exactBest or partialBest
 end
 
--- ====== Tìm boss ======
+-- ====== Tìm boss (hỗ trợ cả alias tên mới/cũ như Orbitus <-> Fajita) ======
 findBoss = function(bossName)
-    if not workspace:FindFirstChild("Enemies") then return nil end
-    for _, mob in pairs(workspace.Enemies:GetChildren()) do
-        if mobNameMatches(mob.Name, bossName)
-            and mob:FindFirstChild("Humanoid") and mob.Humanoid.Health > 0
-            and mob:FindFirstChild("HumanoidRootPart") then
-            return mob
+    local enemies = workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local aliases = WorldResolver.GetBossAliases(bossName)
+    for _, mob in pairs(enemies:GetChildren()) do
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local root = mob:FindFirstChild("HumanoidRootPart")
+        if hum and hum.Health > 0 and root then
+            if mobNameMatches(mob.Name, bossName) then
+                return mob
+            end
+            local mNorm = normalizeMobName(mob.Name)
+            for _, al in ipairs(aliases) do
+                if mNorm == al or mNorm:find(al, 1, true) then
+                    return mob
+                end
+            end
         end
     end
     return nil

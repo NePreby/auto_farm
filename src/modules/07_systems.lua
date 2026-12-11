@@ -482,7 +482,9 @@ Sea2Quest.Step = function()
     if not iceDoorIsOpen(door) then
         local key = findSea2Tool("Key")
         if not key then
-            if travelSea2Quest("Military Detective", SEA2_POINTS.Detective)
+            local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
+            local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
+            if travelSea2Quest("Military Detective", detCF)
                 and os.clock() - lastDetectiveAttempt >= 1 then
                 lastDetectiveAttempt = os.clock()
                 setSea2QuestStatus("Mở Biển 2: đang nhận Key từ Military Detective")
@@ -495,7 +497,8 @@ Sea2Quest.Step = function()
 
         key = equipSea2Tool("Key")
         setSea2QuestStatus("Mở Biển 2: đang mang Key đến cửa Ice Admiral")
-        if travelSea2Quest("cửa Ice Admiral", SEA2_POINTS.IceDoor) then
+        local doorCF = (door and door:IsA("BasePart")) and (door.CFrame + Vector3.new(0, 3, 0)) or SEA2_POINTS.IceDoor
+        if travelSea2Quest("cửa Ice Admiral", doorCF) then
             key = equipSea2Tool("Key") or key
             touchKeyToDoor(key, door)
             task.wait(1)
@@ -1821,7 +1824,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.1.2"
+    local currentVersion = RequestedScriptVersion or "3.2.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

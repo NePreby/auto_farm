@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.1.2"
+local RequestedScriptVersion = "3.2.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.1.2 — LIVE ENEMYSPAWNS UPDATE 30 & ANTI-SEA WAIT HOVER
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.0 — FULL 3-SEA AUDIT, LIVE WORLD RESOLVER & ANTI-SEA GUARD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -814,52 +814,55 @@ local GunNames = {
 
 -- ==================== ĐẢO - SEA 1 (FIRST SEA REWORK UPDATE 30) ====================
 local IslandsSea1 = {
-    ["Starter Island"]    = Vector3.new(1059, 15, 1549),
-    ["Marine Starter"]    = Vector3.new(-2573, 7, 2046),
-    ["Middle Town"]       = Vector3.new(-655, 25, 1550),
-    ["Jungle"]            = Vector3.new(-1598, 36, 153),
-    ["Pirate Village"]    = Vector3.new(-1182, 4, 3851),
-    ["Desert"]            = Vector3.new(944, 6, 4373),
-    ["Frozen Village"]    = Vector3.new(1255, 6, -4246),
-    ["Marine Fortress"]   = Vector3.new(-5036, 24, 4317),
-    ["Skylands"]          = Vector3.new(-4839, 717, -2620),
-    ["Prison"]            = Vector3.new(4875, 5, 735),
-    ["Colosseum"]         = Vector3.new(-1516, 7, -2994),
-    ["Magma Village"]     = Vector3.new(-5241, 8, 8504),
-    ["Underwater City"]   = Vector3.new(61163, 11, 1819),
-    ["Fountain City"]     = Vector3.new(5121, 5, 4110),
+    ["Starter Island"]    = Vector3.new(1059, 24, 1549),
+    ["Marine Starter"]    = Vector3.new(-2573, 24, 2046),
+    ["Middle Town"]       = Vector3.new(-655, 30, 1550),
+    ["Jungle"]            = Vector3.new(-1598, 40, 153),
+    ["Pirate Village"]    = Vector3.new(-1182, 24, 3851),
+    ["Desert"]            = Vector3.new(944, 24, 4373),
+    ["Frozen Village"]    = Vector3.new(1389, 92, -1298),
+    ["Marine Fortress"]   = Vector3.new(-5036, 30, 4317),
+    ["Skylands"]          = Vector3.new(-4839, 720, -2620),
+    ["Prison"]            = Vector3.new(4875, 24, 735),
+    ["Colosseum"]         = Vector3.new(-1516, 24, -2994),
+    ["Magma Village"]     = Vector3.new(-5241, 24, 8504),
+    ["Underwater City"]   = Vector3.new(61163, 24, 1819),
+    ["Fountain City"]     = Vector3.new(5121, 35, 4110),
     ["Upper Skylands"]    = Vector3.new(-7900, 5600, -1800),
-    ["Mirage Island"]     = Vector3.new(15367, 262, 3252),
 }
 
 -- ==================== ĐẢO - SEA 2 ====================
 local IslandsSea2 = {
-    ["Kingdom of Rose"]    = Vector3.new(-360, 8, 390),
-    ["Green Zone"]         = Vector3.new(-2410, 73, -3222),
-    ["Graveyard"]          = Vector3.new(-5465, 87, -782),
-    ["Snow Mountain"]      = Vector3.new(609, 400, -5765),
-    ["Hot and Cold"]       = Vector3.new(-5700, 15, -3050),
-    ["Cursed Ship"]        = Vector3.new(916, 88, 33022),
-    ["Ice Castle"]         = Vector3.new(6125, 252, -4902),
-    ["Forgotten Island"]   = Vector3.new(-3053, 236, -10197),
-    ["Dark Arena"]         = Vector3.new(-465, 10, -1867),
-    ["Mansion"]            = Vector3.new(-4545, 82, -691),
-    ["Usoap's Island"]     = Vector3.new(4820, 10, 2620),
-    ["Café"]               = Vector3.new(-379, 40, 254),
-    ["Cake Island"]        = Vector3.new(-856, 8, -11221),
+    ["Kingdom of Rose"]    = Vector3.new(-360, 75, 390),
+    ["Café"]               = Vector3.new(-379, 75, 254),
+    ["Mansion"]            = Vector3.new(-390, 332, 620),
+    ["Green Zone"]         = Vector3.new(-2410, 75, -3222),
+    ["Graveyard"]          = Vector3.new(-5465, 90, -782),
+    ["Snow Mountain"]      = Vector3.new(609, 404, -5372),
+    ["Hot and Cold"]       = Vector3.new(-5700, 28, -4900),
+    ["Cursed Ship"]        = Vector3.new(916, 128, 33022),
+    ["Ice Castle"]         = Vector3.new(6125, 255, -6500),
+    ["Forgotten Island"]   = Vector3.new(-3053, 240, -10197),
+    ["Dark Arena"]         = Vector3.new(3876, 28, -3820),
+    ["Usoap's Island"]     = Vector3.new(4820, 20, 2620),
 }
 
 -- ==================== ĐẢO - SEA 3 ====================
 local IslandsSea3 = {
-    ["Port Town"]          = Vector3.new(-290, 42, 5358),
-    ["Hydra Island"]       = Vector3.new(5229, 15, 353),
-    ["Great Tree"]         = Vector3.new(2575, 1190, -680),
-    ["Floating Turtle"]    = Vector3.new(-12142, 332, -3820),
-    ["Haunted Castle"]     = Vector3.new(-9516, 167, 5765),
-    ["Sea of Treats"]      = Vector3.new(-2364, 73, -10925),
-    ["Tiki Outpost"]       = Vector3.new(-12104, 54, -5765),
+    ["Port Town"]          = Vector3.new(-290, 46, 5358),
+    ["Hydra Island"]       = Vector3.new(5749, 612, -276),
+    ["Great Tree"]         = Vector3.new(2276, 35, -6493),
+    ["Floating Turtle"]    = Vector3.new(-12548, 338, -7486),
+    ["Castle on the Sea"]  = Vector3.new(-5044, 316, -2812),
+    ["Haunted Castle"]     = Vector3.new(-9516, 172, 5765),
+    ["Peanut Island"]      = Vector3.new(-2104, 42, -10194),
+    ["Ice Cream Island"]   = Vector3.new(-820, 68, -10965),
+    ["Cake Land"]          = Vector3.new(-2021, 42, -12028),
+    ["Chocolate Land"]     = Vector3.new(233, 35, -12201),
+    ["Candy Land"]         = Vector3.new(-1150, 28, -14446),
+    ["Sea of Treats"]      = Vector3.new(-2364, 75, -10925),
+    ["Tiki Outpost"]       = Vector3.new(-16547, 65, -173),
     ["Submerged Island"]   = Vector3.new(10778, -2087, 9265),
-    ["Castle on the Sea"]  = Vector3.new(-5044, 314, -2812),
     ["Mirage Island"]      = Vector3.new(15367, 262, 3252),
 }
 
@@ -872,34 +875,34 @@ local function getSeaIslands()
     return IslandsSea1
 end
 
--- ==================== QUEST DATA — SEA 1 (Lv 1–700) ====================
+-- ==================== QUEST DATA — SEA 1 (Lv 1–700 • UPDATE 30 FIRST SEA REWORK) ====================
 local QuestsSea1 = {
-    {MinLevel=1, MaxLevel=9, QuestName="BanditQuest1", QuestNumber=1, MobName="Bandit", QuestNpc=Vector3.new(1059.372,15.450,1550.423), MobPosition=Vector3.new(1045.963,27.003,1560.820)},
-    {MinLevel=10, MaxLevel=14, QuestName="JungleQuest", QuestNumber=1, MobName="Monkey", QuestNpc=Vector3.new(-1598.089,35.550,153.378), MobPosition=Vector3.new(-1448.518,67.853,11.466)},
-    {MinLevel=15, MaxLevel=29, QuestName="JungleQuest", QuestNumber=2, MobName="Gorilla", QuestNpc=Vector3.new(-1598.089,35.550,153.378), MobPosition=Vector3.new(-1129.884,40.464,-525.424)},
-    {MinLevel=30, MaxLevel=39, QuestName="BuggyQuest1", QuestNumber=1, MobName="Pirate", QuestNpc=Vector3.new(-1141.075,4.100,3831.550), MobPosition=Vector3.new(-1201.084,40.629,3857.598)},
-    {MinLevel=40, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=2, MobName="Brute", QuestNpc=Vector3.new(-1141.075,4.100,3831.550), MobPosition=Vector3.new(-1146.497,96.094,4312.138)},
-    {MinLevel=60, MaxLevel=74, QuestName="DesertQuest", QuestNumber=1, MobName="Desert Bandit", QuestNpc=Vector3.new(894.489,5.140,4392.434), MobPosition=Vector3.new(924.800,6.449,4481.586)},
-    {MinLevel=75, MaxLevel=89, QuestName="DesertQuest", QuestNumber=2, MobName="Desert Officer", QuestNpc=Vector3.new(894.489,5.140,4392.434), MobPosition=Vector3.new(1547.151,14.452,4381.800)},
-    {MinLevel=90, MaxLevel=99, QuestName="SnowQuest", QuestNumber=1, MobName="Snow Bandit", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1354.348,87.273,-1393.947)},
-    {MinLevel=100, MaxLevel=119, QuestName="SnowQuest", QuestNumber=2, MobName="Snowman", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1201.641,144.580,-1550.067)},
-    {MinLevel=120, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=1, MobName="Chief Petty Officer", QuestNpc=Vector3.new(-5039.586,27.350,4324.680), MobPosition=Vector3.new(-4881.231,22.652,4273.752)},
-    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4953.207,295.744,-2899.229)},
-    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5259.845,391.398,-2229.035)},
-    {MinLevel=190, MaxLevel=209, QuestName="PrisonerQuest", QuestNumber=1, MobName="Prisoner", QuestNpc=Vector3.new(5308.931,1.655,475.121), MobPosition=Vector3.new(5098.974,-0.320,474.237)},
-    {MinLevel=210, MaxLevel=249, QuestName="PrisonerQuest", QuestNumber=2, MobName="Dangerous Prisoner", QuestNpc=Vector3.new(5308.931,1.655,475.121), MobPosition=Vector3.new(5654.563,15.633,866.299)},
-    {MinLevel=250, MaxLevel=274, QuestName="ColosseumQuest", QuestNumber=1, MobName="Toga Warrior", QuestNpc=Vector3.new(-1580.047,6.350,-2986.475), MobPosition=Vector3.new(-1820.215,51.684,-2740.665)},
-    {MinLevel=275, MaxLevel=299, QuestName="ColosseumQuest", QuestNumber=2, MobName="Gladiator", QuestNpc=Vector3.new(-1580.047,6.350,-2986.475), MobPosition=Vector3.new(-1292.838,56.381,-3339.031)},
-    {MinLevel=300, MaxLevel=324, QuestName="MagmaQuest", QuestNumber=1, MobName="Military Soldier", QuestNpc=Vector3.new(-5313.370,10.950,8515.294), MobPosition=Vector3.new(-5411.165,11.082,8454.293)},
-    {MinLevel=325, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=2, MobName="Military Spy", QuestNpc=Vector3.new(-5313.370,10.950,8515.294), MobPosition=Vector3.new(-5802.868,86.262,8828.859)},
-    {MinLevel=375, MaxLevel=399, QuestName="FishmanQuest", QuestNumber=1, MobName="Fishman Warrior", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(60878.301,18.483,1543.757), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=400, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=2, MobName="Fishman Commando", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61922.633,18.483,1493.934), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
-    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=625, MaxLevel=649, QuestName="FountainQuest", QuestNumber=1, MobName="Galley Pirate", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5551.022,78.901,3930.413)},
-    {MinLevel=650, MaxLevel=math.huge, QuestName="FountainQuest", QuestNumber=2, MobName="Galley Captain", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5441.952,42.502,4950.094)},
+    {MinLevel=1, MaxLevel=9, QuestName="BanditQuest1", QuestNumber=1, MobName="Bandit", Island="Pirate Starter", NpcName="Bandit Quest Giver", QuestNpc=Vector3.new(1059.372,18.0,1550.423), MobPosition=Vector3.new(1045.963,27.003,1560.820)},
+    {MinLevel=10, MaxLevel=14, QuestName="JungleQuest", QuestNumber=1, MobName="Monkey", Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1448.518,67.853,11.466)},
+    {MinLevel=15, MaxLevel=29, QuestName="JungleQuest", QuestNumber=2, MobName="Gorilla", Island="Jungle", NpcName="Adventurer", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1129.884,40.464,-525.424)},
+    {MinLevel=30, MaxLevel=39, QuestName="BuggyQuest1", QuestNumber=1, MobName="Pirate", Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1201.084,40.629,3857.598)},
+    {MinLevel=40, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=2, MobName="Brute", Island="Pirate Village", NpcName="Pirate Adventurer", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1146.497,96.094,4312.138)},
+    {MinLevel=60, MaxLevel=74, QuestName="DesertQuest", QuestNumber=1, MobName="Desert Bandit", Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(924.800,20.0,4481.586)},
+    {MinLevel=75, MaxLevel=89, QuestName="DesertQuest", QuestNumber=2, MobName="Desert Officer", Island="Desert", NpcName="Desert Adventurer", QuestNpc=Vector3.new(894.489,18.0,4392.434), MobPosition=Vector3.new(1547.151,20.0,4381.800)},
+    {MinLevel=90, MaxLevel=99, QuestName="SnowQuest", QuestNumber=1, MobName="Snow Bandit", Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1354.348,87.273,-1393.947)},
+    {MinLevel=100, MaxLevel=119, QuestName="SnowQuest", QuestNumber=2, MobName="Snowman", Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1201.641,144.580,-1550.067)},
+    {MinLevel=120, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=1, MobName="Chief Petty Officer", Island="Marine Fortress", NpcName="Marine", QuestNpc=Vector3.new(-5039.586,28.0,4324.680), MobPosition=Vector3.new(-4881.231,26.0,4273.752)},
+    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4953.207,295.744,-2899.229)},
+    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5259.845,391.398,-2229.035)},
+    {MinLevel=190, MaxLevel=209, QuestName="PrisonerQuest", QuestNumber=1, MobName="Prisoner", Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5098.974,20.0,474.237)},
+    {MinLevel=210, MaxLevel=249, QuestName="PrisonerQuest", QuestNumber=2, MobName="Dangerous Prisoner", Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5654.563,20.0,866.299)},
+    {MinLevel=250, MaxLevel=274, QuestName="ColosseumQuest", QuestNumber=1, MobName="Toga Warrior", Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1820.215,51.684,-2740.665)},
+    {MinLevel=275, MaxLevel=299, QuestName="ColosseumQuest", QuestNumber=2, MobName="Gladiator", Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1292.838,56.381,-3339.031)},
+    {MinLevel=300, MaxLevel=324, QuestName="MagmaQuest", QuestNumber=1, MobName="Military Soldier", Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5411.165,20.0,8454.293)},
+    {MinLevel=325, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=2, MobName="Military Spy", Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5802.868,86.262,8828.859)},
+    {MinLevel=375, MaxLevel=399, QuestName="FishmanQuest", QuestNumber=1, MobName="Fishman Warrior", Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(60878.301,18.483,1543.757), Entrance=Vector3.new(61163.852,11.680,1819.785)},
+    {MinLevel=400, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=2, MobName="Fishman Commando", Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61922.633,18.483,1493.934), Entrance=Vector3.new(61163.852,11.680,1819.785)},
+    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
+    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=625, MaxLevel=649, QuestName="FountainQuest", QuestNumber=1, MobName="Galley Pirate", Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5551.022,78.901,3930.413)},
+    {MinLevel=650, MaxLevel=math.huge, QuestName="FountainQuest", QuestNumber=2, MobName="Galley Captain", Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5441.952,42.502,4950.094)},
 }
 
 local QuestsSea2 = {
@@ -945,7 +948,7 @@ local QuestsSea3 = {
     {MinLevel=1975, MaxLevel=1999, QuestName="HauntedQuest1", QuestNumber=1, MobName="Reborn Skeleton", QuestNpc=Vector3.new(-9479.217,141.215,5566.093), MobPosition=Vector3.new(-8761.315,164.858,6161.160)},
     {MinLevel=2000, MaxLevel=2024, QuestName="HauntedQuest1", QuestNumber=2, MobName="Living Zombie", QuestNpc=Vector3.new(-9479.217,141.215,5566.093), MobPosition=Vector3.new(-10144.132,138.627,6243.350)},
     {MinLevel=2025, MaxLevel=2049, QuestName="HauntedQuest2", QuestNumber=1, MobName="Demonic Soul", QuestNpc=Vector3.new(-9515.750,174.852,6079.406), MobPosition=Vector3.new(-9506.401,176.094,6172.262)},
-    {MinLevel=2050, MaxLevel=2074, QuestName="HauntedQuest2", QuestNumber=2, MobName="Posessed Mummy", QuestNpc=Vector3.new(-9515.750,174.852,6079.406), MobPosition=Vector3.new(-9582.151,6.179,6188.422)},
+    {MinLevel=2050, MaxLevel=2074, QuestName="HauntedQuest2", QuestNumber=2, MobName="Posessed Mummy", QuestNpc=Vector3.new(-9515.750,174.852,6079.406), MobPosition=Vector3.new(-9582.151,142.0,6188.422)},
     {MinLevel=2075, MaxLevel=2099, QuestName="NutsIslandQuest", QuestNumber=1, MobName="Peanut Scout", QuestNpc=Vector3.new(-2104.172,38.130,-10194.418), MobPosition=Vector3.new(-2150.406,120.125,-10353.003)},
     {MinLevel=2100, MaxLevel=2124, QuestName="NutsIslandQuest", QuestNumber=2, MobName="Peanut President", QuestNpc=Vector3.new(-2104.172,38.130,-10194.418), MobPosition=Vector3.new(-2150.406,120.125,-10353.003)},
     {MinLevel=2125, MaxLevel=2149, QuestName="IceCreamIslandQuest", QuestNumber=1, MobName="Ice Cream Chef", QuestNpc=Vector3.new(-820.648,65.820,-10965.796), MobPosition=Vector3.new(-857.365,117.309,-11037.851)},
@@ -974,31 +977,30 @@ local QuestsSea3 = {
     {MinLevel=2725, MaxLevel=math.huge, QuestName="SubmergedQuest3", QuestNumber=2, MobName="Grand Devotee", QuestNpc=Vector3.new(9640.088,-1992.445,9613.652), MobPosition=Vector3.new(9611.705,-1993.471,9882.688), Travel="Submerged"},
 }
 
--- ==================== BOSS QUEST DATA (3 SEA) ====================
+-- ==================== BOSS QUEST DATA (3 SEA — ĐÃ HIỆU CHỈNH TỌA ĐỘ CHUẨN) ====================
 local BossQuestsSea1 = {
-    {MinLevel=25, MaxLevel=29, QuestName="JungleQuest", QuestNumber=3, MobName="The Gorilla King", QuestNpc=Vector3.new(-1598.089,35.550,153.378), MobPosition=Vector3.new(-1243.000,6.000,-493.000)},
-    {MinLevel=55, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=3, MobName="Bobby", QuestNpc=Vector3.new(-1141.075,4.100,3831.550), MobPosition=Vector3.new(-1145.000,14.000,4300.000)},
-    {MinLevel=110, MaxLevel=119, QuestName="SnowQuest", QuestNumber=3, MobName="Yeti", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1313.000,26.000,-4641.000)},
-    {MinLevel=130, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=2, MobName="Vice Admiral", QuestNpc=Vector3.new(-5039.586,27.350,4324.680), MobPosition=Vector3.new(-5036.000,24.000,4317.000)},
-    {MinLevel=175, MaxLevel=199, QuestName="PrisonerQuest", QuestNumber=3, MobName="Warden", QuestNpc=Vector3.new(5308.931,1.655,475.121), MobPosition=Vector3.new(4875.000,5.000,735.000)},
-    {MinLevel=200, MaxLevel=224, QuestName="ImpelQuest", QuestNumber=1, MobName="Chief Warden", QuestNpc=Vector3.new(5308.931,1.655,475.121), MobPosition=Vector3.new(5060.000,5.000,890.000)},
-    {MinLevel=225, MaxLevel=249, QuestName="ImpelQuest", QuestNumber=2, MobName="Swan", QuestNpc=Vector3.new(5308.931,1.655,475.121), MobPosition=Vector3.new(-1516.000,7.000,-2994.000)},
-    {MinLevel=350, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=3, MobName="Magma Admiral", QuestNpc=Vector3.new(-5313.370,10.950,8515.294), MobPosition=Vector3.new(-5400.000,8.000,8500.000)},
-    {MinLevel=425, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=3, MobName="Fishman Lord", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61163.000,11.000,1819.000), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=500, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=3, MobName="Wysper", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-4720.000,845.000,-1950.000), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=575, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=3, MobName="Thunder God", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7800.000,5600.000,-1600.000), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=675, MaxLevel=699, QuestName="FountainQuest", QuestNumber=3, MobName="Cyborg", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5600.000,5.000,4400.000)},
+    {MinLevel=25, MaxLevel=29, QuestName="JungleQuest", QuestNumber=3, MobName="The Gorilla King", QuestNpc=Vector3.new(-1598.089,37.0,153.378), MobPosition=Vector3.new(-1243.000,22.0,-493.000)},
+    {MinLevel=55, MaxLevel=59, QuestName="BuggyQuest1", QuestNumber=3, MobName="Bobby", QuestNpc=Vector3.new(-1141.075,18.0,3831.550), MobPosition=Vector3.new(-1145.000,22.0,4300.000)},
+    {MinLevel=110, MaxLevel=119, QuestName="SnowQuest", QuestNumber=3, MobName="Yeti", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1340.000,106.0,-1385.000)},
+    {MinLevel=130, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=2, MobName="Vice Admiral", QuestNpc=Vector3.new(-5039.586,28.0,4324.680), MobPosition=Vector3.new(-5036.000,30.0,4317.000)},
+    {MinLevel=175, MaxLevel=199, QuestName="PrisonerQuest", QuestNumber=3, MobName="Warden", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5230.000,22.0,740.000)},
+    {MinLevel=200, MaxLevel=224, QuestName="ImpelQuest", QuestNumber=1, MobName="Chief Warden", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5230.000,22.0,740.000)},
+    {MinLevel=225, MaxLevel=249, QuestName="ImpelQuest", QuestNumber=2, MobName="Swan", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5230.000,22.0,740.000)},
+    {MinLevel=350, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=3, MobName="Magma Admiral", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5530.000,25.0,8468.000)},
+    {MinLevel=425, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=3, MobName="Fishman Lord", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61350.000,31.0,1113.000), Entrance=Vector3.new(61163.852,11.680,1819.785)},
+    {MinLevel=500, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=3, MobName="Wysper", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7925.000,5550.0,-636.000), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=575, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=3, MobName="Thunder God", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7800.000,5620.0,-1600.000), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=675, MaxLevel=699, QuestName="FountainQuest", QuestNumber=3, MobName="Cyborg", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(6041.000,72.0,3875.000)},
 }
 
 local BossQuestsSea2 = {
-    {MinLevel=750, MaxLevel=774, QuestName="Area1Quest", QuestNumber=3, MobName="Diamond", QuestNpc=Vector3.new(-429.544,71.770,1836.182), MobPosition=Vector3.new(-432.000,73.000,299.000)},
-    {MinLevel=850, MaxLevel=874, QuestName="Area2Quest", QuestNumber=3, MobName="Jeremy", QuestNpc=Vector3.new(638.438,71.770,918.283), MobPosition=Vector3.new(-5465.000,87.000,-782.000)},
-    {MinLevel=925, MaxLevel=949, QuestName="MarineQuest3", QuestNumber=3, MobName="Fajita", QuestNpc=Vector3.new(-2440.796,71.714,-3216.068), MobPosition=Vector3.new(-5700.000,15.000,-3050.000)},
-    {MinLevel=1000, MaxLevel=1049, QuestName="SnowMountainQuest", QuestNumber=3, MobName="Don Swan", QuestNpc=Vector3.new(609.859,400.120,-5372.259), MobPosition=Vector3.new(-456.000,10.000,-1867.000)},
-    {MinLevel=1150, MaxLevel=1174, QuestName="IceSideQuest", QuestNumber=3, MobName="Smoke Admiral", QuestNpc=Vector3.new(-6064.069,15.242,-4902.979), MobPosition=Vector3.new(-5700.000,15.000,-3050.000)},
-    {MinLevel=1250, MaxLevel=1274, QuestName="FireSideQuest", QuestNumber=3, MobName="Magma Admiral", QuestNpc=Vector3.new(-5428.032,15.062,-5299.435), MobPosition=Vector3.new(-5700.000,15.000,-3050.000)},
-    {MinLevel=1400, MaxLevel=1424, QuestName="FrostQuest", QuestNumber=3, MobName="Awakened Ice Admiral", QuestNpc=Vector3.new(5667.658,26.800,-6486.090), MobPosition=Vector3.new(6400.000,340.000,-6890.000)},
-    {MinLevel=1475, MaxLevel=1499, QuestName="ForgottenQuest", QuestNumber=3, MobName="Tide Keeper", QuestNpc=Vector3.new(-3054.445,235.544,-10142.819), MobPosition=Vector3.new(-3570.000,123.000,-11556.000)},
+    {MinLevel=750, MaxLevel=774, QuestName="Area1Quest", QuestNumber=3, MobName="Diamond", QuestNpc=Vector3.new(-429.544,71.770,1836.182), MobPosition=Vector3.new(-1736.000,198.0,-236.000)},
+    {MinLevel=850, MaxLevel=874, QuestName="Area2Quest", QuestNumber=3, MobName="Jeremy", QuestNpc=Vector3.new(638.438,71.770,918.283), MobPosition=Vector3.new(2173.000,448.0,853.000)},
+    {MinLevel=925, MaxLevel=949, QuestName="MarineQuest3", QuestNumber=3, MobName="Orbitus", QuestNpc=Vector3.new(-2440.796,71.714,-3216.068), MobPosition=Vector3.new(-2085.000,75.0,-4208.000)},
+    {MinLevel=1000, MaxLevel=1049, QuestName="SnowMountainQuest", QuestNumber=3, MobName="Don Swan", QuestNpc=Vector3.new(609.859,400.120,-5372.259), MobPosition=Vector3.new(2288.000,20.0,863.000)},
+    {MinLevel=1150, MaxLevel=1174, QuestName="IceSideQuest", QuestNumber=3, MobName="Smoke Admiral", QuestNpc=Vector3.new(-6064.069,18.0,-4902.979), MobPosition=Vector3.new(-5078.000,25.0,-5352.000)},
+    {MinLevel=1400, MaxLevel=1424, QuestName="FrostQuest", QuestNumber=3, MobName="Awakened Ice Admiral", QuestNpc=Vector3.new(5667.658,28.0,-6486.090), MobPosition=Vector3.new(6400.000,340.0,-6890.000)},
+    {MinLevel=1475, MaxLevel=1499, QuestName="ForgottenQuest", QuestNumber=3, MobName="Tide Keeper", QuestNpc=Vector3.new(-3054.445,235.544,-10142.819), MobPosition=Vector3.new(-3570.000,123.0,-11556.000)},
 }
 
 local BossQuestsSea3 = {
@@ -1006,7 +1008,7 @@ local BossQuestsSea3 = {
     {MinLevel=1675, MaxLevel=1699, QuestName="AmazonQuest2", QuestNumber=3, MobName="Island Empress", QuestNpc=Vector3.new(5448.861,601.532,751.114), MobPosition=Vector3.new(5659.000,602.000,244.000)},
     {MinLevel=1750, MaxLevel=1774, QuestName="MarineTreeIsland", QuestNumber=3, MobName="Kilo Admiral", QuestNpc=Vector3.new(2180.541,27.816,-6741.550), MobPosition=Vector3.new(2846.000,433.000,-7100.000)},
     {MinLevel=1875, MaxLevel=1899, QuestName="DeepForestIsland", QuestNumber=3, MobName="Captain Elephant", QuestNpc=Vector3.new(-13234.040,331.488,-7625.401), MobPosition=Vector3.new(-13221.000,325.000,-8405.000)},
-    {MinLevel=1950, MaxLevel=1974, QuestName="DeepForestIsland2", QuestNumber=3, MobName="Beautiful Pirate", QuestNpc=Vector3.new(-12680.382,389.971,-9902.020), MobPosition=Vector3.new(5182.000,23.000,-20.000)},
+    {MinLevel=1950, MaxLevel=1974, QuestName="DeepForestIsland2", QuestNumber=3, MobName="Beautiful Pirate", QuestNpc=Vector3.new(-12680.382,389.971,-9902.020), MobPosition=Vector3.new(5182.000,25.000,-20.000)},
     {MinLevel=2175, MaxLevel=2199, QuestName="IceCreamIslandQuest", QuestNumber=3, MobName="Cake Queen", QuestNpc=Vector3.new(-820.648,65.820,-10965.796), MobPosition=Vector3.new(-821.000,66.000,-10965.000)},
 }
 
@@ -1029,30 +1031,30 @@ local function getAvailableBossQuest(level)
     end
     return nil, nil
 end
--- ==================== BOSS DATA ====================
+-- ==================== BOSS DATA (3 SEA — ĐÃ SỬA TỌA ĐỘ & TÊN MỚI NHẤT) ====================
 local BossesSea1 = {
-    {Name="Gorilla King",     Level=25,   Position=Vector3.new(-1243,6,-493)},
-    {Name="Bobby",            Level=55,   Position=Vector3.new(-1145,14,4300)},
-    {Name="Yeti",             Level=110,  Position=Vector3.new(1313,26,-4641)},
-    {Name="Vice Admiral",     Level=130,  Position=Vector3.new(-5036,24,4317)},
-    {Name="Warden",           Level=175,  Position=Vector3.new(4875,5,735)},
-    {Name="Chief Warden",     Level=200,  Position=Vector3.new(5060,5,890)},
-    {Name="Swan",             Level=225,  Position=Vector3.new(-1516,7,-2994)},
-    {Name="Magma Admiral",    Level=350,  Position=Vector3.new(-5400,8,8500)},
-    {Name="Fishman Lord",     Level=425,  Position=Vector3.new(61163,11,1819)},
-    {Name="Wysper",           Level=500,  Position=Vector3.new(-4720,845,-1950)},
-    {Name="Thunder God",      Level=575,  Position=Vector3.new(-7800,5600,-1600)},
-    {Name="Cyborg",           Level=675,  Position=Vector3.new(5600,5,4400)},
+    {Name="The Gorilla King", Level=25,   Position=Vector3.new(-1243,22,-493)},
+    {Name="Bobby",            Level=55,   Position=Vector3.new(-1145,22,4300)},
+    {Name="Yeti",             Level=110,  Position=Vector3.new(1340,106,-1385)},
+    {Name="Vice Admiral",     Level=130,  Position=Vector3.new(-5036,30,4317)},
+    {Name="Warden",           Level=175,  Position=Vector3.new(5230,22,740)},
+    {Name="Chief Warden",     Level=200,  Position=Vector3.new(5230,22,740)},
+    {Name="Swan",             Level=225,  Position=Vector3.new(5230,22,740)},
+    {Name="Magma Admiral",    Level=350,  Position=Vector3.new(-5530,25,8468)},
+    {Name="Fishman Lord",     Level=425,  Position=Vector3.new(61350,31,1113)},
+    {Name="Wysper",           Level=500,  Position=Vector3.new(-7925,5550,-636)},
+    {Name="Thunder God",      Level=575,  Position=Vector3.new(-7800,5620,-1600)},
+    {Name="Cyborg",           Level=675,  Position=Vector3.new(6041,72,3875)},
 }
 local BossesSea2 = {
-    {Name="Diamond",          Level=750,  Position=Vector3.new(-432,73,299)},
-    {Name="Jeremy",           Level=850,  Position=Vector3.new(-5465,87,-782)},
-    {Name="Fajita",           Level=925,  Position=Vector3.new(-5700,15,-3050)},
-    {Name="Don Swan",         Level=1000, Position=Vector3.new(-456,10,-1867)},
-    {Name="Smoke Admiral",    Level=1150, Position=Vector3.new(-5700,15,-3050)},
+    {Name="Diamond",          Level=750,  Position=Vector3.new(-1736,198,-236)},
+    {Name="Jeremy",           Level=850,  Position=Vector3.new(2173,448,853)},
+    {Name="Orbitus",          Level=925,  Position=Vector3.new(-2085,75,-4208)},
+    {Name="Don Swan",         Level=1000, Position=Vector3.new(2288,20,863)},
+    {Name="Smoke Admiral",    Level=1150, Position=Vector3.new(-5078,25,-5352)},
     {Name="Tide Keeper",      Level=1475, Position=Vector3.new(-3570,123,-11556)},
-    {Name="Darkbeard",        Level=1000, Position=Vector3.new(3876,25,-3820)},
-    {Name="Order",            Level=1250, Position=Vector3.new(-6221,16,-5045)},
+    {Name="Darkbeard",        Level=1000, Position=Vector3.new(3876,28,-3820)},
+    {Name="Order",            Level=1250, Position=Vector3.new(-6221,20,-5045)},
     {Name="Cursed Captain",   Level=1325, Position=Vector3.new(917,181,33422)},
     {Name="Awakened Ice Admiral", Level=1400, Position=Vector3.new(6400,340,-6890)},
 }
@@ -1061,10 +1063,12 @@ local BossesSea3 = {
     {Name="Island Empress",   Level=1675, Position=Vector3.new(5659,602,244)},
     {Name="Kilo Admiral",     Level=1750, Position=Vector3.new(2846,433,-7100)},
     {Name="Captain Elephant", Level=1875, Position=Vector3.new(-13221,325,-8405)},
-    {Name="Beautiful Pirate", Level=1950, Position=Vector3.new(5182,23,-20)},
+    {Name="Beautiful Pirate", Level=1950, Position=Vector3.new(5182,25,-20)},
     {Name="Longma",           Level=2000, Position=Vector3.new(-10248,354,-9306)},
     {Name="Soul Reaper",      Level=2100, Position=Vector3.new(-9516,316,6691)},
     {Name="Cake Queen",       Level=2175, Position=Vector3.new(-821,66,-10965)},
+    {Name="Cake Prince",      Level=2300, Position=Vector3.new(-2021,45,-12028)},
+    {Name="Dough King",       Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="rip_indra True Form", Level=5000, Position=Vector3.new(-5359,424,-2735)},
 }
 
@@ -2554,20 +2558,79 @@ local function ensureQuestArea(quest)
     return true
 end
 
--- ====== Đọc tọa độ bãi quái & NPC thực tế trên bản đồ (chuẩn Update 30 First Sea Rework) ======
-local resolveLiveMobAnchor
+-- ====== Hệ thống đọc tọa độ bãi quái, NPC, Boss & chống rơi biển theo bản đồ thực tế (Update 30+) ======
+local WorldResolver = {}
 ;(function()
     local spawnCacheByName = {}
     local spawnCacheTime = 0
+    local BOSS_NAME_ALIASES = {
+        orbitus = {"orbitus", "fajita"},
+        fajita = {"orbitus", "fajita"},
+        ["the gorilla king"] = {"the gorilla king", "gorilla king"},
+        ["gorilla king"] = {"the gorilla king", "gorilla king"},
+    }
+
+    function WorldResolver.GetBossAliases(bossName)
+        local norm = normalizeMobName(bossName)
+        return BOSS_NAME_ALIASES[norm] or {norm}
+    end
+
+    function WorldResolver.EnsureSafeAboveWater(pos, isSubmerged, extraY)
+        if typeof(pos) ~= "Vector3" then return pos end
+        local lift = tonumber(extraY) or 14
+        if isSubmerged then
+            return Vector3.new(pos.X, pos.Y + lift, pos.Z)
+        end
+        local minY = math.max(pos.Y + lift, 24)
+        local ok, safePos = pcall(function()
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {Player.Character}
+            params.IgnoreWater = false
+            local origin = Vector3.new(pos.X, math.max(pos.Y + 90, 140), pos.Z)
+            local hit = Workspace:Raycast(origin, Vector3.new(0, -300, 0), params)
+            if hit then
+                local isWater = hit.Material == Enum.Material.Water
+                if not isWater and hit.Instance then
+                    local lname = string.lower(hit.Instance.Name)
+                    isWater = (lname == "sea" or lname:find("water", 1, true) ~= nil or lname:find("ocean", 1, true) ~= nil)
+                end
+                if isWater then
+                    return Vector3.new(pos.X, math.max(minY, hit.Position.Y + 26), pos.Z)
+                end
+                return Vector3.new(pos.X, math.max(pos.Y, hit.Position.Y + lift), pos.Z)
+            end
+            return Vector3.new(pos.X, minY, pos.Z)
+        end)
+        return (ok and safePos) or Vector3.new(pos.X, minY, pos.Z)
+    end
+
+    function WorldResolver.GetLiveIslandPos(islandName)
+        if type(islandName) ~= "string" or islandName == "" then return nil end
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        local locations = origin and origin:FindFirstChild("Locations")
+        if not locations then return nil end
+        local exact = locations:FindFirstChild(islandName)
+        if exact and exact:IsA("BasePart") then
+            return exact.Position
+        end
+        local lowWanted = string.lower(islandName)
+        for _, loc in ipairs(locations:GetChildren()) do
+            if loc:IsA("BasePart") and string.lower(loc.Name):find(lowWanted, 1, true) then
+                return loc.Position
+            end
+        end
+        return nil
+    end
 
     local function getLiveSpawnParts(wantedNorm)
         local now = os.clock()
-        if (now - spawnCacheTime) > 12 then
+        if (now - spawnCacheTime) > 15 then
             table.clear(spawnCacheByName)
             spawnCacheTime = now
         end
         local cached = spawnCacheByName[wantedNorm]
-        if cached then return cached end
+        if cached and #cached > 0 then return cached end
 
         local results = {}
         local origin = workspace:FindFirstChild("_WorldOrigin")
@@ -2592,21 +2655,23 @@ local resolveLiveMobAnchor
                 end
             end
         end
-        spawnCacheByName[wantedNorm] = results
+        -- KHÔNG lưu cache rỗng khi đảo chưa stream in!
+        if #results > 0 then
+            spawnCacheByName[wantedNorm] = results
+        end
         return results
     end
 
-    function resolveLiveMobAnchor(mobName, fallbackPos, isSubmerged)
+    function WorldResolver.GetLiveMobAnchor(mobName, fallbackPos, isSubmerged, islandName)
         local wantedNorm = normalizeMobName(mobName)
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
 
-        -- 1. Ưu tiên đọc bãi spawn thật trực tiếp từ _WorldOrigin.EnemySpawns (luôn đúng 100% sau Update 30!)
+        -- 1. Đọc trực tiếp từ _WorldOrigin.EnemySpawns (chuẩn 100% mọi đảo Update 30!)
         if wantedNorm ~= "" then
             local spawns = getLiveSpawnParts(wantedNorm)
             if #spawns > 0 then
-                -- Nếu người chơi đang ở gần một điểm spawn của đúng loại quái này, ưu tiên điểm gần nhất
                 if myPos then
                     local nearest, nearestDist = nil, math.huge
                     for _, pos in ipairs(spawns) do
@@ -2620,11 +2685,9 @@ local resolveLiveMobAnchor
                         return nearest
                     end
                 end
-                -- Tính tâm cụm các điểm spawn thật của loại quái này
                 local sum = Vector3.zero
                 for _, pos in ipairs(spawns) do sum = sum + pos end
                 local center = sum / #spawns
-                -- Chọn điểm spawn thật gần tâm nhất (tránh tâm rơi vào khoảng trống/mặt nước giữa 2 bờ)
                 local bestPos, bestDist = spawns[1], math.huge
                 for _, pos in ipairs(spawns) do
                     local d = (pos - center).Magnitude
@@ -2636,7 +2699,7 @@ local resolveLiveMobAnchor
                 return bestPos
             end
 
-            -- 2. Fallback: quái đang sống hoặc nằm trong ReplicatedStorage
+            -- 2. Quái đang sống trên map hoặc đang chờ trong ReplicatedStorage
             for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
                 if container then
                     for _, mob in ipairs(container:GetChildren()) do
@@ -2649,13 +2712,110 @@ local resolveLiveMobAnchor
             end
         end
 
-        if fallbackPos then
-            if not isSubmerged and fallbackPos.Y < 14 then
-                return Vector3.new(fallbackPos.X, 18, fallbackPos.Z)
+        -- 3. Nếu EnemySpawns chưa stream in (đang ở đảo khác), bay tới trung tâm đảo thật thay vì tọa độ cũ ngoài biển
+        if islandName then
+            local islandPos = WorldResolver.GetLiveIslandPos(islandName)
+            if islandPos then
+                return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28)
             end
-            return fallbackPos
+        end
+
+        if fallbackPos then
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 14)
         end
         return nil
+    end
+
+    function WorldResolver.FindLiveNpcPos(npcName, fallbackPos, isSubmerged, islandName)
+        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
+        local containers = {workspace:FindFirstChild("NPCs"), workspace}
+
+        -- 1. Tìm đúng tên NPC trong workspace.NPCs / workspace
+        if wantedLow ~= "" then
+            local bestExact, bestExactDist = nil, math.huge
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") then
+                            local low = string.lower(obj.Name)
+                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                                if part then
+                                    local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
+                                    if d < bestExactDist then
+                                        bestExactDist = d
+                                        bestExact = part.Position + Vector3.new(0, 3, 0)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestExact then return bestExact end
+        end
+
+        -- 2. Quét NPC Quest Giver gần tọa độ nhiệm vụ (trong 400 studs)
+        if fallbackPos then
+            local bestNear, bestDist = nil, 400
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") then
+                            local low = string.lower(obj.Name)
+                            if low:find("quest", 1, true) or low:find("adventurer", 1, true)
+                                or low:find("giver", 1, true) or low:find("mayor", 1, true)
+                                or low:find("keeper", 1, true) or low:find("villager", 1, true)
+                                or low:find("neptune", 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+                                if part then
+                                    local d = (part.Position - fallbackPos).Magnitude
+                                    if d < bestDist then
+                                        bestDist = d
+                                        bestNear = part.Position + Vector3.new(0, 3, 0)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestNear then return bestNear end
+        end
+
+        -- 3. Fallback an toàn trên mặt đất/mặt biển
+        if fallbackPos then
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 12)
+        end
+        if islandName then
+            local islandPos = WorldResolver.GetLiveIslandPos(islandName)
+            if islandPos then return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28) end
+        end
+        return nil
+    end
+
+    function WorldResolver.GetLiveBossPos(bossName, fallbackPos)
+        local aliases = WorldResolver.GetBossAliases(bossName)
+        -- 1. Boss đang sống trong workspace.Enemies hoặc đang chờ trong ReplicatedStorage
+        for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
+            if container then
+                for _, mob in ipairs(container:GetChildren()) do
+                    local mNorm = normalizeMobName(mob.Name)
+                    for _, al in ipairs(aliases) do
+                        if mNorm == al or mNorm:find(al, 1, true) then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            if root then return root.Position end
+                        end
+                    end
+                end
+            end
+        end
+        -- 2. Điểm spawn boss trong _WorldOrigin.EnemySpawns
+        for _, al in ipairs(aliases) do
+            local sp = WorldResolver.GetLiveMobAnchor(al, nil, false, nil)
+            if sp then return sp end
+        end
+        return fallbackPos and WorldResolver.EnsureSafeAboveWater(fallbackPos, false, 14) or nil
     end
 end)()
 
@@ -2663,45 +2823,23 @@ local function startQuest(quest)
     clearFarmTarget()
     if not ensureQuestArea(quest) then return false end
 
-    local npcPos = quest.QuestNpc
-    -- Đảm bảo tọa độ nhận nhiệm vụ không bị tụt xuống mặt nước (trừ Submerged Island)
-    if quest.Travel ~= "Submerged" and npcPos.Y < 12 then
-        npcPos = Vector3.new(npcPos.X, 14, npcPos.Z)
-    end
-    -- Nếu NPC nhiệm vụ đã được dời nhẹ sau Update 30, quét model NPC gần nhất trong workspace/NPCs
-    pcall(function()
-        local bestNpcPos, bestDist = nil, 350
-        for _, container in ipairs({workspace:FindFirstChild("NPCs"), workspace}) do
-            if container then
-                for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") then
-                        local low = string.lower(obj.Name)
-                        if low:find("quest", 1, true) or low:find("adventurer", 1, true)
-                            or low:find("giver", 1, true) or low:find("pirate", 1, true)
-                            or low:find("marine", 1, true) or low:find("warden", 1, true)
-                            or low:find("gladiator", 1, true) or low:find("king", 1, true) then
-                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
-                            if part then
-                                local d = (part.Position - quest.QuestNpc).Magnitude
-                                if d < bestDist then
-                                    bestDist = d
-                                    bestNpcPos = part.Position + Vector3.new(0, 3, 0)
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if bestNpcPos then npcPos = bestNpcPos end
-    end)
+    local isSubmerged = quest.Travel == "Submerged"
+    local npcPos = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
+    if not npcPos then return false end
 
     if not toTarget(CFrame.new(npcPos)) then return false end
     if not _G.AutoFarmLevel then return false end
 
+    -- Sau khi bay tới đảo và NPC kịp stream in, kiểm tra lại vị trí NPC thật 1 lần nếu lệch > 35 studs
+    local liveNpcAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
+    if liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 35 and (liveNpcAfter - npcPos).Magnitude < 600 then
+        npcPos = liveNpcAfter
+        toTarget(CFrame.new(npcPos))
+    end
+
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-    if not rootPart or (rootPart.Position - npcPos).Magnitude > 65 then
+    if not rootPart or (rootPart.Position - npcPos).Magnitude > 85 then
         return false
     end
 
@@ -3042,14 +3180,24 @@ local function findMob(mobName, useNearest, anchorPos)
     return exactBest or partialBest
 end
 
--- ====== Tìm boss ======
+-- ====== Tìm boss (hỗ trợ cả alias tên mới/cũ như Orbitus <-> Fajita) ======
 findBoss = function(bossName)
-    if not workspace:FindFirstChild("Enemies") then return nil end
-    for _, mob in pairs(workspace.Enemies:GetChildren()) do
-        if mobNameMatches(mob.Name, bossName)
-            and mob:FindFirstChild("Humanoid") and mob.Humanoid.Health > 0
-            and mob:FindFirstChild("HumanoidRootPart") then
-            return mob
+    local enemies = workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local aliases = WorldResolver.GetBossAliases(bossName)
+    for _, mob in pairs(enemies:GetChildren()) do
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local root = mob:FindFirstChild("HumanoidRootPart")
+        if hum and hum.Health > 0 and root then
+            if mobNameMatches(mob.Name, bossName) then
+                return mob
+            end
+            local mNorm = normalizeMobName(mob.Name)
+            for _, al in ipairs(aliases) do
+                if mNorm == al or mNorm:find(al, 1, true) then
+                    return mob
+                end
+            end
         end
     end
     return nil
@@ -3706,7 +3854,9 @@ Sea2Quest.Step = function()
     if not iceDoorIsOpen(door) then
         local key = findSea2Tool("Key")
         if not key then
-            if travelSea2Quest("Military Detective", SEA2_POINTS.Detective)
+            local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
+            local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
+            if travelSea2Quest("Military Detective", detCF)
                 and os.clock() - lastDetectiveAttempt >= 1 then
                 lastDetectiveAttempt = os.clock()
                 setSea2QuestStatus("Mở Biển 2: đang nhận Key từ Military Detective")
@@ -3719,7 +3869,8 @@ Sea2Quest.Step = function()
 
         key = equipSea2Tool("Key")
         setSea2QuestStatus("Mở Biển 2: đang mang Key đến cửa Ice Admiral")
-        if travelSea2Quest("cửa Ice Admiral", SEA2_POINTS.IceDoor) then
+        local doorCF = (door and door:IsA("BasePart")) and (door.CFrame + Vector3.new(0, 3, 0)) or SEA2_POINTS.IceDoor
+        if travelSea2Quest("cửa Ice Admiral", doorCF) then
             key = equipSea2Tool("Key") or key
             touchKeyToDoor(key, door)
             task.wait(1)
@@ -5045,7 +5196,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.1.2"
+    local currentVersion = RequestedScriptVersion or "3.2.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5316,7 +5467,7 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
-                local liveMobPos = resolveLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged) or quest.MobPosition
+                local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island) or quest.MobPosition
 
                 local targetMob
                 if method == "Nearest" then
@@ -5332,28 +5483,27 @@ task.spawn(function()
                     if method == "Quest" then
                         lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (không dùng tọa độ cũ ngoài biển!)
+                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (tự raycast chống rơi xuống biển)
                             local waitPos = liveMobPos
                             if lastFarmSpotPos and lastFarmSpotSig == currentSig
                                 and (lastFarmSpotPos - liveMobPos).Magnitude <= 450
                                 and (isSubmerged or lastFarmSpotPos.Y > 4) then
                                 waitPos = lastFarmSpotPos
                             end
-                            local safeY = isSubmerged and (waitPos.Y + 14) or math.max(waitPos.Y + 16, 28)
-                            local safeWaitPos = Vector3.new(waitPos.X, safeY, waitPos.Z)
+                            local safeWaitPos = WorldResolver.EnsureSafeAboveWater(waitPos, isSubmerged, 18)
 
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                             local horizDist = rootPart
                                 and Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                 or math.huge
-                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 10)
+                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 12)
 
                             if horizDist > 55 or tooLowOverSea then
                                 toTarget(CFrame.new(safeWaitPos))
                             else
                                 -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
-                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeY), rootPart.Position.Z))
+                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
                                 task.wait(0.15)
                             end
                         end
@@ -5418,14 +5568,20 @@ task.spawn(function()
 
                 local bossData = getBossData(_G.SelectedBoss)
                 clearFarmTarget()
-                if bossData then
+                local liveBossPos = WorldResolver.GetLiveBossPos(_G.SelectedBoss, bossData and bossData.Position)
+                if liveBossPos then
+                    local safeBossWait = WorldResolver.EnsureSafeAboveWater(liveBossPos, false, 18)
                     local char = Player.Character
                     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-                    local dist = rootPart and (rootPart.Position - bossData.Position).Magnitude or math.huge
-                    if dist > 65 then
-                        toTarget(CFrame.new(bossData.Position))
+                    local horizDist = rootPart
+                        and Vector3.new(rootPart.Position.X - safeBossWait.X, 0, rootPart.Position.Z - safeBossWait.Z).Magnitude
+                        or math.huge
+                    if horizDist > 65 or (rootPart and rootPart.Position.Y < 12) then
+                        toTarget(CFrame.new(safeBossWait))
+                    else
+                        holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeBossWait.Y), rootPart.Position.Z))
                     end
-                    task.wait(0.5)
+                    task.wait(0.35)
                 end
             end)
         end
@@ -8615,7 +8771,11 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
         return nil
     end)
     if ok and cf then return cf end
-    return fallbackPos and CFrame.new(fallbackPos) or nil
+    if fallbackPos then
+        local isSub = islandName == "Submerged Island"
+        return CFrame.new(WorldResolver.EnsureSafeAboveWater(fallbackPos, isSub, isSub and 10 or 16))
+    end
+    return nil
 end
 
 local function resolveLiveNpcCFrame(npc)
@@ -8734,14 +8894,18 @@ BossTeleportSection:AddDropdown("BossTPDrop", {
 
 BossTeleportSection:AddButton({
     Title = "💀 Bay tới Trùm",
+    Description = "Ưu tiên đọc vị trí thực của Trùm đang xuất hiện trên map",
     Callback = function()
         local bossData = getBossData(_G.SelectedBossTP)
-        if bossData then
+        local targetName = bossData and bossData.Name or _G.SelectedBossTP
+        local livePos = WorldResolver.GetLiveBossPos(targetName, bossData and bossData.Position)
+        if livePos then
             pauseAutoFarmForManualTeleport()
-            notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
+            notify("✈️ Teleport", "Đang bay tới " .. tostring(targetName), 3)
             task.spawn(function()
-                local arrived = manualTeleportTo(CFrame.new(bossData.Position))
-                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+                local safePos = WorldResolver.EnsureSafeAboveWater(livePos, false, 14)
+                local arrived = manualTeleportTo(CFrame.new(safePos))
+                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", tostring(targetName), 2)
             end)
         end
     end

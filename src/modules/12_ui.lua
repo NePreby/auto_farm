@@ -1387,7 +1387,11 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
         return nil
     end)
     if ok and cf then return cf end
-    return fallbackPos and CFrame.new(fallbackPos) or nil
+    if fallbackPos then
+        local isSub = islandName == "Submerged Island"
+        return CFrame.new(WorldResolver.EnsureSafeAboveWater(fallbackPos, isSub, isSub and 10 or 16))
+    end
+    return nil
 end
 
 local function resolveLiveNpcCFrame(npc)
@@ -1506,14 +1510,18 @@ BossTeleportSection:AddDropdown("BossTPDrop", {
 
 BossTeleportSection:AddButton({
     Title = "💀 Bay tới Trùm",
+    Description = "Ưu tiên đọc vị trí thực của Trùm đang xuất hiện trên map",
     Callback = function()
         local bossData = getBossData(_G.SelectedBossTP)
-        if bossData then
+        local targetName = bossData and bossData.Name or _G.SelectedBossTP
+        local livePos = WorldResolver.GetLiveBossPos(targetName, bossData and bossData.Position)
+        if livePos then
             pauseAutoFarmForManualTeleport()
-            notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
+            notify("✈️ Teleport", "Đang bay tới " .. tostring(targetName), 3)
             task.spawn(function()
-                local arrived = manualTeleportTo(CFrame.new(bossData.Position))
-                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", bossData.Name, 2)
+                local safePos = WorldResolver.EnsureSafeAboveWater(livePos, false, 14)
+                local arrived = manualTeleportTo(CFrame.new(safePos))
+                notify(arrived and "✅ Đã đến Trùm" or "⚠️ Di chuyển bị gián đoạn", tostring(targetName), 2)
             end)
         end
     end

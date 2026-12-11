@@ -65,7 +65,7 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
-                local liveMobPos = resolveLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged) or quest.MobPosition
+                local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island) or quest.MobPosition
 
                 local targetMob
                 if method == "Nearest" then
@@ -81,28 +81,27 @@ task.spawn(function()
                     if method == "Quest" then
                         lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (không dùng tọa độ cũ ngoài biển!)
+                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (tự raycast chống rơi xuống biển)
                             local waitPos = liveMobPos
                             if lastFarmSpotPos and lastFarmSpotSig == currentSig
                                 and (lastFarmSpotPos - liveMobPos).Magnitude <= 450
                                 and (isSubmerged or lastFarmSpotPos.Y > 4) then
                                 waitPos = lastFarmSpotPos
                             end
-                            local safeY = isSubmerged and (waitPos.Y + 14) or math.max(waitPos.Y + 16, 28)
-                            local safeWaitPos = Vector3.new(waitPos.X, safeY, waitPos.Z)
+                            local safeWaitPos = WorldResolver.EnsureSafeAboveWater(waitPos, isSubmerged, 18)
 
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                             local horizDist = rootPart
                                 and Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                 or math.huge
-                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 10)
+                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 12)
 
                             if horizDist > 55 or tooLowOverSea then
                                 toTarget(CFrame.new(safeWaitPos))
                             else
                                 -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
-                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeY), rootPart.Position.Z))
+                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
                                 task.wait(0.15)
                             end
                         end
@@ -167,14 +166,20 @@ task.spawn(function()
 
                 local bossData = getBossData(_G.SelectedBoss)
                 clearFarmTarget()
-                if bossData then
+                local liveBossPos = WorldResolver.GetLiveBossPos(_G.SelectedBoss, bossData and bossData.Position)
+                if liveBossPos then
+                    local safeBossWait = WorldResolver.EnsureSafeAboveWater(liveBossPos, false, 18)
                     local char = Player.Character
                     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-                    local dist = rootPart and (rootPart.Position - bossData.Position).Magnitude or math.huge
-                    if dist > 65 then
-                        toTarget(CFrame.new(bossData.Position))
+                    local horizDist = rootPart
+                        and Vector3.new(rootPart.Position.X - safeBossWait.X, 0, rootPart.Position.Z - safeBossWait.Z).Magnitude
+                        or math.huge
+                    if horizDist > 65 or (rootPart and rootPart.Position.Y < 12) then
+                        toTarget(CFrame.new(safeBossWait))
+                    else
+                        holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeBossWait.Y), rootPart.Position.Z))
                     end
-                    task.wait(0.5)
+                    task.wait(0.35)
                 end
             end)
         end
