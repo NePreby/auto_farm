@@ -1178,11 +1178,36 @@ end
 -- ====== HỆ THỐNG RANDOM TRÁI ÁC QUỶ (GACHA 2 GIỜ/LẦN — KIỂM TRA CẤP, BELI, TÚI ĐỒ & ZIOLES) ======
 ;(function()
     local GACHA_COOLDOWN_SECONDS = 7205 -- 2 giờ + 5 giây đệm
+    -- Tọa độ dự phòng trên cao (an toàn, không rơi xuống biển); luôn ưu tiên tìm NPC Zioles thật trong workspace.NPCs
     local ZIOLES_POS_BY_SEA = {
-        [1] = Vector3.new(-1319, 12, 391),      -- Jungle (Sea 1)
-        [2] = Vector3.new(-385, 73, 297),       -- Cafe (Sea 2)
-        [3] = Vector3.new(-12550, 337, -7476),  -- Mansion (Sea 3)
+        [1] = Vector3.new(-1313, 55, 385),      -- Jungle (Sea 1)
+        [2] = Vector3.new(-385, 76, 297),       -- Cafe (Sea 2)
+        [3] = Vector3.new(-12550, 340, -7476),  -- Mansion (Sea 3)
     }
+
+    local function findLiveGachaNpcCFrame()
+        local containers = {
+            workspace:FindFirstChild("NPCs"),
+            ReplicatedStorage:FindFirstChild("NPCs"),
+            workspace,
+        }
+        for _, container in ipairs(containers) do
+            if container then
+                for _, obj in ipairs(container:GetChildren()) do
+                    if obj:IsA("Model") then
+                        local low = string.lower(obj.Name)
+                        if low:find("gacha", 1, true) or low:find("zioles", 1, true) or low:find("cousin", 1, true) then
+                            local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                            if root then
+                                return root.CFrame + Vector3.new(0, 5, 4)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
 
     local nextGachaAllowedAt = 0
     local lastGachaStatus = "Sẵn sàng kiểm tra Gacha (mỗi 2 giờ 1 lần, yêu cầu Lv 50+)"
@@ -1227,11 +1252,26 @@ end
     end
 
     FruitStorage.TeleportToGacha = function()
-        local pos = ZIOLES_POS_BY_SEA[WorldSea] or ZIOLES_POS_BY_SEA[1]
-        notify("🎰 Zioles Gacha", "Đang bay tới NPC Zioles (Biển " .. WorldSea .. ")...", 3)
+        -- Tạm tắt Auto Farm Level để không bị tranh quyền bay gây giật và kéo ngược
+        if _G.AutoFarmLevel then
+            _G.AutoFarmLevel = false
+            local opt = Fluent and Fluent.Options and Fluent.Options.AutoFarmLevel
+            if opt and opt.SetValue then pcall(function() opt:SetValue(false) end) end
+        end
+        notify("🎰 Zioles Gacha", "Đang dò vị trí NPC Zioles (Biển " .. WorldSea .. ")...", 3)
         task.spawn(function()
-            local arrived = manualTeleportTo(CFrame.new(pos))
-            notify(arrived and "✅ Đã tới Zioles" or "⚠️ Di chuyển bị gián đoạn", "Bạn có thể bấm Mua trái ngẫu nhiên ngay bây giờ.", 4)
+            local liveCF = findLiveGachaNpcCFrame()
+            local targetCF = liveCF or CFrame.new(ZIOLES_POS_BY_SEA[WorldSea] or ZIOLES_POS_BY_SEA[1])
+            local arrived = manualTeleportTo(targetCF)
+            -- Nếu bay bằng tọa độ dự phòng, khi tới đảo sẽ dò lại NPC thật vừa stream vào để đáp sát bên cạnh
+            if arrived and not liveCF then
+                task.wait(0.4)
+                local streamedCF = findLiveGachaNpcCFrame()
+                if streamedCF then
+                    arrived = manualTeleportTo(streamedCF)
+                end
+            end
+            notify(arrived and "✅ Đã tới Zioles" or "⚠️ Di chuyển bị gián đoạn", "Bạn có thể bấm Random Trái ngay bây giờ.", 4)
         end)
     end
 
@@ -1272,31 +1312,11 @@ end
             return false, lastGachaStatus
         end
 
-        -- 3. Kiểm tra thời gian chờ 2 giờ từ máy chủ trước khi mua
-        local okChk, resChk = safeCommF("Cousin", "Check")
-        if okChk and type(resChk) == "number" and resChk > 0 then
-            -- Một số bản trả về số giây còn lại của cooldown 2 giờ
-            if resChk <= 7500 then
-                nextGachaAllowedAt = now + resChk + 5
-                lastGachaStatus = "Đang hồi chiêu Gacha 2 giờ"
-                if isManual then notify("⏳ Đang hồi chiêu Gacha", "Còn chờ: " .. formatDuration(resChk), 6) end
-                return false, lastGachaStatus
-            end
-        elseif okChk and type(resChk) == "string" then
-            local lowChk = string.lower(resChk)
-            if lowChk:find("wait", 1, true) or lowChk:find("hour", 1, true) or lowChk:find("minute", 1, true) or lowChk:find("cooldown", 1, true) then
-                lastGachaStatus = resChk
-                if not isManual then nextGachaAllowedAt = now + 300 end
-                if isManual then notify("⏳ Đang hồi chiêu Gacha", resChk, 6) end
-                return false, lastGachaStatus
-            end
-        end
-
-        -- 4. Chụp lại Balo & Beli trước khi gọi Cousin/Buy (vì Blox Fruits thường trả nil dù mua thành công!)
+        -- 3. Gọi thẳng Cousin/Buy (KHÔNG để Cousin/Check chặn mua vì Check có thể trả số 7200 ngay cả khi chưa quay!)
         local beforeFruits = snapshotOwnedFruitTools()
         local beforeBeli = beli
         local okBuy, resBuy = safeCommF("Cousin", "Buy")
-        task.wait(0.65)
+        task.wait(0.7)
 
         local newFruit = findNewFruitTool(beforeFruits)
         local afterBeli = getPlayerBeli()
@@ -1313,18 +1333,25 @@ end
             return true, lastGachaStatus
         end
 
-        -- 5. Không có trái mới xuất hiện: giải thích rõ thay vì im lặng/nil
-        local msg = type(resBuy) == "string" and resBuy ~= "" and resBuy or nil
-        if not msg then
-            msg = "Chưa nhận được trái (đang trong thời gian chờ 2 giờ/lần, hoặc bạn đang đứng quá xa NPC Zioles — hãy thử bấm 'Bay tới NPC Zioles')."
+        -- 4. Không có trái mới xuất hiện: hỏi thêm Cousin/Check để đọc phản hồi thực từ server
+        local _, resChk = safeCommF("Cousin", "Check")
+        local msg = nil
+        if type(resBuy) == "string" and resBuy ~= "" then
+            msg = resBuy
+        elseif type(resChk) == "string" and resChk ~= "" then
+            msg = resChk
+        else
+            msg = string.format(
+                "Chưa mua được trái (Server trả: Buy=%s, Check=%s). Nếu đứng xa NPC Zioles, bấm 'Bay tới NPC Zioles' rồi thử lại.",
+                tostring(resBuy), tostring(resChk)
+            )
         end
         lastGachaStatus = msg
         if not isManual then
-            -- Tự kiểm tra lại sau 5 phút thay vì spam mỗi 30 giây
             nextGachaAllowedAt = os.clock() + 300
         end
         if isManual then
-            notify("🎰 Kết quả Gacha", msg, 7)
+            notify("🎰 Kết quả Gacha", msg, 8)
         end
         return false, msg
     end
@@ -1772,7 +1799,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.8"
+    local currentVersion = RequestedScriptVersion or "2.9.10"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

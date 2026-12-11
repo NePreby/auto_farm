@@ -152,20 +152,35 @@ local function getFruitHandle(obj)
     return part
 end
 
+local FRUIT_IGNORE_KEYWORDS = {
+    "dealer", "shop", "npc", "tree", "stand", "basket", "barrel", "crate",
+    "bush", "table", "sign", "boat", "ship", "statue", "pillar", "rock",
+    "island", "building", "house", "wall", "door", "colosseum", "arena",
+}
+
 local function isFruitObject(obj)
-    if not obj or not (obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")) then
-        return false
-    end
-    -- Loại trừ NPC / nhân vật / quái có Humanoid (ví dụ "Blox Fruit Dealer")
+    if not obj or not obj.Parent then return false end
+    if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
+    -- Loại trừ NPC / nhân vật / quái có Humanoid
     if obj:FindFirstChildOfClass("Humanoid") then return false end
+
     local lowerName = string.lower(obj.Name)
-    if lowerName:find("dealer", 1, true) or lowerName:find("shop", 1, true) or lowerName:find("npc", 1, true) then
-        return false
+    for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
+        if lowerName:find(bad, 1, true) then return false end
     end
+
     local hasFruitName = string.find(lowerName, "fruit", 1, true) ~= nil
         or string.find(lowerName, "trái", 1, true) ~= nil
-        or (obj:IsA("Model") and obj:FindFirstChild("Fruit") ~= nil)
-    return hasFruitName and getFruitHandle(obj) ~= nil
+    if not hasFruitName then return false end
+
+    local handle = getFruitHandle(obj)
+    if not handle then return false end
+
+    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí ở Đấu trường La Mã / đảo!)
+    if obj:IsA("Tool") then
+        return true
+    end
+    return obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
 end
 
 local ignoredFruits = setmetatable({}, {__mode = "k"})

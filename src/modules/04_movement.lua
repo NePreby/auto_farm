@@ -290,6 +290,15 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
         return
     end
     pcall(function()
+        if farmState == "moving" then
+            local char = Player.Character
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if rootPart then
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+            end
+            return
+        end
         if farmState ~= "attacking" or not activeFarmTarget then return end
         if not _G.HoldFarmPosition then return end
         if not activeFarmTarget.Parent then
@@ -335,8 +344,8 @@ end)
 
 -- ====== Bay tới mục tiêu (Tween) mượt mà ổn định qua đảo/biển, tự hủy khi chuyển sang đánh ======
 local LONG_TRAVEL_DISTANCE = 500
-local MIN_SAFE_CRUISE_Y = 180
-local SAFE_CRUISE_CLEARANCE = 80
+local MIN_SAFE_CRUISE_Y = 160
+local SAFE_CRUISE_CLEARANCE = 60
 local currentTweenTargetPos = nil
 
 function toTarget(targetCFrame)
