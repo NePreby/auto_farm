@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.6"
+local RequestedScriptVersion = "2.9.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.6 — ZERO MENU GHOST-CLICKS, ZERO-LAG FAST AOE
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.7 — FIX FRUIT GACHA, GLOBAL FRUIT ESP & AUTO COLLECT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2576,19 +2576,26 @@ local function isFruitObject(obj)
     if not obj or not (obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")) then
         return false
     end
+    -- Loại trừ NPC / nhân vật / quái có Humanoid (ví dụ "Blox Fruit Dealer")
+    if obj:FindFirstChildOfClass("Humanoid") then return false end
     local lowerName = string.lower(obj.Name)
+    if lowerName:find("dealer", 1, true) or lowerName:find("shop", 1, true) or lowerName:find("npc", 1, true) then
+        return false
+    end
     local hasFruitName = string.find(lowerName, "fruit", 1, true) ~= nil
         or string.find(lowerName, "trái", 1, true) ~= nil
+        or (obj:IsA("Model") and obj:FindFirstChild("Fruit") ~= nil)
     return hasFruitName and getFruitHandle(obj) ~= nil
 end
 
-local function getSpawnedFruits()
+local ignoredFruits = setmetatable({}, {__mode = "k"})
+local function getSpawnedFruits(includeIgnored)
     local fruits, seen = {}, {}
     local function addFrom(container, recursive)
         if not container then return end
         local objects = recursive and container:GetDescendants() or container:GetChildren()
         for _, obj in ipairs(objects) do
-            if isFruitObject(obj) and not seen[obj] then
+            if isFruitObject(obj) and not seen[obj] and (includeIgnored or not ignoredFruits[obj]) then
                 seen[obj] = true
                 table.insert(fruits, obj)
             end
@@ -2605,7 +2612,7 @@ end
 local function findNearestFruit()
     local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
     local closest, closestDistance = nil, math.huge
-    for _, fruit in ipairs(getSpawnedFruits()) do
+    for _, fruit in ipairs(getSpawnedFruits(false)) do
         local handle = getFruitHandle(fruit)
         if handle then
             local distance = rootPart and (handle.Position - rootPart.Position).Magnitude or 0
@@ -2622,20 +2629,35 @@ local function touchFruit(fruit)
     local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
     if not handle or not rootPart then return false end
 
-    if type(firetouchinterest) == "function" then
-        local ok = runFeature("Nhặt trái", function()
-            firetouchinterest(rootPart, handle, 0)
-            task.wait(0.08)
-            firetouchinterest(rootPart, handle, 1)
-        end)
-        return ok
+    -- Thu thập tất cả BasePart có TouchInterest bên trong trái (hỗ trợ cả Tool lẫn Model rơi)
+    local touchParts = {}
+    if handle:IsA("BasePart") then table.insert(touchParts, handle) end
+    if fruit:IsA("Model") or fruit:IsA("Tool") then
+        for _, desc in ipairs(fruit:GetDescendants()) do
+            if desc:IsA("BasePart") and desc ~= handle and desc:FindFirstChildOfClass("TouchTransmitter") then
+                table.insert(touchParts, desc)
+            end
+        end
     end
 
-    -- Fallback: chạm vật lý vào Handle khi executor không có firetouchinterest.
-    rootPart.CFrame = handle.CFrame
-    rootPart.AssemblyLinearVelocity = Vector3.zero
-    rootPart.AssemblyAngularVelocity = Vector3.zero
-    task.wait(0.35)
+    for _ = 1, 3 do
+        if not fruit.Parent or not getFruitHandle(fruit) then return true end
+        rootPart.CFrame = handle.CFrame
+        rootPart.AssemblyLinearVelocity = Vector3.zero
+        rootPart.AssemblyAngularVelocity = Vector3.zero
+        if type(firetouchinterest) == "function" then
+            runFeature("Nhặt trái", function()
+                for _, part in ipairs(touchParts) do
+                    if part and part.Parent then
+                        firetouchinterest(rootPart, part, 0)
+                        task.wait(0.05)
+                        firetouchinterest(rootPart, part, 1)
+                    end
+                end
+            end)
+        end
+        task.wait(0.15)
+    end
     return not fruit.Parent or getFruitHandle(fruit) == nil
 end
 
@@ -4633,7 +4655,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.6"
+    local currentVersion = RequestedScriptVersion or "2.9.7"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5155,6 +5177,7 @@ end)
 
 -- ====== LOOP 7: Auto Fruit Finder & Collector ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
+local fruitFailCounts = setmetatable({}, {__mode = "k"})
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.5)
@@ -5162,7 +5185,7 @@ task.spawn(function()
         if not _G.AutoCollectFruit then activeFruitTarget = nil end
         if _G.AutoFruitFinder or _G.AutoCollectFruit then
             runFeature("Theo dõi trái", function()
-                local fruits = getSpawnedFruits()
+                local fruits = getSpawnedFruits(false)
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 lastFruitStatus = #fruits > 0 and ("Tìm thấy " .. #fruits .. " trái") or "Không có trái trên bản đồ"
 
@@ -5187,15 +5210,28 @@ task.spawn(function()
                         local arrived = moveToFruitSafely(fruit, false, function(status)
                             lastFruitStatus = status
                         end)
+                        local pickedUp = false
                         if arrived then
-                            task.wait(0.12)
-                            touchFruit(fruit)
+                            task.wait(0.1)
+                            pickedUp = touchFruit(fruit)
                         end
-                        if not fruit.Parent or not getFruitHandle(fruit) then
+                        if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
-                        elseif not arrived then
-                            lastFruitStatus = "Di chuyển tới " .. fruit.Name .. " bị gián đoạn"
+                            notify("🍎 Đã nhặt trái", fruit.Name, 5)
+                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.5, function() FruitStorage.StoreNow(false) end)
+                            end
+                        else
+                            local fails = (fruitFailCounts[fruit] or 0) + 1
+                            fruitFailCounts[fruit] = fails
+                            if fails >= 3 then
+                                ignoredFruits[fruit] = true
+                                activeFruitTarget = nil
+                                lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruit.Name
+                            else
+                                lastFruitStatus = "Đang thử nhặt lại " .. fruit.Name .. " (" .. fails .. "/3)"
+                            end
                         end
                     elseif not fruit then
                         activeFruitTarget = nil
@@ -6288,16 +6324,38 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit ======
+-- ====== LOOP 12: Auto Gacha Fruit (kiểm tra ngay khi bật, không spam popup lúc đang hồi 2 giờ) ======
+local lastGachaAttemptAt = 0
+local lastGachaCooldownMsg = ""
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(30)
+        task.wait(2)
         if _G.AutoGachaFruit then
-            runFeature("Auto Gacha", function()
-                local _, res = safeCommF("Cousin", "Buy")
-                local msg = tostring(res or "Đã gửi yêu cầu mua trái ngẫu nhiên.")
-                notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
-            end)
+            local now = os.clock()
+            if now - lastGachaAttemptAt >= 30 then
+                lastGachaAttemptAt = now
+                runFeature("Auto Gacha", function()
+                    local okBuy, resBuy = safeCommF("Cousin", "Buy")
+                    local msg = tostring(resBuy or "")
+                    local low = string.lower(msg)
+                    local isCooldownOrFail = (not okBuy) or msg == "" or low:find("wait", 1, true)
+                        or low:find("cooldown", 1, true) or low:find("can't", 1, true)
+                        or low:find("not enough", 1, true) or low:find("level", 1, true)
+                    if not isCooldownOrFail then
+                        lastGachaCooldownMsg = ""
+                        notify("🎰 Đã mua Trái ngẫu nhiên!", msg, 7)
+                        if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                            task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+                        end
+                    elseif msg ~= "" and msg ~= lastGachaCooldownMsg then
+                        -- Chỉ báo 1 lần khi bị hồi chiêu / thiếu tiền, không spam mỗi 30 giây
+                        lastGachaCooldownMsg = msg
+                        notify("🎰 Mua Trái (đang chờ)", msg, 5)
+                    end
+                end)
+            end
+        else
+            lastGachaAttemptAt = 0
         end
     end
 end)
@@ -6421,27 +6479,45 @@ task.spawn(function()
                 end
             end
 
+            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (không cắt bởi maxDistance 2000m)
             if _G.FruitESP then
-                for _, fruit in ipairs(getSpawnedFruits()) do
+                for _, fruit in ipairs(getSpawnedFruits(true)) do
                     local handle = getFruitHandle(fruit)
-                    if handle and (handle.Position - rootPart.Position).Magnitude <= maxDistance then
+                    if handle then
                         seen[fruit] = true
                         createESP(fruit, "fruit", _G.ESPFruitColor, "🍎 " .. fruit.Name)
                     end
                 end
             end
 
-            if _G.ESPChest or _G.ESPFlower then
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and (obj.Position - rootPart.Position).Magnitude <= maxDistance then
-                        local lowerName = string.lower(obj.Name)
-                        if _G.ESPChest and string.find(lowerName, "chest", 1, true) then
-                            seen[obj] = true
-                            createESP(obj, "chest", _G.ESPChestColor, "📦 Chest")
-                        elseif _G.ESPFlower and (string.find(lowerName, "flower", 1, true)
-                            or string.find(lowerName, "flora", 1, true)) then
-                            seen[obj] = true
-                            createESP(obj, "flower", _G.ESPFlowerColor, "🌸 " .. obj.Name)
+            if _G.ESPChest then
+                local function markChest(obj)
+                    local part = nil
+                    if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj
+                    elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if part and (part.Position - rootPart.Position).Magnitude <= maxDistance then
+                        seen[part] = true
+                        createESP(part, "chest", _G.ESPChestColor, "📦 Chest")
+                    end
+                end
+                local chestFolder = workspace:FindFirstChild("ChestModels")
+                if chestFolder then
+                    for _, obj in ipairs(chestFolder:GetChildren()) do markChest(obj) end
+                end
+                for _, obj in ipairs(workspace:GetChildren()) do markChest(obj) end
+            end
+
+            if _G.ESPFlower then
+                for _, obj in ipairs(workspace:GetChildren()) do
+                    local lowerName = string.lower(obj.Name)
+                    if string.find(lowerName, "flower", 1, true) or string.find(lowerName, "flora", 1, true) then
+                        local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if part and part.Transparency < 0.95 then
+                            seen[part] = true
+                            createESP(part, "flower", _G.ESPFlowerColor, "🌸 " .. obj.Name)
                         end
                     end
                 end
@@ -7672,10 +7748,13 @@ FruitAutoSection:AddToggle("AutoStoreFruitToggle", {
 })
 
 FruitAutoSection:AddToggle("FruitESPToggle", {
-    Title = "Đánh dấu Trái ác quỷ",
-    Description = "Hiển thị vị trí Trái ác quỷ trên bản đồ",
+    Title = "Đánh dấu Trái ác quỷ (Toàn bản đồ)",
+    Description = "Hiển thị vị trí mọi Trái ác quỷ trên toàn bản đồ không giới hạn khoảng cách",
     Default = _G.FruitESP,
-    Callback = function(v) _G.FruitESP = v end,
+    Callback = function(v)
+        _G.FruitESP = v
+        if not v then clearESPKind("fruit") end
+    end,
 })
 
 FruitAutoSection:AddToggle("AutoGachaToggle", {
@@ -7705,11 +7784,19 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Mua trái ngẫu nhiên",
-    Description = "Mua một Trái ngẫu nhiên từ người bán Trái ác quỷ",
+    Description = "Mua 1 Trái ngẫu nhiên (Blox Fruit Gacha) và tự cất kho nếu đang bật Auto cất trái.",
     Callback = function()
         task.spawn(function()
-            local _, res = safeCommF("Cousin", "Buy")
-            notify("🎰 Mua Trái ngẫu nhiên", tostring(res or "Đã gửi yêu cầu Mua trái"), 6)
+            local ok, res = safeCommF("Cousin", "Buy")
+            local msg = tostring(res or "")
+            if msg == "" then
+                local _, chk = safeCommF("Cousin", "Check")
+                msg = tostring(chk or "Đã gửi yêu cầu mua trái (kiểm tra Beli / cấp 50+ / thời gian chờ 2 giờ).")
+            end
+            notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
+            if ok and _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+            end
         end)
     end
 })
@@ -7718,7 +7805,7 @@ FruitActionSection:AddButton({
     Title = "Quét trái trên toàn bản đồ",
     Description = "Quét các Trái thật đang nằm trên bản đồ",
     Callback = function()
-        local fruits = getSpawnedFruits()
+        local fruits = getSpawnedFruits(true)
         if #fruits == 0 then
             notify("🔍 Quét xong", "Không tìm thấy trái nào trên map", 3)
             return
@@ -7736,26 +7823,30 @@ FruitActionSection:AddButton({
     Title = "Mở cửa hàng trái",
     Description = "Nạp dữ liệu và mở cửa hàng Trái nếu game đã tạo giao diện.",
     Callback = function()
-        local opened = false
-        runFeature("Mở cửa hàng trái", function()
-            safeCommF("GetFruits")
-            local pGui = Player:FindFirstChild("PlayerGui")
-            local mainGui = pGui and pGui:FindFirstChild("Main")
-            if mainGui then
-                for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "Shop", "FruitInventory", "ShopFrame"}) do
-                    local shop = mainGui:FindFirstChild(name, true)
-                    if shop and shop:IsA("GuiObject") then
-                        shop.Visible = true
-                        opened = true
+        task.spawn(function()
+            local opened = false
+            runFeature("Mở cửa hàng trái", function()
+                safeCommF("GetFruits")
+                local pGui = Player:FindFirstChild("PlayerGui")
+                if pGui then
+                    for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "FruitShopAndDealer", "ShopFrame"}) do
+                        local shop = pGui:FindFirstChild(name, true)
+                        if shop and shop:IsA("GuiObject") then
+                            shop.Visible = true
+                            opened = true
+                        elseif shop and shop:IsA("ScreenGui") then
+                            shop.Enabled = true
+                            opened = true
+                        end
                     end
                 end
+            end)
+            if opened then
+                notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
+            else
+                notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
             end
         end)
-        if opened then
-            notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
-        else
-            notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
-        end
     end
 })
 

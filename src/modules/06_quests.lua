@@ -156,19 +156,26 @@ local function isFruitObject(obj)
     if not obj or not (obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")) then
         return false
     end
+    -- Loại trừ NPC / nhân vật / quái có Humanoid (ví dụ "Blox Fruit Dealer")
+    if obj:FindFirstChildOfClass("Humanoid") then return false end
     local lowerName = string.lower(obj.Name)
+    if lowerName:find("dealer", 1, true) or lowerName:find("shop", 1, true) or lowerName:find("npc", 1, true) then
+        return false
+    end
     local hasFruitName = string.find(lowerName, "fruit", 1, true) ~= nil
         or string.find(lowerName, "trái", 1, true) ~= nil
+        or (obj:IsA("Model") and obj:FindFirstChild("Fruit") ~= nil)
     return hasFruitName and getFruitHandle(obj) ~= nil
 end
 
-local function getSpawnedFruits()
+local ignoredFruits = setmetatable({}, {__mode = "k"})
+local function getSpawnedFruits(includeIgnored)
     local fruits, seen = {}, {}
     local function addFrom(container, recursive)
         if not container then return end
         local objects = recursive and container:GetDescendants() or container:GetChildren()
         for _, obj in ipairs(objects) do
-            if isFruitObject(obj) and not seen[obj] then
+            if isFruitObject(obj) and not seen[obj] and (includeIgnored or not ignoredFruits[obj]) then
                 seen[obj] = true
                 table.insert(fruits, obj)
             end
@@ -185,7 +192,7 @@ end
 local function findNearestFruit()
     local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
     local closest, closestDistance = nil, math.huge
-    for _, fruit in ipairs(getSpawnedFruits()) do
+    for _, fruit in ipairs(getSpawnedFruits(false)) do
         local handle = getFruitHandle(fruit)
         if handle then
             local distance = rootPart and (handle.Position - rootPart.Position).Magnitude or 0
@@ -202,20 +209,35 @@ local function touchFruit(fruit)
     local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
     if not handle or not rootPart then return false end
 
-    if type(firetouchinterest) == "function" then
-        local ok = runFeature("Nhặt trái", function()
-            firetouchinterest(rootPart, handle, 0)
-            task.wait(0.08)
-            firetouchinterest(rootPart, handle, 1)
-        end)
-        return ok
+    -- Thu thập tất cả BasePart có TouchInterest bên trong trái (hỗ trợ cả Tool lẫn Model rơi)
+    local touchParts = {}
+    if handle:IsA("BasePart") then table.insert(touchParts, handle) end
+    if fruit:IsA("Model") or fruit:IsA("Tool") then
+        for _, desc in ipairs(fruit:GetDescendants()) do
+            if desc:IsA("BasePart") and desc ~= handle and desc:FindFirstChildOfClass("TouchTransmitter") then
+                table.insert(touchParts, desc)
+            end
+        end
     end
 
-    -- Fallback: chạm vật lý vào Handle khi executor không có firetouchinterest.
-    rootPart.CFrame = handle.CFrame
-    rootPart.AssemblyLinearVelocity = Vector3.zero
-    rootPart.AssemblyAngularVelocity = Vector3.zero
-    task.wait(0.35)
+    for _ = 1, 3 do
+        if not fruit.Parent or not getFruitHandle(fruit) then return true end
+        rootPart.CFrame = handle.CFrame
+        rootPart.AssemblyLinearVelocity = Vector3.zero
+        rootPart.AssemblyAngularVelocity = Vector3.zero
+        if type(firetouchinterest) == "function" then
+            runFeature("Nhặt trái", function()
+                for _, part in ipairs(touchParts) do
+                    if part and part.Parent then
+                        firetouchinterest(rootPart, part, 0)
+                        task.wait(0.05)
+                        firetouchinterest(rootPart, part, 1)
+                    end
+                end
+            end)
+        end
+        task.wait(0.15)
+    end
     return not fruit.Parent or getFruitHandle(fruit) == nil
 end
 

@@ -69,16 +69,38 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit ======
+-- ====== LOOP 12: Auto Gacha Fruit (kiểm tra ngay khi bật, không spam popup lúc đang hồi 2 giờ) ======
+local lastGachaAttemptAt = 0
+local lastGachaCooldownMsg = ""
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(30)
+        task.wait(2)
         if _G.AutoGachaFruit then
-            runFeature("Auto Gacha", function()
-                local _, res = safeCommF("Cousin", "Buy")
-                local msg = tostring(res or "Đã gửi yêu cầu mua trái ngẫu nhiên.")
-                notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
-            end)
+            local now = os.clock()
+            if now - lastGachaAttemptAt >= 30 then
+                lastGachaAttemptAt = now
+                runFeature("Auto Gacha", function()
+                    local okBuy, resBuy = safeCommF("Cousin", "Buy")
+                    local msg = tostring(resBuy or "")
+                    local low = string.lower(msg)
+                    local isCooldownOrFail = (not okBuy) or msg == "" or low:find("wait", 1, true)
+                        or low:find("cooldown", 1, true) or low:find("can't", 1, true)
+                        or low:find("not enough", 1, true) or low:find("level", 1, true)
+                    if not isCooldownOrFail then
+                        lastGachaCooldownMsg = ""
+                        notify("🎰 Đã mua Trái ngẫu nhiên!", msg, 7)
+                        if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                            task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+                        end
+                    elseif msg ~= "" and msg ~= lastGachaCooldownMsg then
+                        -- Chỉ báo 1 lần khi bị hồi chiêu / thiếu tiền, không spam mỗi 30 giây
+                        lastGachaCooldownMsg = msg
+                        notify("🎰 Mua Trái (đang chờ)", msg, 5)
+                    end
+                end)
+            end
+        else
+            lastGachaAttemptAt = 0
         end
     end
 end)
@@ -202,27 +224,45 @@ task.spawn(function()
                 end
             end
 
+            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (không cắt bởi maxDistance 2000m)
             if _G.FruitESP then
-                for _, fruit in ipairs(getSpawnedFruits()) do
+                for _, fruit in ipairs(getSpawnedFruits(true)) do
                     local handle = getFruitHandle(fruit)
-                    if handle and (handle.Position - rootPart.Position).Magnitude <= maxDistance then
+                    if handle then
                         seen[fruit] = true
                         createESP(fruit, "fruit", _G.ESPFruitColor, "🍎 " .. fruit.Name)
                     end
                 end
             end
 
-            if _G.ESPChest or _G.ESPFlower then
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and (obj.Position - rootPart.Position).Magnitude <= maxDistance then
-                        local lowerName = string.lower(obj.Name)
-                        if _G.ESPChest and string.find(lowerName, "chest", 1, true) then
-                            seen[obj] = true
-                            createESP(obj, "chest", _G.ESPChestColor, "📦 Chest")
-                        elseif _G.ESPFlower and (string.find(lowerName, "flower", 1, true)
-                            or string.find(lowerName, "flora", 1, true)) then
-                            seen[obj] = true
-                            createESP(obj, "flower", _G.ESPFlowerColor, "🌸 " .. obj.Name)
+            if _G.ESPChest then
+                local function markChest(obj)
+                    local part = nil
+                    if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj
+                    elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if part and (part.Position - rootPart.Position).Magnitude <= maxDistance then
+                        seen[part] = true
+                        createESP(part, "chest", _G.ESPChestColor, "📦 Chest")
+                    end
+                end
+                local chestFolder = workspace:FindFirstChild("ChestModels")
+                if chestFolder then
+                    for _, obj in ipairs(chestFolder:GetChildren()) do markChest(obj) end
+                end
+                for _, obj in ipairs(workspace:GetChildren()) do markChest(obj) end
+            end
+
+            if _G.ESPFlower then
+                for _, obj in ipairs(workspace:GetChildren()) do
+                    local lowerName = string.lower(obj.Name)
+                    if string.find(lowerName, "flower", 1, true) or string.find(lowerName, "flora", 1, true) then
+                        local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if part and part.Transparency < 0.95 then
+                            seen[part] = true
+                            createESP(part, "flower", _G.ESPFlowerColor, "🌸 " .. obj.Name)
                         end
                     end
                 end

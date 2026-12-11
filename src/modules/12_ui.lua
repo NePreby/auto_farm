@@ -1089,10 +1089,13 @@ FruitAutoSection:AddToggle("AutoStoreFruitToggle", {
 })
 
 FruitAutoSection:AddToggle("FruitESPToggle", {
-    Title = "Đánh dấu Trái ác quỷ",
-    Description = "Hiển thị vị trí Trái ác quỷ trên bản đồ",
+    Title = "Đánh dấu Trái ác quỷ (Toàn bản đồ)",
+    Description = "Hiển thị vị trí mọi Trái ác quỷ trên toàn bản đồ không giới hạn khoảng cách",
     Default = _G.FruitESP,
-    Callback = function(v) _G.FruitESP = v end,
+    Callback = function(v)
+        _G.FruitESP = v
+        if not v then clearESPKind("fruit") end
+    end,
 })
 
 FruitAutoSection:AddToggle("AutoGachaToggle", {
@@ -1122,11 +1125,19 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Mua trái ngẫu nhiên",
-    Description = "Mua một Trái ngẫu nhiên từ người bán Trái ác quỷ",
+    Description = "Mua 1 Trái ngẫu nhiên (Blox Fruit Gacha) và tự cất kho nếu đang bật Auto cất trái.",
     Callback = function()
         task.spawn(function()
-            local _, res = safeCommF("Cousin", "Buy")
-            notify("🎰 Mua Trái ngẫu nhiên", tostring(res or "Đã gửi yêu cầu Mua trái"), 6)
+            local ok, res = safeCommF("Cousin", "Buy")
+            local msg = tostring(res or "")
+            if msg == "" then
+                local _, chk = safeCommF("Cousin", "Check")
+                msg = tostring(chk or "Đã gửi yêu cầu mua trái (kiểm tra Beli / cấp 50+ / thời gian chờ 2 giờ).")
+            end
+            notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
+            if ok and _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                task.delay(0.8, function() FruitStorage.StoreNow(false) end)
+            end
         end)
     end
 })
@@ -1135,7 +1146,7 @@ FruitActionSection:AddButton({
     Title = "Quét trái trên toàn bản đồ",
     Description = "Quét các Trái thật đang nằm trên bản đồ",
     Callback = function()
-        local fruits = getSpawnedFruits()
+        local fruits = getSpawnedFruits(true)
         if #fruits == 0 then
             notify("🔍 Quét xong", "Không tìm thấy trái nào trên map", 3)
             return
@@ -1153,26 +1164,30 @@ FruitActionSection:AddButton({
     Title = "Mở cửa hàng trái",
     Description = "Nạp dữ liệu và mở cửa hàng Trái nếu game đã tạo giao diện.",
     Callback = function()
-        local opened = false
-        runFeature("Mở cửa hàng trái", function()
-            safeCommF("GetFruits")
-            local pGui = Player:FindFirstChild("PlayerGui")
-            local mainGui = pGui and pGui:FindFirstChild("Main")
-            if mainGui then
-                for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "Shop", "FruitInventory", "ShopFrame"}) do
-                    local shop = mainGui:FindFirstChild(name, true)
-                    if shop and shop:IsA("GuiObject") then
-                        shop.Visible = true
-                        opened = true
+        task.spawn(function()
+            local opened = false
+            runFeature("Mở cửa hàng trái", function()
+                safeCommF("GetFruits")
+                local pGui = Player:FindFirstChild("PlayerGui")
+                if pGui then
+                    for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "FruitShopAndDealer", "ShopFrame"}) do
+                        local shop = pGui:FindFirstChild(name, true)
+                        if shop and shop:IsA("GuiObject") then
+                            shop.Visible = true
+                            opened = true
+                        elseif shop and shop:IsA("ScreenGui") then
+                            shop.Enabled = true
+                            opened = true
+                        end
                     end
                 end
+            end)
+            if opened then
+                notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
+            else
+                notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
             end
         end)
-        if opened then
-            notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
-        else
-            notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
-        end
     end
 })
 

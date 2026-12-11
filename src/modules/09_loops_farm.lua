@@ -316,6 +316,7 @@ end)
 
 -- ====== LOOP 7: Auto Fruit Finder & Collector ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
+local fruitFailCounts = setmetatable({}, {__mode = "k"})
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.5)
@@ -323,7 +324,7 @@ task.spawn(function()
         if not _G.AutoCollectFruit then activeFruitTarget = nil end
         if _G.AutoFruitFinder or _G.AutoCollectFruit then
             runFeature("Theo dõi trái", function()
-                local fruits = getSpawnedFruits()
+                local fruits = getSpawnedFruits(false)
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 lastFruitStatus = #fruits > 0 and ("Tìm thấy " .. #fruits .. " trái") or "Không có trái trên bản đồ"
 
@@ -348,15 +349,28 @@ task.spawn(function()
                         local arrived = moveToFruitSafely(fruit, false, function(status)
                             lastFruitStatus = status
                         end)
+                        local pickedUp = false
                         if arrived then
-                            task.wait(0.12)
-                            touchFruit(fruit)
+                            task.wait(0.1)
+                            pickedUp = touchFruit(fruit)
                         end
-                        if not fruit.Parent or not getFruitHandle(fruit) then
+                        if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
-                        elseif not arrived then
-                            lastFruitStatus = "Di chuyển tới " .. fruit.Name .. " bị gián đoạn"
+                            notify("🍎 Đã nhặt trái", fruit.Name, 5)
+                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.5, function() FruitStorage.StoreNow(false) end)
+                            end
+                        else
+                            local fails = (fruitFailCounts[fruit] or 0) + 1
+                            fruitFailCounts[fruit] = fails
+                            if fails >= 3 then
+                                ignoredFruits[fruit] = true
+                                activeFruitTarget = nil
+                                lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruit.Name
+                            else
+                                lastFruitStatus = "Đang thử nhặt lại " .. fruit.Name .. " (" .. fails .. "/3)"
+                            end
                         end
                     elseif not fruit then
                         activeFruitTarget = nil
