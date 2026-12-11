@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.0.0"
+local RequestedScriptVersion = "3.0.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.0.0 — CLOSED-LOOP ZERO-JITTER FLIGHT ENGINE
+    ⚡ HAOTOOL | BLOX FRUITS V3.0.1 — UPDATE 30 MIDDLE TOWN ZIOLES & CLOSED-LOOP FLIGHT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -809,6 +809,7 @@ local GunNames = {
 -- ==================== ĐẢO - SEA 1 ====================
 local IslandsSea1 = {
     ["Starter Island"]    = Vector3.new(1059, 15, 1549),
+    ["Middle Town"]       = Vector3.new(-655, 25, 1550),
     ["Jungle"]            = Vector3.new(-1598, 36, 153),
     ["Pirate Village"]    = Vector3.new(-1182, 4, 3851),
     ["Desert"]            = Vector3.new(944, 6, 4373),
@@ -1069,6 +1070,7 @@ local RaidChips = {
 local ImportantNPCs = {}
 if WorldSea == 1 then
     ImportantNPCs = {
+        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550)},
         {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30)},
         {Name="Sword Dealer",           Position=Vector3.new(-259,16,324)},
         {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42)},
@@ -4224,14 +4226,21 @@ end
 -- ====== HỆ THỐNG RANDOM TRÁI ÁC QUỶ (GACHA 2 GIỜ/LẦN — KIỂM TRA CẤP, BELI, TÚI ĐỒ & ZIOLES) ======
 ;(function()
     local GACHA_COOLDOWN_SECONDS = 7205 -- 2 giờ + 5 giây đệm
-    -- Tọa độ dự phòng trên cao (an toàn, không rơi xuống biển); luôn ưu tiên tìm NPC Zioles thật trong workspace.NPCs
+    -- Tọa độ dự phòng trên cao theo Update 30 (Sea 1 chuyển từ Đảo Khỉ sang Middle Town!)
     local ZIOLES_POS_BY_SEA = {
-        [1] = Vector3.new(-1313, 55, 385),      -- Jungle (Sea 1)
+        [1] = Vector3.new(-655, 45, 1550),      -- Middle Town (Sea 1 — Update 30)
         [2] = Vector3.new(-385, 76, 297),       -- Cafe (Sea 2)
         [3] = Vector3.new(-12550, 340, -7476),  -- Mansion (Sea 3)
     }
 
     local function findLiveGachaNpcCFrame()
+        -- Ưu tiên tìm thẳng "Shady Zioles" / "Blox Fruit Gacha" / "Zioles" (Update 30)
+        local directShady = workspace:FindFirstChild("Shady Zioles")
+        if directShady then
+            local root = directShady:FindFirstChild("HumanoidRootPart") or directShady.PrimaryPart or directShady:FindFirstChildWhichIsA("BasePart", true)
+            if root then return root.CFrame + Vector3.new(0, 5, 4) end
+        end
+
         local containers = {
             workspace:FindFirstChild("NPCs"),
             ReplicatedStorage:FindFirstChild("NPCs"),
@@ -4242,7 +4251,7 @@ end
                 for _, obj in ipairs(container:GetChildren()) do
                     if obj:IsA("Model") then
                         local low = string.lower(obj.Name)
-                        if low:find("gacha", 1, true) or low:find("zioles", 1, true) or low:find("cousin", 1, true) then
+                        if low:find("zioles", 1, true) or low:find("gacha", 1, true) or low:find("cousin", 1, true) then
                             local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
                             if root then
                                 return root.CFrame + Vector3.new(0, 5, 4)
@@ -4253,6 +4262,18 @@ end
             end
         end
         return nil
+    end
+
+    local function findGachaFallbackCFrame()
+        if WorldSea == 1 then
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            local locs = origin and origin:FindFirstChild("Locations")
+            local midTown = locs and locs:FindFirstChild("Middle Town")
+            if midTown and midTown:IsA("BasePart") then
+                return CFrame.new(midTown.Position + Vector3.new(0, 45, 0))
+            end
+        end
+        return CFrame.new(ZIOLES_POS_BY_SEA[WorldSea] or ZIOLES_POS_BY_SEA[1])
     end
 
     local nextGachaAllowedAt = 0
@@ -4307,11 +4328,11 @@ end
         notify("🎰 Zioles Gacha", "Đang dò vị trí NPC Zioles (Biển " .. WorldSea .. ")...", 3)
         task.spawn(function()
             local liveCF = findLiveGachaNpcCFrame()
-            local targetCF = liveCF or CFrame.new(ZIOLES_POS_BY_SEA[WorldSea] or ZIOLES_POS_BY_SEA[1])
+            local targetCF = liveCF or findGachaFallbackCFrame()
             local arrived = manualTeleportTo(targetCF)
-            -- Nếu bay bằng tọa độ dự phòng, khi tới đảo sẽ dò lại NPC thật vừa stream vào để đáp sát bên cạnh
+            -- Nếu bay bằng tọa độ dự phòng (Middle Town / Cafe / Mansion), khi tới đảo sẽ dò lại NPC Zioles thật vừa stream vào để đáp sát cạnh
             if arrived and not liveCF then
-                task.wait(0.4)
+                task.wait(0.5)
                 local streamedCF = findLiveGachaNpcCFrame()
                 if streamedCF then
                     arrived = manualTeleportTo(streamedCF)
@@ -4845,7 +4866,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.0.0"
+    local currentVersion = RequestedScriptVersion or "3.0.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -7964,7 +7985,7 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Bay tới NPC Zioles (Blox Fruit Gacha)",
-    Description = "Bay thẳng tới NPC quay Trái tại Biển hiện tại (Jungle / Cafe / Mansion).",
+    Description = "Bay thẳng tới NPC Zioles tại Biển hiện tại (Middle Town / Cafe / Mansion).",
     Callback = function()
         if FruitStorage and FruitStorage.TeleportToGacha then
             FruitStorage.TeleportToGacha()

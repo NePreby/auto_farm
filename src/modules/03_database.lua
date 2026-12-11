@@ -26,6 +26,7 @@ local GunNames = {
 -- ==================== ĐẢO - SEA 1 ====================
 local IslandsSea1 = {
     ["Starter Island"]    = Vector3.new(1059, 15, 1549),
+    ["Middle Town"]       = Vector3.new(-655, 25, 1550),
     ["Jungle"]            = Vector3.new(-1598, 36, 153),
     ["Pirate Village"]    = Vector3.new(-1182, 4, 3851),
     ["Desert"]            = Vector3.new(944, 6, 4373),
@@ -286,6 +287,7 @@ local RaidChips = {
 local ImportantNPCs = {}
 if WorldSea == 1 then
     ImportantNPCs = {
+        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550)},
         {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30)},
         {Name="Sword Dealer",           Position=Vector3.new(-259,16,324)},
         {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42)},

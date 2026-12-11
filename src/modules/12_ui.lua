@@ -1137,7 +1137,7 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Bay tới NPC Zioles (Blox Fruit Gacha)",
-    Description = "Bay thẳng tới NPC quay Trái tại Biển hiện tại (Jungle / Cafe / Mansion).",
+    Description = "Bay thẳng tới NPC Zioles tại Biển hiện tại (Middle Town / Cafe / Mansion).",
     Callback = function()
         if FruitStorage and FruitStorage.TeleportToGacha then
             FruitStorage.TeleportToGacha()
