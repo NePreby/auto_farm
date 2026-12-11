@@ -80,9 +80,7 @@ task.spawn(function()
                     return
                 end
 
-                local bringName = method == "Quest" and quest.MobName
-                    or method == "Selected Mob" and _G.SelectedMob
-                    or targetMob.Name
+                local bringName = targetMob.Name
                 lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
                     .. " • " .. tostring(lastAttackMethod)
                 engageTarget(targetMob, bringName, _G.SelectWeapon)

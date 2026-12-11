@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.5"
+local RequestedScriptVersion = "2.9.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.5 — FULL BUGFIX (ANTIKICK, FACTORY, V30 COMBAT & ZERO-UNDEF)
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.0 — FAST AOE ATTACK, MULTI-MOB STACK & AUTO RACE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -547,7 +547,7 @@ setDefault("FarmHeight", 5)
 setDefault("FarmDistance", 0)
 setDefault("HoldFarmPosition", true)
 setDefault("FreezeTarget", true)
-setDefault("AttackDelay", 0.05)
+setDefault("AttackDelay", 0.03)
 setDefault("BackgroundAttack", true)
 setDefault("NoAttackAnimation", false)
 setDefault("HitboxSize", 12)
@@ -1909,17 +1909,20 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
     return primaryPart, hitTargets
 end
 
--- Ưu tiên bộ điều khiển chiến đấu thật + Net RE/RegisterHit chuẩn Update 24+ kèm nhịp ngẫu nhiên an toàn.
+-- Ưu tiên bộ điều khiển chiến đấu thật + Net RE/RegisterHit chuẩn Update 24–30 (không chặn luồng bằng task.wait).
 local nextAttackJitter = 0
+local virtualTapBusy = false
+local lastVirtualTapAt = 0
+
 function attack()
     local now = os.clock()
-    local delay = math.clamp(tonumber(_G.AttackDelay) or 0.05, 0.01, 0.50)
+    local delay = math.clamp(tonumber(_G.AttackDelay) or 0.03, 0.01, 0.50)
     if _G.SafetyMode then
-        delay = math.max(delay, 0.065) + nextAttackJitter
+        delay = math.max(delay, 0.04) + nextAttackJitter
     end
     if now - lastAttackTime < delay then return false end
     lastAttackTime = now
-    nextAttackJitter = _G.SafetyMode and (math.random(10, 34) * 0.001) or 0
+    nextAttackJitter = _G.SafetyMode and (math.random(4, 12) * 0.001) or 0
     checkHaki()
 
     if safeEvadingLowHP then
@@ -1945,7 +1948,7 @@ function attack()
     local char = Player.Character
     if not char then return false end
     local charRoot = char:FindFirstChild("HumanoidRootPart")
-    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 65 then
+    if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 75 then
         lastAttackMethod = "Đang bay áp sát mục tiêu"
         return false
     end
@@ -1964,14 +1967,14 @@ function attack()
 
     local methods = {}
 
-    -- 1. Đường Net chuẩn Blox Fruits v24–v30: ưu tiên SendHitsToServer (kèm SessionID) -> fallback RE/RegisterHit
-    local netCooldown = _G.SafetyMode and math.max(delay, 0.08) or math.max(delay, 0.05)
+    -- 1. Đường Net đánh AOE nhanh chuẩn Blox Fruits v24–v30 (đánh toàn bộ quái đã gom cùng lúc)
+    local netCooldown = _G.SafetyMode and math.max(delay, 0.045) or math.max(delay, 0.015)
     if now - lastNetAttackTime >= netCooldown then
         local registerAttack, registerHit = resolveNetAttackRemotes()
         local sendHitsFn = resolveSendHitsFunction()
         if registerAttack and (sendHitsFn or registerHit) then
-            local netRange = _G.SafetyMode and 60 or 75
-            local netCap = _G.SafetyMode and 5 or 8
+            local netRange = _G.SafetyMode and 70 or 85
+            local netCap = _G.SafetyMode and 12 or 20
             local primaryPart, hitTargets = collectNetHitTargets(target, charRoot, netRange, netCap)
             if primaryPart and #hitTargets > 0 then
                 lastNetAttackTime = now
@@ -2007,7 +2010,7 @@ function attack()
             controller.blocking = false
             controller.timeToNextAttack = 0
             controller.timeToNextBlock = 0
-            controller.hitboxMagnitude = math.max(tonumber(controller.hitboxMagnitude) or 0, 60)
+            controller.hitboxMagnitude = math.max(tonumber(controller.hitboxMagnitude) or 0, 75)
             local controllerAttack = controller.attack or controller.Attack
             if type(controllerAttack) == "function" then controllerAttack(controller) end
         end)
@@ -2032,42 +2035,44 @@ function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- 4. VirtualUser + VIM Touch/Click: chỉ kích khi không phải người dùng đang chạm kéo tay
-    if not userPointerActive and now >= manualPointerPauseUntil
+    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (KHÔNG làm chậm vòng đánh nhanh)
+    if not virtualTapBusy and (now - lastVirtualTapAt) >= 0.08
+        and not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
-        sendingVirtualAttack = true
-        local virtualOk = pcall(function()
-            local camera = workspace.CurrentCamera
-            local cameraCFrame = camera and camera.CFrame or CFrame.new()
-            VirtualUser:Button1Down(Vector2.new(0, 0), cameraCFrame)
-            task.wait(0.01)
-            VirtualUser:Button1Up(Vector2.new(0, 0), cameraCFrame)
-        end)
-        sendingVirtualAttack = false
-        if virtualOk then table.insert(methods, "VirtualUser") end
-
-        -- 5. Fallback VIM (PC click / Mobile chạm vùng trống NGOÀI khung menu) khi 0.25s chưa thấy trừ máu
-        if noDamageFor >= 0.25 then
-            local camera = workspace.CurrentCamera
-            local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-            local tx, ty = getSafeScreenTapPoint(size)
-            if tx and ty then
-                sendingVirtualAttack = true
-                local inputOk = pcall(function()
-                    if UserInputService.TouchEnabled then
-                        VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
-                        task.wait(0.02)
-                        VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
-                    else
-                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
-                        task.wait(0.012)
-                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
-                    end
-                end)
-                sendingVirtualAttack = false
-                if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
+        virtualTapBusy = true
+        lastVirtualTapAt = now
+        local needTapFallback = noDamageFor >= 0.25
+        task.spawn(function()
+            sendingVirtualAttack = true
+            pcall(function()
+                local camera = workspace.CurrentCamera
+                local cameraCFrame = camera and camera.CFrame or CFrame.new()
+                VirtualUser:Button1Down(Vector2.new(0, 0), cameraCFrame)
+                task.wait(0.01)
+                VirtualUser:Button1Up(Vector2.new(0, 0), cameraCFrame)
+            end)
+            if needTapFallback then
+                local camera = workspace.CurrentCamera
+                local size = camera and camera.ViewportSize or Vector2.new(800, 600)
+                local tx, ty = getSafeScreenTapPoint(size)
+                if tx and ty then
+                    pcall(function()
+                        if UserInputService.TouchEnabled then
+                            VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                            task.wait(0.015)
+                            VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                        else
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                            task.wait(0.01)
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                        end
+                    end)
+                end
             end
-        end
+            sendingVirtualAttack = false
+            virtualTapBusy = false
+        end)
+        table.insert(methods, needTapFallback and (UserInputService.TouchEnabled and "Touch" or "VIM") or "VU")
     end
 
     local damageState = lastConfirmedDamageAt > 0 and now - lastConfirmedDamageAt < 1
@@ -2250,6 +2255,10 @@ restoreFrozenMobs = function()
     end
 end
 
+local bringAnchorTarget = nil
+local bringAnchorCFrame = nil
+local activeBringName = nil
+
 local function bringMobsNear(targetName, centerCFrame)
     if not _G.BringMob then return end
     pcall(function()
@@ -2257,21 +2266,31 @@ local function bringMobsNear(targetName, centerCFrame)
         if not enemies then return end
         grantSimulationRadius()
 
-        local radiusLimit = _G.SafetyMode and 350 or 1000
+        local radiusLimit = _G.SafetyMode and 380 or 1000
         local radius = math.clamp(tonumber(_G.BringRadius) or 300, 50, radiusLimit)
-        for _, mob in pairs(enemies:GetChildren()) do
+        local primaryName = activeFarmTarget and activeFarmTarget.Name or targetName
+        local wantedNorm = normalizeMobName(targetName or primaryName)
+        local primaryNorm = normalizeMobName(primaryName)
+
+        for _, mob in ipairs(enemies:GetChildren()) do
             local humanoid = mob:FindFirstChildOfClass("Humanoid")
             local rootPart = mob:FindFirstChild("HumanoidRootPart")
 
-            if mobNameMatches(mob.Name, targetName)
-                and humanoid and humanoid.Health > 0 and rootPart then
-                local distance = (rootPart.Position - centerCFrame.Position).Magnitude
-                if distance <= radius or mob == lastPreparedTarget then
-                    freezeMob(mob)
-                    -- Giữ quái đứng im 100% tại đúng 1 vị trí cố định trên mặt đất (không bị trôi hay di chuyển)
-                    rootPart.CFrame = centerCFrame
-                    rootPart.AssemblyLinearVelocity = Vector3.zero
-                    rootPart.AssemblyAngularVelocity = Vector3.zero
+            if humanoid and humanoid.Health > 0 and rootPart then
+                local mobNorm = normalizeMobName(mob.Name)
+                local matched = (mob == activeFarmTarget)
+                    or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
+                    or (primaryNorm ~= "" and (mobNorm == primaryNorm or mobNorm:find(primaryNorm, 1, true)))
+                if matched then
+                    local distance = (rootPart.Position - centerCFrame.Position).Magnitude
+                    if distance <= radius or mob == activeFarmTarget then
+                        freezeMob(mob)
+                        -- Gom chặt toàn bộ quái về đúng 1 điểm cố định để đánh AOE trúng tất cả cùng lúc
+                        rootPart.CFrame = centerCFrame
+                        rootPart.AssemblyLinearVelocity = Vector3.zero
+                        rootPart.AssemblyAngularVelocity = Vector3.zero
+                        pcall(function() humanoid:ChangeState(11) end)
+                    end
                 end
             end
         end
@@ -2281,6 +2300,9 @@ end
 function engageTarget(target, targetName, weaponType, forceSkills)
     if not target or not target.Parent then
         clearFarmTarget()
+        bringAnchorTarget = nil
+        bringAnchorCFrame = nil
+        activeBringName = nil
         return false
     end
 
@@ -2288,18 +2310,25 @@ function engageTarget(target, targetName, weaponType, forceSkills)
     local targetRoot = target:FindFirstChild("HumanoidRootPart")
     if not humanoid or humanoid.Health <= 0 or not targetRoot then
         clearFarmTarget()
+        bringAnchorTarget = nil
+        bringAnchorCFrame = nil
+        activeBringName = nil
         return false
     end
 
     holdFarmTarget(target)
 
+    if target ~= bringAnchorTarget or not bringAnchorCFrame then
+        bringAnchorTarget = target
+        bringAnchorCFrame = CFrame.new(targetRoot.Position)
+    end
+    activeBringName = targetName or target.Name
+
     local now = os.clock()
-    if target ~= lastPreparedTarget or now - lastCombatMaintenance >= 0.15 then
+    if target ~= lastPreparedTarget or now - lastCombatMaintenance >= 0.04 then
         grantSimulationRadius()
         freezeMob(target)
-        -- Sử dụng vị trí mặt đất cố định của quái chính làm tâm gom quái
-        local groundCFrame = CFrame.new(targetRoot.Position)
-        bringMobsNear(targetName or target.Name, groundCFrame)
+        bringMobsNear(activeBringName, bringAnchorCFrame)
         lastPreparedTarget = target
         lastCombatMaintenance = now
     end
@@ -2313,6 +2342,25 @@ function engageTarget(target, targetName, weaponType, forceSkills)
     useSkills(forceSkills)
     return true
 end
+
+-- Vòng Fast Attack + Gom Quái độc lập tốc độ cao (không bị chậm theo vòng nhận Quest)
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if farmState == "attacking" and activeFarmTarget and activeFarmTarget.Parent then
+            local targetRoot = activeFarmTarget:FindFirstChild("HumanoidRootPart")
+            local targetHum = activeFarmTarget:FindFirstChildOfClass("Humanoid")
+            if targetRoot and targetHum and targetHum.Health > 0 then
+                if _G.BringMob and bringAnchorCFrame then
+                    bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame)
+                end
+                attack()
+            end
+            task.wait(0.025)
+        else
+            task.wait(0.1)
+        end
+    end
+end)
 end)()
 -- ====== Lấy quest phù hợp level ======
 local function getQuestData(level)
@@ -4534,7 +4582,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.5"
+    local currentVersion = RequestedScriptVersion or "2.9.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4820,9 +4868,7 @@ task.spawn(function()
                     return
                 end
 
-                local bringName = method == "Quest" and quest.MobName
-                    or method == "Selected Mob" and _G.SelectedMob
-                    or targetMob.Name
+                local bringName = targetMob.Name
                 lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
                     .. " • " .. tostring(lastAttackMethod)
                 engageTarget(targetMob, bringName, _G.SelectWeapon)
