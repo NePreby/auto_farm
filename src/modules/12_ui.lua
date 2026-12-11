@@ -930,7 +930,7 @@ end)
 
 FarmEventSection:AddButton({
     Title = "Quét lại sự kiện ngay",
-    Description = "Kiểm tra Trăng tròn, Mirage, Kitsune, Prehistoric, Factory, Pirate Raid, Boss hiếm và Quà mùa.",
+    Description = "Kiểm tra Magnet Event (U30), Boss Thức Tỉnh (U30), Trăng tròn, Mirage, Kitsune, Prehistoric, Factory, Pirate Raid, Boss hiếm.",
     Callback = function()
         task.spawn(function()
             local summary = EventModule.Scan and EventModule.Scan(true) or "Không có dữ liệu."
@@ -943,9 +943,29 @@ FarmEventSection:AddButton({
 
 FarmEventSection:AddToggle("EventNotifierToggle", {
     Title = "Cảnh báo sự kiện tự động",
-    Description = "Tự hiện thông báo khi xuất hiện Full Moon, Mirage, Kitsune, Prehistoric, Boss hiếm hoặc Quà sự kiện.",
+    Description = "Tự hiện thông báo khi xuất hiện Magnet Event, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Prehistoric, Boss hiếm.",
     Default = _G.EventNotifier,
     Callback = function(v) _G.EventNotifier = v end,
+})
+
+FarmEventSection:AddToggle("AutoMagnetEventToggle", {
+    Title = "Tự động săn Magnet Event (Update 30)",
+    Description = "Đầu mỗi giờ (XX:00–XX:10), tự săn quái [Magnetized] / [Overcharged Magnetized] cày Magnet Tokens.",
+    Default = _G.AutoMagnetEvent,
+    Callback = function(v)
+        _G.AutoMagnetEvent = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoAwakenedBossToggle", {
+    Title = "Tự động săn Boss Thức Tỉnh (Update 30)",
+    Description = "Tự phát hiện và hạ Boss Thức Tỉnh theo giờ tại Biển 1 để nhận Awakened Boss Gacha.",
+    Default = _G.AutoAwakenedBoss,
+    Callback = function(v)
+        _G.AutoAwakenedBoss = v
+        if not v then stopFarmMovement() end
+    end,
 })
 
 FarmEventSection:AddToggle("AutoHolidayEventToggle", {
@@ -1347,17 +1367,73 @@ local function pauseAutoFarmForManualTeleport()
     end
 end
 
+local function resolveLiveIslandCFrame(islandName, fallbackPos)
+    local ok, cf = pcall(function()
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        local locations = origin and origin:FindFirstChild("Locations")
+        if not locations then return nil end
+        local aliases = {
+            ["Starter Island"] = {"Pirate Starter", "Starter Island"},
+            ["Marine Starter"] = {"Marine Starter", "Marine"},
+            ["Café"] = {"Cafe", "Café"},
+        }
+        local candidates = aliases[islandName] or {islandName}
+        for _, cand in ipairs(candidates) do
+            local loc = locations:FindFirstChild(cand)
+            if loc and loc:IsA("BasePart") then
+                return loc.CFrame + Vector3.new(0, 45, 0)
+            end
+        end
+        return nil
+    end)
+    if ok and cf then return cf end
+    return fallbackPos and CFrame.new(fallbackPos) or nil
+end
+
+local function resolveLiveNpcCFrame(npc)
+    if not npc then return nil end
+    local searchNames = npc.SearchNames or {npc.Name}
+    local containers = {workspace, workspace:FindFirstChild("NPCs")}
+    for _, container in ipairs(containers) do
+        if container then
+            for _, wanted in ipairs(searchNames) do
+                local exact = container:FindFirstChild(wanted)
+                if exact then
+                    local part = exact:FindFirstChild("HumanoidRootPart") or exact:FindFirstChild("Head") or (exact:IsA("Model") and exact.PrimaryPart) or exact:FindFirstChildWhichIsA("BasePart")
+                    if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                end
+            end
+            local wantedLow = {}
+            for _, wanted in ipairs(searchNames) do
+                table.insert(wantedLow, string.lower(wanted))
+            end
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local low = string.lower(obj.Name)
+                    for _, w in ipairs(wantedLow) do
+                        if string.find(low, w, 1, true) then
+                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                            if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return npc.Position and CFrame.new(npc.Position) or nil
+end
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Bay tới đảo đã chọn",
+    Description = "Ưu tiên đọc tọa độ thực trên bản đồ (chuẩn Update 30) rồi bay tới đảo đã chọn",
     Callback = function()
         local selected = _G.SelectedIsland
-        local targetPos = currentIslands[selected]
-        if targetPos then
+        local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
+        if targetCF then
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
-                local arrived = manualTeleportTo(CFrame.new(targetPos))
+                local arrived = manualTeleportTo(targetCF)
                 notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
             end)
         else
@@ -1394,7 +1470,15 @@ if #ImportantNPCs > 0 then
                     pauseAutoFarmForManualTeleport()
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
                     task.spawn(function()
-                        local arrived = manualTeleportTo(CFrame.new(npc.Position))
+                        local targetCF = resolveLiveNpcCFrame(npc)
+                        local arrived = targetCF and manualTeleportTo(targetCF) or false
+                        if arrived then
+                            task.wait(0.35)
+                            local liveCF = resolveLiveNpcCFrame(npc)
+                            if liveCF and targetCF and (liveCF.Position - targetCF.Position).Magnitude > 18 then
+                                arrived = manualTeleportTo(liveCF)
+                            end
+                        end
                         notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
                     end)
                     break
@@ -2156,6 +2240,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmSeaBeast = "AutoFarmSeaBeast",
         AutoFactory = "AutoFactory",
         EventNotifierToggle = "EventNotifier",
+        AutoMagnetEventToggle = "AutoMagnetEvent",
+        AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoEventBossToggle = "AutoEventBoss",
         AutoPirateRaidToggle = "AutoPirateRaid",

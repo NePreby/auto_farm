@@ -2,30 +2,35 @@
 -- PHẦN 3: DATABASE — QUEST, ĐẢO, BOSS (3 SEA)
 ------------------------------------------------------------
 
--- ==================== VŨ KHÍ ====================
+-- ==================== VŨ KHÍ (CẬP NHẬT UPDATE 30) ====================
 local MeleeNames = {
-    "Combat", "Black Leg", "Electro", "Fishman Karate", "Dragon Claw",
+    "Combat", "Advanced Combat", "Black Leg", "Dark Step", "Electro", "Electric",
+    "Fishman Karate", "Water Kung Fu", "Dragon Claw", "Dragon Breath",
     "Superhuman", "Death Step", "Sharkman Karate", "Electric Claw",
     "Dragon Talon", "Godhuman", "Sanguine Art"
 }
 local SwordNames = {
     "Katana", "Cutlass", "Dual Katana", "Iron Mace", "Pipe",
-    "Shark Saw", "Bisento", "Trident", "Soul Cane", "Saddi",
-    "Shisui", "Yama", "Tushita", "Dark Blade", "Buddy Sword",
-    "Saber", "Gravity Cane", "Pole (1st form)", "Pole (2nd form)",
-    "Midnight Blade", "Rengoku", "True Triple Katana", "Cursed Dual Katana",
-    "Dragon Trident", "Hallow Scythe", "Dark Dagger", "Canvander",
-    "Twin Hooks", "Koko", "Wando"
+    "Shark Saw", "Bisento", "Trident", "Spikey Trident", "Soul Cane", "Saddi",
+    "Shisui", "Yama", "Tushita", "Dark Blade", "Triple Dark Blade", "Buddy Sword",
+    "Saber", "Gravity Cane", "Gravity Blade", "Pole (1st form)", "Pole (2nd form)",
+    "Pole (1st Form)", "Pole (2nd Form)", "Midnight Blade", "Rengoku",
+    "True Triple Katana", "Cursed Dual Katana", "Dragon Trident", "Dragonheart",
+    "Shark Anchor", "Fox Lamp", "Flail", "Hallow Scythe", "Dark Dagger",
+    "Canvander", "Twin Hooks", "Koko", "Wando", "Jitte", "Longsword",
+    "Warden's Sword", "Wardens Sword"
 }
 local GunNames = {
-    "Slingshot", "Musket", "Flintlock", "Refined Flintlock",
-    "Cannon", "Kabucha", "Bizarre Rifle", "Acidum Rifle",
-    "Soul Guitar", "Serpent Bow"
+    "Slingshot", "Refined Slingshot", "Musket", "Refined Musket",
+    "Flintlock", "Dual Flintlock", "Refined Flintlock",
+    "Cannon", "Bazooka", "Kabucha", "Bizarre Rifle", "Acidum Rifle",
+    "Soul Guitar", "Skull Guitar", "Serpent Bow", "Venom Bow", "Dragonstorm"
 }
 
--- ==================== ĐẢO - SEA 1 ====================
+-- ==================== ĐẢO - SEA 1 (FIRST SEA REWORK UPDATE 30) ====================
 local IslandsSea1 = {
     ["Starter Island"]    = Vector3.new(1059, 15, 1549),
+    ["Marine Starter"]    = Vector3.new(-2573, 7, 2046),
     ["Middle Town"]       = Vector3.new(-655, 25, 1550),
     ["Jungle"]            = Vector3.new(-1598, 36, 153),
     ["Pirate Village"]    = Vector3.new(-1182, 4, 3851),
@@ -68,6 +73,7 @@ local IslandsSea3 = {
     ["Haunted Castle"]     = Vector3.new(-9516, 167, 5765),
     ["Sea of Treats"]      = Vector3.new(-2364, 73, -10925),
     ["Tiki Outpost"]       = Vector3.new(-12104, 54, -5765),
+    ["Submerged Island"]   = Vector3.new(10778, -2087, 9265),
     ["Castle on the Sea"]  = Vector3.new(-5044, 314, -2812),
     ["Mirage Island"]      = Vector3.new(15367, 262, 3252),
 }
@@ -287,13 +293,15 @@ local RaidChips = {
 local ImportantNPCs = {}
 if WorldSea == 1 then
     ImportantNPCs = {
-        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550)},
-        {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30)},
-        {Name="Sword Dealer",           Position=Vector3.new(-259,16,324)},
-        {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42)},
-        {Name="Boat Dealer",            Position=Vector3.new(1071,15,1518)},
-        {Name="Luxury Boat Dealer",     Position=Vector3.new(-1542,29,144)},
-        {Name="Advanced Weapon Dealer", Position=Vector3.new(-6880,14,-516)},
+        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550), SearchNames={"Shady Zioles", "Blox Fruit Gacha", "Zioles"}},
+        {Name="Secrets Master (Middle Town)", Position=Vector3.new(-655, 45, 1550), SearchNames={"Secrets Master", "Secret Master"}},
+        {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30), SearchNames={"Blox Fruit Dealer"}},
+        {Name="Remove Blox Fruit (Prison)", Position=Vector3.new(4875, 12, 735), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
+        {Name="Sword Dealer",           Position=Vector3.new(-259,16,324), SearchNames={"Sword Dealer"}},
+        {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42), SearchNames={"Ability Teacher"}},
+        {Name="Boat Dealer",            Position=Vector3.new(1071,15,1518), SearchNames={"Boat Dealer"}},
+        {Name="Luxury Boat Dealer",     Position=Vector3.new(-1542,29,144), SearchNames={"Luxury Boat Dealer"}},
+        {Name="Advanced Weapon Dealer", Position=Vector3.new(-6880,14,-516), SearchNames={"Advanced Weapon Dealer"}},
     }
 elseif WorldSea == 2 then
     ImportantNPCs = {

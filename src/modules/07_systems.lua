@@ -909,6 +909,9 @@ local FruitIdentityAliases = {
     soul = "spirit", spirit = "spirit",
     revive = "ghost", ghost = "ghost",
     string = "spider", spider = "spider",
+    rumble = "lightning", lightning = "lightning",
+    dragon = "dragon", dragoneast = "dragon", dragonwest = "dragon",
+    magnet = "magnet", yeti = "yeti", gas = "gas",
 }
 
 local LegacyFruitInternalNames = {
@@ -1385,7 +1388,7 @@ local ActiveExpCodes = {
     "ENYU_IS_PRO", "MAGICBUS", "JCWK", "STARCODEHEO", "BLUXXY",
     "SUB2GAMERROBOT_EXP1", "SUB2NOOBMASTER123", "SUB2DAIGROCK",
     "AXIORE", "TANTAIGAMING", "STRAWHATMAINE", "SUB2OFFICIALNOOBIE",
-    "THEGREATACE", "SUB2CAPTAINMAUi",
+    "THEGREATACE", "SUB2CAPTAINMAUI",
 }
 local ActiveResetCodes = {
     "KITT_RESET", "SUB2GAMERROBOT_RESET1", "SUB2UNCLEKIZARU",
@@ -1818,7 +1821,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.0.1"
+    local currentVersion = RequestedScriptVersion or "3.1.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

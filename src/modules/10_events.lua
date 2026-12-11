@@ -19,6 +19,8 @@
     local cachedEventSummary = "Đang quét sự kiện trong máy chủ..."
     local notifiedEvents = {}
     local activeHolidayTarget = nil
+    local activeMagnetMob = nil
+    local activeAwakenedBoss = nil
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
@@ -29,6 +31,118 @@
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = mob:FindFirstChild("HumanoidRootPart")
         return hum ~= nil and hum.Health > 0 and root ~= nil
+    end
+
+    local function formatClockShort(seconds)
+        local s = math.max(0, math.floor(tonumber(seconds) or 0))
+        local m = math.floor(s / 60)
+        local r = s % 60
+        return string.format("%02d:%02d", m, r)
+    end
+
+    -- Magnet Event (Update 30): diễn ra đầu mỗi giờ (XX:00 -> XX:10)
+    local function getMagnetEventClock()
+        local ok, t = pcall(os.date, "!*t")
+        if not ok or type(t) ~= "table" then return false, 0 end
+        local min = tonumber(t.min) or 0
+        local sec = tonumber(t.sec) or 0
+        if min < 10 then
+            return true, (10 - min) * 60 - sec
+        end
+        return false, (60 - min) * 60 - sec
+    end
+
+    local function isMagnetizedMob(mob)
+        if not mob or not mob.Parent then return false, false end
+        local lowName = string.lower(tostring(mob.Name or ""))
+        if string.find(lowName, "overcharged", 1, true) then
+            return true, true
+        end
+        if string.find(lowName, "magnet", 1, true) then
+            return true, false
+        end
+        local okAttr, attrs = pcall(function() return mob:GetAttributes() end)
+        if okAttr and type(attrs) == "table" then
+            for k, v in pairs(attrs) do
+                local lk = string.lower(tostring(k))
+                local lv = string.lower(tostring(v))
+                if (string.find(lk, "magnet", 1, true) or string.find(lk, "overcharg", 1, true)) and v ~= false and v ~= 0 and v ~= "" then
+                    return true, string.find(lk, "overcharg", 1, true) ~= nil or string.find(lv, "overcharg", 1, true) ~= nil
+                end
+                if string.find(lv, "magnet", 1, true) or string.find(lv, "overcharg", 1, true) then
+                    return true, string.find(lv, "overcharg", 1, true) ~= nil
+                end
+            end
+        end
+        for _, child in ipairs(mob:GetChildren()) do
+            local lc = string.lower(child.Name)
+            if string.find(lc, "magnet", 1, true) or string.find(lc, "overcharg", 1, true) then
+                return true, string.find(lc, "overcharg", 1, true) ~= nil
+            end
+        end
+        return false, false
+    end
+
+    local function findMagnetizedMob()
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return nil, 0 end
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local best, bestScore, count = nil, math.huge, 0
+        for _, mob in ipairs(enemies:GetChildren()) do
+            if isAliveMob(mob) then
+                local isMag, isOver = isMagnetizedMob(mob)
+                if isMag then
+                    count = count + 1
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local dist = (myRoot and root) and (root.Position - myRoot.Position).Magnitude or 1000
+                    -- Ưu tiên Overcharged Magnetized một chút nhưng vẫn ưu tiên quái gần
+                    local score = dist - (isOver and 150 or 0)
+                    if score < bestScore then
+                        bestScore = score
+                        best = mob
+                    end
+                end
+            end
+        end
+        return best, count
+    end
+
+    -- Boss Thức Tỉnh theo giờ (First Sea Rework Update 30)
+    local function findAwakenedBoss()
+        local function isAwakenedCandidate(mob)
+            if not mob or not mob.Parent then return false end
+            local low = string.lower(tostring(mob.Name or ""))
+            -- Tránh nhầm Boss thường Sea 2 "Awakened Ice Admiral"
+            if WorldSea == 2 and string.find(low, "ice admiral", 1, true) then
+                return false
+            end
+            if string.find(low, "awakened", 1, true) then
+                return true
+            end
+            local okAttr, val = pcall(function()
+                return mob:GetAttribute("Awakened") or mob:GetAttribute("IsAwakened") or mob:GetAttribute("AwakenedBoss")
+            end)
+            if okAttr and val == true then
+                return true
+            end
+            return false
+        end
+
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) and isAwakenedCandidate(mob) then
+                    return mob
+                end
+            end
+        end
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and isAwakenedCandidate(obj) then
+                return obj
+            end
+        end
+        return nil
     end
 
     local function isFullMoon()
@@ -213,6 +327,24 @@
             notifyOnce("Factory", "Sự kiện: Nhà Máy", "Cửa Nhà Máy Sea 2 đang mở!")
         end
 
+        local magActive, magRemain = getMagnetEventClock()
+        local magMob, magCount = findMagnetizedMob()
+        activeMagnetMob = magMob
+        if magMob then
+            table.insert(activeList, string.format("🧲 Magnet Event: %d quái Magnetized (còn %s)", magCount, formatClockShort(magRemain)))
+            notifyOnce("MagnetEvent", "Sự kiện Magnet (Update 30)", string.format("Phát hiện %d quái [Magnetized]! Đánh để nhận Magnet Tokens.", magCount))
+        elseif magActive then
+            table.insert(activeList, "🧲 Magnet Event đang mở (còn " .. formatClockShort(magRemain) .. " • chưa thấy quái gần)")
+        else
+            table.insert(activeList, "⏳ Magnet Event kế tiếp sau " .. formatClockShort(magRemain))
+        end
+
+        activeAwakenedBoss = findAwakenedBoss()
+        if activeAwakenedBoss then
+            table.insert(activeList, "⚡ Boss Thức Tỉnh (U30): " .. tostring(activeAwakenedBoss.Name))
+            notifyOnce("AwakenedBoss_" .. tostring(activeAwakenedBoss.Name), "Boss Thức Tỉnh (Update 30)", activeAwakenedBoss.Name .. " vừa xuất hiện!")
+        end
+
         local hKind, hObj = findHolidayDropOrMob()
         activeHolidayTarget = hObj
         if hObj then
@@ -254,6 +386,12 @@
     end
 
     function EventModule.GetPriorityMode()
+        if _G.AutoAwakenedBoss and activeAwakenedBoss and activeAwakenedBoss.Parent then
+            return "event_awakened_boss"
+        end
+        if _G.AutoMagnetEvent and activeMagnetMob and activeMagnetMob.Parent then
+            return "event_magnet"
+        end
         if _G.AutoHolidayEvent and activeHolidayTarget and activeHolidayTarget.Parent then
             return "event_holiday"
         end
@@ -288,7 +426,26 @@
             task.wait(0.12)
             local mode = getActiveMovementMode()
 
-            if mode == "event_holiday" then
+            if mode == "event_awakened_boss" then
+                runFeature("Auto Boss Thức Tỉnh", function()
+                    local boss = findAwakenedBoss()
+                    activeAwakenedBoss = boss
+                    if not boss then return end
+                    if boss.Parent == ReplicatedStorage then
+                        local root = boss:FindFirstChild("HumanoidRootPart")
+                        if root then toTarget(root.CFrame + Vector3.new(0, 12, 0)) end
+                    else
+                        engageTarget(boss, boss.Name, _G.SelectWeapon, true)
+                    end
+                end)
+            elseif mode == "event_magnet" then
+                runFeature("Auto Magnet Event", function()
+                    local mob = findMagnetizedMob()
+                    activeMagnetMob = mob
+                    if not mob then return end
+                    engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                end)
+            elseif mode == "event_holiday" then
                 runFeature("Auto Sự Kiện Mùa", function()
                     local kind, obj, part = findHolidayDropOrMob()
                     activeHolidayTarget = obj

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.0.1"
+local RequestedScriptVersion = "3.1.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.0.1 — UPDATE 30 MIDDLE TOWN ZIOLES & CLOSED-LOOP FLIGHT
+    ⚡ HAOTOOL | BLOX FRUITS V3.1.0 — UPDATE 30 FULL SUPPORT (MAGNET EVENT & SEA 1 REWORK)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -544,6 +544,8 @@ setDefault("AutoPirateRaid", false)
 setDefault("AutoCakePrince", false)
 setDefault("AutoEliteHunter", false)
 setDefault("AutoEventBoss", false)
+setDefault("AutoMagnetEvent", false)
+setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
 setDefault("EventNotifier", true)
 setDefault("AutoFarmObs", false)
@@ -658,7 +660,7 @@ local saveTeleportState, teleportReloadReady
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
@@ -785,30 +787,35 @@ end)
 -- PHẦN 3: DATABASE — QUEST, ĐẢO, BOSS (3 SEA)
 ------------------------------------------------------------
 
--- ==================== VŨ KHÍ ====================
+-- ==================== VŨ KHÍ (CẬP NHẬT UPDATE 30) ====================
 local MeleeNames = {
-    "Combat", "Black Leg", "Electro", "Fishman Karate", "Dragon Claw",
+    "Combat", "Advanced Combat", "Black Leg", "Dark Step", "Electro", "Electric",
+    "Fishman Karate", "Water Kung Fu", "Dragon Claw", "Dragon Breath",
     "Superhuman", "Death Step", "Sharkman Karate", "Electric Claw",
     "Dragon Talon", "Godhuman", "Sanguine Art"
 }
 local SwordNames = {
     "Katana", "Cutlass", "Dual Katana", "Iron Mace", "Pipe",
-    "Shark Saw", "Bisento", "Trident", "Soul Cane", "Saddi",
-    "Shisui", "Yama", "Tushita", "Dark Blade", "Buddy Sword",
-    "Saber", "Gravity Cane", "Pole (1st form)", "Pole (2nd form)",
-    "Midnight Blade", "Rengoku", "True Triple Katana", "Cursed Dual Katana",
-    "Dragon Trident", "Hallow Scythe", "Dark Dagger", "Canvander",
-    "Twin Hooks", "Koko", "Wando"
+    "Shark Saw", "Bisento", "Trident", "Spikey Trident", "Soul Cane", "Saddi",
+    "Shisui", "Yama", "Tushita", "Dark Blade", "Triple Dark Blade", "Buddy Sword",
+    "Saber", "Gravity Cane", "Gravity Blade", "Pole (1st form)", "Pole (2nd form)",
+    "Pole (1st Form)", "Pole (2nd Form)", "Midnight Blade", "Rengoku",
+    "True Triple Katana", "Cursed Dual Katana", "Dragon Trident", "Dragonheart",
+    "Shark Anchor", "Fox Lamp", "Flail", "Hallow Scythe", "Dark Dagger",
+    "Canvander", "Twin Hooks", "Koko", "Wando", "Jitte", "Longsword",
+    "Warden's Sword", "Wardens Sword"
 }
 local GunNames = {
-    "Slingshot", "Musket", "Flintlock", "Refined Flintlock",
-    "Cannon", "Kabucha", "Bizarre Rifle", "Acidum Rifle",
-    "Soul Guitar", "Serpent Bow"
+    "Slingshot", "Refined Slingshot", "Musket", "Refined Musket",
+    "Flintlock", "Dual Flintlock", "Refined Flintlock",
+    "Cannon", "Bazooka", "Kabucha", "Bizarre Rifle", "Acidum Rifle",
+    "Soul Guitar", "Skull Guitar", "Serpent Bow", "Venom Bow", "Dragonstorm"
 }
 
--- ==================== ĐẢO - SEA 1 ====================
+-- ==================== ĐẢO - SEA 1 (FIRST SEA REWORK UPDATE 30) ====================
 local IslandsSea1 = {
     ["Starter Island"]    = Vector3.new(1059, 15, 1549),
+    ["Marine Starter"]    = Vector3.new(-2573, 7, 2046),
     ["Middle Town"]       = Vector3.new(-655, 25, 1550),
     ["Jungle"]            = Vector3.new(-1598, 36, 153),
     ["Pirate Village"]    = Vector3.new(-1182, 4, 3851),
@@ -851,6 +858,7 @@ local IslandsSea3 = {
     ["Haunted Castle"]     = Vector3.new(-9516, 167, 5765),
     ["Sea of Treats"]      = Vector3.new(-2364, 73, -10925),
     ["Tiki Outpost"]       = Vector3.new(-12104, 54, -5765),
+    ["Submerged Island"]   = Vector3.new(10778, -2087, 9265),
     ["Castle on the Sea"]  = Vector3.new(-5044, 314, -2812),
     ["Mirage Island"]      = Vector3.new(15367, 262, 3252),
 }
@@ -1070,13 +1078,15 @@ local RaidChips = {
 local ImportantNPCs = {}
 if WorldSea == 1 then
     ImportantNPCs = {
-        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550)},
-        {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30)},
-        {Name="Sword Dealer",           Position=Vector3.new(-259,16,324)},
-        {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42)},
-        {Name="Boat Dealer",            Position=Vector3.new(1071,15,1518)},
-        {Name="Luxury Boat Dealer",     Position=Vector3.new(-1542,29,144)},
-        {Name="Advanced Weapon Dealer", Position=Vector3.new(-6880,14,-516)},
+        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550), SearchNames={"Shady Zioles", "Blox Fruit Gacha", "Zioles"}},
+        {Name="Secrets Master (Middle Town)", Position=Vector3.new(-655, 45, 1550), SearchNames={"Secrets Master", "Secret Master"}},
+        {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30), SearchNames={"Blox Fruit Dealer"}},
+        {Name="Remove Blox Fruit (Prison)", Position=Vector3.new(4875, 12, 735), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
+        {Name="Sword Dealer",           Position=Vector3.new(-259,16,324), SearchNames={"Sword Dealer"}},
+        {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42), SearchNames={"Ability Teacher"}},
+        {Name="Boat Dealer",            Position=Vector3.new(1071,15,1518), SearchNames={"Boat Dealer"}},
+        {Name="Luxury Boat Dealer",     Position=Vector3.new(-1542,29,144), SearchNames={"Luxury Boat Dealer"}},
+        {Name="Advanced Weapon Dealer", Position=Vector3.new(-6880,14,-516), SearchNames={"Advanced Weapon Dealer"}},
     }
 elseif WorldSea == 2 then
     ImportantNPCs = {
@@ -3957,6 +3967,9 @@ local FruitIdentityAliases = {
     soul = "spirit", spirit = "spirit",
     revive = "ghost", ghost = "ghost",
     string = "spider", spider = "spider",
+    rumble = "lightning", lightning = "lightning",
+    dragon = "dragon", dragoneast = "dragon", dragonwest = "dragon",
+    magnet = "magnet", yeti = "yeti", gas = "gas",
 }
 
 local LegacyFruitInternalNames = {
@@ -4433,7 +4446,7 @@ local ActiveExpCodes = {
     "ENYU_IS_PRO", "MAGICBUS", "JCWK", "STARCODEHEO", "BLUXXY",
     "SUB2GAMERROBOT_EXP1", "SUB2NOOBMASTER123", "SUB2DAIGROCK",
     "AXIORE", "TANTAIGAMING", "STRAWHATMAINE", "SUB2OFFICIALNOOBIE",
-    "THEGREATACE", "SUB2CAPTAINMAUi",
+    "THEGREATACE", "SUB2CAPTAINMAUI",
 }
 local ActiveResetCodes = {
     "KITT_RESET", "SUB2GAMERROBOT_RESET1", "SUB2UNCLEKIZARU",
@@ -4866,7 +4879,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.0.1"
+    local currentVersion = RequestedScriptVersion or "3.1.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5517,6 +5530,8 @@ end)()
     local cachedEventSummary = "Đang quét sự kiện trong máy chủ..."
     local notifiedEvents = {}
     local activeHolidayTarget = nil
+    local activeMagnetMob = nil
+    local activeAwakenedBoss = nil
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
@@ -5527,6 +5542,118 @@ end)()
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = mob:FindFirstChild("HumanoidRootPart")
         return hum ~= nil and hum.Health > 0 and root ~= nil
+    end
+
+    local function formatClockShort(seconds)
+        local s = math.max(0, math.floor(tonumber(seconds) or 0))
+        local m = math.floor(s / 60)
+        local r = s % 60
+        return string.format("%02d:%02d", m, r)
+    end
+
+    -- Magnet Event (Update 30): diễn ra đầu mỗi giờ (XX:00 -> XX:10)
+    local function getMagnetEventClock()
+        local ok, t = pcall(os.date, "!*t")
+        if not ok or type(t) ~= "table" then return false, 0 end
+        local min = tonumber(t.min) or 0
+        local sec = tonumber(t.sec) or 0
+        if min < 10 then
+            return true, (10 - min) * 60 - sec
+        end
+        return false, (60 - min) * 60 - sec
+    end
+
+    local function isMagnetizedMob(mob)
+        if not mob or not mob.Parent then return false, false end
+        local lowName = string.lower(tostring(mob.Name or ""))
+        if string.find(lowName, "overcharged", 1, true) then
+            return true, true
+        end
+        if string.find(lowName, "magnet", 1, true) then
+            return true, false
+        end
+        local okAttr, attrs = pcall(function() return mob:GetAttributes() end)
+        if okAttr and type(attrs) == "table" then
+            for k, v in pairs(attrs) do
+                local lk = string.lower(tostring(k))
+                local lv = string.lower(tostring(v))
+                if (string.find(lk, "magnet", 1, true) or string.find(lk, "overcharg", 1, true)) and v ~= false and v ~= 0 and v ~= "" then
+                    return true, string.find(lk, "overcharg", 1, true) ~= nil or string.find(lv, "overcharg", 1, true) ~= nil
+                end
+                if string.find(lv, "magnet", 1, true) or string.find(lv, "overcharg", 1, true) then
+                    return true, string.find(lv, "overcharg", 1, true) ~= nil
+                end
+            end
+        end
+        for _, child in ipairs(mob:GetChildren()) do
+            local lc = string.lower(child.Name)
+            if string.find(lc, "magnet", 1, true) or string.find(lc, "overcharg", 1, true) then
+                return true, string.find(lc, "overcharg", 1, true) ~= nil
+            end
+        end
+        return false, false
+    end
+
+    local function findMagnetizedMob()
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return nil, 0 end
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local best, bestScore, count = nil, math.huge, 0
+        for _, mob in ipairs(enemies:GetChildren()) do
+            if isAliveMob(mob) then
+                local isMag, isOver = isMagnetizedMob(mob)
+                if isMag then
+                    count = count + 1
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local dist = (myRoot and root) and (root.Position - myRoot.Position).Magnitude or 1000
+                    -- Ưu tiên Overcharged Magnetized một chút nhưng vẫn ưu tiên quái gần
+                    local score = dist - (isOver and 150 or 0)
+                    if score < bestScore then
+                        bestScore = score
+                        best = mob
+                    end
+                end
+            end
+        end
+        return best, count
+    end
+
+    -- Boss Thức Tỉnh theo giờ (First Sea Rework Update 30)
+    local function findAwakenedBoss()
+        local function isAwakenedCandidate(mob)
+            if not mob or not mob.Parent then return false end
+            local low = string.lower(tostring(mob.Name or ""))
+            -- Tránh nhầm Boss thường Sea 2 "Awakened Ice Admiral"
+            if WorldSea == 2 and string.find(low, "ice admiral", 1, true) then
+                return false
+            end
+            if string.find(low, "awakened", 1, true) then
+                return true
+            end
+            local okAttr, val = pcall(function()
+                return mob:GetAttribute("Awakened") or mob:GetAttribute("IsAwakened") or mob:GetAttribute("AwakenedBoss")
+            end)
+            if okAttr and val == true then
+                return true
+            end
+            return false
+        end
+
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) and isAwakenedCandidate(mob) then
+                    return mob
+                end
+            end
+        end
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and isAwakenedCandidate(obj) then
+                return obj
+            end
+        end
+        return nil
     end
 
     local function isFullMoon()
@@ -5711,6 +5838,24 @@ end)()
             notifyOnce("Factory", "Sự kiện: Nhà Máy", "Cửa Nhà Máy Sea 2 đang mở!")
         end
 
+        local magActive, magRemain = getMagnetEventClock()
+        local magMob, magCount = findMagnetizedMob()
+        activeMagnetMob = magMob
+        if magMob then
+            table.insert(activeList, string.format("🧲 Magnet Event: %d quái Magnetized (còn %s)", magCount, formatClockShort(magRemain)))
+            notifyOnce("MagnetEvent", "Sự kiện Magnet (Update 30)", string.format("Phát hiện %d quái [Magnetized]! Đánh để nhận Magnet Tokens.", magCount))
+        elseif magActive then
+            table.insert(activeList, "🧲 Magnet Event đang mở (còn " .. formatClockShort(magRemain) .. " • chưa thấy quái gần)")
+        else
+            table.insert(activeList, "⏳ Magnet Event kế tiếp sau " .. formatClockShort(magRemain))
+        end
+
+        activeAwakenedBoss = findAwakenedBoss()
+        if activeAwakenedBoss then
+            table.insert(activeList, "⚡ Boss Thức Tỉnh (U30): " .. tostring(activeAwakenedBoss.Name))
+            notifyOnce("AwakenedBoss_" .. tostring(activeAwakenedBoss.Name), "Boss Thức Tỉnh (Update 30)", activeAwakenedBoss.Name .. " vừa xuất hiện!")
+        end
+
         local hKind, hObj = findHolidayDropOrMob()
         activeHolidayTarget = hObj
         if hObj then
@@ -5752,6 +5897,12 @@ end)()
     end
 
     function EventModule.GetPriorityMode()
+        if _G.AutoAwakenedBoss and activeAwakenedBoss and activeAwakenedBoss.Parent then
+            return "event_awakened_boss"
+        end
+        if _G.AutoMagnetEvent and activeMagnetMob and activeMagnetMob.Parent then
+            return "event_magnet"
+        end
         if _G.AutoHolidayEvent and activeHolidayTarget and activeHolidayTarget.Parent then
             return "event_holiday"
         end
@@ -5786,7 +5937,26 @@ end)()
             task.wait(0.12)
             local mode = getActiveMovementMode()
 
-            if mode == "event_holiday" then
+            if mode == "event_awakened_boss" then
+                runFeature("Auto Boss Thức Tỉnh", function()
+                    local boss = findAwakenedBoss()
+                    activeAwakenedBoss = boss
+                    if not boss then return end
+                    if boss.Parent == ReplicatedStorage then
+                        local root = boss:FindFirstChild("HumanoidRootPart")
+                        if root then toTarget(root.CFrame + Vector3.new(0, 12, 0)) end
+                    else
+                        engageTarget(boss, boss.Name, _G.SelectWeapon, true)
+                    end
+                end)
+            elseif mode == "event_magnet" then
+                runFeature("Auto Magnet Event", function()
+                    local mob = findMagnetizedMob()
+                    activeMagnetMob = mob
+                    if not mob then return end
+                    engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                end)
+            elseif mode == "event_holiday" then
                 runFeature("Auto Sự Kiện Mùa", function()
                     local kind, obj, part = findHolidayDropOrMob()
                     activeHolidayTarget = obj
@@ -7778,7 +7948,7 @@ end)
 
 FarmEventSection:AddButton({
     Title = "Quét lại sự kiện ngay",
-    Description = "Kiểm tra Trăng tròn, Mirage, Kitsune, Prehistoric, Factory, Pirate Raid, Boss hiếm và Quà mùa.",
+    Description = "Kiểm tra Magnet Event (U30), Boss Thức Tỉnh (U30), Trăng tròn, Mirage, Kitsune, Prehistoric, Factory, Pirate Raid, Boss hiếm.",
     Callback = function()
         task.spawn(function()
             local summary = EventModule.Scan and EventModule.Scan(true) or "Không có dữ liệu."
@@ -7791,9 +7961,29 @@ FarmEventSection:AddButton({
 
 FarmEventSection:AddToggle("EventNotifierToggle", {
     Title = "Cảnh báo sự kiện tự động",
-    Description = "Tự hiện thông báo khi xuất hiện Full Moon, Mirage, Kitsune, Prehistoric, Boss hiếm hoặc Quà sự kiện.",
+    Description = "Tự hiện thông báo khi xuất hiện Magnet Event, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Prehistoric, Boss hiếm.",
     Default = _G.EventNotifier,
     Callback = function(v) _G.EventNotifier = v end,
+})
+
+FarmEventSection:AddToggle("AutoMagnetEventToggle", {
+    Title = "Tự động săn Magnet Event (Update 30)",
+    Description = "Đầu mỗi giờ (XX:00–XX:10), tự săn quái [Magnetized] / [Overcharged Magnetized] cày Magnet Tokens.",
+    Default = _G.AutoMagnetEvent,
+    Callback = function(v)
+        _G.AutoMagnetEvent = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoAwakenedBossToggle", {
+    Title = "Tự động săn Boss Thức Tỉnh (Update 30)",
+    Description = "Tự phát hiện và hạ Boss Thức Tỉnh theo giờ tại Biển 1 để nhận Awakened Boss Gacha.",
+    Default = _G.AutoAwakenedBoss,
+    Callback = function(v)
+        _G.AutoAwakenedBoss = v
+        if not v then stopFarmMovement() end
+    end,
 })
 
 FarmEventSection:AddToggle("AutoHolidayEventToggle", {
@@ -8195,17 +8385,73 @@ local function pauseAutoFarmForManualTeleport()
     end
 end
 
+local function resolveLiveIslandCFrame(islandName, fallbackPos)
+    local ok, cf = pcall(function()
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        local locations = origin and origin:FindFirstChild("Locations")
+        if not locations then return nil end
+        local aliases = {
+            ["Starter Island"] = {"Pirate Starter", "Starter Island"},
+            ["Marine Starter"] = {"Marine Starter", "Marine"},
+            ["Café"] = {"Cafe", "Café"},
+        }
+        local candidates = aliases[islandName] or {islandName}
+        for _, cand in ipairs(candidates) do
+            local loc = locations:FindFirstChild(cand)
+            if loc and loc:IsA("BasePart") then
+                return loc.CFrame + Vector3.new(0, 45, 0)
+            end
+        end
+        return nil
+    end)
+    if ok and cf then return cf end
+    return fallbackPos and CFrame.new(fallbackPos) or nil
+end
+
+local function resolveLiveNpcCFrame(npc)
+    if not npc then return nil end
+    local searchNames = npc.SearchNames or {npc.Name}
+    local containers = {workspace, workspace:FindFirstChild("NPCs")}
+    for _, container in ipairs(containers) do
+        if container then
+            for _, wanted in ipairs(searchNames) do
+                local exact = container:FindFirstChild(wanted)
+                if exact then
+                    local part = exact:FindFirstChild("HumanoidRootPart") or exact:FindFirstChild("Head") or (exact:IsA("Model") and exact.PrimaryPart) or exact:FindFirstChildWhichIsA("BasePart")
+                    if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                end
+            end
+            local wantedLow = {}
+            for _, wanted in ipairs(searchNames) do
+                table.insert(wantedLow, string.lower(wanted))
+            end
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local low = string.lower(obj.Name)
+                    for _, w in ipairs(wantedLow) do
+                        if string.find(low, w, 1, true) then
+                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                            if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return npc.Position and CFrame.new(npc.Position) or nil
+end
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Bay tới đảo đã chọn",
+    Description = "Ưu tiên đọc tọa độ thực trên bản đồ (chuẩn Update 30) rồi bay tới đảo đã chọn",
     Callback = function()
         local selected = _G.SelectedIsland
-        local targetPos = currentIslands[selected]
-        if targetPos then
+        local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
+        if targetCF then
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
-                local arrived = manualTeleportTo(CFrame.new(targetPos))
+                local arrived = manualTeleportTo(targetCF)
                 notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
             end)
         else
@@ -8242,7 +8488,15 @@ if #ImportantNPCs > 0 then
                     pauseAutoFarmForManualTeleport()
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
                     task.spawn(function()
-                        local arrived = manualTeleportTo(CFrame.new(npc.Position))
+                        local targetCF = resolveLiveNpcCFrame(npc)
+                        local arrived = targetCF and manualTeleportTo(targetCF) or false
+                        if arrived then
+                            task.wait(0.35)
+                            local liveCF = resolveLiveNpcCFrame(npc)
+                            if liveCF and targetCF and (liveCF.Position - targetCF.Position).Magnitude > 18 then
+                                arrived = manualTeleportTo(liveCF)
+                            end
+                        end
                         notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
                     end)
                     break
@@ -9004,6 +9258,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmSeaBeast = "AutoFarmSeaBeast",
         AutoFactory = "AutoFactory",
         EventNotifierToggle = "EventNotifier",
+        AutoMagnetEventToggle = "AutoMagnetEvent",
+        AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoEventBossToggle = "AutoEventBoss",
         AutoPirateRaidToggle = "AutoPirateRaid",
