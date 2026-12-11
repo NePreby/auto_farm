@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.1"
+local RequestedScriptVersion = "2.9.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.1 — FIX CROSS-MAP FLIGHT, SEA TRAVEL & FAST AOE
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.4 — ZERO-LAG FAST AOE (NO GC SPAM) & ANTI-SNAPBACK
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -56,6 +56,18 @@ local TeleportService     = game:GetService("TeleportService")
 local HttpService         = game:GetService("HttpService")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
+
+local function safeCommF(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF or not commF:IsA("RemoteFunction") then
+        return false, nil
+    end
+    local args = {...}
+    return pcall(function()
+        return commF:InvokeServer(table.unpack(args))
+    end)
+end
 
 -- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
 if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
@@ -754,10 +766,10 @@ end
 teleportReloadReady = setupTeleportReload()
 saveTeleportState()
 pcall(function()
-    Player.OnTeleport:Connect(function()
+    trackConnection(Player.OnTeleport:Connect(function()
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         saveTeleportState()
-    end)
+    end))
 end)
 end)()
 
@@ -1465,7 +1477,8 @@ function toTarget(targetCFrame)
     end
 
     currentTweenTargetPos = targetPos
-    local speed = _G.SafetyMode and 275 or 330
+    -- Tốc độ bay an toàn 240 studs/s khi bật SafetyMode (tránh bị server giật lùi về đảo cũ khi ping cao)
+    local speed = _G.SafetyMode and 240 or 310
 
     -- Giữ BodyVelocity cả 3 trục để sóng biển / va chạm không đẩy lệch nhân vật khi bay xa
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
@@ -1493,8 +1506,23 @@ function toTarget(targetCFrame)
             {CFrame = segmentCFrame}
         )
         currentTween = tween
+        local tweenDone = false
+        task.spawn(function()
+            while not tweenDone do
+                task.wait(0.15)
+                local h = char and char:FindFirstChildOfClass("Humanoid")
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken
+                    or requestId ~= movementSerial
+                    or not rootPart.Parent
+                    or (h and h.Health <= 0) then
+                    pcall(function() tween:Cancel() end)
+                    break
+                end
+            end
+        end)
         tween:Play()
         local playbackState = tween.Completed:Wait()
+        tweenDone = true
 
         if currentTween == tween then currentTween = nil end
         if requestId ~= movementSerial or playbackState == Enum.PlaybackState.Cancelled then return false end
@@ -1540,7 +1568,12 @@ function toTarget(targetCFrame)
     if bv then bv:Destroy() end
     currentTweenTargetPos = nil
 
-    return arrived and (rootPart.Position - targetPos).Magnitude <= 25
+    -- Nếu vừa bay đường dài sang đảo mới, chờ 0.35s để Roblox stream đủ quái/NPC trên đảo mới
+    if arrived and horizontalOffset.Magnitude >= LONG_TRAVEL_DISTANCE then
+        task.wait(0.35)
+    end
+
+    return arrived and (rootPart.Position - targetPos).Magnitude <= 35
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
@@ -1596,7 +1629,7 @@ function checkHaki()
     if _G.AutoHaki and not char:FindFirstChild("HasBuso") and now - lastBusoAttempt >= 1 then
         lastBusoAttempt = now
         runFeature("Buso Haki", function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+            safeCommF("Buso")
         end)
     end
 
@@ -1696,7 +1729,7 @@ local function resolveCombatController(force)
     end
 
     local now = os.clock()
-    if not force and now - lastCombatControllerResolve < 2 then return nil end
+    if not force and now - lastCombatControllerResolve < 25 then return nil end
     lastCombatControllerResolve = now
 
     local controller = nil
@@ -1763,10 +1796,12 @@ end
 local cachedRegisterAttack, cachedRegisterHit = nil, nil
 local cachedSendHitsFn = nil
 local lastNetResolveTime = 0
+local lastSendHitsScanAt = 0
+local sendHitsScanCount = 0
 
 local function resolveSendHitsFunction()
     if type(cachedSendHitsFn) == "function" then return cachedSendHitsFn end
-    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (Blox Fruits v24–v30 chuẩn có kèm SessionID)
+    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag)
     if type(getrenv) == "function" then
         local ok, renv = pcall(getrenv)
         if ok and type(renv) == "table" and type(renv._G) == "table" then
@@ -1777,7 +1812,13 @@ local function resolveSendHitsFunction()
             end
         end
     end
-    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer (hỗ trợ cả Luau debug.info & debug.getinfo)
+    -- 2. Dự phòng: quét getgc() TỐI ĐA 1 lần mỗi 25s (tối đa 2 lần) — TUYỆT ĐỐI không quét mỗi frame gây tụt FPS!
+    local now = os.clock()
+    if sendHitsScanCount >= 2 or (now - lastSendHitsScanAt) < 25 then
+        return nil
+    end
+    lastSendHitsScanAt = now
+    sendHitsScanCount = sendHitsScanCount + 1
     if type(getgc) == "function" and type(debug) == "table" then
         local ok, gc = pcall(getgc, false)
         if ok and type(gc) == "table" then
@@ -2029,8 +2070,9 @@ function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (KHÔNG làm chậm vòng đánh nhanh)
-    if not virtualTapBusy and (now - lastVirtualTapAt) >= 0.08
+    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (chỉ chạy khi chưa xác nhận Damage OK để tiết kiệm CPU)
+    local alreadyDamaging = lastConfirmedDamageAt > 0 and (now - lastConfirmedDamageAt) < 0.85
+    if not alreadyDamaging and not virtualTapBusy and (now - lastVirtualTapAt) >= 0.12
         and not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
         virtualTapBusy = true
@@ -2154,15 +2196,20 @@ equipWeapon = function(weaponType)
     end)
 end
 
--- Chuẩn hóa tên model như "Monkey [Lv. 14]" hoặc "The Gorilla King [Boss]".
+-- Chuẩn hóa tên model (có cache O(1), không chạy lại 6 regex mỗi frame gây lag)
+local normalizedNameCache = {}
 function normalizeMobName(name)
-    local normalized = string.lower(tostring(name or ""))
+    local key = tostring(name or "")
+    local cached = normalizedNameCache[key]
+    if cached ~= nil then return cached end
+    local normalized = string.lower(key)
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
     normalized = normalized:gsub("%s*%[boss%]%s*", "")
     normalized = normalized:gsub("^the%s+", "")
     normalized = normalized:gsub("^%s+", ""):gsub("%s+$", "")
     normalized = normalized:gsub("%s+", " ")
+    normalizedNameCache[key] = normalized
     return normalized
 end
 
@@ -2172,10 +2219,14 @@ function mobNameMatches(actualName, wantedName)
 end
 
 
--- ====== Khóa và gom quái có thể hoàn nguyên ======
+-- ====== Khóa và gom quái có thể hoàn nguyên (tối ưu 0 lag vật lý) ======
 local frozenMobStates = setmetatable({}, {__mode = "k"})
+local lastSimRadiusAt = 0
 
 local function grantSimulationRadius()
+    local now = os.clock()
+    if now - lastSimRadiusAt < 2.0 then return end
+    lastSimRadiusAt = now
     pcall(function()
         if sethiddenproperty then
             sethiddenproperty(Player, "SimulationRadius", math.huge)
@@ -2204,25 +2255,26 @@ local function freezeMob(mob)
         }
     end
 
-    rootPart.CanCollide = false
+    if rootPart.CanCollide then rootPart.CanCollide = false end
     rootPart.AssemblyLinearVelocity = Vector3.zero
     rootPart.AssemblyAngularVelocity = Vector3.zero
 
-    -- Nối dài Hitbox chiều cao lên phía trên để nhân vật ở độ cao 12+ vẫn chạm Hitbox và đánh trúng 100%
-    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 12)
+    -- Chỉ ghi lại Size khi thực sự khác (tránh dựng lại vật lý broadphase mỗi frame gây lag)
+    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 5)
     local hitboxLimit = _G.SafetyMode and 18 or 60
     local hitboxSize = math.clamp(tonumber(_G.HitboxSize) or 14, 4, hitboxLimit)
     local verticalSize = math.clamp(farmHeight * 2.5 + 20, hitboxSize, 90)
-
-    rootPart.Size = Vector3.new(hitboxSize, verticalSize, hitboxSize)
+    local desiredSize = Vector3.new(hitboxSize, verticalSize, hitboxSize)
+    if rootPart.Size ~= desiredSize then
+        rootPart.Size = desiredSize
+    end
 
     if _G.FreezeTarget then
-        humanoid.WalkSpeed = 0
-        humanoid.JumpPower = 0
-        humanoid.AutoRotate = false
-        -- Không neo/PlatformStand mục tiêu: hai trạng thái này có thể làm bộ đánh của game bỏ qua sát thương.
-        humanoid.PlatformStand = false
-        rootPart.Anchored = false
+        if humanoid.WalkSpeed ~= 0 then humanoid.WalkSpeed = 0 end
+        if humanoid.JumpPower ~= 0 then humanoid.JumpPower = 0 end
+        if humanoid.AutoRotate then humanoid.AutoRotate = false end
+        if humanoid.PlatformStand then humanoid.PlatformStand = false end
+        if rootPart.Anchored then rootPart.Anchored = false end
     end
 end
 
@@ -2252,9 +2304,13 @@ end
 local bringAnchorTarget = nil
 local bringAnchorCFrame = nil
 local activeBringName = nil
+local lastBringRunAt = 0
 
-local function bringMobsNear(targetName, centerCFrame)
+local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
+    local now = os.clock()
+    if not force and (now - lastBringRunAt) < 0.10 then return end
+    lastBringRunAt = now
     pcall(function()
         local enemies = workspace:FindFirstChild("Enemies")
         if not enemies then return end
@@ -2265,6 +2321,7 @@ local function bringMobsNear(targetName, centerCFrame)
         local primaryName = activeFarmTarget and activeFarmTarget.Name or targetName
         local wantedNorm = normalizeMobName(targetName or primaryName)
         local primaryNorm = normalizeMobName(primaryName)
+        local centerPos = centerCFrame.Position
 
         for _, mob in ipairs(enemies:GetChildren()) do
             local humanoid = mob:FindFirstChildOfClass("Humanoid")
@@ -2276,14 +2333,12 @@ local function bringMobsNear(targetName, centerCFrame)
                     or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
                     or (primaryNorm ~= "" and (mobNorm == primaryNorm or mobNorm:find(primaryNorm, 1, true)))
                 if matched then
-                    local distance = (rootPart.Position - centerCFrame.Position).Magnitude
+                    local distance = (rootPart.Position - centerPos).Magnitude
                     if distance <= radius or mob == activeFarmTarget then
                         freezeMob(mob)
-                        -- Gom chặt toàn bộ quái về đúng 1 điểm cố định để đánh AOE trúng tất cả cùng lúc
-                        rootPart.CFrame = centerCFrame
-                        rootPart.AssemblyLinearVelocity = Vector3.zero
-                        rootPart.AssemblyAngularVelocity = Vector3.zero
-                        pcall(function() humanoid:ChangeState(11) end)
+                        if distance > 2.5 then
+                            rootPart.CFrame = centerCFrame
+                        end
                     end
                 end
             end
@@ -2312,22 +2367,22 @@ function engageTarget(target, targetName, weaponType, forceSkills)
 
     holdFarmTarget(target)
 
-    if target ~= bringAnchorTarget or not bringAnchorCFrame then
+    local isNewTarget = (target ~= bringAnchorTarget or not bringAnchorCFrame)
+    if isNewTarget then
         bringAnchorTarget = target
         bringAnchorCFrame = CFrame.new(targetRoot.Position)
     end
     activeBringName = targetName or target.Name
 
     local now = os.clock()
-    if target ~= lastPreparedTarget or now - lastCombatMaintenance >= 0.04 then
-        grantSimulationRadius()
+    if isNewTarget or now - lastCombatMaintenance >= 0.12 then
         freezeMob(target)
-        bringMobsNear(activeBringName, bringAnchorCFrame)
+        bringMobsNear(activeBringName, bringAnchorCFrame, isNewTarget)
         lastPreparedTarget = target
         lastCombatMaintenance = now
     end
 
-    if now - lastEquipCheck >= 0.35 then
+    if now - lastEquipCheck >= 0.5 then
         equipWeapon(weaponType or _G.SelectWeapon)
         lastEquipCheck = now
     end
@@ -2337,7 +2392,7 @@ function engageTarget(target, targetName, weaponType, forceSkills)
     return true
 end
 
--- Vòng Fast Attack + Gom Quái độc lập tốc độ cao (không bị chậm theo vòng nhận Quest)
+-- Vòng Fast Attack + Gom Quái tối ưu FPS (nhẹ CPU, không spam GC/vật lý)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if farmState == "attacking" and activeFarmTarget and activeFarmTarget.Parent then
@@ -2345,13 +2400,13 @@ task.spawn(function()
             local targetHum = activeFarmTarget:FindFirstChildOfClass("Humanoid")
             if targetRoot and targetHum and targetHum.Health > 0 then
                 if _G.BringMob and bringAnchorCFrame then
-                    bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame)
+                    bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame, false)
                 end
                 attack()
             end
-            task.wait(0.025)
+            task.wait(_G.SafetyMode and 0.045 or 0.025)
         else
-            task.wait(0.1)
+            task.wait(0.15)
         end
     end
 end)
@@ -2418,7 +2473,7 @@ end
 local function abandonQuest()
     questAcceptedFallbackUntil = 0
     runFeature("Bỏ nhiệm vụ cũ", function()
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("AbandonQuest")
+        safeCommF("AbandonQuest")
     end)
 end
 
@@ -2450,9 +2505,7 @@ local function ensureQuestArea(quest)
         end
     elseif quest.Entrance
         and (rootPart.Position - quest.QuestNpc).Magnitude > 3000 then
-        pcall(function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("requestEntrance", quest.Entrance)
-        end)
+        safeCommF("requestEntrance", quest.Entrance)
         task.wait(1)
     end
 
@@ -2480,11 +2533,7 @@ local function startQuest(quest)
             return true
         end
 
-        local ok, res = pcall(function()
-            return ReplicatedStorage.Remotes.CommF_:InvokeServer(
-                "StartQuest", quest.QuestName, quest.QuestNumber
-            )
-        end)
+        local ok, res = safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
         if ok and res ~= false then
             invokedOk = true
         end
@@ -2747,27 +2796,28 @@ local function findMob(mobName, useNearest, anchorPos)
         local mobRoot = mob:FindFirstChild("HumanoidRootPart")
         if hum and hum.Health > 0 and mobRoot then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
+            local distToAnchor = anchorPos and (mobRoot.Position - anchorPos).Magnitude or 0
             if useNearest or wantedNorm == "" then
                 if dist < exactDist then
                     exactDist = dist
                     exactBest = mob
                 end
             else
-                local mobNorm = normalizeMobName(mob.Name)
-                if mobNorm == wantedNorm then
-                    if dist < exactDist then
-                        exactDist = dist
-                        exactBest = mob
-                    end
-                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
-                    if dist < partialDist then
-                        partialDist = dist
-                        partialBest = mob
-                    end
-                elseif anchorPos then
-                    local dAnchor = (mobRoot.Position - anchorPos).Magnitude
-                    if dAnchor < anchorDist then
-                        anchorDist = dAnchor
+                -- Khi có tọa độ bãi nhiệm vụ (anchorPos), bỏ qua quái ở đảo cũ (> 900 studs) để không bị kéo ngược về đảo cũ
+                if (not anchorPos) or distToAnchor <= 900 then
+                    local mobNorm = normalizeMobName(mob.Name)
+                    if mobNorm == wantedNorm then
+                        if dist < exactDist then
+                            exactDist = dist
+                            exactBest = mob
+                        end
+                    elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                        if dist < partialDist then
+                            partialDist = dist
+                            partialBest = mob
+                        end
+                    elseif anchorPos and distToAnchor < anchorDist then
+                        anchorDist = distToAnchor
                         anchorBest = mob
                     end
                 end
@@ -4352,8 +4402,8 @@ end
 local function purchaseRaidChip()
     if hasRaidChip() then return true end
     local ok = runFeature("Mua chip raid", function()
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Check")
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Select", _G.RaidChip)
+        safeCommF("RaidsNpc", "Check")
+        safeCommF("RaidsNpc", "Select", _G.RaidChip)
     end)
     if ok then task.wait(1) end
     return hasRaidChip()
@@ -4576,7 +4626,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.1"
+    local currentVersion = RequestedScriptVersion or "2.9.4"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4820,12 +4870,15 @@ task.spawn(function()
 
                 if method == "Quest" then
                     local expectedSignature = questSignature(quest)
-                    if hasClassicQuestGuiVisible()
-                        and acceptedQuestSignature ~= expectedSignature
-                        and (os.clock() - lastAbandonQuestAt) >= 8 then
+                    -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
+                    -- hủy quest cũ 1 lần và xóa cờ fallback để bay sang đảo mới ngay, không quay lại đảo cũ.
+                    local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
+                        or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
+                    if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
                         lastAbandonQuestAt = os.clock()
-                        lastFarmStatus = "Đang đổi sang quest đúng cấp: "
+                        lastFarmStatus = "Đang đổi sang quest đảo mới: "
                             .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
+                        clearFarmTarget()
                         abandonQuest()
                         acceptedQuestSignature = nil
                         task.wait(0.35)
@@ -4833,8 +4886,8 @@ task.spawn(function()
                     end
 
                     if not hasActiveQuest() then
-                        lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        startQuest(quest)
+                        lastFarmStatus = "Đang bay nhận quest " .. tostring(quest.MobName)
+                        if not startQuest(quest) then return end
                     end
                 end
 
@@ -5181,8 +5234,8 @@ task.spawn(function()
         task.wait(5)
         if _G.AutoAwakening then
             runFeature("Auto Awakening", function()
-                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Check")
-                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Awaken")
+                safeCommF("Awakener", "Check")
+                safeCommF("Awakener", "Awaken")
             end)
         end
     end
@@ -5526,9 +5579,7 @@ end)()
                     local now = os.clock()
                     if not hasActiveQuest() and now - lastEliteQuestAt >= 8 then
                         lastEliteQuestAt = now
-                        pcall(function()
-                            ReplicatedStorage.Remotes.CommF_:InvokeServer("EliteHunter")
-                        end)
+                        safeCommF("EliteHunter")
                     end
                     local elite = findEliteBoss()
                     activeEliteBoss = elite
@@ -5638,11 +5689,7 @@ end)()
     end
 
     local function invokeCommF(...)
-        local args = {...}
-        local ok, res = pcall(function()
-            return ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack(args))
-        end)
-        return ok, res
+        return safeCommF(...)
     end
 
     local function activateRaceAbility(force)
@@ -5871,18 +5918,31 @@ end)()
         end
 
         if race == "Mink" then
-            -- Nhặt đủ 30 Rương
+            -- Nhặt đủ 30 Rương (ưu tiên ChestModels — không quét GetDescendants gây lag)
             local targetChest, bestDist = nil, math.huge
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            for _, obj in ipairs(workspace:GetDescendants()) do
+            local function checkChestObj(obj)
+                local part = nil
                 if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
-                    local d = hrp and (obj.Position - hrp.Position).Magnitude or 0
+                    part = obj
+                elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                    part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if part and part.Parent then
+                    local d = hrp and (part.Position - hrp.Position).Magnitude or 0
                     if d < bestDist then
                         bestDist = d
-                        targetChest = obj
+                        targetChest = part
                     end
                 end
+            end
+            local chestFolder = workspace:FindFirstChild("ChestModels")
+            if chestFolder then
+                for _, obj in ipairs(chestFolder:GetChildren()) do checkChestObj(obj) end
+            end
+            if not targetChest then
+                for _, obj in ipairs(workspace:GetChildren()) do checkChestObj(obj) end
             end
             if targetChest then
                 raceStatusText = "Mink V3: Đang bay nhặt Rương (" .. math.floor(bestDist) .. "m)..."
@@ -6163,19 +6223,17 @@ task.spawn(function()
                 if pointsObj and pointsObj.Value > 0 then
                     local statName = _G.StatToUpgrade == "Blox Fruit"
                         and "Demon Fruit" or _G.StatToUpgrade
-                    ReplicatedStorage.Remotes.CommF_:InvokeServer(
-                        "AddPoint", statName, math.min(pointsObj.Value, 3)
-                    )
+                    safeCommF("AddPoint", statName, math.min(pointsObj.Value, 3))
                 end
             end)
         end
     end
 end)
 
--- ====== LOOP 11: Auto Farm Chest ======
+-- ====== LOOP 11: Auto Farm Chest (ưu tiên ChestModels + chạm tức thì, không quét GetDescendants gây lag) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.5)
+        task.wait(0.35)
         if _G.AutoFarmChest and modeCanMove("chest") then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
@@ -6183,24 +6241,40 @@ task.spawn(function()
                 local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                 local closestDist = math.huge
 
-                for _, obj in pairs(workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and obj.Name:lower():find("chest") then
-                        if rootPart then
-                            local d = (obj.Position - rootPart.Position).Magnitude
-                            if d < closestDist then
-                                closestDist = d
-                                targetChest = obj
-                            end
-                        else
-                            targetChest = obj
-                            break
+                local function inspectChest(obj)
+                    local part = nil
+                    if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj
+                    elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if part and part.Parent then
+                        local d = rootPart and (part.Position - rootPart.Position).Magnitude or 0
+                        if d < closestDist then
+                            closestDist = d
+                            targetChest = part
                         end
                     end
                 end
 
+                local chestModels = workspace:FindFirstChild("ChestModels")
+                if chestModels then
+                    for _, obj in ipairs(chestModels:GetChildren()) do inspectChest(obj) end
+                end
+                if not targetChest then
+                    for _, obj in ipairs(workspace:GetChildren()) do inspectChest(obj) end
+                end
+
                 if targetChest then
-                    toTarget(targetChest.CFrame)
-                    task.wait(0.3)
+                    toTarget(targetChest.CFrame + Vector3.new(0, 2, 0))
+                    if rootPart and firetouchinterest and targetChest.Parent then
+                        pcall(function()
+                            firetouchinterest(rootPart, targetChest, 0)
+                            task.wait(0.05)
+                            firetouchinterest(rootPart, targetChest, 1)
+                        end)
+                    end
+                    task.wait(0.15)
                 end
             end)
         end
@@ -6213,10 +6287,7 @@ task.spawn(function()
         task.wait(30)
         if _G.AutoGachaFruit then
             runFeature("Auto Gacha", function()
-                local res = nil
-                pcall(function()
-                    res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
-                end)
+                local _, res = safeCommF("Cousin", "Buy")
                 local msg = tostring(res or "Đã gửi yêu cầu mua trái ngẫu nhiên.")
                 notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
             end)
@@ -6434,7 +6505,7 @@ task.spawn(function()
 end)
 
 -- ====== Sự kiện khi chết → thông báo + tiếp tục farm ======
-Player.CharacterAdded:Connect(function(char)
+trackConnection(Player.CharacterAdded:Connect(function(char)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     task.wait(1)
     if _G.AutoChooseTeam and not teamIsSelected() then
@@ -6443,7 +6514,7 @@ Player.CharacterAdded:Connect(function(char)
     if _G.AutoFarmLevel or _G.AutoFarmMastery or _G.AutoFarmBoss then
         notify("💀 Đã hồi sinh", "Tiếp tục hoạt động tự động...", 3)
     end
-end)
+end))
 
 function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
@@ -7625,8 +7696,8 @@ FruitActionSection:AddButton({
     Title = "Mua trái ngẫu nhiên",
     Description = "Mua một Trái ngẫu nhiên từ người bán Trái ác quỷ",
     Callback = function()
-        pcall(function()
-            local res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
+        task.spawn(function()
+            local _, res = safeCommF("Cousin", "Buy")
             notify("🎰 Mua Trái ngẫu nhiên", tostring(res or "Đã gửi yêu cầu Mua trái"), 6)
         end)
     end
@@ -7656,7 +7727,7 @@ FruitActionSection:AddButton({
     Callback = function()
         local opened = false
         runFeature("Mở cửa hàng trái", function()
-            pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("GetFruits") end)
+            safeCommF("GetFruits")
             local pGui = Player:FindFirstChild("PlayerGui")
             local mainGui = pGui and pGui:FindFirstChild("Main")
             if mainGui then
@@ -7820,6 +7891,16 @@ IslandSection:AddDropdown("IslandDrop", {
     Callback = function(v) _G.SelectedIsland = v end,
 })
 
+-- Tạm tắt Auto Farm Level khi người dùng bấm tự bay sang đảo/NPC khác để không bị kéo ngược về đảo cũ
+local function pauseAutoFarmForManualTeleport()
+    if _G.AutoFarmLevel and (_G.FarmMethod or "Quest") == "Quest" then
+        _G.AutoFarmLevel = false
+        local opt = Fluent and Fluent.Options and Fluent.Options.AutoFarmLevel
+        if opt and opt.SetValue then pcall(function() opt:SetValue(false) end) end
+        notify("✈️ Tự do di chuyển", "Đã tạm tắt Auto Farm Level để giữ bạn ở đảo mới.", 4)
+    end
+end
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
     Description = "Bay tới đảo đã chọn",
@@ -7827,6 +7908,7 @@ IslandSection:AddButton({
         local selected = _G.SelectedIsland
         local targetPos = currentIslands[selected]
         if targetPos then
+            pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
                 local arrived = manualTeleportTo(CFrame.new(targetPos))
@@ -7863,6 +7945,7 @@ if #ImportantNPCs > 0 then
             local selectedNpc = _G.SelectedNPC
             for _, npc in ipairs(ImportantNPCs) do
                 if npc.Name == selectedNpc then
+                    pauseAutoFarmForManualTeleport()
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
                     task.spawn(function()
                         local arrived = manualTeleportTo(CFrame.new(npc.Position))
@@ -7896,6 +7979,7 @@ BossTeleportSection:AddButton({
     Callback = function()
         local bossData = getBossData(_G.SelectedBossTP)
         if bossData then
+            pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
             task.spawn(function()
                 local arrived = manualTeleportTo(CFrame.new(bossData.Position))
@@ -8098,8 +8182,8 @@ local CombatActionSection = CombatTab:AddSection("Kích hoạt nhanh")
 CombatActionSection:AddButton({
     Title = "Bật Buso Haki",
     Callback = function()
-        pcall(function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+        task.spawn(function()
+            safeCommF("Buso")
             notify("🥋", "Đã bật Buso Haki", 2)
         end)
     end
@@ -8463,8 +8547,7 @@ UtilitySection:AddButton({
         pcall(function()
             local lvl = getPlayerLevel()
             local beli = getPlayerBeli()
-            local frag = "?"
-            pcall(function() frag = Player.Data.Fragments.Value end)
+            local frag = getPlayerValue("Fragments", 0)
 
             notify("📋 Thông Tin", string.format(
                 "Cấp: %s\nTiền: %s\nMảnh: %s\nBiển: %d\nMáy chủ: %s",
@@ -8663,6 +8746,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoKenToggle = "AutoKen",
         AutoObsV2Toggle = "AutoObsV2",
         AutoDodgeToggle = "AutoDodge",
+        AutoSaberQuestToggle = "AutoSaberQuest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",

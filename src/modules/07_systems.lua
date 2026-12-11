@@ -1393,8 +1393,8 @@ end
 local function purchaseRaidChip()
     if hasRaidChip() then return true end
     local ok = runFeature("Mua chip raid", function()
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Check")
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("RaidsNpc", "Select", _G.RaidChip)
+        safeCommF("RaidsNpc", "Check")
+        safeCommF("RaidsNpc", "Select", _G.RaidChip)
     end)
     if ok then task.wait(1) end
     return hasRaidChip()
@@ -1617,7 +1617,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.1"
+    local currentVersion = RequestedScriptVersion or "2.9.4"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

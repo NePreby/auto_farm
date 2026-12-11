@@ -60,7 +60,7 @@ end
 local function abandonQuest()
     questAcceptedFallbackUntil = 0
     runFeature("Bỏ nhiệm vụ cũ", function()
-        ReplicatedStorage.Remotes.CommF_:InvokeServer("AbandonQuest")
+        safeCommF("AbandonQuest")
     end)
 end
 
@@ -92,9 +92,7 @@ local function ensureQuestArea(quest)
         end
     elseif quest.Entrance
         and (rootPart.Position - quest.QuestNpc).Magnitude > 3000 then
-        pcall(function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("requestEntrance", quest.Entrance)
-        end)
+        safeCommF("requestEntrance", quest.Entrance)
         task.wait(1)
     end
 
@@ -122,11 +120,7 @@ local function startQuest(quest)
             return true
         end
 
-        local ok, res = pcall(function()
-            return ReplicatedStorage.Remotes.CommF_:InvokeServer(
-                "StartQuest", quest.QuestName, quest.QuestNumber
-            )
-        end)
+        local ok, res = safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
         if ok and res ~= false then
             invokedOk = true
         end
@@ -389,27 +383,28 @@ local function findMob(mobName, useNearest, anchorPos)
         local mobRoot = mob:FindFirstChild("HumanoidRootPart")
         if hum and hum.Health > 0 and mobRoot then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
+            local distToAnchor = anchorPos and (mobRoot.Position - anchorPos).Magnitude or 0
             if useNearest or wantedNorm == "" then
                 if dist < exactDist then
                     exactDist = dist
                     exactBest = mob
                 end
             else
-                local mobNorm = normalizeMobName(mob.Name)
-                if mobNorm == wantedNorm then
-                    if dist < exactDist then
-                        exactDist = dist
-                        exactBest = mob
-                    end
-                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
-                    if dist < partialDist then
-                        partialDist = dist
-                        partialBest = mob
-                    end
-                elseif anchorPos then
-                    local dAnchor = (mobRoot.Position - anchorPos).Magnitude
-                    if dAnchor < anchorDist then
-                        anchorDist = dAnchor
+                -- Khi có tọa độ bãi nhiệm vụ (anchorPos), bỏ qua quái ở đảo cũ (> 900 studs) để không bị kéo ngược về đảo cũ
+                if (not anchorPos) or distToAnchor <= 900 then
+                    local mobNorm = normalizeMobName(mob.Name)
+                    if mobNorm == wantedNorm then
+                        if dist < exactDist then
+                            exactDist = dist
+                            exactBest = mob
+                        end
+                    elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                        if dist < partialDist then
+                            partialDist = dist
+                            partialBest = mob
+                        end
+                    elseif anchorPos and distToAnchor < anchorDist then
+                        anchorDist = distToAnchor
                         anchorBest = mob
                     end
                 end

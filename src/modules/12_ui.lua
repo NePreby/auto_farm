@@ -1120,8 +1120,8 @@ FruitActionSection:AddButton({
     Title = "Mua trái ngẫu nhiên",
     Description = "Mua một Trái ngẫu nhiên từ người bán Trái ác quỷ",
     Callback = function()
-        pcall(function()
-            local res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
+        task.spawn(function()
+            local _, res = safeCommF("Cousin", "Buy")
             notify("🎰 Mua Trái ngẫu nhiên", tostring(res or "Đã gửi yêu cầu Mua trái"), 6)
         end)
     end
@@ -1151,7 +1151,7 @@ FruitActionSection:AddButton({
     Callback = function()
         local opened = false
         runFeature("Mở cửa hàng trái", function()
-            pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("GetFruits") end)
+            safeCommF("GetFruits")
             local pGui = Player:FindFirstChild("PlayerGui")
             local mainGui = pGui and pGui:FindFirstChild("Main")
             if mainGui then
@@ -1315,6 +1315,16 @@ IslandSection:AddDropdown("IslandDrop", {
     Callback = function(v) _G.SelectedIsland = v end,
 })
 
+-- Tạm tắt Auto Farm Level khi người dùng bấm tự bay sang đảo/NPC khác để không bị kéo ngược về đảo cũ
+local function pauseAutoFarmForManualTeleport()
+    if _G.AutoFarmLevel and (_G.FarmMethod or "Quest") == "Quest" then
+        _G.AutoFarmLevel = false
+        local opt = Fluent and Fluent.Options and Fluent.Options.AutoFarmLevel
+        if opt and opt.SetValue then pcall(function() opt:SetValue(false) end) end
+        notify("✈️ Tự do di chuyển", "Đã tạm tắt Auto Farm Level để giữ bạn ở đảo mới.", 4)
+    end
+end
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
     Description = "Bay tới đảo đã chọn",
@@ -1322,6 +1332,7 @@ IslandSection:AddButton({
         local selected = _G.SelectedIsland
         local targetPos = currentIslands[selected]
         if targetPos then
+            pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
                 local arrived = manualTeleportTo(CFrame.new(targetPos))
@@ -1358,6 +1369,7 @@ if #ImportantNPCs > 0 then
             local selectedNpc = _G.SelectedNPC
             for _, npc in ipairs(ImportantNPCs) do
                 if npc.Name == selectedNpc then
+                    pauseAutoFarmForManualTeleport()
                     notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
                     task.spawn(function()
                         local arrived = manualTeleportTo(CFrame.new(npc.Position))
@@ -1391,6 +1403,7 @@ BossTeleportSection:AddButton({
     Callback = function()
         local bossData = getBossData(_G.SelectedBossTP)
         if bossData then
+            pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. bossData.Name, 3)
             task.spawn(function()
                 local arrived = manualTeleportTo(CFrame.new(bossData.Position))
@@ -1593,8 +1606,8 @@ local CombatActionSection = CombatTab:AddSection("Kích hoạt nhanh")
 CombatActionSection:AddButton({
     Title = "Bật Buso Haki",
     Callback = function()
-        pcall(function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+        task.spawn(function()
+            safeCommF("Buso")
             notify("🥋", "Đã bật Buso Haki", 2)
         end)
     end
@@ -1958,8 +1971,7 @@ UtilitySection:AddButton({
         pcall(function()
             local lvl = getPlayerLevel()
             local beli = getPlayerBeli()
-            local frag = "?"
-            pcall(function() frag = Player.Data.Fragments.Value end)
+            local frag = getPlayerValue("Fragments", 0)
 
             notify("📋 Thông Tin", string.format(
                 "Cấp: %s\nTiền: %s\nMảnh: %s\nBiển: %d\nMáy chủ: %s",
@@ -2158,6 +2170,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoKenToggle = "AutoKen",
         AutoObsV2Toggle = "AutoObsV2",
         AutoDodgeToggle = "AutoDodge",
+        AutoSaberQuestToggle = "AutoSaberQuest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",

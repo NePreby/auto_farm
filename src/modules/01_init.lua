@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.1"
+local RequestedScriptVersion = "2.9.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.1 — FIX CROSS-MAP FLIGHT, SEA TRAVEL & FAST AOE
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.4 — ZERO-LAG FAST AOE (NO GC SPAM) & ANTI-SNAPBACK
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -55,6 +55,18 @@ local TeleportService     = game:GetService("TeleportService")
 local HttpService         = game:GetService("HttpService")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
+
+local function safeCommF(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF or not commF:IsA("RemoteFunction") then
+        return false, nil
+    end
+    local args = {...}
+    return pcall(function()
+        return commF:InvokeServer(table.unpack(args))
+    end)
+end
 
 -- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
 if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then

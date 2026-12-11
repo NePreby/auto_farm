@@ -11,19 +11,17 @@ task.spawn(function()
                 if pointsObj and pointsObj.Value > 0 then
                     local statName = _G.StatToUpgrade == "Blox Fruit"
                         and "Demon Fruit" or _G.StatToUpgrade
-                    ReplicatedStorage.Remotes.CommF_:InvokeServer(
-                        "AddPoint", statName, math.min(pointsObj.Value, 3)
-                    )
+                    safeCommF("AddPoint", statName, math.min(pointsObj.Value, 3))
                 end
             end)
         end
     end
 end)
 
--- ====== LOOP 11: Auto Farm Chest ======
+-- ====== LOOP 11: Auto Farm Chest (ưu tiên ChestModels + chạm tức thì, không quét GetDescendants gây lag) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.5)
+        task.wait(0.35)
         if _G.AutoFarmChest and modeCanMove("chest") then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
@@ -31,24 +29,40 @@ task.spawn(function()
                 local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                 local closestDist = math.huge
 
-                for _, obj in pairs(workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and obj.Name:lower():find("chest") then
-                        if rootPart then
-                            local d = (obj.Position - rootPart.Position).Magnitude
-                            if d < closestDist then
-                                closestDist = d
-                                targetChest = obj
-                            end
-                        else
-                            targetChest = obj
-                            break
+                local function inspectChest(obj)
+                    local part = nil
+                    if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj
+                    elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                        part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if part and part.Parent then
+                        local d = rootPart and (part.Position - rootPart.Position).Magnitude or 0
+                        if d < closestDist then
+                            closestDist = d
+                            targetChest = part
                         end
                     end
                 end
 
+                local chestModels = workspace:FindFirstChild("ChestModels")
+                if chestModels then
+                    for _, obj in ipairs(chestModels:GetChildren()) do inspectChest(obj) end
+                end
+                if not targetChest then
+                    for _, obj in ipairs(workspace:GetChildren()) do inspectChest(obj) end
+                end
+
                 if targetChest then
-                    toTarget(targetChest.CFrame)
-                    task.wait(0.3)
+                    toTarget(targetChest.CFrame + Vector3.new(0, 2, 0))
+                    if rootPart and firetouchinterest and targetChest.Parent then
+                        pcall(function()
+                            firetouchinterest(rootPart, targetChest, 0)
+                            task.wait(0.05)
+                            firetouchinterest(rootPart, targetChest, 1)
+                        end)
+                    end
+                    task.wait(0.15)
                 end
             end)
         end
@@ -61,10 +75,7 @@ task.spawn(function()
         task.wait(30)
         if _G.AutoGachaFruit then
             runFeature("Auto Gacha", function()
-                local res = nil
-                pcall(function()
-                    res = ReplicatedStorage.Remotes.CommF_:InvokeServer("Cousin", "Buy")
-                end)
+                local _, res = safeCommF("Cousin", "Buy")
                 local msg = tostring(res or "Đã gửi yêu cầu mua trái ngẫu nhiên.")
                 notify("🎰 Mua Trái ngẫu nhiên", msg, 6)
             end)
@@ -282,7 +293,7 @@ task.spawn(function()
 end)
 
 -- ====== Sự kiện khi chết → thông báo + tiếp tục farm ======
-Player.CharacterAdded:Connect(function(char)
+trackConnection(Player.CharacterAdded:Connect(function(char)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     task.wait(1)
     if _G.AutoChooseTeam and not teamIsSelected() then
@@ -291,7 +302,7 @@ Player.CharacterAdded:Connect(function(char)
     if _G.AutoFarmLevel or _G.AutoFarmMastery or _G.AutoFarmBoss then
         notify("💀 Đã hồi sinh", "Tiếp tục hoạt động tự động...", 3)
     end
-end)
+end))
 
 function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}

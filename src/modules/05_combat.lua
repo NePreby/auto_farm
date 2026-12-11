@@ -31,7 +31,7 @@ function checkHaki()
     if _G.AutoHaki and not char:FindFirstChild("HasBuso") and now - lastBusoAttempt >= 1 then
         lastBusoAttempt = now
         runFeature("Buso Haki", function()
-            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+            safeCommF("Buso")
         end)
     end
 
@@ -131,7 +131,7 @@ local function resolveCombatController(force)
     end
 
     local now = os.clock()
-    if not force and now - lastCombatControllerResolve < 2 then return nil end
+    if not force and now - lastCombatControllerResolve < 25 then return nil end
     lastCombatControllerResolve = now
 
     local controller = nil
@@ -198,10 +198,12 @@ end
 local cachedRegisterAttack, cachedRegisterHit = nil, nil
 local cachedSendHitsFn = nil
 local lastNetResolveTime = 0
+local lastSendHitsScanAt = 0
+local sendHitsScanCount = 0
 
 local function resolveSendHitsFunction()
     if type(cachedSendHitsFn) == "function" then return cachedSendHitsFn end
-    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (Blox Fruits v24–v30 chuẩn có kèm SessionID)
+    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag)
     if type(getrenv) == "function" then
         local ok, renv = pcall(getrenv)
         if ok and type(renv) == "table" and type(renv._G) == "table" then
@@ -212,7 +214,13 @@ local function resolveSendHitsFunction()
             end
         end
     end
-    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer (hỗ trợ cả Luau debug.info & debug.getinfo)
+    -- 2. Dự phòng: quét getgc() TỐI ĐA 1 lần mỗi 25s (tối đa 2 lần) — TUYỆT ĐỐI không quét mỗi frame gây tụt FPS!
+    local now = os.clock()
+    if sendHitsScanCount >= 2 or (now - lastSendHitsScanAt) < 25 then
+        return nil
+    end
+    lastSendHitsScanAt = now
+    sendHitsScanCount = sendHitsScanCount + 1
     if type(getgc) == "function" and type(debug) == "table" then
         local ok, gc = pcall(getgc, false)
         if ok and type(gc) == "table" then
@@ -464,8 +472,9 @@ function attack()
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
 
-    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (KHÔNG làm chậm vòng đánh nhanh)
-    if not virtualTapBusy and (now - lastVirtualTapAt) >= 0.08
+    -- 4. VirtualUser + VIM Touch/Click chạy bất đồng bộ (chỉ chạy khi chưa xác nhận Damage OK để tiết kiệm CPU)
+    local alreadyDamaging = lastConfirmedDamageAt > 0 and (now - lastConfirmedDamageAt) < 0.85
+    if not alreadyDamaging and not virtualTapBusy and (now - lastVirtualTapAt) >= 0.12
         and not userPointerActive and now >= manualPointerPauseUntil
         and not UserInputService:GetFocusedTextBox() then
         virtualTapBusy = true
@@ -589,15 +598,20 @@ equipWeapon = function(weaponType)
     end)
 end
 
--- Chuẩn hóa tên model như "Monkey [Lv. 14]" hoặc "The Gorilla King [Boss]".
+-- Chuẩn hóa tên model (có cache O(1), không chạy lại 6 regex mỗi frame gây lag)
+local normalizedNameCache = {}
 function normalizeMobName(name)
-    local normalized = string.lower(tostring(name or ""))
+    local key = tostring(name or "")
+    local cached = normalizedNameCache[key]
+    if cached ~= nil then return cached end
+    local normalized = string.lower(key)
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
     normalized = normalized:gsub("%s*%[boss%]%s*", "")
     normalized = normalized:gsub("^the%s+", "")
     normalized = normalized:gsub("^%s+", ""):gsub("%s+$", "")
     normalized = normalized:gsub("%s+", " ")
+    normalizedNameCache[key] = normalized
     return normalized
 end
 
@@ -607,10 +621,14 @@ function mobNameMatches(actualName, wantedName)
 end
 
 
--- ====== Khóa và gom quái có thể hoàn nguyên ======
+-- ====== Khóa và gom quái có thể hoàn nguyên (tối ưu 0 lag vật lý) ======
 local frozenMobStates = setmetatable({}, {__mode = "k"})
+local lastSimRadiusAt = 0
 
 local function grantSimulationRadius()
+    local now = os.clock()
+    if now - lastSimRadiusAt < 2.0 then return end
+    lastSimRadiusAt = now
     pcall(function()
         if sethiddenproperty then
             sethiddenproperty(Player, "SimulationRadius", math.huge)
@@ -639,25 +657,26 @@ local function freezeMob(mob)
         }
     end
 
-    rootPart.CanCollide = false
+    if rootPart.CanCollide then rootPart.CanCollide = false end
     rootPart.AssemblyLinearVelocity = Vector3.zero
     rootPart.AssemblyAngularVelocity = Vector3.zero
 
-    -- Nối dài Hitbox chiều cao lên phía trên để nhân vật ở độ cao 12+ vẫn chạm Hitbox và đánh trúng 100%
-    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 12)
+    -- Chỉ ghi lại Size khi thực sự khác (tránh dựng lại vật lý broadphase mỗi frame gây lag)
+    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 5)
     local hitboxLimit = _G.SafetyMode and 18 or 60
     local hitboxSize = math.clamp(tonumber(_G.HitboxSize) or 14, 4, hitboxLimit)
     local verticalSize = math.clamp(farmHeight * 2.5 + 20, hitboxSize, 90)
-
-    rootPart.Size = Vector3.new(hitboxSize, verticalSize, hitboxSize)
+    local desiredSize = Vector3.new(hitboxSize, verticalSize, hitboxSize)
+    if rootPart.Size ~= desiredSize then
+        rootPart.Size = desiredSize
+    end
 
     if _G.FreezeTarget then
-        humanoid.WalkSpeed = 0
-        humanoid.JumpPower = 0
-        humanoid.AutoRotate = false
-        -- Không neo/PlatformStand mục tiêu: hai trạng thái này có thể làm bộ đánh của game bỏ qua sát thương.
-        humanoid.PlatformStand = false
-        rootPart.Anchored = false
+        if humanoid.WalkSpeed ~= 0 then humanoid.WalkSpeed = 0 end
+        if humanoid.JumpPower ~= 0 then humanoid.JumpPower = 0 end
+        if humanoid.AutoRotate then humanoid.AutoRotate = false end
+        if humanoid.PlatformStand then humanoid.PlatformStand = false end
+        if rootPart.Anchored then rootPart.Anchored = false end
     end
 end
 
@@ -687,9 +706,13 @@ end
 local bringAnchorTarget = nil
 local bringAnchorCFrame = nil
 local activeBringName = nil
+local lastBringRunAt = 0
 
-local function bringMobsNear(targetName, centerCFrame)
+local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
+    local now = os.clock()
+    if not force and (now - lastBringRunAt) < 0.10 then return end
+    lastBringRunAt = now
     pcall(function()
         local enemies = workspace:FindFirstChild("Enemies")
         if not enemies then return end
@@ -700,6 +723,7 @@ local function bringMobsNear(targetName, centerCFrame)
         local primaryName = activeFarmTarget and activeFarmTarget.Name or targetName
         local wantedNorm = normalizeMobName(targetName or primaryName)
         local primaryNorm = normalizeMobName(primaryName)
+        local centerPos = centerCFrame.Position
 
         for _, mob in ipairs(enemies:GetChildren()) do
             local humanoid = mob:FindFirstChildOfClass("Humanoid")
@@ -711,14 +735,12 @@ local function bringMobsNear(targetName, centerCFrame)
                     or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
                     or (primaryNorm ~= "" and (mobNorm == primaryNorm or mobNorm:find(primaryNorm, 1, true)))
                 if matched then
-                    local distance = (rootPart.Position - centerCFrame.Position).Magnitude
+                    local distance = (rootPart.Position - centerPos).Magnitude
                     if distance <= radius or mob == activeFarmTarget then
                         freezeMob(mob)
-                        -- Gom chặt toàn bộ quái về đúng 1 điểm cố định để đánh AOE trúng tất cả cùng lúc
-                        rootPart.CFrame = centerCFrame
-                        rootPart.AssemblyLinearVelocity = Vector3.zero
-                        rootPart.AssemblyAngularVelocity = Vector3.zero
-                        pcall(function() humanoid:ChangeState(11) end)
+                        if distance > 2.5 then
+                            rootPart.CFrame = centerCFrame
+                        end
                     end
                 end
             end
@@ -747,22 +769,22 @@ function engageTarget(target, targetName, weaponType, forceSkills)
 
     holdFarmTarget(target)
 
-    if target ~= bringAnchorTarget or not bringAnchorCFrame then
+    local isNewTarget = (target ~= bringAnchorTarget or not bringAnchorCFrame)
+    if isNewTarget then
         bringAnchorTarget = target
         bringAnchorCFrame = CFrame.new(targetRoot.Position)
     end
     activeBringName = targetName or target.Name
 
     local now = os.clock()
-    if target ~= lastPreparedTarget or now - lastCombatMaintenance >= 0.04 then
-        grantSimulationRadius()
+    if isNewTarget or now - lastCombatMaintenance >= 0.12 then
         freezeMob(target)
-        bringMobsNear(activeBringName, bringAnchorCFrame)
+        bringMobsNear(activeBringName, bringAnchorCFrame, isNewTarget)
         lastPreparedTarget = target
         lastCombatMaintenance = now
     end
 
-    if now - lastEquipCheck >= 0.35 then
+    if now - lastEquipCheck >= 0.5 then
         equipWeapon(weaponType or _G.SelectWeapon)
         lastEquipCheck = now
     end
@@ -772,7 +794,7 @@ function engageTarget(target, targetName, weaponType, forceSkills)
     return true
 end
 
--- Vòng Fast Attack + Gom Quái độc lập tốc độ cao (không bị chậm theo vòng nhận Quest)
+-- Vòng Fast Attack + Gom Quái tối ưu FPS (nhẹ CPU, không spam GC/vật lý)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if farmState == "attacking" and activeFarmTarget and activeFarmTarget.Parent then
@@ -780,13 +802,13 @@ task.spawn(function()
             local targetHum = activeFarmTarget:FindFirstChildOfClass("Humanoid")
             if targetRoot and targetHum and targetHum.Health > 0 then
                 if _G.BringMob and bringAnchorCFrame then
-                    bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame)
+                    bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame, false)
                 end
                 attack()
             end
-            task.wait(0.025)
+            task.wait(_G.SafetyMode and 0.045 or 0.025)
         else
-            task.wait(0.1)
+            task.wait(0.15)
         end
     end
 end)

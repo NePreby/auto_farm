@@ -384,7 +384,8 @@ function toTarget(targetCFrame)
     end
 
     currentTweenTargetPos = targetPos
-    local speed = _G.SafetyMode and 275 or 330
+    -- Tốc độ bay an toàn 240 studs/s khi bật SafetyMode (tránh bị server giật lùi về đảo cũ khi ping cao)
+    local speed = _G.SafetyMode and 240 or 310
 
     -- Giữ BodyVelocity cả 3 trục để sóng biển / va chạm không đẩy lệch nhân vật khi bay xa
     local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
@@ -412,8 +413,23 @@ function toTarget(targetCFrame)
             {CFrame = segmentCFrame}
         )
         currentTween = tween
+        local tweenDone = false
+        task.spawn(function()
+            while not tweenDone do
+                task.wait(0.15)
+                local h = char and char:FindFirstChildOfClass("Humanoid")
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken
+                    or requestId ~= movementSerial
+                    or not rootPart.Parent
+                    or (h and h.Health <= 0) then
+                    pcall(function() tween:Cancel() end)
+                    break
+                end
+            end
+        end)
         tween:Play()
         local playbackState = tween.Completed:Wait()
+        tweenDone = true
 
         if currentTween == tween then currentTween = nil end
         if requestId ~= movementSerial or playbackState == Enum.PlaybackState.Cancelled then return false end
@@ -459,7 +475,12 @@ function toTarget(targetCFrame)
     if bv then bv:Destroy() end
     currentTweenTargetPos = nil
 
-    return arrived and (rootPart.Position - targetPos).Magnitude <= 25
+    -- Nếu vừa bay đường dài sang đảo mới, chờ 0.35s để Roblox stream đủ quái/NPC trên đảo mới
+    if arrived and horizontalOffset.Magnitude >= LONG_TRAVEL_DISTANCE then
+        task.wait(0.35)
+    end
+
+    return arrived and (rootPart.Position - targetPos).Magnitude <= 35
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.

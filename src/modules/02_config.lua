@@ -243,10 +243,10 @@ end
 teleportReloadReady = setupTeleportReload()
 saveTeleportState()
 pcall(function()
-    Player.OnTeleport:Connect(function()
+    trackConnection(Player.OnTeleport:Connect(function()
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         saveTeleportState()
-    end)
+    end))
 end)
 end)()
 

@@ -335,9 +335,7 @@
                     local now = os.clock()
                     if not hasActiveQuest() and now - lastEliteQuestAt >= 8 then
                         lastEliteQuestAt = now
-                        pcall(function()
-                            ReplicatedStorage.Remotes.CommF_:InvokeServer("EliteHunter")
-                        end)
+                        safeCommF("EliteHunter")
                     end
                     local elite = findEliteBoss()
                     activeEliteBoss = elite

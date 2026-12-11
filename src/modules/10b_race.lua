@@ -82,11 +82,7 @@
     end
 
     local function invokeCommF(...)
-        local args = {...}
-        local ok, res = pcall(function()
-            return ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack(args))
-        end)
-        return ok, res
+        return safeCommF(...)
     end
 
     local function activateRaceAbility(force)
@@ -315,18 +311,31 @@
         end
 
         if race == "Mink" then
-            -- Nhặt đủ 30 Rương
+            -- Nhặt đủ 30 Rương (ưu tiên ChestModels — không quét GetDescendants gây lag)
             local targetChest, bestDist = nil, math.huge
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            for _, obj in ipairs(workspace:GetDescendants()) do
+            local function checkChestObj(obj)
+                local part = nil
                 if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
-                    local d = hrp and (obj.Position - hrp.Position).Magnitude or 0
+                    part = obj
+                elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                    part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if part and part.Parent then
+                    local d = hrp and (part.Position - hrp.Position).Magnitude or 0
                     if d < bestDist then
                         bestDist = d
-                        targetChest = obj
+                        targetChest = part
                     end
                 end
+            end
+            local chestFolder = workspace:FindFirstChild("ChestModels")
+            if chestFolder then
+                for _, obj in ipairs(chestFolder:GetChildren()) do checkChestObj(obj) end
+            end
+            if not targetChest then
+                for _, obj in ipairs(workspace:GetChildren()) do checkChestObj(obj) end
             end
             if targetChest then
                 raceStatusText = "Mink V3: Đang bay nhặt Rương (" .. math.floor(bestDist) .. "m)..."

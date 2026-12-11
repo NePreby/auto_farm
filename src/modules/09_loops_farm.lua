@@ -38,12 +38,15 @@ task.spawn(function()
 
                 if method == "Quest" then
                     local expectedSignature = questSignature(quest)
-                    if hasClassicQuestGuiVisible()
-                        and acceptedQuestSignature ~= expectedSignature
-                        and (os.clock() - lastAbandonQuestAt) >= 8 then
+                    -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
+                    -- hủy quest cũ 1 lần và xóa cờ fallback để bay sang đảo mới ngay, không quay lại đảo cũ.
+                    local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
+                        or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
+                    if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
                         lastAbandonQuestAt = os.clock()
-                        lastFarmStatus = "Đang đổi sang quest đúng cấp: "
+                        lastFarmStatus = "Đang đổi sang quest đảo mới: "
                             .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
+                        clearFarmTarget()
                         abandonQuest()
                         acceptedQuestSignature = nil
                         task.wait(0.35)
@@ -51,8 +54,8 @@ task.spawn(function()
                     end
 
                     if not hasActiveQuest() then
-                        lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        startQuest(quest)
+                        lastFarmStatus = "Đang bay nhận quest " .. tostring(quest.MobName)
+                        if not startQuest(quest) then return end
                     end
                 end
 
@@ -399,8 +402,8 @@ task.spawn(function()
         task.wait(5)
         if _G.AutoAwakening then
             runFeature("Auto Awakening", function()
-                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Check")
-                ReplicatedStorage.Remotes.CommF_:InvokeServer("Awakener", "Awaken")
+                safeCommF("Awakener", "Check")
+                safeCommF("Awakener", "Awaken")
             end)
         end
     end
