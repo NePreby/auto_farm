@@ -64,13 +64,16 @@ task.spawn(function()
                     end
                 end
 
+                local isSubmerged = quest.Travel == "Submerged"
+                local liveMobPos = resolveLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged) or quest.MobPosition
+
                 local targetMob
                 if method == "Nearest" then
                     targetMob = findMob("", true)
                 elseif method == "Selected Mob" then
                     targetMob = findMob(_G.SelectedMob, false)
                 else
-                    targetMob = findMob(quest.MobName, false, quest.MobPosition)
+                    targetMob = findMob(quest.MobName, false, liveMobPos)
                 end
 
                 if not targetMob then
@@ -78,18 +81,28 @@ task.spawn(function()
                     if method == "Quest" then
                         lastFarmStatus = "Đang chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                         if ensureQuestArea(quest) then
-                            -- Ưu tiên đứng chờ ngay bãi quái thực tế vừa đánh (tránh bị bay lệch ra tọa độ cũ trước Update 30)
-                            local waitPos = quest.MobPosition
+                            -- Ưu tiên bãi quái thực tế từ EnemySpawns / vị trí vừa đánh xong (không dùng tọa độ cũ ngoài biển!)
+                            local waitPos = liveMobPos
                             if lastFarmSpotPos and lastFarmSpotSig == currentSig
-                                and (lastFarmSpotPos - quest.MobPosition).Magnitude <= 500 then
+                                and (lastFarmSpotPos - liveMobPos).Magnitude <= 450
+                                and (isSubmerged or lastFarmSpotPos.Y > 4) then
                                 waitPos = lastFarmSpotPos
                             end
+                            local safeY = isSubmerged and (waitPos.Y + 14) or math.max(waitPos.Y + 16, 28)
+                            local safeWaitPos = Vector3.new(waitPos.X, safeY, waitPos.Z)
+
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-                            local distToWait = rootPart and (rootPart.Position - waitPos).Magnitude or math.huge
-                            if distToWait > 60 then
-                                toTarget(CFrame.new(waitPos + Vector3.new(0, 6, 0)))
+                            local horizDist = rootPart
+                                and Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
+                                or math.huge
+                            local tooLowOverSea = rootPart and (not isSubmerged) and (rootPart.Position.Y < 10)
+
+                            if horizDist > 55 or tooLowOverSea then
+                                toTarget(CFrame.new(safeWaitPos))
                             else
+                                -- Lơ lửng an toàn ngay trên bãi quái đang chờ (không bao giờ rơi xuống biển!)
+                                holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeY), rootPart.Position.Z))
                                 task.wait(0.15)
                             end
                         end

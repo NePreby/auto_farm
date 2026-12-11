@@ -99,16 +99,154 @@ local function ensureQuestArea(quest)
     return true
 end
 
+-- ====== Đọc tọa độ bãi quái & NPC thực tế trên bản đồ (chuẩn Update 30 First Sea Rework) ======
+local resolveLiveMobAnchor
+;(function()
+    local spawnCacheByName = {}
+    local spawnCacheTime = 0
+
+    local function getLiveSpawnParts(wantedNorm)
+        local now = os.clock()
+        if (now - spawnCacheTime) > 12 then
+            table.clear(spawnCacheByName)
+            spawnCacheTime = now
+        end
+        local cached = spawnCacheByName[wantedNorm]
+        if cached then return cached end
+
+        local results = {}
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        local enemySpawns = origin and origin:FindFirstChild("EnemySpawns")
+        if enemySpawns then
+            for _, sp in ipairs(enemySpawns:GetChildren()) do
+                if sp:IsA("BasePart") then
+                    local spNorm = normalizeMobName(sp.Name)
+                    if spNorm == wantedNorm then
+                        table.insert(results, sp.Position)
+                    end
+                end
+            end
+            if #results == 0 then
+                for _, sp in ipairs(enemySpawns:GetChildren()) do
+                    if sp:IsA("BasePart") then
+                        local spNorm = normalizeMobName(sp.Name)
+                        if spNorm ~= "" and (spNorm:find(wantedNorm, 1, true) or wantedNorm:find(spNorm, 1, true)) then
+                            table.insert(results, sp.Position)
+                        end
+                    end
+                end
+            end
+        end
+        spawnCacheByName[wantedNorm] = results
+        return results
+    end
+
+    function resolveLiveMobAnchor(mobName, fallbackPos, isSubmerged)
+        local wantedNorm = normalizeMobName(mobName)
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position or nil
+
+        -- 1. Ưu tiên đọc bãi spawn thật trực tiếp từ _WorldOrigin.EnemySpawns (luôn đúng 100% sau Update 30!)
+        if wantedNorm ~= "" then
+            local spawns = getLiveSpawnParts(wantedNorm)
+            if #spawns > 0 then
+                -- Nếu người chơi đang ở gần một điểm spawn của đúng loại quái này, ưu tiên điểm gần nhất
+                if myPos then
+                    local nearest, nearestDist = nil, math.huge
+                    for _, pos in ipairs(spawns) do
+                        local d = (pos - myPos).Magnitude
+                        if d < nearestDist then
+                            nearestDist = d
+                            nearest = pos
+                        end
+                    end
+                    if nearest and nearestDist <= 1200 then
+                        return nearest
+                    end
+                end
+                -- Tính tâm cụm các điểm spawn thật của loại quái này
+                local sum = Vector3.zero
+                for _, pos in ipairs(spawns) do sum = sum + pos end
+                local center = sum / #spawns
+                -- Chọn điểm spawn thật gần tâm nhất (tránh tâm rơi vào khoảng trống/mặt nước giữa 2 bờ)
+                local bestPos, bestDist = spawns[1], math.huge
+                for _, pos in ipairs(spawns) do
+                    local d = (pos - center).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        bestPos = pos
+                    end
+                end
+                return bestPos
+            end
+
+            -- 2. Fallback: quái đang sống hoặc nằm trong ReplicatedStorage
+            for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
+                if container then
+                    for _, mob in ipairs(container:GetChildren()) do
+                        if normalizeMobName(mob.Name) == wantedNorm then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            if root then return root.Position end
+                        end
+                    end
+                end
+            end
+        end
+
+        if fallbackPos then
+            if not isSubmerged and fallbackPos.Y < 14 then
+                return Vector3.new(fallbackPos.X, 18, fallbackPos.Z)
+            end
+            return fallbackPos
+        end
+        return nil
+    end
+end)()
+
 local function startQuest(quest)
     clearFarmTarget()
     if not ensureQuestArea(quest) then return false end
 
-    if not toTarget(CFrame.new(quest.QuestNpc)) then return false end
+    local npcPos = quest.QuestNpc
+    -- Đảm bảo tọa độ nhận nhiệm vụ không bị tụt xuống mặt nước (trừ Submerged Island)
+    if quest.Travel ~= "Submerged" and npcPos.Y < 12 then
+        npcPos = Vector3.new(npcPos.X, 14, npcPos.Z)
+    end
+    -- Nếu NPC nhiệm vụ đã được dời nhẹ sau Update 30, quét model NPC gần nhất trong workspace/NPCs
+    pcall(function()
+        local bestNpcPos, bestDist = nil, 350
+        for _, container in ipairs({workspace:FindFirstChild("NPCs"), workspace}) do
+            if container then
+                for _, obj in ipairs(container:GetChildren()) do
+                    if obj:IsA("Model") then
+                        local low = string.lower(obj.Name)
+                        if low:find("quest", 1, true) or low:find("adventurer", 1, true)
+                            or low:find("giver", 1, true) or low:find("pirate", 1, true)
+                            or low:find("marine", 1, true) or low:find("warden", 1, true)
+                            or low:find("gladiator", 1, true) or low:find("king", 1, true) then
+                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+                            if part then
+                                local d = (part.Position - quest.QuestNpc).Magnitude
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestNpcPos = part.Position + Vector3.new(0, 3, 0)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if bestNpcPos then npcPos = bestNpcPos end
+    end)
+
+    if not toTarget(CFrame.new(npcPos)) then return false end
     if not _G.AutoFarmLevel then return false end
 
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
-    if not rootPart or (rootPart.Position - quest.QuestNpc).Magnitude > 30 then
+    if not rootPart or (rootPart.Position - npcPos).Magnitude > 65 then
         return false
     end
 
@@ -413,42 +551,40 @@ local function findMob(mobName, useNearest, anchorPos)
 
     local exactBest, exactDist = nil, math.huge
     local partialBest, partialDist = nil, math.huge
-    local anchorBest, anchorDist = nil, 600
 
     for _, mob in ipairs(enemiesFolder:GetChildren()) do
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local mobRoot = mob:FindFirstChild("HumanoidRootPart")
         if hum and hum.Health > 0 and mobRoot then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
-            local distToAnchor = anchorPos and (mobRoot.Position - anchorPos).Magnitude or 0
             if useNearest or wantedNorm == "" then
                 if dist < exactDist then
                     exactDist = dist
                     exactBest = mob
                 end
             else
-                -- Khi có tọa độ bãi nhiệm vụ (anchorPos), bỏ qua quái ở đảo cũ (> 900 studs) để không bị kéo ngược về đảo cũ
-                if (not anchorPos) or distToAnchor <= 900 then
-                    local mobNorm = normalizeMobName(mob.Name)
-                    if mobNorm == wantedNorm then
-                        if dist < exactDist then
-                            exactDist = dist
-                            exactBest = mob
-                        end
-                    elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
-                        if dist < partialDist then
-                            partialDist = dist
-                            partialBest = mob
-                        end
-                    elseif anchorPos and distToAnchor < anchorDist then
-                        anchorDist = distToAnchor
-                        anchorBest = mob
+                -- Luôn khớp ĐÚNG tên quái nhiệm vụ (KHÔNG bao giờ đánh nhầm bãi quái khác như Desert Bandit vs Desert Officer!)
+                local mobNorm = normalizeMobName(mob.Name)
+                if mobNorm == wantedNorm then
+                    local score = dist
+                    if anchorPos then
+                        local dAnchor = (mobRoot.Position - anchorPos).Magnitude
+                        score = dist + dAnchor * 0.25
+                    end
+                    if score < exactDist then
+                        exactDist = score
+                        exactBest = mob
+                    end
+                elseif mobNorm:find(wantedNorm, 1, true) or wantedNorm:find(mobNorm, 1, true) then
+                    if dist < partialDist then
+                        partialDist = dist
+                        partialBest = mob
                     end
                 end
             end
         end
     end
-    return exactBest or partialBest or anchorBest
+    return exactBest or partialBest
 end
 
 -- ====== Tìm boss ======

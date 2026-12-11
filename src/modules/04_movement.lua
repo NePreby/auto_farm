@@ -168,7 +168,7 @@ local function modeCanMove(mode)
     return getActiveMovementMode() == mode
 end
 
-local clearFarmTarget, stopFarmMovement, holdFarmTarget, toTarget, manualTeleportTo
+local clearFarmTarget, stopFarmMovement, holdFarmTarget, holdWaitHover, toTarget, manualTeleportTo
 local safeEvadingLowHP = false
 ;(function()
 local function isPointerInput(input)
@@ -203,7 +203,32 @@ local function removeFlightBV()
     if rootPart then
         local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
         if bv then pcall(function() bv:Destroy() end) end
+        local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
     end
+end
+
+-- Giữ nhân vật lơ lửng tại chỗ trên không khi đang chờ quái hồi sinh (tránh rơi xuống biển)
+function holdWaitHover(safePos)
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return end
+    local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
+    if not wbv then
+        wbv = Instance.new("BodyVelocity")
+        wbv.Name = "HAOTOOL_WaitHoverBV"
+        wbv.Parent = rootPart
+    end
+    wbv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+    wbv.Velocity = Vector3.zero
+    if typeof(safePos) == "Vector3" then
+        local cur = rootPart.Position
+        if cur.Y < safePos.Y - 3 then
+            rootPart.CFrame = CFrame.new(cur.X, safePos.Y, cur.Z)
+        end
+    end
+    rootPart.AssemblyLinearVelocity = Vector3.zero
+    rootPart.AssemblyAngularVelocity = Vector3.zero
 end
 
 function clearFarmTarget()
@@ -275,6 +300,7 @@ function holdFarmTarget(target)
 
     activeFarmTarget = target
     farmState = "attacking"
+    removeFlightBV()
     setNoclip(true)
 end
 
@@ -381,6 +407,10 @@ function toTarget(targetCFrame)
     movementSerial = movementSerial + 1
     local requestId = movementSerial
     clearFarmTarget()
+    do
+        local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
+    end
     farmState = "moving"
     currentTween = nil
     currentTweenTargetPos = targetPos
