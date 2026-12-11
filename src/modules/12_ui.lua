@@ -1815,7 +1815,7 @@ RewardCodeSection:AddParagraph({
 
 RewardCodeSection:AddToggle("AutoRedeemExpCodesToggle", {
     Title = "Tự nhập mã x2 EXP",
-    Description = "Tự nhập một lần sau khi vào game; thời gian x2 EXP hợp lệ sẽ cộng dồn.",
+    Description = "Mặc định tắt; bật để tự nhập toàn bộ mã x2 EXP (thời gian hợp lệ sẽ cộng dồn).",
     Default = _G.AutoRedeemExpCodes,
     Callback = function(v)
         _G.AutoRedeemExpCodes = v

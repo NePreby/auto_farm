@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.9.5"
+local RequestedScriptVersion = "2.9.6"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.9.5 — ZERO MENU GHOST-CLICKS, ZERO-LAG FAST AOE
+    ⚡ HAOTOOL | BLOX FRUITS V2.9.6 — ZERO MENU GHOST-CLICKS, ZERO-LAG FAST AOE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -623,7 +623,7 @@ setDefault("AutoStats", false)
 setDefault("StatToUpgrade", "Melee")
 setDefault("ServerHopNoFruit", false)
 setDefault("LowServerMaxPlayers", 5)
-setDefault("AutoRedeemExpCodes", true)
+setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
 setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
@@ -4633,7 +4633,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.9.5"
+    local currentVersion = RequestedScriptVersion or "2.9.6"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -8398,7 +8398,7 @@ RewardCodeSection:AddParagraph({
 
 RewardCodeSection:AddToggle("AutoRedeemExpCodesToggle", {
     Title = "Tự nhập mã x2 EXP",
-    Description = "Tự nhập một lần sau khi vào game; thời gian x2 EXP hợp lệ sẽ cộng dồn.",
+    Description = "Mặc định tắt; bật để tự nhập toàn bộ mã x2 EXP (thời gian hợp lệ sẽ cộng dồn).",
     Default = _G.AutoRedeemExpCodes,
     Callback = function(v)
         _G.AutoRedeemExpCodes = v
