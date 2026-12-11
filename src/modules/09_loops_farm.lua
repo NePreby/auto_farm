@@ -3,6 +3,9 @@
 ------------------------------------------------------------
 
 -- ====== LOOP 0: Tự động làm Saber Puzzle ======
+local lastFarmStatus = "Chờ bật Auto Farm Level"
+local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
+;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.2)
@@ -13,7 +16,6 @@ task.spawn(function()
 end)
 
 -- ====== LOOP 1: Auto Farm Level ======
-local lastFarmStatus = "Chờ bật Auto Farm Level"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.05)
@@ -215,8 +217,9 @@ task.spawn(function()
         if detectedSea and detectedSea ~= WorldSea then
             WorldSea = detectedSea
             pcall(function()
-                if Window and type(Window.SetSubTitle) == "function" then
-                    Window:SetSubTitle("V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển")
+                local win = RuntimeEnv.HAOTOOL_WINDOW
+                if win and type(win.SetSubTitle) == "function" then
+                    win:SetSubTitle("V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển")
                 end
             end)
         end
@@ -311,7 +314,6 @@ end)
 
 -- ====== LOOP 7: Auto Fruit Finder & Collector ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
-local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.5)
@@ -404,3 +406,4 @@ task.spawn(function()
         end
     end
 end)
+end)()

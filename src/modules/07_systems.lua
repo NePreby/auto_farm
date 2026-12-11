@@ -1489,11 +1489,10 @@ FactoryModule.Step = function()
                 end)
             end
 
-            lastAttackTime = os.clock()
-            lastAttackMethod = "Đánh từ nóc"
-            sendFastAttack(core)
+            activeFarmTarget = core
+            attack()
             if _G.AutoSkill then
-                useSkills(core)
+                useSkills(true)
             end
         end
     else
@@ -1618,7 +1617,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.4"
+    local currentVersion = RequestedScriptVersion or "2.8.5"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

@@ -21,6 +21,7 @@ local Window = Fluent:CreateWindow({
     Theme    = "Amethyst",
     MinimizeKey = Enum.KeyCode.RightControl, -- Phím ẩn/hiện GUI
 })
+RuntimeEnv.HAOTOOL_WINDOW = Window
 
 -- ====== LOGO NỔI: LUÔN CÓ THỂ MỞ LẠI MENU ======
 local launcherStatusDot = nil
@@ -270,6 +271,7 @@ end)
 
 RuntimeEnv.HAOTOOL_DESTROY_UI = function()
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = nil
+    RuntimeEnv.HAOTOOL_WINDOW = nil
     launcherStatusDot = nil
     pcall(stopFarmMovement)
     pcall(function() setNoclip(false) end)

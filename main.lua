@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.4"
+local RequestedScriptVersion = "2.8.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.4 — FIX V30 SENDHITS COMBAT & MOBILE POINTER LOCK
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.5 — FULL BUGFIX (ANTIKICK, FACTORY, V30 COMBAT & ZERO-UNDEF)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -43,24 +43,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 if not game:IsLoaded() then game.Loaded:Wait() end
 task.wait(1)
 
--- ====== NÂNG CẤP BẢO VỆ ANTI-BAN 100% (ANTI-KICK CLIENT HOOK) ======
-pcall(function()
-    if hookmetamethod and checkcaller then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if not checkcaller() then
-                if (method == "Kick" or method == "kick") and self == Player then
-                    warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
-                    return nil
-                end
-            end
-            return oldNamecall(self, ...)
-        end)
-    end
-end)
-
--- Choose team before waiting for character
+-- Services khởi tạo TRƯỚC hook Anti-Kick để Player luôn hợp lệ (không bị nil).
 local Players             = game:GetService("Players")
 local Player              = Players.LocalPlayer
 local TweenService        = game:GetService("TweenService")
@@ -71,9 +54,28 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local VirtualUser         = game:GetService("VirtualUser")
 local TeleportService     = game:GetService("TeleportService")
 local HttpService         = game:GetService("HttpService")
-local CoreGui             = game:GetService("CoreGui")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
+
+-- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
+if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
+    pcall(function()
+        if hookmetamethod and checkcaller and getnamecallmethod then
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                local method = getnamecallmethod()
+                if not checkcaller() then
+                    if (method == "Kick" or method == "kick") and self == Players.LocalPlayer then
+                        warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
+                        return nil
+                    end
+                end
+                return oldNamecall(self, ...)
+            end)
+            RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED = true
+        end
+    end)
+end
 
 -- Chọn phe phải chạy trước khi chờ Character: Blox Fruits chỉ tạo nhân vật sau khi chọn phe.
 RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = false
@@ -1781,15 +1783,24 @@ local function resolveSendHitsFunction()
             end
         end
     end
-    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer
-    if type(getgc) == "function" and type(debug) == "table" and type(debug.getinfo) == "function" then
+    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer (hỗ trợ cả Luau debug.info & debug.getinfo)
+    if type(getgc) == "function" and type(debug) == "table" then
         local ok, gc = pcall(getgc, false)
         if ok and type(gc) == "table" then
+            local hasDebugInfo = type(debug.info) == "function"
+            local hasGetInfo = type(debug.getinfo) == "function"
             for i = 1, #gc do
                 local v = gc[i]
                 if type(v) == "function" then
-                    local okInfo, info = pcall(debug.getinfo, v)
-                    if okInfo and type(info) == "table" and info.name == "SendHitsToServer" then
+                    local fnName = nil
+                    if hasDebugInfo then
+                        local okI, nm = pcall(debug.info, v, "n")
+                        if okI then fnName = nm end
+                    elseif hasGetInfo then
+                        local okI, info = pcall(debug.getinfo, v)
+                        if okI and type(info) == "table" then fnName = info.name end
+                    end
+                    if fnName == "SendHitsToServer" then
                         cachedSendHitsFn = v
                         return v
                     end
@@ -1798,6 +1809,38 @@ local function resolveSendHitsFunction()
         end
     end
     return nil
+end
+
+-- Chọn tọa độ chạm/click an toàn nằm ngoài khung Menu & ngoài nút di chuyển Mobile
+local function getSafeScreenTapPoint(size)
+    local candidates = {
+        {math.floor(size.X * 0.68), math.floor(size.Y * 0.28)},
+        {math.floor(size.X * 0.12), math.floor(size.Y * 0.22)},
+        {math.floor(size.X * 0.88), math.floor(size.Y * 0.22)},
+        {math.floor(size.X * 0.50), math.floor(size.Y * 0.10)},
+        {18, math.floor(size.Y * 0.30)},
+    }
+    local win = RuntimeEnv.HAOTOOL_WINDOW
+    local root = win and win.Root
+    local menuVisible = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true
+    if not menuVisible then
+        return candidates[1][1], candidates[1][2]
+    end
+    local okBounds, pos, sz = pcall(function()
+        return root.AbsolutePosition, root.AbsoluteSize
+    end)
+    if not okBounds or not pos or not sz then
+        return nil, nil
+    end
+    for _, pt in ipairs(candidates) do
+        local x, y = pt[1], pt[2]
+        local insideMenu = x >= (pos.X - 6) and x <= (pos.X + sz.X + 6)
+            and y >= (pos.Y - 6) and y <= (pos.Y + sz.Y + 6)
+        if not insideMenu then
+            return x, y
+        end
+    end
+    return nil, nil
 end
 
 local function resolveNetAttackRemotes()
@@ -2003,26 +2046,27 @@ function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi ẩn menu & 0.25s chưa thấy trừ máu
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.25 then
-            sendingVirtualAttack = true
-            local inputOk = pcall(function()
-                local camera = workspace.CurrentCamera
-                local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-                if UserInputService.TouchEnabled then
-                    local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.30)
-                    VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
-                    task.wait(0.02)
-                    VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
-                else
-                    local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
-                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                    task.wait(0.012)
-                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-                end
-            end)
-            sendingVirtualAttack = false
-            if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
+        -- 5. Fallback VIM (PC click / Mobile chạm vùng trống NGOÀI khung menu) khi 0.25s chưa thấy trừ máu
+        if noDamageFor >= 0.25 then
+            local camera = workspace.CurrentCamera
+            local size = camera and camera.ViewportSize or Vector2.new(800, 600)
+            local tx, ty = getSafeScreenTapPoint(size)
+            if tx and ty then
+                sendingVirtualAttack = true
+                local inputOk = pcall(function()
+                    if UserInputService.TouchEnabled then
+                        VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                        task.wait(0.02)
+                        VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                    else
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                        task.wait(0.012)
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                    end
+                end)
+                sendingVirtualAttack = false
+                if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
+            end
         end
     end
 
@@ -4362,11 +4406,10 @@ FactoryModule.Step = function()
                 end)
             end
 
-            lastAttackTime = os.clock()
-            lastAttackMethod = "Đánh từ nóc"
-            sendFastAttack(core)
+            activeFarmTarget = core
+            attack()
             if _G.AutoSkill then
-                useSkills(core)
+                useSkills(true)
             end
         end
     else
@@ -4491,7 +4534,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.4"
+    local currentVersion = RequestedScriptVersion or "2.8.5"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4700,6 +4743,9 @@ end)()
 ------------------------------------------------------------
 
 -- ====== LOOP 0: Tự động làm Saber Puzzle ======
+local lastFarmStatus = "Chờ bật Auto Farm Level"
+local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
+;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.2)
@@ -4710,7 +4756,6 @@ task.spawn(function()
 end)
 
 -- ====== LOOP 1: Auto Farm Level ======
-local lastFarmStatus = "Chờ bật Auto Farm Level"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.05)
@@ -4912,8 +4957,9 @@ task.spawn(function()
         if detectedSea and detectedSea ~= WorldSea then
             WorldSea = detectedSea
             pcall(function()
-                if Window and type(Window.SetSubTitle) == "function" then
-                    Window:SetSubTitle("V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển")
+                local win = RuntimeEnv.HAOTOOL_WINDOW
+                if win and type(win.SetSubTitle) == "function" then
+                    win:SetSubTitle("V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển")
                 end
             end)
         end
@@ -5008,7 +5054,6 @@ end)
 
 -- ====== LOOP 7: Auto Fruit Finder & Collector ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
-local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.5)
@@ -5101,6 +5146,7 @@ task.spawn(function()
         end
     end
 end)
+end)()
 
 -- ====== HỆ THỐNG AUTO SỰ KIỆN (WORLD EVENTS + SEASONAL/HOLIDAY EVENTS) ======
 ;(function()
@@ -6064,6 +6110,8 @@ end)()
     end)
 end)()
 -- ====== LOOP 10: Auto Stats ======
+local restoreMovementStats, buildSystemDiagnostic
+;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.3)
@@ -6146,7 +6194,7 @@ local function rememberHumanoidDefaults(humanoid)
     end
 end
 
-local function restoreMovementStats(statName)
+function restoreMovementStats(statName)
     local humanoid = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
     local defaults = humanoid and humanoidDefaults[humanoid]
     if not humanoid or not defaults then return end
@@ -6356,7 +6404,7 @@ Player.CharacterAdded:Connect(function(char)
     end
 end)
 
-local function buildSystemDiagnostic()
+function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
     local function check(name, condition)
         if condition then
@@ -6413,6 +6461,7 @@ local function buildSystemDiagnostic()
     status = status .. "\nĐánh: " .. tostring(lastAttackMethod)
     return status
 end
+end)()
 ------------------------------------------------------------
 -- PHẦN 7: GIAO DIỆN FLUENT — BỐ CỤC MODERN DASHBOARD
 ------------------------------------------------------------
@@ -6436,6 +6485,7 @@ local Window = Fluent:CreateWindow({
     Theme    = "Amethyst",
     MinimizeKey = Enum.KeyCode.RightControl, -- Phím ẩn/hiện GUI
 })
+RuntimeEnv.HAOTOOL_WINDOW = Window
 
 -- ====== LOGO NỔI: LUÔN CÓ THỂ MỞ LẠI MENU ======
 local launcherStatusDot = nil
@@ -6685,6 +6735,7 @@ end)
 
 RuntimeEnv.HAOTOOL_DESTROY_UI = function()
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = nil
+    RuntimeEnv.HAOTOOL_WINDOW = nil
     launcherStatusDot = nil
     pcall(stopFarmMovement)
     pcall(function() setNoclip(false) end)

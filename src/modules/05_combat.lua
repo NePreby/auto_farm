@@ -212,15 +212,24 @@ local function resolveSendHitsFunction()
             end
         end
     end
-    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer
-    if type(getgc) == "function" and type(debug) == "table" and type(debug.getinfo) == "function" then
+    -- 2. Dự phòng: quét getgc() tìm hàm SendHitsToServer (hỗ trợ cả Luau debug.info & debug.getinfo)
+    if type(getgc) == "function" and type(debug) == "table" then
         local ok, gc = pcall(getgc, false)
         if ok and type(gc) == "table" then
+            local hasDebugInfo = type(debug.info) == "function"
+            local hasGetInfo = type(debug.getinfo) == "function"
             for i = 1, #gc do
                 local v = gc[i]
                 if type(v) == "function" then
-                    local okInfo, info = pcall(debug.getinfo, v)
-                    if okInfo and type(info) == "table" and info.name == "SendHitsToServer" then
+                    local fnName = nil
+                    if hasDebugInfo then
+                        local okI, nm = pcall(debug.info, v, "n")
+                        if okI then fnName = nm end
+                    elseif hasGetInfo then
+                        local okI, info = pcall(debug.getinfo, v)
+                        if okI and type(info) == "table" then fnName = info.name end
+                    end
+                    if fnName == "SendHitsToServer" then
                         cachedSendHitsFn = v
                         return v
                     end
@@ -229,6 +238,38 @@ local function resolveSendHitsFunction()
         end
     end
     return nil
+end
+
+-- Chọn tọa độ chạm/click an toàn nằm ngoài khung Menu & ngoài nút di chuyển Mobile
+local function getSafeScreenTapPoint(size)
+    local candidates = {
+        {math.floor(size.X * 0.68), math.floor(size.Y * 0.28)},
+        {math.floor(size.X * 0.12), math.floor(size.Y * 0.22)},
+        {math.floor(size.X * 0.88), math.floor(size.Y * 0.22)},
+        {math.floor(size.X * 0.50), math.floor(size.Y * 0.10)},
+        {18, math.floor(size.Y * 0.30)},
+    }
+    local win = RuntimeEnv.HAOTOOL_WINDOW
+    local root = win and win.Root
+    local menuVisible = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true
+    if not menuVisible then
+        return candidates[1][1], candidates[1][2]
+    end
+    local okBounds, pos, sz = pcall(function()
+        return root.AbsolutePosition, root.AbsoluteSize
+    end)
+    if not okBounds or not pos or not sz then
+        return nil, nil
+    end
+    for _, pt in ipairs(candidates) do
+        local x, y = pt[1], pt[2]
+        local insideMenu = x >= (pos.X - 6) and x <= (pos.X + sz.X + 6)
+            and y >= (pos.Y - 6) and y <= (pos.Y + sz.Y + 6)
+        if not insideMenu then
+            return x, y
+        end
+    end
+    return nil, nil
 end
 
 local function resolveNetAttackRemotes()
@@ -434,26 +475,27 @@ function attack()
         sendingVirtualAttack = false
         if virtualOk then table.insert(methods, "VirtualUser") end
 
-        -- 5. Fallback VIM (PC click giữa màn hình / Mobile chạm vùng trống) khi ẩn menu & 0.25s chưa thấy trừ máu
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and noDamageFor >= 0.25 then
-            sendingVirtualAttack = true
-            local inputOk = pcall(function()
-                local camera = workspace.CurrentCamera
-                local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-                if UserInputService.TouchEnabled then
-                    local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.30)
-                    VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
-                    task.wait(0.02)
-                    VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
-                else
-                    local x, y = math.floor(size.X * 0.5), math.floor(size.Y * 0.5)
-                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                    task.wait(0.012)
-                    VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-                end
-            end)
-            sendingVirtualAttack = false
-            if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
+        -- 5. Fallback VIM (PC click / Mobile chạm vùng trống NGOÀI khung menu) khi 0.25s chưa thấy trừ máu
+        if noDamageFor >= 0.25 then
+            local camera = workspace.CurrentCamera
+            local size = camera and camera.ViewportSize or Vector2.new(800, 600)
+            local tx, ty = getSafeScreenTapPoint(size)
+            if tx and ty then
+                sendingVirtualAttack = true
+                local inputOk = pcall(function()
+                    if UserInputService.TouchEnabled then
+                        VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                        task.wait(0.02)
+                        VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                    else
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                        task.wait(0.012)
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                    end
+                end)
+                sendingVirtualAttack = false
+                if inputOk then table.insert(methods, UserInputService.TouchEnabled and "Touch" or "VIM") end
+            end
         end
     end
 

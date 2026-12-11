@@ -1,4 +1,6 @@
 -- ====== LOOP 10: Auto Stats ======
+local restoreMovementStats, buildSystemDiagnostic
+;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.3)
@@ -81,7 +83,7 @@ local function rememberHumanoidDefaults(humanoid)
     end
 end
 
-local function restoreMovementStats(statName)
+function restoreMovementStats(statName)
     local humanoid = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
     local defaults = humanoid and humanoidDefaults[humanoid]
     if not humanoid or not defaults then return end
@@ -291,7 +293,7 @@ Player.CharacterAdded:Connect(function(char)
     end
 end)
 
-local function buildSystemDiagnostic()
+function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
     local function check(name, condition)
         if condition then
@@ -348,3 +350,4 @@ local function buildSystemDiagnostic()
     status = status .. "\nĐánh: " .. tostring(lastAttackMethod)
     return status
 end
+end)()

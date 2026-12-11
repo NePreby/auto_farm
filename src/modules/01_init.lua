@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.4"
+local RequestedScriptVersion = "2.8.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.4 — FIX V30 SENDHITS COMBAT & MOBILE POINTER LOCK
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.5 — FULL BUGFIX (ANTIKICK, FACTORY, V30 COMBAT & ZERO-UNDEF)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -42,24 +42,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 if not game:IsLoaded() then game.Loaded:Wait() end
 task.wait(1)
 
--- ====== NÂNG CẤP BẢO VỆ ANTI-BAN 100% (ANTI-KICK CLIENT HOOK) ======
-pcall(function()
-    if hookmetamethod and checkcaller then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if not checkcaller() then
-                if (method == "Kick" or method == "kick") and self == Player then
-                    warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
-                    return nil
-                end
-            end
-            return oldNamecall(self, ...)
-        end)
-    end
-end)
-
--- Choose team before waiting for character
+-- Services khởi tạo TRƯỚC hook Anti-Kick để Player luôn hợp lệ (không bị nil).
 local Players             = game:GetService("Players")
 local Player              = Players.LocalPlayer
 local TweenService        = game:GetService("TweenService")
@@ -70,9 +53,28 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local VirtualUser         = game:GetService("VirtualUser")
 local TeleportService     = game:GetService("TeleportService")
 local HttpService         = game:GetService("HttpService")
-local CoreGui             = game:GetService("CoreGui")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
+
+-- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
+if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
+    pcall(function()
+        if hookmetamethod and checkcaller and getnamecallmethod then
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                local method = getnamecallmethod()
+                if not checkcaller() then
+                    if (method == "Kick" or method == "kick") and self == Players.LocalPlayer then
+                        warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
+                        return nil
+                    end
+                end
+                return oldNamecall(self, ...)
+            end)
+            RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED = true
+        end
+    end)
+end
 
 -- Chọn phe phải chạy trước khi chờ Character: Blox Fruits chỉ tạo nhân vật sau khi chọn phe.
 RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = false
