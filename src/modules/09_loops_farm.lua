@@ -91,10 +91,11 @@ task.spawn(function()
                             local humanoid = char and char:FindFirstChildOfClass("Humanoid")
                             if not rootPart then return end
 
-                            -- Nếu đã đánh quái của nhiệm vụ này và đang ở ngay bãi quái -> ĐỨNG IM TẠI CHỖ, KHÔNG BAY ĐI ĐÂU!
+                            -- Kiểm tra cả khoảng cách ngang (<= 220) VÀ độ cao (<= 85) để phân biệt tầng NPC (Y=716) với tầng bãi quái (Y=295) trên Đảo Trời!
                             local atLiveFarmSpot = lastFarmSpotPos ~= nil
                                 and lastFarmSpotSig == currentSig
                                 and Vector3.new(rootPart.Position.X - lastFarmSpotPos.X, 0, rootPart.Position.Z - lastFarmSpotPos.Z).Magnitude <= 220
+                                and math.abs(rootPart.Position.Y - lastFarmSpotPos.Y) <= 85
 
                             if atLiveFarmSpot then
                                 local isSwimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
@@ -112,7 +113,8 @@ task.spawn(function()
                                 local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
                                 local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, math.max(6, tonumber(_G.FarmHeight) or 5))
                                 local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
-                                if horizDist > 45 then
+                                local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
+                                if horizDist > 120 or vertDist > 85 then
                                     toTarget(CFrame.new(safeWaitPos))
                                     holdWaitHover(safeWaitPos)
                                 elseif farmState ~= "waiting" then
@@ -131,8 +133,12 @@ task.spawn(function()
 
                 local targetRoot = targetMob:FindFirstChild("HumanoidRootPart")
                 if targetRoot and method == "Quest" then
-                    lastFarmSpotPos = targetRoot.Position
-                    lastFarmSpotSig = currentSig
+                    -- Chỉ lưu vị trí bãi quái khi quái không bị rơi khỏi rìa Đảo Trời (vận tốc rơi Y ổn định & trên mặt biển)
+                    local velY = targetRoot.AssemblyLinearVelocity.Y
+                    if math.abs(velY) < 12 and (isSubmerged or targetRoot.Position.Y > 4) then
+                        lastFarmSpotPos = targetRoot.Position
+                        lastFarmSpotSig = currentSig
+                    end
                 end
 
                 local bringName = targetMob.Name

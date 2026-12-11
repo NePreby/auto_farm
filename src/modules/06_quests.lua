@@ -341,18 +341,20 @@ local WorldResolver = {}
 
     function WorldResolver.EnsureSafeAboveWater(pos, isSubmerged, extraY)
         if typeof(pos) ~= "Vector3" then return pos end
-        local lift = tonumber(extraY) or 14
-        if isSubmerged then
+        local lift = tonumber(extraY) or 10
+        -- Đảo ngầm (Submerged) hoặc đảo cao trên trời/núi (Y >= 40 như Skylands, Upper Yard, Great Tree):
+        -- Không cần raycast từ +90 xuống (tránh bắn trúng mây/mái nhà trên Đảo Trời đẩy nhân vật bay lên cao!)
+        if isSubmerged or pos.Y >= 40 then
             return Vector3.new(pos.X, pos.Y + lift, pos.Z)
         end
-        local minY = math.max(pos.Y + lift, 24)
+        local minY = math.max(pos.Y + lift, 22)
         local ok, safePos = pcall(function()
             local params = RaycastParams.new()
             params.FilterType = Enum.RaycastFilterType.Exclude
             params.FilterDescendantsInstances = {Player.Character}
             params.IgnoreWater = false
-            local origin = Vector3.new(pos.X, math.max(pos.Y + 90, 140), pos.Z)
-            local hit = Workspace:Raycast(origin, Vector3.new(0, -300, 0), params)
+            local origin = Vector3.new(pos.X, pos.Y + 35, pos.Z)
+            local hit = Workspace:Raycast(origin, Vector3.new(0, -80, 0), params)
             if hit then
                 local isWater = hit.Material == Enum.Material.Water
                 if not isWater and hit.Instance then
@@ -360,7 +362,7 @@ local WorldResolver = {}
                     isWater = (lname == "sea" or lname:find("water", 1, true) ~= nil or lname:find("ocean", 1, true) ~= nil)
                 end
                 if isWater then
-                    return Vector3.new(pos.X, math.max(minY, hit.Position.Y + 26), pos.Z)
+                    return Vector3.new(pos.X, math.max(minY, hit.Position.Y + 24), pos.Z)
                 end
                 return Vector3.new(pos.X, math.max(pos.Y, hit.Position.Y + lift), pos.Z)
             end
@@ -387,6 +389,15 @@ local WorldResolver = {}
         return nil
     end
 
+    local function extractSpawnPos(obj)
+        if obj:IsA("BasePart") then return obj.Position end
+        if obj:IsA("Model") then
+            local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+            if p then return p.Position end
+        end
+        return nil
+    end
+
     local function getLiveSpawnParts(wantedNorm)
         local now = os.clock()
         if (now - spawnCacheTime) > 15 then
@@ -400,22 +411,30 @@ local WorldResolver = {}
         local origin = workspace:FindFirstChild("_WorldOrigin")
         local enemySpawns = origin and origin:FindFirstChild("EnemySpawns")
         if enemySpawns then
-            for _, sp in ipairs(enemySpawns:GetChildren()) do
-                if sp:IsA("BasePart") then
-                    local spNorm = normalizeMobName(sp.Name)
-                    if spNorm == wantedNorm then
-                        table.insert(results, sp.Position)
-                    end
+            local children = enemySpawns:GetChildren()
+            for _, sp in ipairs(children) do
+                local pos = extractSpawnPos(sp)
+                if pos and normalizeMobName(sp.Name) == wantedNorm then
+                    table.insert(results, pos)
                 end
             end
             if #results == 0 then
-                for _, sp in ipairs(enemySpawns:GetChildren()) do
-                    if sp:IsA("BasePart") then
+                for _, sp in ipairs(children) do
+                    local pos = extractSpawnPos(sp)
+                    if pos then
                         local spNorm = normalizeMobName(sp.Name)
-                        -- CHỈ khớp khi tên điểm spawn chứa ĐẦY ĐỦ tên quái nhiệm vụ (KHÔNG dùng ngược lại kẻo "snow bandit" khớp nhầm "bandit" ở Đảo Khởi Đầu!)
+                        -- CHỈ khớp khi tên điểm spawn chứa ĐẦY ĐỦ tên quái nhiệm vụ (KHÔNG khớp ngược!)
                         if spNorm ~= "" and spNorm:find(wantedNorm, 1, true) then
-                            table.insert(results, sp.Position)
+                            table.insert(results, pos)
                         end
+                    end
+                end
+            end
+            -- Nếu EnemySpawns phân nhánh thư mục con (Update 30+), quét Descendants
+            if #results == 0 then
+                for _, sp in ipairs(enemySpawns:GetDescendants()) do
+                    if sp:IsA("BasePart") and normalizeMobName(sp.Name) == wantedNorm then
+                        table.insert(results, sp.Position)
                     end
                 end
             end
@@ -433,10 +452,20 @@ local WorldResolver = {}
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
 
-        -- 1. Đọc trực tiếp từ _WorldOrigin.EnemySpawns (chuẩn 100% mọi đảo Update 30!)
+        -- 1. Đọc trực tiếp từ _WorldOrigin.EnemySpawns (lọc trong bán kính hợp lệ quanh bãi nhiệm vụ để không bay ra ngoài rìa Đảo Trời!)
         if wantedNorm ~= "" then
-            local spawns = getLiveSpawnParts(wantedNorm)
-            if #spawns > 0 then
+            local rawSpawns = getLiveSpawnParts(wantedNorm)
+            local spawns = {}
+            if #rawSpawns > 0 then
+                if fallbackPos then
+                    for _, pos in ipairs(rawSpawns) do
+                        if (pos - fallbackPos).Magnitude <= 1600 then
+                            table.insert(spawns, pos)
+                        end
+                    end
+                end
+                if #spawns == 0 then spawns = rawSpawns end
+
                 if myPos then
                     local nearest, nearestDist = nil, math.huge
                     for _, pos in ipairs(spawns) do
@@ -464,29 +493,36 @@ local WorldResolver = {}
                 return bestPos
             end
 
-            -- 2. Quái đang sống trên map hoặc đang chờ trong ReplicatedStorage
-            for _, container in ipairs({workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
-                if container then
-                    for _, mob in ipairs(container:GetChildren()) do
-                        if normalizeMobName(mob.Name) == wantedNorm then
-                            local root = mob:FindFirstChild("HumanoidRootPart")
-                            if root then return root.Position end
+            -- 2. Quái đang sống trong workspace.Enemies (KHÔNG đọc ReplicatedStorage vì model mẫu có tọa độ rác ngoài map!)
+            local enemies = workspace:FindFirstChild("Enemies")
+            if enemies then
+                local bestMobPos, bestMobDist = nil, math.huge
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if normalizeMobName(mob.Name) == wantedNorm then
+                        local hum = mob:FindFirstChildOfClass("Humanoid")
+                        local root = mob:FindFirstChild("HumanoidRootPart")
+                        if hum and hum.Health > 0 and root then
+                            local d = myPos and (root.Position - myPos).Magnitude or 0
+                            if d < bestMobDist then
+                                bestMobDist = d
+                                bestMobPos = root.Position
+                            end
                         end
                     end
                 end
+                if bestMobPos then return bestMobPos end
             end
         end
 
-        -- 3. Nếu EnemySpawns chưa stream in (đang ở đảo khác), bay tới trung tâm đảo thật thay vì tọa độ cũ ngoài biển
+        -- 3. Fallback trực tiếp về tọa độ bãi quái của nhiệm vụ (KHÔNG dùng Locations["Skylands"] vì Đảo Trời có 6 tầng đảo khác nhau!)
+        if fallbackPos then
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
+        end
         if islandName then
             local islandPos = WorldResolver.GetLiveIslandPos(islandName)
             if islandPos then
-                return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28)
+                return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 20)
             end
-        end
-
-        if fallbackPos then
-            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 14)
         end
         return nil
     end
