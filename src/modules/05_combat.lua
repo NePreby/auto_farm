@@ -476,8 +476,8 @@ equipWeapon = function(weaponType)
                     if weaponType == "Blox Fruit" and (tTip == "Blox Fruit" or tName:find("Fruit") or tTip:find("Fruit") or tName:lower():find("fruit")) then match = true end
 
                     if match then
-                        tool.Parent = char
                         humanoid:EquipTool(tool)
+                        if tool.Parent ~= char then tool.Parent = char end
                         return
                     end
                 end
@@ -486,8 +486,8 @@ equipWeapon = function(weaponType)
             -- Fallback: Cầm Tool đầu tiên có trong Backpack
             local fallback = backpack:FindFirstChildOfClass("Tool")
             if fallback then
-                fallback.Parent = char
                 humanoid:EquipTool(fallback)
+                if fallback.Parent ~= char then fallback.Parent = char end
             end
         end
     end)

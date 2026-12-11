@@ -588,9 +588,9 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
             disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
             changingCoreFarmMode = false
         end
-        if v and hasActiveQuest() then
-            abandonQuest()
+        if v then
             acceptedQuestSignature = nil
+            questAcceptedFallbackUntil = 0
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then

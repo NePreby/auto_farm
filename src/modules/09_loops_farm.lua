@@ -36,7 +36,10 @@ task.spawn(function()
 
                 if method == "Quest" then
                     local expectedSignature = questSignature(quest)
-                    if hasActiveQuest() and acceptedQuestSignature ~= expectedSignature then
+                    if hasClassicQuestGuiVisible()
+                        and acceptedQuestSignature ~= expectedSignature
+                        and (os.clock() - lastAbandonQuestAt) >= 8 then
+                        lastAbandonQuestAt = os.clock()
                         lastFarmStatus = "Đang đổi sang quest đúng cấp: "
                             .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
                         abandonQuest()
@@ -47,7 +50,7 @@ task.spawn(function()
 
                     if not hasActiveQuest() then
                         lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        if not startQuest(quest) then return end
+                        startQuest(quest)
                     end
                 end
 

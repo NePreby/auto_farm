@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "2.8.2"
+local RequestedScriptVersion = "2.8.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V2.8.2 — FIX V30 AUTO QUEST, MOBILE ATTACK & AUTO RACE
+    ⚡ HAOTOOL | BLOX FRUITS V2.8.3 — FIX AUTO FARM LOOP, EQUIP TOOL & V30 QUEST
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -541,7 +541,7 @@ setDefault("FarmMethod", "Quest")
 setDefault("SelectedMob", "")
 setDefault("BringMob", true)
 setDefault("BringRadius", 300)
-setDefault("FarmHeight", 8)
+setDefault("FarmHeight", 7)
 setDefault("FarmDistance", 0)
 setDefault("HoldFarmPosition", true)
 setDefault("FreezeTarget", true)
@@ -1327,8 +1327,9 @@ local function getFarmCFrame(targetRoot, humanoid)
     else
         safeEvadingLowHP = false
     end
-    local offsetPos = targetRoot.Position + Vector3.new(0, height, distance == 0 and 2 or distance)
-    return CFrame.lookAt(offsetPos, targetRoot.Position)
+    -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
+    local hoverPos = targetRoot.Position + Vector3.new(0, height, distance)
+    return CFrame.new(hoverPos)
 end
 
 function holdFarmTarget(target)
@@ -2036,8 +2037,8 @@ equipWeapon = function(weaponType)
                     if weaponType == "Blox Fruit" and (tTip == "Blox Fruit" or tName:find("Fruit") or tTip:find("Fruit") or tName:lower():find("fruit")) then match = true end
 
                     if match then
-                        tool.Parent = char
                         humanoid:EquipTool(tool)
+                        if tool.Parent ~= char then tool.Parent = char end
                         return
                     end
                 end
@@ -2046,8 +2047,8 @@ equipWeapon = function(weaponType)
             -- Fallback: Cầm Tool đầu tiên có trong Backpack
             local fallback = backpack:FindFirstChildOfClass("Tool")
             if fallback then
-                fallback.Parent = char
                 humanoid:EquipTool(fallback)
+                if fallback.Parent ~= char then fallback.Parent = char end
             end
         end
     end)
@@ -2230,47 +2231,24 @@ local function getQuestData(level)
     return questTable[#questTable]
 end
 
--- ====== Kiểm tra quest đang hoạt động (hỗ trợ cả HUD cũ & HUD React Update 30) ======
+-- ====== Kiểm tra quest đang hoạt động (ổn định cho cả HUD cũ & Update 30) ======
 local questAcceptedFallbackUntil = 0
+local lastAbandonQuestAt = 0
 
 local function getQuestGui()
     local playerGui = Player:FindFirstChild("PlayerGui")
     if not playerGui then return nil end
     local mainGui = playerGui:FindFirstChild("Main")
-    local classic = mainGui and mainGui:FindFirstChild("Quest")
-    if classic then return classic end
-    return nil
+    return mainGui and mainGui:FindFirstChild("Quest")
 end
 
-local function hasVisibleModernQuestHud()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    if not playerGui then return false end
-    for _, gui in ipairs(playerGui:GetChildren()) do
-        if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "HAOTOOL_Launcher" and gui.Name ~= "HAOTOOL_StartupError" then
-            local gName = string.lower(gui.Name)
-            if gName:find("quest", 1, true) or gName:find("hud", 1, true) or gName:find("main", 1, true) or gName:find("objective", 1, true) then
-                for _, d in ipairs(gui:GetDescendants()) do
-                    if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
-                        local txt = string.lower(d.Text)
-                        -- Khớp khung nhiệm vụ dạng "0/5", "1/8", "defeat", "hạ gục", "mục tiêu"
-                        if txt:find("%d+%s*/%s*%d+") and (txt:find("bandit", 1, true) or txt:find("defeat", 1, true) or txt:find("hạ", 1, true) or txt:find("tiêu diệt", 1, true) or txt:find("quest", 1, true) or txt:find("mục tiêu", 1, true) or txt:find("pirate", 1, true) or txt:find("monkey", 1, true)) then
-                            return true
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return false
+local function hasClassicQuestGuiVisible()
+    local questGui = getQuestGui()
+    return questGui ~= nil and questGui.Visible == true
 end
 
 local function hasActiveQuest()
-    local questGui = getQuestGui()
-    if questGui then
-        if questGui.Visible == true then return true end
-        -- Nếu khung classic tồn tại nhưng đang ẩn, kiểm tra thêm HUD mới / fallback
-    end
-    if hasVisibleModernQuestHud() then return true end
+    if hasClassicQuestGuiVisible() then return true end
     if os.clock() < questAcceptedFallbackUntil then return true end
     return false
 end
@@ -2354,7 +2332,7 @@ local function startQuest(quest)
     local invokedOk = false
     for _ = 1, 2 do
         if not _G.AutoFarmLevel then return false end
-        if hasActiveQuest() then
+        if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
             return true
         end
@@ -2368,33 +2346,18 @@ local function startQuest(quest)
             invokedOk = true
         end
 
-        task.wait(0.45)
-        if hasActiveQuest() then
+        task.wait(0.35)
+        if hasClassicQuestGuiVisible() then
             acceptedQuestSignature = questSignature(quest)
             return true
         end
     end
 
-    -- Nếu server đã nhận StartQuest nhưng HUD Update 30 không dùng PlayerGui.Main.Quest:
-    -- Cho phép bay đi đánh quái ngay trong 45s thay vì đứng im ở NPC!
-    if invokedOk then
-        acceptedQuestSignature = questSignature(quest)
-        questAcceptedFallbackUntil = os.clock() + 45
-        return true
-    end
-
-    if not hasActiveQuest() and tick() - lastQuestWarning > 8 then
-        lastQuestWarning = tick()
-        warn(string.format(
-            "[HAOTOOL] Nhận quest thất bại: %s #%s",
-            tostring(quest.QuestName),
-            tostring(quest.QuestNumber)
-        ))
-    end
-
-    local active = hasActiveQuest()
-    if active then acceptedQuestSignature = questSignature(quest) end
-    return active
+    -- Nếu server đã nhận StartQuest (hoặc HUD v30 không dùng PlayerGui.Main.Quest):
+    -- Chuyển thẳng sang đánh quái trong 35s thay vì đứng im ở NPC!
+    acceptedQuestSignature = questSignature(quest)
+    questAcceptedFallbackUntil = os.clock() + (invokedOk and 35 or 15)
+    return true
 end
 
 -- ====== Tìm quái theo tên (gần nhất) ======
@@ -2634,7 +2597,7 @@ local function findMob(mobName, useNearest, anchorPos)
 
     local exactBest, exactDist = nil, math.huge
     local partialBest, partialDist = nil, math.huge
-    local anchorBest, anchorDist = nil, 320
+    local anchorBest, anchorDist = nil, 600
 
     for _, mob in ipairs(enemiesFolder:GetChildren()) do
         local hum = mob:FindFirstChildOfClass("Humanoid")
@@ -4471,7 +4434,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "2.8.2"
+    local currentVersion = RequestedScriptVersion or "2.8.3"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -4713,7 +4676,10 @@ task.spawn(function()
 
                 if method == "Quest" then
                     local expectedSignature = questSignature(quest)
-                    if hasActiveQuest() and acceptedQuestSignature ~= expectedSignature then
+                    if hasClassicQuestGuiVisible()
+                        and acceptedQuestSignature ~= expectedSignature
+                        and (os.clock() - lastAbandonQuestAt) >= 8 then
+                        lastAbandonQuestAt = os.clock()
                         lastFarmStatus = "Đang đổi sang quest đúng cấp: "
                             .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
                         abandonQuest()
@@ -4724,7 +4690,7 @@ task.spawn(function()
 
                     if not hasActiveQuest() then
                         lastFarmStatus = "Đang nhận quest " .. tostring(quest.MobName)
-                        if not startQuest(quest) then return end
+                        startQuest(quest)
                     end
                 end
 
@@ -6980,9 +6946,9 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
             disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
             changingCoreFarmMode = false
         end
-        if v and hasActiveQuest() then
-            abandonQuest()
+        if v then
             acceptedQuestSignature = nil
+            questAcceptedFallbackUntil = 0
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then

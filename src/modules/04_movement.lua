@@ -248,8 +248,9 @@ local function getFarmCFrame(targetRoot, humanoid)
     else
         safeEvadingLowHP = false
     end
-    local offsetPos = targetRoot.Position + Vector3.new(0, height, distance == 0 and 2 or distance)
-    return CFrame.lookAt(offsetPos, targetRoot.Position)
+    -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
+    local hoverPos = targetRoot.Position + Vector3.new(0, height, distance)
+    return CFrame.new(hoverPos)
 end
 
 function holdFarmTarget(target)
