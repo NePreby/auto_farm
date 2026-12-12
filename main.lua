@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.3.2"
+local RequestedScriptVersion = "3.3.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.3.2 — READ GAME COMPASS BEACON (♦ XXXm) FOR EXACT UPDATE 30 QUEST NPC
+    ⚡ HAOTOOL | BLOX FRUITS V3.3.3 — FIX AUTO SEA 2 QUEST DEADLOCK & STANDALONE TOGGLE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -604,6 +604,7 @@ setDefault("AutoKen", false)
 setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
+setDefault("AutoSea2Quest", false)
 setDefault("SelectedFightingStyleShop", "Dark Step")
 
 -- Nâng Tộc (Race V2 / V3 / V4)
@@ -667,7 +668,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "RaidChip",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoSea2Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -1288,6 +1289,7 @@ local function getActiveMovementMode()
         local raceMode = RaceModule.GetPriorityMode()
         if raceMode then return raceMode end
     end
+    if _G.AutoSea2Quest and WorldSea == 1 then return "sea2" end
     if _G.AutoSaberQuest then return "saber" end
     if _G.AutoFarmLevel then return "level" end
     if _G.AutoFarmBoss then return "boss" end
@@ -4381,24 +4383,33 @@ CombatShop.BuyAllAbilities = function()
 end
 end
 
--- ====== Tự động mở Sea 2 khi Auto Farm Level đạt cấp 700 ======
+-- ====== Tự động mở Sea 2 khi đạt cấp 700 (chạy tự động trong AutoFarmLevel HOẶC bật riêng AutoSea2Quest) ======
 local Sea2Quest = {}
 do
 local lastSea2QuestStatus = "Chờ đạt cấp 700 tại Biển 1"
 local lastDetectiveAttempt = -math.huge
+local lastUseKeyAttempt = -math.huge
 local lastTravelAttempt = -math.huge
 local lastProgressCheck = -math.huge
-local cachedProgressOk = false
-local cachedProgress = nil
+local cachedProgressTable = nil
+local cachedDressrosaNum = nil
 local iceAdmiralEngaged = false
+local lastStageNotified = ""
 
 local SEA2_POINTS = {
-    Detective = CFrame.new(4849.299, 5.651, 719.612),
+    Detective = CFrame.new(4849.299, 20.0, 719.612),
+    FrozenVillage = CFrame.new(1347.712, 42.0, -1325.649),
     IceDoor = CFrame.new(1347.712, 37.375, -1325.649),
+    IceAdmiral = CFrame.new(1347.712, 37.375, -1325.649),
+    ExperiencedCaptain = CFrame.new(-655.0, 24.0, 1550.0),
 }
 
-local function setSea2QuestStatus(message)
+local function setSea2QuestStatus(message, stageKey)
     lastSea2QuestStatus = tostring(message or "Đang kiểm tra nhiệm vụ mở Biển 2")
+    if stageKey and stageKey ~= lastStageNotified then
+        lastStageNotified = stageKey
+        notify("🌊 Tự động qua Biển 2", lastSea2QuestStatus, 5)
+    end
 end
 
 local function getSea2CommF()
@@ -4417,22 +4428,33 @@ local function invokeSea2Remote(...)
     end)
 end
 
-local function getDressrosaProgress()
-    if os.clock() - lastProgressCheck < 1 then
-        return cachedProgressOk, cachedProgress
+local function getDressrosaState(force)
+    if not force and os.clock() - lastProgressCheck < 1.5 then
+        return cachedProgressTable, cachedDressrosaNum
     end
     lastProgressCheck = os.clock()
-    cachedProgressOk, cachedProgress = invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
-    return cachedProgressOk, cachedProgress
+    local okT, resT = invokeSea2Remote("DressrosaQuestProgress")
+    cachedProgressTable = (okT and type(resT) == "table") and resT or nil
+    local okN, resN = invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
+    cachedDressrosaNum = okN and tonumber(resN) or nil
+    return cachedProgressTable, cachedDressrosaNum
 end
 
 local function findSea2Tool(toolName)
     local character = Player.Character
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    local tool = character and character:FindFirstChild(toolName)
-    if tool and tool:IsA("Tool") then return tool end
-    tool = backpack and backpack:FindFirstChild(toolName)
-    if tool and tool:IsA("Tool") then return tool end
+    local lowWanted = string.lower(toolName)
+    for _, container in ipairs({character, backpack}) do
+        if container then
+            local exact = container:FindFirstChild(toolName)
+            if exact and exact:IsA("Tool") then return exact end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") and string.lower(item.Name):find(lowWanted, 1, true) then
+                    return item
+                end
+            end
+        end
+    end
     return nil
 end
 
@@ -4445,30 +4467,36 @@ local function equipSea2Tool(toolName)
         pcall(function() humanoid:EquipTool(tool) end)
         task.wait(0.2)
     end
-    return (character and character:FindFirstChild(toolName)) or tool
+    return findSea2Tool(toolName) or tool
 end
 
 local function getIceDoor()
     local map = Workspace:FindFirstChild("Map")
-    local ice = map and map:FindFirstChild("Ice")
-    local door = ice and ice:FindFirstChild("Door", true)
-    if door and door:IsA("BasePart") then return door end
+    if not map then return nil end
+    -- Hỗ trợ cả tên map cũ ("Ice") lẫn map Update 30 ("Frozen Village" / "Snow")
+    for _, folderName in ipairs({"Ice", "Frozen Village", "Snow", "IceIsland"}) do
+        local folder = map:FindFirstChild(folderName)
+        if folder then
+            local door = folder:FindFirstChild("Door", true) or folder:FindFirstChild("IceDoor", true)
+            if door and door:IsA("BasePart") then return door end
+            if door and door:IsA("Model") then
+                local p = door.PrimaryPart or door:FindFirstChildWhichIsA("BasePart")
+                if p then return p end
+            end
+        end
+    end
     return nil
 end
 
 local function iceDoorIsOpen(door)
-    return door and door.CanCollide == false and door.Transparency >= 0.9
-end
-
-local function progressIsComplete(progress)
-    return tonumber(progress) == 0
+    return door ~= nil and (door.CanCollide == false or door.Transparency >= 0.85)
 end
 
 local function sea2QuestCanContinue()
-    return _G.AutoFarmLevel
-        and WorldSea == 1
-        and getPlayerLevel() >= 700
-        and modeCanMove("level")
+    if WorldSea ~= 1 then return false end
+    if getPlayerLevel() < 700 then return false end
+    return (_G.AutoSea2Quest and modeCanMove("sea2"))
+        or (_G.AutoFarmLevel and modeCanMove("level"))
 end
 
 local function travelSea2Quest(label, targetCFrame)
@@ -4480,12 +4508,20 @@ end
 
 local function touchKeyToDoor(key, door)
     if not key or not door then return end
-    local handle = key:FindFirstChild("Handle")
+    local handle = key:FindFirstChild("Handle") or key:FindFirstChildWhichIsA("BasePart")
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if handle and type(firetouchinterest) == "function" then
         pcall(function()
             firetouchinterest(handle, door, 0)
             task.wait(0.1)
             firetouchinterest(handle, door, 1)
+        end)
+    end
+    if rootPart then
+        pcall(function()
+            rootPart.CFrame = door.CFrame * CFrame.new(0, 1, 0)
+            rootPart.AssemblyLinearVelocity = Vector3.zero
         end)
     end
 end
@@ -4494,9 +4530,20 @@ local function tryTravelDressrosa()
     if os.clock() - lastTravelAttempt < 4 then return end
     lastTravelAttempt = os.clock()
     clearFarmTarget()
-    setSea2QuestStatus("Mở Biển 2: đã hạ Ice Admiral, đang chuyển sang Biển 2")
+    saveTeleportState()
+    setSea2QuestStatus("Mở Biển 2: đã mở khóa! Đang chuyển sang Biển 2...", "travel")
     invokeSea2Remote("TravelDressrosa")
-    task.wait(4)
+    task.wait(2.5)
+    -- Nếu server yêu cầu đứng gần Experienced Captain (Middle Town), bay tới NPC rồi gửi lại lệnh qua Sea 2
+    if WorldSea == 1 and sea2QuestCanContinue() then
+        local capPos = WorldResolver.FindLiveNpcPos("Experienced Captain", SEA2_POINTS.ExperiencedCaptain.Position, false, "Middle Town")
+        local capCF = capPos and CFrame.new(capPos) or SEA2_POINTS.ExperiencedCaptain
+        if travelSea2Quest("Experienced Captain (Middle Town)", capCF) then
+            saveTeleportState()
+            invokeSea2Remote("TravelDressrosa")
+            task.wait(3)
+        end
+    end
 end
 
 Sea2Quest.ShouldRun = function(level)
@@ -4506,7 +4553,19 @@ end
 Sea2Quest.Step = function()
     if not sea2QuestCanContinue() then return false end
 
-    if hasActiveQuest() then
+    -- 0. Kiểm tra trực tiếp tiến độ từ server (KHÔNG chờ Map.Ice.Door tải mới chịu chạy!)
+    local progTable, progNum = getDressrosaState(false)
+    local talkedDetective = progTable and progTable.TalkedDetective == true
+    local usedKey = progTable and progTable.UsedKey == true
+    local killedIceBoss = (progTable and progTable.KilledIceBoss == true) or (progNum == 0)
+
+    if killedIceBoss then
+        tryTravelDressrosa()
+        return true
+    end
+
+    -- Bỏ quest farm thường nếu còn tồn tại
+    if hasClassicQuestGuiVisible() then
         setSea2QuestStatus("Mở Biển 2: đang bỏ nhiệm vụ luyện cấp cũ")
         abandonQuest()
         acceptedQuestSignature = nil
@@ -4514,63 +4573,112 @@ Sea2Quest.Step = function()
         return true
     end
 
-    local progressOk, progress = getDressrosaProgress()
-    if progressOk and progressIsComplete(progress) then
-        tryTravelDressrosa()
-        return true
-    end
-
-    local door = getIceDoor()
-    if not door then
-        setSea2QuestStatus("Mở Biển 2: đang chờ khu Frozen Village tải xong")
-        task.wait(0.8)
-        return true
-    end
-
-    if not iceDoorIsOpen(door) then
-        local key = findSea2Tool("Key")
-        if not key then
-            local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
-            local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
-            if travelSea2Quest("Military Detective", detCF)
-                and os.clock() - lastDetectiveAttempt >= 1 then
-                lastDetectiveAttempt = os.clock()
-                setSea2QuestStatus("Mở Biển 2: đang nhận Key từ Military Detective")
-                invokeSea2Remote("DressrosaQuestProgress", "Detective")
-                lastProgressCheck = -math.huge
-                task.wait(0.8)
-            end
-            return true
-        end
-
-        key = equipSea2Tool("Key")
-        setSea2QuestStatus("Mở Biển 2: đang mang Key đến cửa Ice Admiral")
-        local doorCF = (door and door:IsA("BasePart")) and (door.CFrame + Vector3.new(0, 3, 0)) or SEA2_POINTS.IceDoor
-        if travelSea2Quest("cửa Ice Admiral", doorCF) then
-            key = equipSea2Tool("Key") or key
-            touchKeyToDoor(key, door)
-            task.wait(1)
-        end
-        return true
-    end
-
+    -- Kiểm tra nếu Ice Admiral đang có mặt ngay trước mắt -> đánh luôn!
     local iceAdmiral = findBoss("Ice Admiral")
+    if iceAdmiral and (usedKey or iceDoorIsOpen(getIceDoor())) then
+        iceAdmiralEngaged = true
+        setSea2QuestStatus("Mở Biển 2: đang đánh Ice Admiral!", "fight_boss")
+        equipWeapon(_G.SelectWeapon)
+        engageTarget(iceAdmiral, iceAdmiral.Name, _G.SelectWeapon, true)
+        return true
+    end
+
+    -- Bước 1: Chưa mở cửa băng và chưa có Key -> nói chuyện với Military Detective ở Prison lấy Key!
+    local key = findSea2Tool("Key")
+    local door = getIceDoor()
+    local doorOpened = usedKey or iceDoorIsOpen(door)
+
+    if not doorOpened and not key then
+        -- Thử gọi từ xa trước; nếu chưa nhận được Key thì bay thẳng sang Prison gặp Military Detective!
+        if os.clock() - lastDetectiveAttempt >= 2.5 then
+            lastDetectiveAttempt = os.clock()
+            setSea2QuestStatus("Mở Biển 2 (Bước 1/3): đang nhận Chìa Khóa từ Military Detective (Prison)", "detective")
+            invokeSea2Remote("DressrosaQuestProgress", "Detective")
+            task.wait(0.6)
+            key = findSea2Tool("Key")
+            if key then
+                lastProgressCheck = -math.huge
+                return true
+            end
+        end
+
+        local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
+        local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
+        if travelSea2Quest("Military Detective (Prison)", detCF) then
+            task.wait(0.35)
+            local liveDet = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
+            if liveDet and (liveDet - detCF.Position).Magnitude > 20 then
+                toTarget(CFrame.new(liveDet))
+            end
+            invokeSea2Remote("DressrosaQuestProgress", "Detective")
+            lastProgressCheck = -math.huge
+            task.wait(0.8)
+        end
+        return true
+    end
+
+    -- Bước 2: Đã có Key nhưng cửa Ice Admiral chưa mở -> bay sang Frozen Village để map tải vào rồi mở cửa!
+    if not doorOpened and key then
+        setSea2QuestStatus("Mở Biển 2 (Bước 2/3): đang mang Chìa Khóa tới cửa Ice Admiral (Frozen Village)", "open_door")
+        if os.clock() - lastUseKeyAttempt >= 2 then
+            lastUseKeyAttempt = os.clock()
+            equipSea2Tool("Key")
+            invokeSea2Remote("DressrosaQuestProgress", "UseKey")
+        end
+
+        local targetDoorCF
+        if door and door:IsA("BasePart") then
+            targetDoorCF = door.CFrame + Vector3.new(0, 2, 0)
+        else
+            local frozenPos = WorldResolver.GetLiveIslandPos("Frozen Village")
+            targetDoorCF = frozenPos and CFrame.new(frozenPos + Vector3.new(0, 12, 0)) or SEA2_POINTS.FrozenVillage
+        end
+
+        if travelSea2Quest("cửa Ice Admiral (Frozen Village)", targetDoorCF) then
+            task.wait(0.45)
+            door = getIceDoor()
+            key = equipSea2Tool("Key") or key
+            invokeSea2Remote("DressrosaQuestProgress", "UseKey")
+            if door then
+                local hrpDoor = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrpDoor and (hrpDoor.Position - door.Position).Magnitude > 18 then
+                    toTarget(door.CFrame + Vector3.new(0, 2, 0))
+                end
+                touchKeyToDoor(key, door)
+            end
+            lastProgressCheck = -math.huge
+            task.wait(0.8)
+        end
+        return true
+    end
+
+    -- Bước 3: Cửa đã mở -> bay tới phòng Ice Admiral và đánh hạ Ice Admiral!
+    iceAdmiral = findBoss("Ice Admiral")
     if iceAdmiral then
         iceAdmiralEngaged = true
-        setSea2QuestStatus("Mở Biển 2: đang đánh Ice Admiral")
+        setSea2QuestStatus("Mở Biển 2 (Bước 3/3): đang đánh Ice Admiral!", "fight_boss")
         equipWeapon(_G.SelectWeapon)
-        engageTarget(iceAdmiral, iceAdmiral.Name, _G.SelectWeapon)
+        engageTarget(iceAdmiral, iceAdmiral.Name, _G.SelectWeapon, true)
         return true
     end
 
     if iceAdmiralEngaged then
-        tryTravelDressrosa()
-        return true
+        lastProgressCheck = -math.huge
+        local pt2, pn2 = getDressrosaState(true)
+        if (pt2 and pt2.KilledIceBoss == true) or pn2 == 0 then
+            tryTravelDressrosa()
+            return true
+        end
     end
 
     clearFarmTarget()
-    travelSea2Quest("phòng Ice Admiral", SEA2_POINTS.IceDoor)
-    setSea2QuestStatus("Mở Biển 2: đang chờ Ice Admiral xuất hiện")
+    local bossPos = WorldResolver.GetLiveBossPos("Ice Admiral", (door and door.Position) or SEA2_POINTS.IceAdmiral.Position)
+    local roomCF = bossPos and CFrame.new(WorldResolver.EnsureSafeAboveWater(bossPos, false, 10)) or SEA2_POINTS.IceAdmiral
+    local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    if not rootPart or (rootPart.Position - roomCF.Position).Magnitude > 45 then
+        travelSea2Quest("phòng Ice Admiral (Frozen Village)", roomCF)
+    end
+    setSea2QuestStatus("Mở Biển 2 (Bước 3/3): đang chờ Ice Admiral xuất hiện...", "wait_boss")
     task.wait(0.8)
     return true
 end
@@ -5872,7 +5980,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.2"
+    local currentVersion = RequestedScriptVersion or "3.3.3"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -6087,7 +6195,21 @@ local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.2)
-        if _G.AutoSaberQuest and modeCanMove("saber") then
+        if _G.AutoSea2Quest and modeCanMove("sea2") then
+            runFeature("Nhiệm vụ qua Biển 2", function()
+                if WorldSea ~= 1 then
+                    _G.AutoSea2Quest = false
+                    stopFarmMovement()
+                    return
+                end
+                if getPlayerLevel() < 700 then
+                    lastFarmStatus = "Cần đạt cấp 700 để mở Biển 2 (hiện cấp " .. getPlayerLevel() .. ")"
+                    return
+                end
+                Sea2Quest.Step()
+                lastFarmStatus = Sea2Quest.GetStatus()
+            end)
+        elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
         end
     end
@@ -8702,6 +8824,26 @@ local function disableOtherCoreFarm(optionId, globalKey)
     end
 end
 
+FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
+    Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
+    Description = "Tự gặp Military Detective (Prison) lấy Key → mở cửa Frozen Village → đánh Ice Admiral → tự qua Biển 2.",
+    Default = _G.AutoSea2Quest,
+    Callback = function(v)
+        _G.AutoSea2Quest = v
+        if v then
+            if WorldSea ~= 1 then
+                notify("🌊 Qua Biển 2", "Bạn đã ở Biển " .. WorldSea .. " rồi!", 4)
+            elseif getPlayerLevel() < 700 then
+                notify("🌊 Chưa đủ cấp", "Cần đạt cấp 700 mới làm được nhiệm vụ qua Biển 2 (hiện cấp " .. getPlayerLevel() .. ").", 5)
+            else
+                notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+            end
+        else
+            stopFarmMovement()
+        end
+    end,
+})
+
 FarmCoreSection:AddToggle("AutoFarmLevel", {
     Title = "Tự động luyện cấp",
     Description = "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2",
@@ -10530,6 +10672,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoObsV2Toggle = "AutoObsV2",
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
+        AutoSea2QuestToggle = "AutoSea2Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",

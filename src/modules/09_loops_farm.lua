@@ -9,7 +9,21 @@ local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.2)
-        if _G.AutoSaberQuest and modeCanMove("saber") then
+        if _G.AutoSea2Quest and modeCanMove("sea2") then
+            runFeature("Nhiệm vụ qua Biển 2", function()
+                if WorldSea ~= 1 then
+                    _G.AutoSea2Quest = false
+                    stopFarmMovement()
+                    return
+                end
+                if getPlayerLevel() < 700 then
+                    lastFarmStatus = "Cần đạt cấp 700 để mở Biển 2 (hiện cấp " .. getPlayerLevel() .. ")"
+                    return
+                end
+                Sea2Quest.Step()
+                lastFarmStatus = Sea2Quest.GetStatus()
+            end)
+        elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
         end
     end

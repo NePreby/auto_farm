@@ -583,6 +583,26 @@ local function disableOtherCoreFarm(optionId, globalKey)
     end
 end
 
+FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
+    Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
+    Description = "Tự gặp Military Detective (Prison) lấy Key → mở cửa Frozen Village → đánh Ice Admiral → tự qua Biển 2.",
+    Default = _G.AutoSea2Quest,
+    Callback = function(v)
+        _G.AutoSea2Quest = v
+        if v then
+            if WorldSea ~= 1 then
+                notify("🌊 Qua Biển 2", "Bạn đã ở Biển " .. WorldSea .. " rồi!", 4)
+            elseif getPlayerLevel() < 700 then
+                notify("🌊 Chưa đủ cấp", "Cần đạt cấp 700 mới làm được nhiệm vụ qua Biển 2 (hiện cấp " .. getPlayerLevel() .. ").", 5)
+            else
+                notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+            end
+        else
+            stopFarmMovement()
+        end
+    end,
+})
+
 FarmCoreSection:AddToggle("AutoFarmLevel", {
     Title = "Tự động luyện cấp",
     Description = "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2",
@@ -2411,6 +2431,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoObsV2Toggle = "AutoObsV2",
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
+        AutoSea2QuestToggle = "AutoSea2Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",
