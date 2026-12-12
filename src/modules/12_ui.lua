@@ -1178,10 +1178,15 @@ FruitAutoSection:AddToggle("AutoCollectFruitToggle", {
 })
 
 FruitAutoSection:AddToggle("AutoStoreFruitToggle", {
-    Title = "Tự động cất Trái vào kho",
-    Description = "Cất trái vừa nhặt; nếu kho đã có trái đó thì giữ trái trùng ngoài tay.",
+    Title = "Tự động cất Trái ác quỷ vào túi",
+    Description = "Tự cất trái đang giữ và trái vừa tự nhặt vào túi; nếu đã có trong túi sẽ báo 1 lần và không spam cất lại.",
     Default = _G.AutoStoreFruit,
-    Callback = function(v) _G.AutoStoreFruit = v end,
+    Callback = function(v)
+        _G.AutoStoreFruit = v
+        if v and FruitStorage and FruitStorage.StoreNow then
+            task.spawn(function() FruitStorage.StoreNow(false) end)
+        end
+    end,
 })
 
 FruitAutoSection:AddToggle("FruitESPToggle", {

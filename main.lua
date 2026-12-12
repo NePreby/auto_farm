@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.4.1"
+local RequestedScriptVersion = "3.4.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.4.1 — AUTO OBSERVATION HAKI ON AUTO FARM + SEA 3 QUEST
+    ⚡ HAOTOOL | BLOX FRUITS V3.4.2 — AUTO STORE FRUIT ANTI-SPAM & AUTO-COLLECT STORE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -5892,12 +5892,23 @@ local function resolveFruitInternalName(tool)
     return displayName .. "-" .. displayName
 end
 
+local function isOwnedPhysicalFruitTool(tool)
+    if not tool or not tool.Parent or not tool:IsA("Tool") then return false end
+    -- Trái vật lý (nhặt / random) luôn có "Fruit" / "Trái" trong tên HOẶC có EatRemote (tách biệt hoàn toàn với trái đã ăn trên thanh kỹ năng như "Flame-Flame"!)
+    if tool:FindFirstChild("EatRemote") then return true end
+    local low = string.lower(tool.Name)
+    if string.find(low, "fruit", 1, true) or string.find(low, "trái", 1, true) then
+        return true
+    end
+    return false
+end
+
 local function getOwnedFruitTools()
     local tools, seen = {}, {}
     local function scan(container)
         if not container then return end
         for _, object in ipairs(container:GetChildren()) do
-            if object:IsA("Tool") and isFruitObject(object) and not seen[object] then
+            if isOwnedPhysicalFruitTool(object) and not seen[object] then
                 seen[object] = true
                 table.insert(tools, object)
             end
@@ -5908,85 +5919,113 @@ local function getOwnedFruitTools()
     return tools
 end
 
-local function holdDuplicateFruit(tool)
-    if not tool or not tool.Parent then return end
-    local character = Player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    if humanoid and backpack and tool.Parent == backpack then
-        pcall(function() humanoid:EquipTool(tool) end)
+local function lockToolAsDuplicate(tool, state)
+    state.lockedDuplicate = true
+    state.nextAttempt = math.huge
+    lastFruitStoreStatus = tool.Name .. " đã có trong túi — đã bỏ qua (không spam cất lại)"
+    if not state.duplicateNotified then
+        state.duplicateNotified = true
+        notify(
+            "📦 Trái đã có trong túi",
+            tool.Name .. " đã tồn tại trong túi đồ. Hệ thống đã bỏ qua và sẽ không spam cất lại.",
+            5
+        )
     end
 end
 
 local function storeOwnedFruitTool(tool, force)
-    if not tool or not tool.Parent or not isFruitObject(tool) then return "ignored" end
+    if not isOwnedPhysicalFruitTool(tool) then return "ignored" end
     local state = fruitStoreState[tool]
     if not state then
-        state = {nextAttempt = 0, duplicateNotified = false}
+        state = {nextAttempt = 0, duplicateNotified = false, lockedDuplicate = false, lockedFailed = false, failCount = 0}
         fruitStoreState[tool] = state
     end
-    if not force and os.clock() < state.nextAttempt then return "waiting" end
-    state.nextAttempt = os.clock() + 5
 
-    local storedNames, inventoryError = fetchStoredFruitNames()
-    if not storedNames then
-        lastFruitStoreStatus = inventoryError
-        return "failed"
+    -- Nếu trái này đã xác nhận trùng (hoặc vượt quá số lần thử lỗi) và không bấm ép cất thủ công -> bỏ qua hoàn toàn, KHÔNG gọi remote nữa!
+    if not force then
+        if state.lockedDuplicate then return "duplicate" end
+        if state.lockedFailed then return "failed" end
+        if os.clock() < state.nextAttempt then return "waiting" end
+    else
+        state.lockedDuplicate = false
+        state.lockedFailed = false
+        state.failCount = 0
+        state.duplicateNotified = false
     end
 
+    state.nextAttempt = os.clock() + 6
+
+    local storedNames, inventoryError = fetchStoredFruitNames()
     local toolBase = ""
     for _, value in ipairs(fruitToolIdentityValues(tool)) do
         toolBase = fruitBaseName(value)
         if toolBase ~= "" then break end
     end
     if toolBase == "" then
+        state.failCount = (state.failCount or 0) + 1
+        if state.failCount >= 3 then state.lockedFailed = true end
         lastFruitStoreStatus = "Không nhận diện được " .. tostring(tool.Name)
         return "failed"
     end
 
-    if storedNames[toolBase] then
-        holdDuplicateFruit(tool)
-        lastFruitStoreStatus = tool.Name .. " đã có trong kho — giữ ngoài tay"
-        if not state.duplicateNotified then
-            state.duplicateNotified = true
-            notify("Trái đã có trong kho", tool.Name .. " được giữ ngoài tay, không cất lại.", 5)
-        end
-        return "duplicate"
-    end
+    local alreadyInBag = storedNames ~= nil and storedNames[toolBase] ~= nil
 
     local internalName = resolveFruitInternalName(tool)
     local commF = getFruitRemote()
     if not internalName or not commF then
-        lastFruitStoreStatus = "Chưa xác định được tên kho của " .. tool.Name
+        if alreadyInBag then
+            lockToolAsDuplicate(tool, state)
+            return "duplicate"
+        end
+        state.failCount = (state.failCount or 0) + 1
+        if state.failCount >= 3 then state.lockedFailed = true end
+        lastFruitStoreStatus = inventoryError or ("Chưa xác định được tên kho của " .. tool.Name)
         return "failed"
     end
 
+    -- Thử cất ĐÚNG 1 LẦN qua server (hỗ trợ cả người chơi có Gamepass +1 Fruit Storage; nếu đã đầy/trùng thì khóa vĩnh viễn không spam!)
     local ok, result = pcall(function()
         return commF:InvokeServer("StoreFruit", internalName, tool)
     end)
     if not ok then
+        if alreadyInBag then
+            lockToolAsDuplicate(tool, state)
+            return "duplicate"
+        end
+        state.failCount = (state.failCount or 0) + 1
+        if state.failCount >= 3 then state.lockedFailed = true end
         lastFruitStoreStatus = "Cất " .. tool.Name .. " thất bại"
         return "failed"
     end
 
     task.wait(0.35)
-    local afterNames = fetchStoredFruitNames()
-    local stored = not tool.Parent or (afterNames and afterNames[toolBase] ~= nil)
+    local stored = (not tool.Parent) or (tool.Parent ~= Player.Character and tool.Parent ~= Player:FindFirstChildOfClass("Backpack"))
     if stored then
-        lastFruitStoreStatus = "Đã cất " .. tool.Name .. " vào kho"
-        notify("Đã cất trái", tool.Name .. " → kho trái", 4)
+        lastFruitStoreStatus = "Đã cất " .. tool.Name .. " vào túi"
+        notify("📦 Đã cất trái vào túi", tool.Name .. " đã được cất an toàn vào túi đồ.", 4)
         return "stored"
     end
 
     local resultText = string.lower(tostring(result or ""))
-    if string.find(resultText, "already", 1, true)
-        or string.find(resultText, "đã có", 1, true) then
-        holdDuplicateFruit(tool)
-        lastFruitStoreStatus = tool.Name .. " đã có trong kho — giữ ngoài tay"
+    if alreadyInBag
+        or string.find(resultText, "already", 1, true)
+        or string.find(resultText, "đã có", 1, true)
+        or string.find(resultText, "max", 1, true)
+        or string.find(resultText, "full", 1, true)
+        or string.find(resultText, "storage", 1, true)
+        or string.find(resultText, "limit", 1, true) then
+        lockToolAsDuplicate(tool, state)
         return "duplicate"
     end
 
-    lastFruitStoreStatus = "Game chưa xác nhận cất " .. tool.Name
+    state.failCount = (state.failCount or 0) + 1
+    if state.failCount >= 3 then
+        state.lockedFailed = true
+        lastFruitStoreStatus = "Không thể cất " .. tool.Name .. " (có thể đang trong PvP hoặc túi đã đầy) — đã dừng thử lại"
+        notify("⚠️ Dừng cất trái", lastFruitStoreStatus, 5)
+    else
+        lastFruitStoreStatus = "Game chưa xác nhận cất " .. tool.Name .. " (" .. state.failCount .. "/3)"
+    end
     return "failed"
 end
 
@@ -6001,7 +6040,9 @@ local function storeOwnedFruitsNow(force)
         elseif result == "failed" then
             failed = failed + 1
         end
-        task.wait(0.15)
+        if result == "stored" or result == "failed" then
+            task.wait(0.15)
+        end
     end
     return stored, duplicates, failed
 end
@@ -6010,8 +6051,19 @@ task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if _G.AutoStoreFruit then
-            runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
-            task.wait(0.8)
+            -- Chỉ gọi kiểm tra khi thật sự có trái vật lý chưa bị khóa trùng trong Backpack/Character (0 spam remote!)
+            local hasPending = false
+            for _, tool in ipairs(getOwnedFruitTools()) do
+                local st = fruitStoreState[tool]
+                if not st or (not st.lockedDuplicate and not st.lockedFailed and os.clock() >= st.nextAttempt) then
+                    hasPending = true
+                    break
+                end
+            end
+            if hasPending then
+                runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
+            end
+            task.wait(1.0)
         else
             task.wait(1.5)
         end
@@ -6665,7 +6717,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.4.1"
+    local currentVersion = RequestedScriptVersion or "3.4.2"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -7653,8 +7705,9 @@ task.spawn(function()
                             activeFruitTarget = nil
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
                             notify("🍎 Đã nhặt trái", fruit.Name, 5)
-                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                                task.delay(0.5, function() FruitStorage.StoreNow(false) end)
+                            if (_G.AutoStoreFruit or _G.AutoCollectFruit) and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.35, function() FruitStorage.StoreNow(false) end)
+                                task.delay(1.3, function() FruitStorage.StoreNow(false) end)
                             end
                         else
                             local fails = (fruitFailCounts[fruit] or 0) + 1
@@ -10406,10 +10459,15 @@ FruitAutoSection:AddToggle("AutoCollectFruitToggle", {
 })
 
 FruitAutoSection:AddToggle("AutoStoreFruitToggle", {
-    Title = "Tự động cất Trái vào kho",
-    Description = "Cất trái vừa nhặt; nếu kho đã có trái đó thì giữ trái trùng ngoài tay.",
+    Title = "Tự động cất Trái ác quỷ vào túi",
+    Description = "Tự cất trái đang giữ và trái vừa tự nhặt vào túi; nếu đã có trong túi sẽ báo 1 lần và không spam cất lại.",
     Default = _G.AutoStoreFruit,
-    Callback = function(v) _G.AutoStoreFruit = v end,
+    Callback = function(v)
+        _G.AutoStoreFruit = v
+        if v and FruitStorage and FruitStorage.StoreNow then
+            task.spawn(function() FruitStorage.StoreNow(false) end)
+        end
+    end,
 })
 
 FruitAutoSection:AddToggle("FruitESPToggle", {

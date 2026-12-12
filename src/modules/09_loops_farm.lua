@@ -782,8 +782,9 @@ task.spawn(function()
                             activeFruitTarget = nil
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
                             notify("🍎 Đã nhặt trái", fruit.Name, 5)
-                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
-                                task.delay(0.5, function() FruitStorage.StoreNow(false) end)
+                            if (_G.AutoStoreFruit or _G.AutoCollectFruit) and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.35, function() FruitStorage.StoreNow(false) end)
+                                task.delay(1.3, function() FruitStorage.StoreNow(false) end)
                             end
                         else
                             local fails = (fruitFailCounts[fruit] or 0) + 1
