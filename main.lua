@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.0"
+local RequestedScriptVersion = "3.7.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.0 — PRO PERFORMANCE SUITE (CHUNKED FPS BOOST, VFX KILLER, 3D AFK MODE)
+    ⚡ HAOTOOL | BLOX FRUITS V3.7.1 — CURSED SHIP TWO-WAY ENTER/EXIT ROUTING (CURSED CAPTAIN & QUESTS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1554,6 +1554,48 @@ local MIN_SAFE_CRUISE_Y = 140
 local SAFE_CRUISE_CLEARANCE = 45
 local currentTweenTargetPos = nil
 
+-- Tự động xử lý 2 chiều VÀO / RA Thuyền Ma (Cursed Ship — Biển 2):
+-- Vào: bay ra ngoài Thuyền Ma (-6508, 89, -132) -> vào cửa xuống khoang trong (Z > 25000)
+-- Ra: bay ra cửa khoang trong (923, 127, 32852) -> ra cửa ngoài Thuyền Ma rồi mới bay về đảo!
+local CURSED_SHIP_OUTSIDE_POS = Vector3.new(-6508.558, 89.035, -132.839)
+local CURSED_SHIP_INSIDE_DOOR_POS = Vector3.new(923.213, 126.976, 32852.832)
+local cursedShipTransitioning = false
+
+local function isInsideCursedShipPos(pos)
+    return WorldSea == 2 and pos ~= nil and pos.Z > 25000
+end
+
+local function touchCursedShipDoor(nearPos)
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local map = workspace:FindFirstChild("Map")
+    if not hrp or not map then return end
+    for _, folderName in ipairs({"GhostShip", "GhostShipInterior", "Cursed Ship", "CursedShip"}) do
+        local folder = map:FindFirstChild(folderName)
+        if folder then
+            for _, obj in ipairs(folder:GetDescendants()) do
+                if obj:IsA("BasePart") and (obj.Position - nearPos).Magnitude <= 90 then
+                    local tt = obj:FindFirstChildOfClass("TouchTransmitter")
+                    if tt then
+                        if type(firetouchinterest) == "function" then
+                            pcall(function()
+                                firetouchinterest(hrp, obj, 0)
+                                task.wait(0.1)
+                                firetouchinterest(hrp, obj, 1)
+                            end)
+                        end
+                        pcall(function()
+                            hrp.CFrame = obj.CFrame * CFrame.new(0, 1.5, 0)
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                        end)
+                        return
+                    end
+                end
+            end
+        end
+    end
+end
+
 function toTarget(targetCFrame, earlyStopCheck)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
@@ -1567,6 +1609,60 @@ function toTarget(targetCFrame, earlyStopCheck)
     end
 
     local targetPos = targetCFrame.Position
+
+    -- Xử lý tự động VÀO / RA Thuyền Ma (Biển 2) trước khi bay tiếp
+    if WorldSea == 2 and not cursedShipTransitioning then
+        local meInside = isInsideCursedShipPos(rootPart.Position)
+        local targetInside = isInsideCursedShipPos(targetPos)
+        if (not meInside) and targetInside then
+            -- Đang ở ngoài biển, cần vào trong khoang Thuyền Ma -> PHẢI bay ra Thuyền Ma ngoài biển trước rồi mới xuống khoang!
+            cursedShipTransitioning = true
+            local arrivedShip = true
+            if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
+                arrivedShip = toTarget(CFrame.new(CURSED_SHIP_OUTSIDE_POS), earlyStopCheck)
+            end
+            if arrivedShip then
+                task.wait(0.25)
+                safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
+                touchCursedShipDoor(CURSED_SHIP_OUTSIDE_POS)
+                local t0 = os.clock()
+                while os.clock() - t0 < 1.6 do
+                    local c = Player.Character
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if r and isInsideCursedShipPos(r.Position) then break end
+                    task.wait(0.1)
+                end
+            end
+            cursedShipTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart or not isInsideCursedShipPos(rootPart.Position) then return false end
+        elseif meInside and (not targetInside) then
+            -- Đang ở trong khoang Thuyền Ma, cần đi ra ngoài biển -> PHẢI ra cửa khoang trong rồi mới bay đi đảo khác!
+            cursedShipTransitioning = true
+            local arrivedDoor = true
+            if (rootPart.Position - CURSED_SHIP_INSIDE_DOOR_POS).Magnitude > 45 then
+                arrivedDoor = toTarget(CFrame.new(CURSED_SHIP_INSIDE_DOOR_POS), earlyStopCheck)
+            end
+            if arrivedDoor then
+                task.wait(0.25)
+                safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
+                touchCursedShipDoor(CURSED_SHIP_INSIDE_DOOR_POS)
+                local t0 = os.clock()
+                while os.clock() - t0 < 1.6 do
+                    local c = Player.Character
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if r and not isInsideCursedShipPos(r.Position) then break end
+                    task.wait(0.1)
+                end
+            end
+            cursedShipTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart or isInsideCursedShipPos(rootPart.Position) then return false end
+        end
+    end
+
     local distance = (rootPart.Position - targetPos).Magnitude
 
     if distance <= 4 then
@@ -7304,7 +7400,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.7.0"
+    local currentVersion = RequestedScriptVersion or "3.7.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -9048,13 +9144,12 @@ end)()
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-        -- Cursed Captain ở trong tàu Cursed Ship (Z ~ 33422): bắt buộc vào qua cổng requestEntrance!
-        if isCursedShip and myRoot and (myRoot.Position - CURSED_CAPTAIN_POS).Magnitude > 2200 then
-            if os.clock() - lastCursedShipEntranceAt >= 4 then
-                lastCursedShipEntranceAt = os.clock()
-                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-                task.wait(0.8)
-            end
+        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): bắt buộc đi qua toTarget() để bay ra Thuyền Ma ngoài biển rồi xuống khoang!
+        if isCursedShip and myRoot and myRoot.Position.Z <= 25000 then
+            local bRoot = boss:FindFirstChild("HumanoidRootPart")
+            local destPos = (bRoot and bRoot.Position.Z > 25000 and bRoot.Position) or CURSED_CAPTAIN_POS
+            toTarget(CFrame.new(destPos + Vector3.new(0, 12, 0)))
+            return
         end
 
         if boss.Parent == ReplicatedStorage then

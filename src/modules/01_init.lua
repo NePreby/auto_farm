@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.0"
+local RequestedScriptVersion = "3.7.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.0 — PRO PERFORMANCE SUITE (CHUNKED FPS BOOST, VFX KILLER, 3D AFK MODE)
+    ⚡ HAOTOOL | BLOX FRUITS V3.7.1 — CURSED SHIP TWO-WAY ENTER/EXIT ROUTING (CURSED CAPTAIN & QUESTS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

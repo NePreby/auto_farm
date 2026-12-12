@@ -276,13 +276,12 @@
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-        -- Cursed Captain ở trong tàu Cursed Ship (Z ~ 33422): bắt buộc vào qua cổng requestEntrance!
-        if isCursedShip and myRoot and (myRoot.Position - CURSED_CAPTAIN_POS).Magnitude > 2200 then
-            if os.clock() - lastCursedShipEntranceAt >= 4 then
-                lastCursedShipEntranceAt = os.clock()
-                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-                task.wait(0.8)
-            end
+        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): bắt buộc đi qua toTarget() để bay ra Thuyền Ma ngoài biển rồi xuống khoang!
+        if isCursedShip and myRoot and myRoot.Position.Z <= 25000 then
+            local bRoot = boss:FindFirstChild("HumanoidRootPart")
+            local destPos = (bRoot and bRoot.Position.Z > 25000 and bRoot.Position) or CURSED_CAPTAIN_POS
+            toTarget(CFrame.new(destPos + Vector3.new(0, 12, 0)))
+            return
         end
 
         if boss.Parent == ReplicatedStorage then
