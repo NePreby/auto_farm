@@ -1376,7 +1376,17 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
             ["Starter Island"] = {"Pirate Starter", "Starter Island"},
             ["Marine Starter"] = {"Marine Starter", "Marine"},
             ["Café"] = {"Cafe", "Café"},
+            ["Cake Land"] = {"Cake Land", "Cake Island", "Sea of Treats"},
+            ["Peanut Island"] = {"Peanut Land", "Peanut Island"},
+            ["Ice Cream Island"] = {"Ice Cream Land", "Ice Cream Island"},
+            ["Chocolate Land"] = {"Chocolate Land", "Loaf"},
+            ["Candy Land"] = {"Candy Cane", "Candy Land", "North Pole"},
+            ["Mob Island"] = {"Mob Island", "Pirate"},
         }
+        -- Không ghi đè các tầng Đảo Trời 2 (vì Locations["Skylands"] là điểm chung của tầng 1)
+        if string.find(tostring(islandName), "Upper Skylands", 1, true) then
+            return nil
+        end
         local candidates = aliases[islandName] or {islandName}
         for _, cand in ipairs(candidates) do
             local loc = locations:FindFirstChild(cand)
@@ -1394,17 +1404,18 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
     return nil
 end
 
-local function resolveLiveNpcCFrame(npc)
+local function findLiveNpcModelCFrame(npc)
     if not npc then return nil end
     local searchNames = npc.SearchNames or {npc.Name}
-    local containers = {workspace, workspace:FindFirstChild("NPCs")}
+    local npcsFolder = workspace:FindFirstChild("NPCs")
+    local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
     for _, container in ipairs(containers) do
         if container then
             for _, wanted in ipairs(searchNames) do
                 local exact = container:FindFirstChild(wanted)
                 if exact then
                     local part = exact:FindFirstChild("HumanoidRootPart") or exact:FindFirstChild("Head") or (exact:IsA("Model") and exact.PrimaryPart) or exact:FindFirstChildWhichIsA("BasePart")
-                    if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                    if part then return part.CFrame * CFrame.new(0, 2, -4), true end
                 end
             end
             local wantedLow = {}
@@ -1412,19 +1423,30 @@ local function resolveLiveNpcCFrame(npc)
                 table.insert(wantedLow, string.lower(wanted))
             end
             for _, obj in ipairs(container:GetChildren()) do
-                if obj:IsA("Model") then
+                if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
                     local low = string.lower(obj.Name)
                     for _, w in ipairs(wantedLow) do
                         if string.find(low, w, 1, true) then
                             local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-                            if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                            if part then return part.CFrame * CFrame.new(0, 2, -4), true end
                         end
                     end
                 end
             end
         end
     end
-    return npc.Position and CFrame.new(npc.Position) or nil
+    return nil, false
+end
+
+local function resolveLiveNpcCFrame(npc)
+    local liveCF, found = findLiveNpcModelCFrame(npc)
+    if found and liveCF then return liveCF, true end
+    -- Nếu NPC chưa stream in, ưu tiên bay tới đảo thực tế từ _WorldOrigin.Locations[npc.Island] rồi quét lại sau khi tới đảo!
+    if npc and npc.Island then
+        local islandCF = resolveLiveIslandCFrame(npc.Island, currentIslands[npc.Island] or npc.Position)
+        if islandCF then return islandCF, false end
+    end
+    return npc and npc.Position and CFrame.new(npc.Position) or nil, false
 end
 
 local ISLAND_PORTAL_ENTRANCES = {
@@ -1437,7 +1459,7 @@ local ISLAND_PORTAL_ENTRANCES = {
 
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Ưu tiên cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma) + tọa độ thực Update 30",
+    Description = "Tự động mở cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma / Submerged) + tọa độ thực Update 30",
     Callback = function()
         local selected = _G.SelectedIsland
         local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
@@ -1445,8 +1467,20 @@ IslandSection:AddButton({
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
-                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if selected == "Submerged Island" and rootPart and rootPart.Position.Y > -1000 then
+                    manualTeleportTo(CFrame.new(-16269.704, 25.229, 1373.660))
+                    task.wait(0.8)
+                    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                    local subRem = remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak")
+                    if subRem then
+                        pcall(function() subRem:InvokeServer("TravelToSubmergedIsland") end)
+                        task.wait(4)
+                    end
+                    notify("✅ Đã yêu cầu xuống Submerged Island", tostring(selected), 3)
+                    return
+                end
+                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
                 if entrance and rootPart and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
                     safeCommF("requestEntrance", entrance)
                     task.wait(0.8)
@@ -1460,12 +1494,40 @@ IslandSection:AddButton({
     end
 })
 
--- Teleport NPC quan trọng
-if #ImportantNPCs > 0 then
-    local NPCSection = TeleportTab:AddSection("NPC quan trọng")
+IslandSection:AddButton({
+    Title = "🔄 Quét thêm Đảo thực tế trên Map (Update 30)",
+    Description = "Đọc trực tiếp tất cả điểm đảo trong _WorldOrigin.Locations (kể cả đảo mới / đảo sự kiện).",
+    Callback = function()
+        local added = 0
+        pcall(function()
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            local locations = origin and origin:FindFirstChild("Locations")
+            if not locations then return end
+            for _, loc in ipairs(locations:GetChildren()) do
+                if loc:IsA("BasePart") and loc.Name ~= "" and loc.Name ~= "Sea" and loc.Name ~= "Ocean" then
+                    if not currentIslands[loc.Name] then
+                        currentIslands[loc.Name] = loc.Position + Vector3.new(0, 40, 0)
+                        table.insert(islandNames, loc.Name)
+                        added = added + 1
+                    end
+                end
+            end
+            table.sort(islandNames)
+            local opt = Fluent and Fluent.Options and Fluent.Options.IslandDrop
+            if opt and opt.SetValues then opt:SetValues(islandNames) end
+        end)
+        notify("🗺️ Quét Đảo thực tế", string.format("Tổng %d đảo (mới thêm %d đảo từ bản đồ).", #islandNames, added), 4)
+    end
+})
 
+-- Teleport NPC quan trọng + NPC live trên bản đồ
+if #ImportantNPCs > 0 then
+    local NPCSection = TeleportTab:AddSection("NPC quan trọng (Update 30)")
+
+    local npcByName = {}
     local npcNames = {}
     for _, npc in ipairs(ImportantNPCs) do
+        npcByName[npc.Name] = npc
         table.insert(npcNames, npc.Name)
     end
     if _G.SelectedNPC == "" or not table.find(npcNames, _G.SelectedNPC) then
@@ -1481,27 +1543,67 @@ if #ImportantNPCs > 0 then
 
     NPCSection:AddButton({
         Title = "👤 Bay Tới NPC",
+        Description = "Tự mở cổng nếu cần, bay tới đảo thật rồi đáp sát đúng model NPC sau khi tải xong.",
         Callback = function()
             local selectedNpc = _G.SelectedNPC
-            for _, npc in ipairs(ImportantNPCs) do
-                if npc.Name == selectedNpc then
-                    pauseAutoFarmForManualTeleport()
-                    notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
-                    task.spawn(function()
-                        local targetCF = resolveLiveNpcCFrame(npc)
-                        local arrived = targetCF and manualTeleportTo(targetCF) or false
-                        if arrived then
-                            task.wait(0.35)
-                            local liveCF = resolveLiveNpcCFrame(npc)
-                            if liveCF and targetCF and (liveCF.Position - targetCF.Position).Magnitude > 18 then
-                                arrived = manualTeleportTo(liveCF)
+            local npc = npcByName[selectedNpc]
+            if not npc then return end
+            pauseAutoFarmForManualTeleport()
+            notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
+            task.spawn(function()
+                local targetCF, isDirectLive = resolveLiveNpcCFrame(npc)
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                local portal = npc.Portal or (npc.Island and ISLAND_PORTAL_ENTRANCES[npc.Island])
+                if not isDirectLive and portal and rootPart and targetCF
+                    and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
+                    safeCommF("requestEntrance", portal)
+                    task.wait(0.8)
+                end
+                local arrived = targetCF and manualTeleportTo(targetCF) or false
+                if arrived and not isDirectLive then
+                    -- Chờ NPC trên đảo mới stream in rồi bay đáp sát đúng model NPC thật!
+                    task.wait(0.5)
+                    local liveCF, foundNow = findLiveNpcModelCFrame(npc)
+                    if foundNow and liveCF then
+                        arrived = manualTeleportTo(liveCF)
+                    end
+                end
+                notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+            end)
+        end
+    })
+
+    NPCSection:AddButton({
+        Title = "🔄 Quét NPC đang có quanh đây (Live)",
+        Description = "Thêm tất cả NPC thực tế trong workspace.NPCs (kể cả NPC bí mật Update 30) vào danh sách.",
+        Callback = function()
+            local added = 0
+            pcall(function()
+                local npcsFolder = workspace:FindFirstChild("NPCs")
+                if not npcsFolder then return end
+                for _, obj in ipairs(npcsFolder:GetChildren()) do
+                    if obj:IsA("Model") and obj.Name ~= "" then
+                        local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                        if part then
+                            local label = "[Live] " .. obj.Name
+                            if not npcByName[label] then
+                                npcByName[label] = {
+                                    Name = label,
+                                    Position = part.Position,
+                                    SearchNames = {obj.Name},
+                                }
+                                table.insert(npcNames, label)
+                                added = added + 1
+                            else
+                                npcByName[label].Position = part.Position
                             end
                         end
-                        notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
-                    end)
-                    break
+                    end
                 end
-            end
+                local opt = Fluent and Fluent.Options and Fluent.Options.NPCDrop
+                if opt and opt.SetValues then opt:SetValues(npcNames) end
+            end)
+            notify("👤 Quét NPC Live", string.format("Đã cập nhật %d NPC (thêm mới %d NPC quanh bạn).", #npcNames, added), 4)
         end
     })
 end

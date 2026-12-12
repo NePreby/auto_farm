@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.8"
+local RequestedScriptVersion = "3.3.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.8 — PLAYER-NEARBY LIVE QUEST NPC RESOLVER & VERIFIED CACHE
+    ⚡ HAOTOOL | BLOX FRUITS V3.3.0 — FULL UPDATE 30 ISLANDS, NEW NPCS & LIVE MAP SCANNER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -822,15 +822,16 @@ local IslandsSea1 = {
     ["Desert"]            = Vector3.new(944, 24, 4373),
     ["Frozen Village"]    = Vector3.new(1389, 92, -1298),
     ["Marine Fortress"]   = Vector3.new(-5036, 30, 4317),
-    ["Skylands"]                 = Vector3.new(-4839, 720, -2620),
-    ["Upper Skylands (Tầng 1)"]  = Vector3.new(-4721, 848, -1950),
+    ["Skylands"]                    = Vector3.new(-4839, 720, -2620),
+    ["Upper Skylands (Tầng 1)"]     = Vector3.new(-4721, 848, -1950),
     ["Upper Skylands (Đảo Trời 2)"] = Vector3.new(-7894, 5552, -380),
     ["Upper Skylands (Đền Royal)"]  = Vector3.new(-7906, 5638, -1412),
-    ["Prison"]                   = Vector3.new(4875, 24, 735),
-    ["Colosseum"]                = Vector3.new(-1516, 24, -2994),
-    ["Magma Village"]            = Vector3.new(-5241, 24, 8504),
-    ["Underwater City"]          = Vector3.new(61163, 24, 1819),
-    ["Fountain City"]            = Vector3.new(5121, 35, 4110),
+    ["Prison"]                      = Vector3.new(4875, 24, 735),
+    ["Colosseum"]                   = Vector3.new(-1516, 24, -2994),
+    ["Magma Village"]               = Vector3.new(-5241, 24, 8504),
+    ["Underwater City"]             = Vector3.new(61163, 24, 1819),
+    ["Fountain City"]               = Vector3.new(5121, 35, 4110),
+    ["Mob Island"]                  = Vector3.new(-2852, 24, 5367),
 }
 
 -- ==================== ĐẢO - SEA 2 ====================
@@ -1080,32 +1081,56 @@ local RaidChips = {
     "Quake", "Buddha", "Spider", "Rumble", "Phoenix", "Dough"
 }
 
--- ==================== NPC QUAN TRỌNG ====================
+-- ==================== NPC QUAN TRỌNG (ĐẦY ĐỦ 3 SEA — CẬP NHẬT UPDATE 30) ====================
 local ImportantNPCs = {}
 if WorldSea == 1 then
     ImportantNPCs = {
-        {Name="Blox Fruit Gacha (Zioles)", Position=Vector3.new(-655, 30, 1550), SearchNames={"Shady Zioles", "Blox Fruit Gacha", "Zioles"}},
-        {Name="Secrets Master (Middle Town)", Position=Vector3.new(-655, 45, 1550), SearchNames={"Secrets Master", "Secret Master"}},
-        {Name="Blox Fruit Dealer",      Position=Vector3.new(-70,15,30), SearchNames={"Blox Fruit Dealer"}},
-        {Name="Remove Blox Fruit (Prison)", Position=Vector3.new(4875, 12, 735), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
-        {Name="Sword Dealer",           Position=Vector3.new(-259,16,324), SearchNames={"Sword Dealer"}},
-        {Name="Ability Teacher",        Position=Vector3.new(-1578,18,-42), SearchNames={"Ability Teacher"}},
-        {Name="Boat Dealer",            Position=Vector3.new(1071,15,1518), SearchNames={"Boat Dealer"}},
-        {Name="Luxury Boat Dealer",     Position=Vector3.new(-1542,29,144), SearchNames={"Luxury Boat Dealer"}},
-        {Name="Advanced Weapon Dealer", Position=Vector3.new(-6880,14,-516), SearchNames={"Advanced Weapon Dealer"}},
+        {Name="Blox Fruit Gacha (Shady Zioles — Middle Town)", Island="Middle Town", Position=Vector3.new(-655, 30, 1550), SearchNames={"Shady Zioles", "Blox Fruit Gacha", "Zioles"}},
+        {Name="Secrets Master (Middle Town — U30)",            Island="Middle Town", Position=Vector3.new(-655, 42, 1550), SearchNames={"Secrets Master", "Secret Master"}},
+        {Name="Experienced Captain (Qua Biển 2 — Middle Town)",Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Experienced Captain"}},
+        {Name="Blox Fruit Dealer (Middle Town)",               Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Blox Fruit Dealer"}},
+        {Name="Aura Editor (Màu Haki — Middle Town)",          Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Aura Editor", "Barista Cousin"}},
+        {Name="Military Detective (Quest Sea 2 — Prison)",     Island="Prison",      Position=Vector3.new(4849, 20, 720),  SearchNames={"Military Detective"}},
+        {Name="Remove Blox Fruit (Xóa Trái — Prison)",         Island="Prison",      Position=Vector3.new(4875, 20, 735),  SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
+        {Name="Ability Teacher (Haki/Geppo/Soru — Frozen)",    Island="Frozen Village", Position=Vector3.new(1347, 40, -1325), SearchNames={"Ability Teacher"}},
+        {Name="Instinct Teacher (Haki Quan Sát — Upper Sky)",  Island="Upper Skylands (Đảo Trời 2)", Position=Vector3.new(-7894, 5552, -380), SearchNames={"Instinct Teacher", "Observation"}, Portal=Vector3.new(-7894.618, 5547.142, -380.291)},
+        {Name="Mad Scientist (Skylands — Secret U30)",         Island="Skylands",    Position=Vector3.new(-4839, 720, -2620), SearchNames={"Mad Scientist"}},
+        {Name="Hasan (Secret Dealer — Desert)",                Island="Desert",      Position=Vector3.new(944, 24, 4373), SearchNames={"Hasan"}},
+        {Name="Dark Step Teacher (Pirate Village)",            Island="Pirate Village", Position=Vector3.new(-1182, 24, 3851), SearchNames={"Dark Step Teacher", "Sanji", "Parlus"}},
+        {Name="Water Kung Fu Teacher (Underwater City)",       Island="Underwater City", Position=Vector3.new(61163, 24, 1819), SearchNames={"Water Kung-fu Teacher", "Water Kung Fu Teacher", "Daigrock"}, Portal=Vector3.new(61163.852, 11.680, 1819.785)},
+        {Name="Sword Dealer (Middle Town / Starter)",          Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Sword Dealer", "Sword Dealer of the West"}},
+        {Name="Boat Dealer (Starter Island)",                  Island="Starter Island", Position=Vector3.new(1071, 20, 1518), SearchNames={"Boat Dealer"}},
+        {Name="Luxury Boat Dealer (Jungle)",                   Island="Jungle",      Position=Vector3.new(-1542, 32, 144), SearchNames={"Luxury Boat Dealer"}},
     }
 elseif WorldSea == 2 then
     ImportantNPCs = {
-        {Name="Blox Fruit Dealer",      Position=Vector3.new(-438,73,286)},
-        {Name="Sword Dealer",           Position=Vector3.new(-400,73,300)},
-        {Name="Ability Teacher",        Position=Vector3.new(-380,73,310)},
-        {Name="Mysterious Man",         Position=Vector3.new(-1413,14,-11)},
-        {Name="Awakening Expert",       Position=Vector3.new(-465,10,-1867)},
+        {Name="Blox Fruit Gacha (Zioles — Café)",              Island="Café",        Position=Vector3.new(-379, 75, 254), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Blox Fruit Dealer (Café)",                      Island="Café",        Position=Vector3.new(-438, 75, 286), SearchNames={"Blox Fruit Dealer"}},
+        {Name="Alchemist (Nâng Tộc V2 — Green Zone)",          Island="Green Zone",  Position=Vector3.new(-2779, 75, -3570), SearchNames={"Alchemist"}},
+        {Name="Arowe (Nâng Tộc V3 — Kingdom of Rose)",         Island="Kingdom of Rose", Position=Vector3.new(-1981, 125, -75), SearchNames={"Arowe"}},
+        {Name="Bartilo (Nhiệm vụ Sea 3 — Café)",               Island="Café",        Position=Vector3.new(-460, 75, 300), SearchNames={"Bartilo"}},
+        {Name="Trevor (Mở cửa Don Swan — Mansion)",            Island="Mansion",     Position=Vector3.new(-390, 332, 620), SearchNames={"Trevor"}},
+        {Name="King Red Head (Qua Biển 3)",                    Island="Kingdom of Rose", Position=Vector3.new(-360, 75, 390), SearchNames={"King Red Head", "Mr. Captain"}},
+        {Name="Mysterious Man (Law Raid / Raid Chip)",         Island="Hot and Cold", Position=Vector3.new(-5700, 28, -4900), SearchNames={"Mysterious Scientist", "Mysterious Man", "Arlthfae"}},
+        {Name="Awakening Expert (Thức tỉnh — Hot & Cold)",     Island="Hot and Cold", Position=Vector3.new(-5700, 28, -4900), SearchNames={"Awakening Expert"}},
+        {Name="Plokster (Đổi Chỉ Số — Kingdom of Rose)",       Island="Kingdom of Rose", Position=Vector3.new(-360, 75, 390), SearchNames={"Plokster"}},
+        {Name="Nerd (Kiểm tra phụ kiện — Café)",               Island="Café",        Position=Vector3.new(-379, 75, 254), SearchNames={"Nerd"}},
+        {Name="Sword Dealer (Kingdom of Rose)",                Island="Kingdom of Rose", Position=Vector3.new(-400, 75, 300), SearchNames={"Sword Dealer"}},
+        {Name="Ability Teacher (Kingdom of Rose)",             Island="Kingdom of Rose", Position=Vector3.new(-380, 75, 310), SearchNames={"Ability Teacher"}},
     }
 elseif WorldSea == 3 then
     ImportantNPCs = {
-        {Name="Blox Fruit Dealer",      Position=Vector3.new(-290,42,5370)},
-        {Name="Advanced Weapon Dealer", Position=Vector3.new(-310,42,5380)},
+        {Name="Blox Fruit Gacha (Zioles — Mansion)",           Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Blox Fruit Dealer (Port Town / Mansion)",       Island="Port Town",   Position=Vector3.new(-290, 46, 5370), SearchNames={"Blox Fruit Dealer"}},
+        {Name="Elite Hunter (Castle on the Sea)",              Island="Castle on the Sea", Position=Vector3.new(-5418, 316, -2822), SearchNames={"Elite Hunter"}},
+        {Name="Remove Blox Fruit (Castle on the Sea)",         Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
+        {Name="Submarine Worker (Đi Submerged — Tiki)",        Island="Tiki Outpost", Position=Vector3.new(-16269, 30, 1373), SearchNames={"Submarine Worker"}},
+        {Name="Death King (Đổi Xương — Haunted Castle)",       Island="Haunted Castle", Position=Vector3.new(-9516, 172, 6078), SearchNames={"Death King"}},
+        {Name="Dragon Hunter (Dojo — Hydra Island)",           Island="Hydra Island", Position=Vector3.new(5749, 612, -276), SearchNames={"Dragon Hunter", "Dojo Trainer"}},
+        {Name="Ancient One / Temple of Time (Great Tree)",     Island="Great Tree",  Position=Vector3.new(28286, 14896, 105), SearchNames={"Ancient One", "Mysterious Force"}},
+        {Name="Plokster (Đổi Chỉ Số — Castle on the Sea)",     Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Plokster"}},
+        {Name="Barista Cousin (Màu Haki)",                     Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Barista Cousin", "Aura Editor"}},
+        {Name="Advanced Weapon Dealer (Port Town)",            Island="Port Town",   Position=Vector3.new(-310, 46, 5380), SearchNames={"Advanced Weapon Dealer"}},
     }
 end
 
@@ -5650,7 +5675,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.8"
+    local currentVersion = RequestedScriptVersion or "3.3.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -9272,7 +9297,17 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
             ["Starter Island"] = {"Pirate Starter", "Starter Island"},
             ["Marine Starter"] = {"Marine Starter", "Marine"},
             ["Café"] = {"Cafe", "Café"},
+            ["Cake Land"] = {"Cake Land", "Cake Island", "Sea of Treats"},
+            ["Peanut Island"] = {"Peanut Land", "Peanut Island"},
+            ["Ice Cream Island"] = {"Ice Cream Land", "Ice Cream Island"},
+            ["Chocolate Land"] = {"Chocolate Land", "Loaf"},
+            ["Candy Land"] = {"Candy Cane", "Candy Land", "North Pole"},
+            ["Mob Island"] = {"Mob Island", "Pirate"},
         }
+        -- Không ghi đè các tầng Đảo Trời 2 (vì Locations["Skylands"] là điểm chung của tầng 1)
+        if string.find(tostring(islandName), "Upper Skylands", 1, true) then
+            return nil
+        end
         local candidates = aliases[islandName] or {islandName}
         for _, cand in ipairs(candidates) do
             local loc = locations:FindFirstChild(cand)
@@ -9290,17 +9325,18 @@ local function resolveLiveIslandCFrame(islandName, fallbackPos)
     return nil
 end
 
-local function resolveLiveNpcCFrame(npc)
+local function findLiveNpcModelCFrame(npc)
     if not npc then return nil end
     local searchNames = npc.SearchNames or {npc.Name}
-    local containers = {workspace, workspace:FindFirstChild("NPCs")}
+    local npcsFolder = workspace:FindFirstChild("NPCs")
+    local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
     for _, container in ipairs(containers) do
         if container then
             for _, wanted in ipairs(searchNames) do
                 local exact = container:FindFirstChild(wanted)
                 if exact then
                     local part = exact:FindFirstChild("HumanoidRootPart") or exact:FindFirstChild("Head") or (exact:IsA("Model") and exact.PrimaryPart) or exact:FindFirstChildWhichIsA("BasePart")
-                    if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                    if part then return part.CFrame * CFrame.new(0, 2, -4), true end
                 end
             end
             local wantedLow = {}
@@ -9308,19 +9344,30 @@ local function resolveLiveNpcCFrame(npc)
                 table.insert(wantedLow, string.lower(wanted))
             end
             for _, obj in ipairs(container:GetChildren()) do
-                if obj:IsA("Model") then
+                if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
                     local low = string.lower(obj.Name)
                     for _, w in ipairs(wantedLow) do
                         if string.find(low, w, 1, true) then
                             local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-                            if part then return part.CFrame * CFrame.new(0, 2, -4) end
+                            if part then return part.CFrame * CFrame.new(0, 2, -4), true end
                         end
                     end
                 end
             end
         end
     end
-    return npc.Position and CFrame.new(npc.Position) or nil
+    return nil, false
+end
+
+local function resolveLiveNpcCFrame(npc)
+    local liveCF, found = findLiveNpcModelCFrame(npc)
+    if found and liveCF then return liveCF, true end
+    -- Nếu NPC chưa stream in, ưu tiên bay tới đảo thực tế từ _WorldOrigin.Locations[npc.Island] rồi quét lại sau khi tới đảo!
+    if npc and npc.Island then
+        local islandCF = resolveLiveIslandCFrame(npc.Island, currentIslands[npc.Island] or npc.Position)
+        if islandCF then return islandCF, false end
+    end
+    return npc and npc.Position and CFrame.new(npc.Position) or nil, false
 end
 
 local ISLAND_PORTAL_ENTRANCES = {
@@ -9333,7 +9380,7 @@ local ISLAND_PORTAL_ENTRANCES = {
 
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Ưu tiên cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma) + tọa độ thực Update 30",
+    Description = "Tự động mở cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma / Submerged) + tọa độ thực Update 30",
     Callback = function()
         local selected = _G.SelectedIsland
         local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
@@ -9341,8 +9388,20 @@ IslandSection:AddButton({
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
-                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if selected == "Submerged Island" and rootPart and rootPart.Position.Y > -1000 then
+                    manualTeleportTo(CFrame.new(-16269.704, 25.229, 1373.660))
+                    task.wait(0.8)
+                    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+                    local subRem = remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak")
+                    if subRem then
+                        pcall(function() subRem:InvokeServer("TravelToSubmergedIsland") end)
+                        task.wait(4)
+                    end
+                    notify("✅ Đã yêu cầu xuống Submerged Island", tostring(selected), 3)
+                    return
+                end
+                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
                 if entrance and rootPart and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
                     safeCommF("requestEntrance", entrance)
                     task.wait(0.8)
@@ -9356,12 +9415,40 @@ IslandSection:AddButton({
     end
 })
 
--- Teleport NPC quan trọng
-if #ImportantNPCs > 0 then
-    local NPCSection = TeleportTab:AddSection("NPC quan trọng")
+IslandSection:AddButton({
+    Title = "🔄 Quét thêm Đảo thực tế trên Map (Update 30)",
+    Description = "Đọc trực tiếp tất cả điểm đảo trong _WorldOrigin.Locations (kể cả đảo mới / đảo sự kiện).",
+    Callback = function()
+        local added = 0
+        pcall(function()
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            local locations = origin and origin:FindFirstChild("Locations")
+            if not locations then return end
+            for _, loc in ipairs(locations:GetChildren()) do
+                if loc:IsA("BasePart") and loc.Name ~= "" and loc.Name ~= "Sea" and loc.Name ~= "Ocean" then
+                    if not currentIslands[loc.Name] then
+                        currentIslands[loc.Name] = loc.Position + Vector3.new(0, 40, 0)
+                        table.insert(islandNames, loc.Name)
+                        added = added + 1
+                    end
+                end
+            end
+            table.sort(islandNames)
+            local opt = Fluent and Fluent.Options and Fluent.Options.IslandDrop
+            if opt and opt.SetValues then opt:SetValues(islandNames) end
+        end)
+        notify("🗺️ Quét Đảo thực tế", string.format("Tổng %d đảo (mới thêm %d đảo từ bản đồ).", #islandNames, added), 4)
+    end
+})
 
+-- Teleport NPC quan trọng + NPC live trên bản đồ
+if #ImportantNPCs > 0 then
+    local NPCSection = TeleportTab:AddSection("NPC quan trọng (Update 30)")
+
+    local npcByName = {}
     local npcNames = {}
     for _, npc in ipairs(ImportantNPCs) do
+        npcByName[npc.Name] = npc
         table.insert(npcNames, npc.Name)
     end
     if _G.SelectedNPC == "" or not table.find(npcNames, _G.SelectedNPC) then
@@ -9377,27 +9464,67 @@ if #ImportantNPCs > 0 then
 
     NPCSection:AddButton({
         Title = "👤 Bay Tới NPC",
+        Description = "Tự mở cổng nếu cần, bay tới đảo thật rồi đáp sát đúng model NPC sau khi tải xong.",
         Callback = function()
             local selectedNpc = _G.SelectedNPC
-            for _, npc in ipairs(ImportantNPCs) do
-                if npc.Name == selectedNpc then
-                    pauseAutoFarmForManualTeleport()
-                    notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
-                    task.spawn(function()
-                        local targetCF = resolveLiveNpcCFrame(npc)
-                        local arrived = targetCF and manualTeleportTo(targetCF) or false
-                        if arrived then
-                            task.wait(0.35)
-                            local liveCF = resolveLiveNpcCFrame(npc)
-                            if liveCF and targetCF and (liveCF.Position - targetCF.Position).Magnitude > 18 then
-                                arrived = manualTeleportTo(liveCF)
+            local npc = npcByName[selectedNpc]
+            if not npc then return end
+            pauseAutoFarmForManualTeleport()
+            notify("✈️ Teleport", "Đang bay tới " .. npc.Name, 3)
+            task.spawn(function()
+                local targetCF, isDirectLive = resolveLiveNpcCFrame(npc)
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                local portal = npc.Portal or (npc.Island and ISLAND_PORTAL_ENTRANCES[npc.Island])
+                if not isDirectLive and portal and rootPart and targetCF
+                    and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
+                    safeCommF("requestEntrance", portal)
+                    task.wait(0.8)
+                end
+                local arrived = targetCF and manualTeleportTo(targetCF) or false
+                if arrived and not isDirectLive then
+                    -- Chờ NPC trên đảo mới stream in rồi bay đáp sát đúng model NPC thật!
+                    task.wait(0.5)
+                    local liveCF, foundNow = findLiveNpcModelCFrame(npc)
+                    if foundNow and liveCF then
+                        arrived = manualTeleportTo(liveCF)
+                    end
+                end
+                notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
+            end)
+        end
+    })
+
+    NPCSection:AddButton({
+        Title = "🔄 Quét NPC đang có quanh đây (Live)",
+        Description = "Thêm tất cả NPC thực tế trong workspace.NPCs (kể cả NPC bí mật Update 30) vào danh sách.",
+        Callback = function()
+            local added = 0
+            pcall(function()
+                local npcsFolder = workspace:FindFirstChild("NPCs")
+                if not npcsFolder then return end
+                for _, obj in ipairs(npcsFolder:GetChildren()) do
+                    if obj:IsA("Model") and obj.Name ~= "" then
+                        local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                        if part then
+                            local label = "[Live] " .. obj.Name
+                            if not npcByName[label] then
+                                npcByName[label] = {
+                                    Name = label,
+                                    Position = part.Position,
+                                    SearchNames = {obj.Name},
+                                }
+                                table.insert(npcNames, label)
+                                added = added + 1
+                            else
+                                npcByName[label].Position = part.Position
                             end
                         end
-                        notify(arrived and "✅ Đã đến NPC" or "⚠️ Di chuyển bị gián đoạn", npc.Name, 2)
-                    end)
-                    break
+                    end
                 end
-            end
+                local opt = Fluent and Fluent.Options and Fluent.Options.NPCDrop
+                if opt and opt.SetValues then opt:SetValues(npcNames) end
+            end)
+            notify("👤 Quét NPC Live", string.format("Đã cập nhật %d NPC (thêm mới %d NPC quanh bạn).", #npcNames, added), 4)
         end
     })
 end
