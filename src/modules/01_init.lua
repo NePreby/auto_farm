@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.3.6"
+local RequestedScriptVersion = "3.3.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.3.6 — HARDENED AUTO SEA 2 QUEST (POST-BOSS DETECTIVE + CAVE ROOM + LV700 GUARD)
+    ⚡ HAOTOOL | BLOX FRUITS V3.3.7 — FIX SEA 2 FALSE progNum==0 SKIP & EXPERIENCED CAPTAIN DOCK
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

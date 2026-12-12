@@ -302,7 +302,7 @@ if WorldSea == 1 then
     ImportantNPCs = {
         {Name="Blox Fruit Gacha (Shady Zioles — Middle Town)", Island="Middle Town", Position=Vector3.new(-655, 30, 1550), SearchNames={"Shady Zioles", "Blox Fruit Gacha", "Zioles"}},
         {Name="Secrets Master (Middle Town — U30)",            Island="Middle Town", Position=Vector3.new(-655, 42, 1550), SearchNames={"Secrets Master", "Secret Master"}},
-        {Name="Experienced Captain (Qua Biển 2 — Middle Town)",Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Experienced Captain"}},
+        {Name="Experienced Captain (Qua Biển 2 — Middle Town)",Island="Middle Town", Position=Vector3.new(-578, 12, 1655), SearchNames={"Experienced Captain"}},
         {Name="Blox Fruit Dealer (Middle Town)",               Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Blox Fruit Dealer"}},
         {Name="Aura Editor (Màu Haki — Middle Town)",          Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Aura Editor", "Barista Cousin"}},
         {Name="Military Detective (Quest Sea 2 — Prison)",     Island="Prison",      Position=Vector3.new(4849, 20, 720),  SearchNames={"Military Detective"}},

@@ -449,8 +449,11 @@ local lastUseKeyAttempt = -math.huge
 local lastTravelAttempt = -math.huge
 local lastProgressCheck = -math.huge
 local cachedProgressTable = nil
-local cachedDressrosaNum = nil
+local cachedRawProgress = nil
+local cachedDressrosaRaw = nil
 local iceAdmiralEngaged = false
+local iceAdmiralKilledThisRun = false
+local detectiveNoKeyChecked = false
 local lastStageNotified = ""
 local lastSea2AbandonAt = -math.huge
 local reportedBossKillToDetective = false
@@ -460,7 +463,7 @@ local SEA2_POINTS = {
     FrozenVillage = CFrame.new(1347.712, 42.0, -1325.649),
     IceDoor = CFrame.new(1347.712, 37.375, -1325.649),
     IceAdmiral = CFrame.new(1347.712, 37.375, -1342.0),
-    ExperiencedCaptain = CFrame.new(-655.0, 24.0, 1550.0),
+    ExperiencedCaptain = CFrame.new(-578.0, 12.0, 1655.0),
 }
 
 local function setSea2QuestStatus(message, stageKey)
@@ -489,14 +492,15 @@ end
 
 local function getDressrosaState(force)
     if not force and os.clock() - lastProgressCheck < 1.5 then
-        return cachedProgressTable, cachedDressrosaNum
+        return cachedProgressTable, cachedDressrosaRaw
     end
     lastProgressCheck = os.clock()
     local okT, resT = invokeSea2Remote("DressrosaQuestProgress")
+    cachedRawProgress = okT and resT or nil
     cachedProgressTable = (okT and type(resT) == "table") and resT or nil
     local okN, resN = invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
-    cachedDressrosaNum = okN and tonumber(resN) or nil
-    return cachedProgressTable, cachedDressrosaNum
+    cachedDressrosaRaw = okN and resN or nil
+    return cachedProgressTable, cachedDressrosaRaw
 end
 
 local function findSea2Tool(toolName)
@@ -648,11 +652,16 @@ local function tryTravelDressrosa()
         end
     end
 
-    -- Nếu server yêu cầu đứng gần Experienced Captain (Middle Town), bay tới NPC rồi gửi lại lệnh qua Sea 2
+    -- Nếu server yêu cầu đứng gần Experienced Captain (Middle Town — ngoài bến tàu, KHÔNG phải nhà robloxmecha), bay tới rồi dò lại NPC thật!
     if WorldSea == 1 and sea2QuestCanContinue() then
         local capPos = WorldResolver.FindLiveNpcPos("Experienced Captain", SEA2_POINTS.ExperiencedCaptain.Position, false, "Middle Town")
         local capCF = capPos and CFrame.new(capPos) or SEA2_POINTS.ExperiencedCaptain
-        if travelSea2Quest("Experienced Captain (Middle Town)", capCF) then
+        if travelSea2Quest("Experienced Captain (bến tàu Middle Town)", capCF) then
+            task.wait(0.45)
+            local liveCap = WorldResolver.FindLiveNpcPos("Experienced Captain", SEA2_POINTS.ExperiencedCaptain.Position, false, "Middle Town")
+            if liveCap and (liveCap - capCF.Position).Magnitude > 15 then
+                toTarget(CFrame.new(liveCap))
+            end
             saveTeleportState()
             invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
             invokeSea2Remote("TravelDressrosa")
@@ -668,15 +677,10 @@ end
 Sea2Quest.Step = function()
     if not sea2QuestCanContinue() then return false end
 
-    -- 0. Kiểm tra trực tiếp tiến độ từ server (ưu tiên progTable chính xác, chỉ dùng progNum khi progTable nil!)
-    local progTable, progNum = getDressrosaState(false)
+    -- 0. Đọc trực tiếp tiến độ từ server — TUYỆT ĐỐI KHÔNG suy đoán progNum == 0 là đã xong boss!
+    local progTable = getDressrosaState(false)
     local usedKey = progTable ~= nil and progTable.UsedKey == true
-    local killedIceBoss
-    if progTable ~= nil then
-        killedIceBoss = progTable.KilledIceBoss == true
-    else
-        killedIceBoss = (progNum == 0)
-    end
+    local killedIceBoss = (progTable ~= nil and progTable.KilledIceBoss == true) or iceAdmiralKilledThisRun
 
     if killedIceBoss then
         tryTravelDressrosa()
@@ -695,24 +699,24 @@ Sea2Quest.Step = function()
 
     -- Kiểm tra nếu Ice Admiral đang có mặt ngay trước mắt -> đánh luôn!
     local iceAdmiral = findBoss("Ice Admiral")
-    if iceAdmiral and (usedKey or iceDoorIsOpen(getIceDoor())) then
+    if iceAdmiral and (usedKey or iceDoorIsOpen(getIceDoor()) or detectiveNoKeyChecked) then
         iceAdmiralEngaged = true
-        setSea2QuestStatus("Mở Biển 2: đang đánh Ice Admiral!", "fight_boss")
+        setSea2QuestStatus("Mở Biển 2 (Bước 3/4): đang đánh Ice Admiral!", "fight_boss")
         equipWeapon(_G.SelectWeapon)
         engageTarget(iceAdmiral, iceAdmiral.Name, _G.SelectWeapon, true)
         return true
     end
 
-    -- Bước 1: Chưa mở cửa băng và chưa có Key -> nói chuyện với Military Detective ở Prison lấy Key!
+    -- Bước 1: Chưa mở cửa băng và chưa có Key -> gặp Military Detective (Prison) lấy Key!
     local key = findSea2Tool("Key")
     local door = getIceDoor()
     local doorOpened = usedKey or iceDoorIsOpen(door)
 
-    if not doorOpened and not key then
+    if not doorOpened and not key and not detectiveNoKeyChecked then
         -- Thử gọi từ xa trước; nếu chưa nhận được Key thì bay thẳng sang Prison gặp Military Detective!
         if os.clock() - lastDetectiveAttempt >= 2.5 then
             lastDetectiveAttempt = os.clock()
-            setSea2QuestStatus("Mở Biển 2 (Bước 1/3): đang nhận Chìa Khóa từ Military Detective (Prison)", "detective")
+            setSea2QuestStatus("Mở Biển 2 (Bước 1/4): đang nhận Chìa Khóa từ Military Detective (Prison)", "detective")
             invokeSea2Remote("DressrosaQuestProgress", "Detective")
             task.wait(0.6)
             key = findSea2Tool("Key")
@@ -725,7 +729,7 @@ Sea2Quest.Step = function()
         local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
         local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
         if travelSea2Quest("Military Detective (Prison)", detCF) then
-            task.wait(0.35)
+            task.wait(0.4)
             local liveDet = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
             if liveDet and (liveDet - detCF.Position).Magnitude > 20 then
                 toTarget(CFrame.new(liveDet))
@@ -733,6 +737,13 @@ Sea2Quest.Step = function()
             invokeSea2Remote("DressrosaQuestProgress", "Detective")
             lastProgressCheck = -math.huge
             task.wait(0.8)
+            -- Nếu đã gặp Detective tại Prison mà không nhận Key -> kiểm tra bảng tiến độ (có thể cửa băng đã mở từ trước!)
+            if not findSea2Tool("Key") then
+                local ptCheck = getDressrosaState(true)
+                if ptCheck == nil or ptCheck.UsedKey == true or ptCheck.TalkedDetective == true then
+                    detectiveNoKeyChecked = true
+                end
+            end
         end
         return true
     end
@@ -783,12 +794,11 @@ Sea2Quest.Step = function()
     end
 
     if iceAdmiralEngaged then
+        iceAdmiralKilledThisRun = true
         lastProgressCheck = -math.huge
-        local pt2, pn2 = getDressrosaState(true)
-        if (pt2 and pt2.KilledIceBoss == true) or pn2 == 0 then
-            tryTravelDressrosa()
-            return true
-        end
+        getDressrosaState(true)
+        tryTravelDressrosa()
+        return true
     end
 
     clearFarmTarget()
@@ -810,18 +820,21 @@ Sea2Quest.GetStatus = function()
 end
 
 Sea2Quest.GetDiagnostic = function()
-    local pt, pn = getDressrosaState(true)
+    local pt, rawD = getDressrosaState(true)
     local hasKey = findSea2Tool("Key") ~= nil
     local door = getIceDoor()
     local bossAlive = findBoss("Ice Admiral") ~= nil
     return string.format(
-        "Sea %d | Cấp %d\nTalkedDetective: %s | UsedKey: %s | KilledIceBoss: %s\nDressrosaNum: %s | Có Key: %s | Cửa mở: %s | Boss có mặt: %s\nTrạng thái: %s",
+        "Sea %d | Cấp %d\nRawProg(%s): %s | Dressrosa(%s): %s\nTalkedDetective: %s | UsedKey: %s | KilledIceBoss: %s\nCó Key: %s | Cửa mở: %s | Boss có mặt: %s\nTrạng thái: %s",
         WorldSea,
         getPlayerLevel(),
+        type(cachedRawProgress),
+        tostring(cachedRawProgress),
+        type(rawD),
+        tostring(rawD),
         tostring(pt and pt.TalkedDetective),
         tostring(pt and pt.UsedKey),
         tostring(pt and pt.KilledIceBoss),
-        tostring(pn),
         tostring(hasKey),
         tostring(iceDoorIsOpen(door)),
         tostring(bossAlive),
@@ -2230,7 +2243,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.6"
+    local currentVersion = RequestedScriptVersion or "3.3.7"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
