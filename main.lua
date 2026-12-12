@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.7"
+local RequestedScriptVersion = "3.2.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.7 — REMOTE STARTQUEST AT MOB SPOT & VIETNAMESE HUD FIX
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.8 — PLAYER-NEARBY LIVE QUEST NPC RESOLVER & VERIFIED CACHE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -3096,73 +3096,129 @@ local WorldResolver = {}
         return nil, false
     end
 
-    function WorldResolver.FindLiveNpcPos(npcName, fallbackPos, isSubmerged, islandName)
+    local NPC_IGNORE_KEYWORDS = {
+        "dealer", "shop", "boat", "sword", "fruit", "gacha", "zioles",
+        "ability", "remove", "barista", "secret", "set home", "home point",
+        "spawn", "luxury", "weapon", "blacksmith", "enhancer", "nerd",
+        "tort", "title", "color", "aura", "experienced", "alchemist",
+        "arowe", "sick man", "rich man", "mad scientist", "blox fruit",
+    }
+
+    local function isIgnoredNonQuestNpc(lowName)
+        for _, bad in ipairs(NPC_IGNORE_KEYWORDS) do
+            if lowName:find(bad, 1, true) then return true end
+        end
+        return false
+    end
+
+    local function npcHasQuestOverhead(model)
+        for _, desc in ipairs(model:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local lt = string.lower(tostring(desc.Text or ""))
+                if lt:find("quest", 1, true) or lt:find("hiệm vụ", 1, true)
+                    or lt:find("giver", 1, true) or lt == "!" or lt == "?" then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local verifiedNpcBySig = {}
+    function WorldResolver.RememberVerifiedNpc(sig, model)
+        if sig and model and model.Parent then
+            verifiedNpcBySig[sig] = model
+        end
+    end
+
+    function WorldResolver.FindLiveNpcPos(npcName, fallbackPos, isSubmerged, islandName, questSig)
+        -- 0. Nếu đã từng nhận quest này thành công ở 1 NPC thật -> dùng lại đúng NPC đó luôn!
+        if questSig and verifiedNpcBySig[questSig] and verifiedNpcBySig[questSig].Parent then
+            local m = verifiedNpcBySig[questSig]
+            local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head") or m.PrimaryPart
+            if part then
+                return part.Position + Vector3.new(0, 3, 0), true, m
+            end
+        end
+
         local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
-        local containers = {workspace:FindFirstChild("NPCs"), workspace}
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position or nil
+        -- Ưu tiên tìm quanh VỊ TRÍ THẬT CỦA NGƯỜI CHƠI nếu đang đứng trên đảo nhiệm vụ (<= 1500 studs),
+        -- tránh tìm quanh tọa độ cũ ngoài biển/rìa mây!
+        local onIsland = myPos and fallbackPos and (myPos - fallbackPos).Magnitude <= 1500
+        local anchor = onIsland and myPos or fallbackPos
 
-        -- 1. Tìm đúng tên NPC trong bán kính tối đa 450 studs quanh tọa độ nhiệm vụ (KHÔNG bao giờ kéo sang đảo khác như Đảo Khởi Đầu!)
-        if wantedLow ~= "" then
-            local maxRadius = fallbackPos and 450 or math.huge
-            local bestExact, bestExactDist = nil, maxRadius
-            for _, container in ipairs(containers) do
-                if container then
-                    for _, obj in ipairs(container:GetChildren()) do
-                        if obj:IsA("Model") then
+        local npcsFolder = workspace:FindFirstChild("NPCs")
+        local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
+
+        local bestTier1, bestT1Dist, bestT1Model = nil, onIsland and 750 or 900, nil
+        local bestTier2, bestT2Dist, bestT2Model = nil, onIsland and 650 or 700, nil
+        local bestTier3, bestT3Dist, bestT3Model = nil, 480, nil
+
+        for _, container in ipairs(containers) do
+            if container then
+                local isNpcFolder = (container == npcsFolder)
+                for _, obj in ipairs(container:GetChildren()) do
+                    if obj:IsA("Model") and obj ~= char and not Players:GetPlayerFromCharacter(obj) then
+                        local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                        if part then
                             local low = string.lower(obj.Name)
-                            if low == wantedLow or low:find(wantedLow, 1, true) then
-                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
-                                if part then
-                                    local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
-                                    if d < bestExactDist then
-                                        bestExactDist = d
-                                        bestExact = part.Position + Vector3.new(0, 3, 0)
-                                    end
+                            if not isIgnoredNonQuestNpc(low) then
+                                local dAnchor = anchor and (part.Position - anchor).Magnitude or 0
+                                local dPlayer = myPos and (part.Position - myPos).Magnitude or dAnchor
+
+                                -- Tier 1: Khớp tên NPC nhiệm vụ hoặc từ khóa Quest Giver chuẩn
+                                local isNameMatch = (wantedLow ~= "" and (low == wantedLow or low:find(wantedLow, 1, true)))
+                                    or low:find("quest", 1, true) or low:find("giver", 1, true)
+                                    or low:find("adventurer", 1, true) or low:find("mole", 1, true)
+                                    or low:find("sky exp", 1, true) or low:find("royal", 1, true)
+                                    or low:find("mayor", 1, true) or low:find("keeper", 1, true)
+                                    or low:find("villager", 1, true) or low:find("neptune", 1, true)
+                                if isNameMatch and dAnchor < bestT1Dist then
+                                    bestT1Dist = dAnchor
+                                    bestTier1 = part.Position + Vector3.new(0, 3, 0)
+                                    bestT1Model = obj
+                                end
+
+                                -- Tier 2: NPC trong workspace.NPCs có chữ Quest / Nhiệm vụ / ! trên đầu
+                                if isNpcFolder and dAnchor < bestT2Dist and npcHasQuestOverhead(obj) then
+                                    bestT2Dist = dAnchor
+                                    bestTier2 = part.Position + Vector3.new(0, 3, 0)
+                                    bestT2Model = obj
+                                end
+
+                                -- Tier 3: Khi đã ở ngay trên đảo, lấy NPC gần người chơi nhất trong workspace.NPCs (nằm trên đất liền thật!)
+                                if isNpcFolder and onIsland and dPlayer < bestT3Dist
+                                    and (isSubmerged or hasSolidGroundBelow(part.Position)) then
+                                    bestT3Dist = dPlayer
+                                    bestTier3 = part.Position + Vector3.new(0, 3, 0)
+                                    bestT3Model = obj
                                 end
                             end
                         end
                     end
                 end
             end
-            if bestExact then return bestExact end
         end
 
-        -- 2. Quét NPC Quest Giver gần tọa độ nhiệm vụ (trong 400 studs)
+        if bestTier1 then return bestTier1, true, bestT1Model end
+        if bestTier2 then return bestTier2, true, bestT2Model end
+        if bestTier3 then return bestTier3, true, bestT3Model end
+
+        -- 4. Fallback: nếu đang ở trên đảo mà tọa độ cũ nằm ngoài khoảng không/rìa mây -> KHÔNG bay ra ngoài!
         if fallbackPos then
-            local bestNear, bestDist = nil, 400
-            for _, container in ipairs(containers) do
-                if container then
-                    for _, obj in ipairs(container:GetChildren()) do
-                        if obj:IsA("Model") then
-                            local low = string.lower(obj.Name)
-                            if low:find("quest", 1, true) or low:find("adventurer", 1, true)
-                                or low:find("giver", 1, true) or low:find("mayor", 1, true)
-                                or low:find("keeper", 1, true) or low:find("villager", 1, true)
-                                or low:find("neptune", 1, true) then
-                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
-                                if part then
-                                    local d = (part.Position - fallbackPos).Magnitude
-                                    if d < bestDist then
-                                        bestDist = d
-                                        bestNear = part.Position + Vector3.new(0, 3, 0)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
+            if onIsland and not isSubmerged and not hasSolidGroundBelow(fallbackPos) then
+                return myPos, false, nil
             end
-            if bestNear then return bestNear end
-        end
-
-        -- 3. Fallback an toàn trên mặt đất/mặt biển
-        if fallbackPos then
-            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 12)
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 12), false, nil
         end
         if islandName then
             local islandPos = WorldResolver.GetLiveIslandPos(islandName)
-            if islandPos then return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28) end
+            if islandPos then return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 28), false, nil end
         end
-        return nil
+        return nil, false, nil
     end
 
     function WorldResolver.GetLiveBossPos(bossName, fallbackPos)
@@ -3195,11 +3251,11 @@ local function startQuest(quest)
     if not ensureQuestArea(quest) then return false end
 
     local isSubmerged = quest.Travel == "Submerged"
+    local sig = questSignature(quest)
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
 
-    -- 1. NHẬN NHIỆM VỤ TỪ XA NGAY TẠI BÃI QUÁI (không cần bay ra khỏi đảo tới NPC!)
-    -- Chỉ cần đang ở gần khu vực đảo hiện tại (<= 1800 studs) -> gọi thẳng StartQuest!
+    -- 1. NHẬN NHIỆM VỤ TỪ XA NGAY TẠI BÃI QUÁI (không cần bay ra khỏi bãi nếu server chấp nhận!)
     local nearIsland = rootPart and (
         (rootPart.Position - quest.QuestNpc).Magnitude <= 1800
         or (rootPart.Position - quest.MobPosition).Magnitude <= 1800
@@ -3208,31 +3264,36 @@ local function startQuest(quest)
         for _ = 1, 2 do
             if not _G.AutoFarmLevel then return false end
             if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
-                acceptedQuestSignature = questSignature(quest)
+                acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
                 return true
             end
             safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-            task.wait(0.32)
+            task.wait(0.45)
             if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
-                acceptedQuestSignature = questSignature(quest)
+                acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
                 return true
             end
         end
     end
 
-    -- 2. Chỉ bay tới NPC khi đang ở đảo khác (chưa đến đảo nhiệm vụ) hoặc server yêu cầu lại gần NPC
-    local npcPos = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
+    -- 2. Nếu server yêu cầu đứng gần NPC -> tìm ĐÚNG NPC thật gần nhất trong workspace.NPCs quanh người chơi (KHÔNG bay ra tọa độ cũ ngoài rìa mây!)
+    local npcPos, isLiveNpc, npcModel = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island, sig)
     if not npcPos then return false end
 
-    if not toTarget(CFrame.new(npcPos)) then return false end
+    if not rootPart or (rootPart.Position - npcPos).Magnitude > 18 then
+        if not toTarget(CFrame.new(npcPos)) then return false end
+    end
     if not _G.AutoFarmLevel then return false end
 
-    local liveNpcAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
-    if liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 35 and (liveNpcAfter - npcPos).Magnitude < 600 then
-        npcPos = liveNpcAfter
-        toTarget(CFrame.new(npcPos))
+    if not isLiveNpc then
+        local liveNpcAfter, foundAfter, modelAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island, sig)
+        if foundAfter and liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 25 and (liveNpcAfter - npcPos).Magnitude < 700 then
+            npcPos = liveNpcAfter
+            npcModel = modelAfter
+            toTarget(CFrame.new(npcPos))
+        end
     end
     WorldResolver.LastQuestNpcPos = npcPos
 
@@ -3245,21 +3306,23 @@ local function startQuest(quest)
     for _ = 1, 2 do
         if not _G.AutoFarmLevel then return false end
         if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
-            acceptedQuestSignature = questSignature(quest)
+            acceptedQuestSignature = sig
+            if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end
             QuestTracker.OnAccepted(quest)
             return true
         end
 
         safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-        task.wait(0.35)
+        task.wait(0.45)
         if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
-            acceptedQuestSignature = questSignature(quest)
+            acceptedQuestSignature = sig
+            if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end
             QuestTracker.OnAccepted(quest)
             return true
         end
     end
 
-    acceptedQuestSignature = questSignature(quest)
+    acceptedQuestSignature = sig
     QuestTracker.OnAccepted(quest)
     return true
 end
@@ -5587,7 +5650,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.7"
+    local currentVersion = RequestedScriptVersion or "3.2.8"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
