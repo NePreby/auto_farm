@@ -452,12 +452,14 @@ local cachedProgressTable = nil
 local cachedDressrosaNum = nil
 local iceAdmiralEngaged = false
 local lastStageNotified = ""
+local lastSea2AbandonAt = -math.huge
+local reportedBossKillToDetective = false
 
 local SEA2_POINTS = {
     Detective = CFrame.new(4849.299, 20.0, 719.612),
     FrozenVillage = CFrame.new(1347.712, 42.0, -1325.649),
     IceDoor = CFrame.new(1347.712, 37.375, -1325.649),
-    IceAdmiral = CFrame.new(1347.712, 37.375, -1325.649),
+    IceAdmiral = CFrame.new(1347.712, 37.375, -1342.0),
     ExperiencedCaptain = CFrame.new(-655.0, 24.0, 1550.0),
 }
 
@@ -530,19 +532,54 @@ end
 local function getIceDoor()
     local map = Workspace:FindFirstChild("Map")
     if not map then return nil end
-    -- Hỗ trợ cả tên map cũ ("Ice") lẫn map Update 30 ("Frozen Village" / "Snow")
+    local bestDoor, bestDist = nil, 350
+    local refPos = SEA2_POINTS.IceDoor.Position
+    -- Hỗ trợ cả tên map cũ ("Ice") lẫn map Update 30 ("Frozen Village" / "Snow"), chỉ chọn cửa gần hang Ice Admiral nhất
     for _, folderName in ipairs({"Ice", "Frozen Village", "Snow", "IceIsland"}) do
         local folder = map:FindFirstChild(folderName)
         if folder then
-            local door = folder:FindFirstChild("Door", true) or folder:FindFirstChild("IceDoor", true)
-            if door and door:IsA("BasePart") then return door end
-            if door and door:IsA("Model") then
-                local p = door.PrimaryPart or door:FindFirstChildWhichIsA("BasePart")
-                if p then return p end
+            local direct = folder:FindFirstChild("Door") or folder:FindFirstChild("IceDoor")
+            if direct then
+                local p = direct:IsA("BasePart") and direct or (direct:IsA("Model") and (direct.PrimaryPart or direct:FindFirstChildWhichIsA("BasePart")))
+                if p and (p.Position - refPos).Magnitude < bestDist then
+                    bestDoor = p
+                    bestDist = (p.Position - refPos).Magnitude
+                end
+            end
+            for _, obj in ipairs(folder:GetDescendants()) do
+                if obj.Name == "Door" or obj.Name == "IceDoor" then
+                    local p = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+                    if p then
+                        local d = (p.Position - refPos).Magnitude
+                        if d < bestDist then
+                            bestDoor = p
+                            bestDist = d
+                        end
+                    end
+                end
             end
         end
     end
-    return nil
+    return bestDoor
+end
+
+local function getIceAdmiralRoomPos(door)
+    -- Ưu tiên đọc tọa độ live từ ReplicatedStorage["Ice Admiral"] (không dùng EnsureSafeAboveWater để tránh bị đẩy lên nóc núi!)
+    local rsBoss = ReplicatedStorage:FindFirstChild("Ice Admiral")
+    if rsBoss then
+        local hrp = rsBoss:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp:IsA("BasePart") then
+            return Vector3.new(hrp.Position.X, math.max(hrp.Position.Y, 18), hrp.Position.Z)
+        end
+    end
+    local livePos = WorldResolver.GetLiveBossPos("Ice Admiral", nil)
+    if livePos then
+        return Vector3.new(livePos.X, math.max(livePos.Y, 18), livePos.Z)
+    end
+    if door and door:IsA("BasePart") then
+        return Vector3.new(door.Position.X, math.max(door.Position.Y, 20), door.Position.Z - 14)
+    end
+    return SEA2_POINTS.IceAdmiral.Position
 end
 
 local function iceDoorIsOpen(door)
@@ -588,15 +625,36 @@ local function tryTravelDressrosa()
     lastTravelAttempt = os.clock()
     clearFarmTarget()
     saveTeleportState()
-    setSea2QuestStatus("Mở Biển 2: đã mở khóa! Đang chuyển sang Biển 2...", "travel")
+
+    -- Bước 3/4 bắt buộc của Blox Fruits: sau khi hạ Ice Admiral, báo lại Military Detective rồi mới gọi TravelDressrosa!
+    setSea2QuestStatus("Mở Biển 2 (Bước 3/4): báo cáo Military Detective & mở cổng Biển 2...", "report_detective")
+    invokeSea2Remote("DressrosaQuestProgress", "Detective")
+    invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
+    task.wait(0.45)
+
+    setSea2QuestStatus("Mở Biển 2 (Bước 4/4): đã mở khóa! Đang chuyển sang Biển 2...", "travel")
     invokeSea2Remote("TravelDressrosa")
-    task.wait(2.5)
+    task.wait(2.2)
+
+    -- Nếu server yêu cầu đứng gần Military Detective trước khi mở khóa Experienced Captain
+    if WorldSea == 1 and sea2QuestCanContinue() and not reportedBossKillToDetective then
+        reportedBossKillToDetective = true
+        local detPos = WorldResolver.FindLiveNpcPos("Military Detective", SEA2_POINTS.Detective.Position, false, "Prison")
+        local detCF = detPos and CFrame.new(detPos) or SEA2_POINTS.Detective
+        if travelSea2Quest("Military Detective (Prison — xác nhận xong Boss)", detCF) then
+            invokeSea2Remote("DressrosaQuestProgress", "Detective")
+            invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
+            task.wait(0.6)
+        end
+    end
+
     -- Nếu server yêu cầu đứng gần Experienced Captain (Middle Town), bay tới NPC rồi gửi lại lệnh qua Sea 2
     if WorldSea == 1 and sea2QuestCanContinue() then
         local capPos = WorldResolver.FindLiveNpcPos("Experienced Captain", SEA2_POINTS.ExperiencedCaptain.Position, false, "Middle Town")
         local capCF = capPos and CFrame.new(capPos) or SEA2_POINTS.ExperiencedCaptain
         if travelSea2Quest("Experienced Captain (Middle Town)", capCF) then
             saveTeleportState()
+            invokeSea2Remote("DressrosaQuestProgress", "Dressrosa")
             invokeSea2Remote("TravelDressrosa")
             task.wait(3)
         end
@@ -610,23 +668,28 @@ end
 Sea2Quest.Step = function()
     if not sea2QuestCanContinue() then return false end
 
-    -- 0. Kiểm tra trực tiếp tiến độ từ server (KHÔNG chờ Map.Ice.Door tải mới chịu chạy!)
+    -- 0. Kiểm tra trực tiếp tiến độ từ server (ưu tiên progTable chính xác, chỉ dùng progNum khi progTable nil!)
     local progTable, progNum = getDressrosaState(false)
-    local talkedDetective = progTable and progTable.TalkedDetective == true
-    local usedKey = progTable and progTable.UsedKey == true
-    local killedIceBoss = (progTable and progTable.KilledIceBoss == true) or (progNum == 0)
+    local usedKey = progTable ~= nil and progTable.UsedKey == true
+    local killedIceBoss
+    if progTable ~= nil then
+        killedIceBoss = progTable.KilledIceBoss == true
+    else
+        killedIceBoss = (progNum == 0)
+    end
 
     if killedIceBoss then
         tryTravelDressrosa()
         return true
     end
 
-    -- Bỏ quest farm thường nếu còn tồn tại
-    if hasClassicQuestGuiVisible() then
+    -- Bỏ quest farm thường nếu còn tồn tại (có cooldown 4s tránh vòng lặp kẹt)
+    if hasClassicQuestGuiVisible() and (os.clock() - lastSea2AbandonAt) >= 4 then
+        lastSea2AbandonAt = os.clock()
         setSea2QuestStatus("Mở Biển 2: đang bỏ nhiệm vụ luyện cấp cũ")
         abandonQuest()
         acceptedQuestSignature = nil
-        task.wait(0.5)
+        task.wait(0.45)
         return true
     end
 
@@ -729,19 +792,41 @@ Sea2Quest.Step = function()
     end
 
     clearFarmTarget()
-    local bossPos = WorldResolver.GetLiveBossPos("Ice Admiral", (door and door.Position) or SEA2_POINTS.IceAdmiral.Position)
-    local roomCF = bossPos and CFrame.new(WorldResolver.EnsureSafeAboveWater(bossPos, false, 10)) or SEA2_POINTS.IceAdmiral
+    local roomPos = getIceAdmiralRoomPos(door)
+    local roomCF = CFrame.new(roomPos)
     local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-    if not rootPart or (rootPart.Position - roomCF.Position).Magnitude > 45 then
+    if not rootPart or (rootPart.Position - roomPos).Magnitude > 35 then
         travelSea2Quest("phòng Ice Admiral (Frozen Village)", roomCF)
+    else
+        holdWaitHover(roomPos)
     end
-    setSea2QuestStatus("Mở Biển 2 (Bước 3/3): đang chờ Ice Admiral xuất hiện...", "wait_boss")
+    setSea2QuestStatus("Mở Biển 2 (Bước 3/4): đang chờ Ice Admiral xuất hiện trong hang...", "wait_boss")
     task.wait(0.8)
     return true
 end
 
 Sea2Quest.GetStatus = function()
     return lastSea2QuestStatus
+end
+
+Sea2Quest.GetDiagnostic = function()
+    local pt, pn = getDressrosaState(true)
+    local hasKey = findSea2Tool("Key") ~= nil
+    local door = getIceDoor()
+    local bossAlive = findBoss("Ice Admiral") ~= nil
+    return string.format(
+        "Sea %d | Cấp %d\nTalkedDetective: %s | UsedKey: %s | KilledIceBoss: %s\nDressrosaNum: %s | Có Key: %s | Cửa mở: %s | Boss có mặt: %s\nTrạng thái: %s",
+        WorldSea,
+        getPlayerLevel(),
+        tostring(pt and pt.TalkedDetective),
+        tostring(pt and pt.UsedKey),
+        tostring(pt and pt.KilledIceBoss),
+        tostring(pn),
+        tostring(hasKey),
+        tostring(iceDoorIsOpen(door)),
+        tostring(bossAlive),
+        tostring(lastSea2QuestStatus)
+    )
 end
 end
 -- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát (tương thích StreamingEnabled + Update 30) ======
@@ -2145,7 +2230,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.4"
+    local currentVersion = RequestedScriptVersion or "3.3.6"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

@@ -585,7 +585,7 @@ end
 
 FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
     Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
-    Description = "Tự gặp Military Detective (Prison) lấy Key → mở cửa Frozen Village → đánh Ice Admiral → tự qua Biển 2.",
+    Description = "Gặp Military Detective lấy Key → mở cửa Frozen Village → đánh Ice Admiral → báo Detective → tự qua Biển 2. Bật sẵn dưới Lv 700 vẫn farm cấp bình thường.",
     Default = _G.AutoSea2Quest,
     Callback = function(v)
         _G.AutoSea2Quest = v
@@ -593,13 +593,23 @@ FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
             if WorldSea ~= 1 then
                 notify("🌊 Qua Biển 2", "Bạn đã ở Biển " .. WorldSea .. " rồi!", 4)
             elseif getPlayerLevel() < 700 then
-                notify("🌊 Chưa đủ cấp", "Cần đạt cấp 700 mới làm được nhiệm vụ qua Biển 2 (hiện cấp " .. getPlayerLevel() .. ").", 5)
+                notify("🌊 Đã bật chờ Lv 700", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp bình thường và sẽ tự qua Biển 2 ngay khi đạt 700.", 5)
             else
                 notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
             end
         else
             stopFarmMovement()
         end
+    end,
+})
+
+FarmCoreSection:AddButton({
+    Title = "🔍 Xem tiến độ qua Biển 2 (từ Server)",
+    Description = "Kiểm tra trực tiếp TalkedDetective / UsedKey / KilledIceBoss / Key / Cửa Ice Admiral.",
+    Callback = function()
+        task.spawn(function()
+            notify("🌊 Tiến độ qua Biển 2", Sea2Quest.GetDiagnostic(), 9)
+        end)
     end,
 })
 
@@ -901,9 +911,19 @@ FarmBossSection:AddToggle("AutoFactory", {
 
 FarmBossSection:AddToggle("AutoFarmObs", {
     Title = "Tự động luyện Haki quan sát",
-    Description = "Duy trì Haki quan sát; kinh nghiệm chỉ tăng khi né đòn trong game",
+    Description = "Tự bay tới bãi quái chuẩn (Shanda / quái có Aura xuyên Logia), bật Haki Quan Sát cho quái đánh để cày né, hết né tự bay cao hồi 16s.",
     Default = _G.AutoFarmObs,
-    Callback = function(v) _G.AutoFarmObs = v end,
+    Callback = function(v)
+        _G.AutoFarmObs = v
+        ObsTrainer.Reset()
+        stopFarmMovement()
+        if v then
+            activateObservation(true)
+            notify("👁️ Luyện Haki Quan Sát", "Đã bắt đầu tự động bay tới bãi quái, dụ đòn tăng né và tự bay cao hồi né khi cạn.", 6)
+        else
+            notify("👁️ Luyện Haki Quan Sát", "Đã dừng luyện Haki Quan Sát.", 4)
+        end
+    end,
 })
 
 FarmBossSection:AddToggle("AutoFarmBone", {
@@ -1786,6 +1806,16 @@ SaberQuestSection:AddButton({
     Description = "Hiển thị bước mà hệ thống đang thực hiện hoặc điều kiện còn thiếu.",
     Callback = function()
         notify("Tiến độ Saber Puzzle", SaberQuest.GetStatus(), 7)
+    end,
+})
+
+SaberQuestSection:AddButton({
+    Title = "Xem tiến độ luyện Haki Quan Sát",
+    Description = "Kiểm tra trạng thái luyện né và phản hồi trực tiếp từ KenTalk.",
+    Callback = function()
+        task.spawn(function()
+            notify("👁️ Tiến độ Haki Quan Sát", ObsTrainer.CheckExp(), 7)
+        end)
     end,
 })
 

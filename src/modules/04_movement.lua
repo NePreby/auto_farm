@@ -152,8 +152,9 @@ local function getActiveMovementMode()
         local raceMode = RaceModule.GetPriorityMode()
         if raceMode then return raceMode end
     end
-    if _G.AutoSea2Quest and WorldSea == 1 then return "sea2" end
-    if _G.AutoSaberQuest then return "saber" end
+    if _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then return "sea2" end
+    if _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then return "saber" end
+    if _G.AutoFarmObs then return "obs" end
     if _G.AutoFarmLevel then return "level" end
     if _G.AutoFarmBoss then return "boss" end
     if _G.AutoFarmMastery then return "mastery" end
