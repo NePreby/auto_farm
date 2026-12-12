@@ -356,6 +356,8 @@ local WorldResolver = {}
         fajita = {"orbitus", "fajita"},
         ["the gorilla king"] = {"the gorilla king", "gorilla king"},
         ["gorilla king"] = {"the gorilla king", "gorilla king"},
+        ["hydra leader"] = {"hydra leader", "island empress"},
+        ["island empress"] = {"hydra leader", "island empress"},
     }
 
     function WorldResolver.GetBossAliases(bossName)
@@ -945,6 +947,25 @@ local function startQuest(quest)
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
 
+    local function invokeStartQuestWithFallback()
+        safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
+        task.wait(0.45)
+        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+            return true
+        end
+        if type(quest.AltQuestNames) == "table" then
+            for _, altName in ipairs(quest.AltQuestNames) do
+                if not _G.AutoFarmLevel then return false end
+                safeCommF("StartQuest", altName, quest.QuestNumber)
+                task.wait(0.4)
+                if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
     -- 1. NHẬN NHIỆM VỤ TỪ XA NGAY TẠI BÃI QUÁI (không cần bay ra khỏi bãi nếu server chấp nhận!)
     local nearIsland = rootPart and (
         (rootPart.Position - quest.QuestNpc).Magnitude <= 1800
@@ -958,9 +979,7 @@ local function startQuest(quest)
                 QuestTracker.OnAccepted(quest)
                 return true
             end
-            safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-            task.wait(0.45)
-            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+            if invokeStartQuestWithFallback() then
                 acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
                 return true
@@ -1002,9 +1021,7 @@ local function startQuest(quest)
             return true
         end
 
-        safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-        task.wait(0.45)
-        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+        if invokeStartQuestWithFallback() then
             acceptedQuestSignature = sig
             if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end
             QuestTracker.OnAccepted(quest)

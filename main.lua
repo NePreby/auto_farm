@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.5"
+local RequestedScriptVersion = "3.8.6"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.5 — AUTO MULTI-CAMP MOB ROTATION (CLEAR ALL SPAWN CAMPS 2X FASTER)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.6 — FIX HYDRA ISLAND REWORK QUESTS (LV 1575–1699 DRAGONCREW/VENOMCREW)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1104,10 +1104,10 @@ local QuestsSea2 = {
 local QuestsSea3 = {
     {MinLevel=1500, MaxLevel=1524, QuestName="PiratePortQuest", QuestNumber=1, MobName="Pirate Millionaire", QuestNpc=Vector3.new(-290.075,42.903,5581.590), MobPosition=Vector3.new(81.165,43.756,5724.702)},
     {MinLevel=1525, MaxLevel=1574, QuestName="PiratePortQuest", QuestNumber=2, MobName="Pistol Billionaire", QuestNpc=Vector3.new(-290.075,42.903,5581.590), MobPosition=Vector3.new(81.165,43.756,5724.702)},
-    {MinLevel=1575, MaxLevel=1599, QuestName="AmazonQuest", QuestNumber=1, MobName="Dragon Crew Warrior", QuestNpc=Vector3.new(5832.836,51.681,-1101.516), MobPosition=Vector3.new(6301.998,104.772,-1082.608)},
-    {MinLevel=1600, MaxLevel=1624, QuestName="AmazonQuest", QuestNumber=2, MobName="Dragon Crew Archer", QuestNpc=Vector3.new(5832.836,51.681,-1101.516), MobPosition=Vector3.new(6831.117,483.070,514.792)},
-    {MinLevel=1625, MaxLevel=1649, QuestName="AmazonQuest2", QuestNumber=1, MobName="Female Islander", QuestNpc=Vector3.new(5448.861,601.532,751.114), MobPosition=Vector3.new(5792.517,848.144,1084.182)},
-    {MinLevel=1650, MaxLevel=1699, QuestName="AmazonQuest2", QuestNumber=2, MobName="Giant Islander", QuestNpc=Vector3.new(5448.861,601.532,751.114), MobPosition=Vector3.new(5034.813,664.653,-123.631)},
+    {MinLevel=1575, MaxLevel=1599, QuestName="DragonCrewQuest", QuestNumber=1, MobName="Dragon Crew Warrior", Island="Hydra Island", NpcName="Dragon Crew Quest Giver", QuestNpc=Vector3.new(6750.493,127.449,-711.031), MobPosition=Vector3.new(6709.764,52.344,-1139.030), AltQuestNames={"AmazonQuest"}},
+    {MinLevel=1600, MaxLevel=1624, QuestName="DragonCrewQuest", QuestNumber=2, MobName="Dragon Crew Archer", Island="Hydra Island", NpcName="Dragon Crew Quest Giver", QuestNpc=Vector3.new(6750.493,127.449,-711.031), MobPosition=Vector3.new(6668.762,481.377,329.122), AltQuestNames={"AmazonQuest"}},
+    {MinLevel=1625, MaxLevel=1649, QuestName="VenomCrewQuest", QuestNumber=1, MobName="Hydra Enforcer", Island="Hydra Island", NpcName="Hydra Town Quest Giver", QuestNpc=Vector3.new(5206.402,1004.105,748.350), MobPosition=Vector3.new(4547.115,1003.102,334.195), AltQuestNames={"AmazonQuest2"}},
+    {MinLevel=1650, MaxLevel=1699, QuestName="VenomCrewQuest", QuestNumber=2, MobName="Venomous Assailant", Island="Hydra Island", NpcName="Hydra Town Quest Giver", QuestNpc=Vector3.new(5206.402,1004.105,748.350), MobPosition=Vector3.new(4674.927,1134.827,996.309), AltQuestNames={"AmazonQuest2"}},
     {MinLevel=1700, MaxLevel=1724, QuestName="MarineTreeIsland", QuestNumber=1, MobName="Marine Commodore", QuestNpc=Vector3.new(2180.541,27.816,-6741.550), MobPosition=Vector3.new(2490.084,190.423,-7160.050)},
     {MinLevel=1725, MaxLevel=1774, QuestName="MarineTreeIsland", QuestNumber=2, MobName="Marine Rear Admiral", QuestNpc=Vector3.new(2180.541,27.816,-6741.550), MobPosition=Vector3.new(3951.393,227.110,-6912.053)},
     {MinLevel=1775, MaxLevel=1799, QuestName="DeepForestIsland3", QuestNumber=1, MobName="Fishman Raider", QuestNpc=Vector3.new(-10581.656,330.873,-8761.187), MobPosition=Vector3.new(-10407.526,331.763,-8368.604)},
@@ -1176,7 +1176,7 @@ local BossQuestsSea2 = {
 
 local BossQuestsSea3 = {
     {MinLevel=1550, MaxLevel=1574, QuestName="PiratePortQuest", QuestNumber=3, MobName="Stone", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(-290.075,42.903,5581.590), MobPosition=Vector3.new(-1085.000,40.000,6779.000)},
-    {MinLevel=1675, MaxLevel=1699, QuestName="AmazonQuest2", QuestNumber=3, MobName="Island Empress", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(5448.861,601.532,751.114), MobPosition=Vector3.new(5659.000,602.000,244.000)},
+    {MinLevel=1675, MaxLevel=1699, QuestName="VenomCrewQuest", AltQuestNames={"AmazonQuest2"}, QuestNumber=3, MobName="Hydra Leader", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(5206.402,1004.105,748.350), MobPosition=Vector3.new(5821.898,1019.095,-73.719)},
     {MinLevel=1750, MaxLevel=1774, QuestName="MarineTreeIsland", QuestNumber=3, MobName="Kilo Admiral", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(2180.541,27.816,-6741.550), MobPosition=Vector3.new(2846.000,433.000,-7100.000)},
     {MinLevel=1875, MaxLevel=1899, QuestName="DeepForestIsland", QuestNumber=3, MobName="Captain Elephant", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(-13234.040,331.488,-7625.401), MobPosition=Vector3.new(-13221.000,325.000,-8405.000)},
     {MinLevel=1950, MaxLevel=1974, QuestName="DeepForestIsland2", QuestNumber=3, MobName="Beautiful Pirate", KillCount=1, IsBoss=true, MinReward=25000, QuestNpc=Vector3.new(-12680.382,389.971,-9902.020), MobPosition=Vector3.new(5182.000,25.000,-20.000), MobEntrance=Vector3.new(5314.547,22.536,-125.942)},
@@ -1236,7 +1236,7 @@ local BossesSea2 = {
 }
 local BossesSea3 = {
     {Name="Stone",            Level=1550, Position=Vector3.new(-1085,40,6779)},
-    {Name="Island Empress",   Level=1675, Position=Vector3.new(5659,602,244)},
+    {Name="Hydra Leader",     Level=1675, Position=Vector3.new(5822,1019,-74)},
     {Name="Kilo Admiral",     Level=1750, Position=Vector3.new(2846,433,-7100)},
     {Name="Captain Elephant", Level=1875, Position=Vector3.new(-13221,325,-8405)},
     {Name="Beautiful Pirate", Level=1950, Position=Vector3.new(5182,25,-20)},
@@ -3395,6 +3395,8 @@ local WorldResolver = {}
         fajita = {"orbitus", "fajita"},
         ["the gorilla king"] = {"the gorilla king", "gorilla king"},
         ["gorilla king"] = {"the gorilla king", "gorilla king"},
+        ["hydra leader"] = {"hydra leader", "island empress"},
+        ["island empress"] = {"hydra leader", "island empress"},
     }
 
     function WorldResolver.GetBossAliases(bossName)
@@ -3984,6 +3986,25 @@ local function startQuest(quest)
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
 
+    local function invokeStartQuestWithFallback()
+        safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
+        task.wait(0.45)
+        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+            return true
+        end
+        if type(quest.AltQuestNames) == "table" then
+            for _, altName in ipairs(quest.AltQuestNames) do
+                if not _G.AutoFarmLevel then return false end
+                safeCommF("StartQuest", altName, quest.QuestNumber)
+                task.wait(0.4)
+                if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
     -- 1. NHẬN NHIỆM VỤ TỪ XA NGAY TẠI BÃI QUÁI (không cần bay ra khỏi bãi nếu server chấp nhận!)
     local nearIsland = rootPart and (
         (rootPart.Position - quest.QuestNpc).Magnitude <= 1800
@@ -3997,9 +4018,7 @@ local function startQuest(quest)
                 QuestTracker.OnAccepted(quest)
                 return true
             end
-            safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-            task.wait(0.45)
-            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+            if invokeStartQuestWithFallback() then
                 acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
                 return true
@@ -4041,9 +4060,7 @@ local function startQuest(quest)
             return true
         end
 
-        safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-        task.wait(0.45)
-        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+        if invokeStartQuestWithFallback() then
             acceptedQuestSignature = sig
             if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end
             QuestTracker.OnAccepted(quest)
