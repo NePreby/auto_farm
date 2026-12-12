@@ -44,8 +44,20 @@ task.spawn(function()
                     QuestTracker.TrackCombatProgress(quest)
 
                     local expectedSignature = currentSig
-                    -- Khi vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature),
-                    -- hủy quest cũ 1 lần và xóa cờ để bay sang đảo mới ngay, không quay lại đảo cũ.
+                    -- Nếu vừa mở script mà người chơi ĐANG có sẵn đúng nhiệm vụ trên đảo hiện tại (VD: 4/8 Biệt Đội Hoàng Gia),
+                    -- tiếp tục làm tiếp thay vì hủy bỏ nhiệm vụ cũ!
+                    if acceptedQuestSignature == nil and hasClassicQuestGuiVisible() then
+                        local qText = getActiveQuestText()
+                        local mobNorm = normalizeMobName(quest.MobName)
+                        local charR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                        local nearQuestIsland = charR and ((charR.Position - quest.QuestNpc).Magnitude <= 900 or (charR.Position - quest.MobPosition).Magnitude <= 900)
+                        if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland then
+                            acceptedQuestSignature = expectedSignature
+                            QuestTracker.OnAccepted(quest)
+                        end
+                    end
+
+                    -- Chỉ hủy quest cũ khi thật sự vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature)
                     local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
                         or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
                     if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
@@ -68,7 +80,8 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
-                local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, WorldResolver.LastQuestNpcPos) or quest.MobPosition
+                local liveMobPos, isLiveVerified = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, WorldResolver.LastQuestNpcPos)
+                liveMobPos = liveMobPos or quest.MobPosition
 
                 local targetMob
                 if method == "Nearest" then
@@ -110,24 +123,39 @@ task.spawn(function()
                                 end
                                 task.wait(0.15)
                             else
-                                -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì dùng liveMobPos (đã kiểm tra mặt đất thật!)
-                                local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
-                                local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
-                                local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
-                                local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
-                                if horizDist > 25 or vertDist > 30 then
-                                    -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
-                                    toTarget(CFrame.new(safeWaitPos), function()
-                                        return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
-                                    end)
-                                    if _G.AutoFarmLevel and not findMob(quest.MobName, false, liveMobPos) then
-                                        local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                                        holdWaitHover(curR and curR.Position or safeWaitPos)
+                                -- Nếu chưa có lastFarmSpotPos VÀ chưa đọc được EnemySpawns thật, mà người chơi ĐANG đứng trên đảo nhiệm vụ (trên đất liền) -> đứng chờ tại chỗ cho quái hồi sinh, TUYỆT ĐỐI không bay ra rìa ngoài đảo (<Đại Dương>)!
+                                local alreadyOnQuestIsland = (lastFarmSpotPos == nil or lastFarmSpotSig ~= currentSig)
+                                    and not isLiveVerified
+                                    and Vector3.new(rootPart.Position.X - quest.QuestNpc.X, 0, rootPart.Position.Z - quest.QuestNpc.Z).Magnitude <= 450
+                                    and math.abs(rootPart.Position.Y - quest.MobPosition.Y) <= 100
+                                    and (not (humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming))
+                                    and (isSubmerged or WorldResolver.HasSolidGroundBelow(rootPart.Position))
+
+                                if alreadyOnQuestIsland then
+                                    if farmState ~= "waiting" then
+                                        holdWaitHover(Vector3.new(rootPart.Position.X, rootPart.Position.Y, rootPart.Position.Z))
                                     end
-                                elseif farmState ~= "waiting" then
-                                    holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                    task.wait(0.15)
+                                else
+                                    -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì dùng liveMobPos (tâm cụm EnemySpawns thật!)
+                                    local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
+                                    local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
+                                    local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
+                                    local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
+                                    if horizDist > 25 or vertDist > 30 then
+                                        -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
+                                        toTarget(CFrame.new(safeWaitPos), function()
+                                            return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
+                                        end)
+                                        if _G.AutoFarmLevel and not findMob(quest.MobName, false, liveMobPos) then
+                                            local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                                            holdWaitHover(curR and curR.Position or safeWaitPos)
+                                        end
+                                    elseif farmState ~= "waiting" then
+                                        holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
+                                    end
+                                    task.wait(0.15)
                                 end
-                                task.wait(0.15)
                             end
                         end
                     elseif method == "Selected Mob" then

@@ -402,7 +402,8 @@ local WorldResolver = {}
             if hit.Material == Enum.Material.Water then return false, nil end
             if hit.Instance then
                 local lname = string.lower(hit.Instance.Name)
-                if lname == "sea" or lname:find("water", 1, true) or lname:find("ocean", 1, true) then
+                if lname == "sea" or lname:find("water", 1, true) or lname:find("ocean", 1, true)
+                    or lname:find("cloud", 1, true) then
                     return false, nil
                 end
             end
@@ -504,10 +505,10 @@ local WorldResolver = {}
                         end
                     end
                 end
-                if bestMobPos then return bestMobPos end
+                if bestMobPos then return bestMobPos, true end
             end
 
-            -- 2. Đọc điểm spawn thật từ _WorldOrigin.EnemySpawns (ưu tiên điểm CÓ MẶT ĐẤT bên dưới & gần NPC nhiệm vụ)
+            -- 2. Đọc điểm spawn thật từ _WorldOrigin.EnemySpawns (chọn TÂM CỤM đông điểm spawn nhất, tránh rìa mây ngoài đảo!)
             local rawSpawns = getLiveSpawnParts(wantedNorm)
             if #rawSpawns > 0 then
                 local solidSpawns = {}
@@ -518,50 +519,53 @@ local WorldResolver = {}
                 end
                 local pool = #solidSpawns > 0 and solidSpawns or rawSpawns
 
-                -- Lọc ưu tiên cụm nằm gần NPC nhiệm vụ (trong 1200 studs) để không nhảy sang bãi khác
+                -- Lọc cụm nằm gần NPC nhiệm vụ (trong 900 studs) để luôn đúng khu vực đảo hiện tại
                 local nearRef = {}
                 if refPos then
                     for _, pos in ipairs(pool) do
-                        if (pos - refPos).Magnitude <= 1200 then
+                        if (pos - refPos).Magnitude <= 900 then
                             table.insert(nearRef, pos)
                         end
                     end
                 end
                 if #nearRef > 0 then pool = nearRef end
 
-                -- Chọn điểm spawn gần người chơi nhất trong cụm hợp lệ
-                if myPos then
-                    local nearest, nearestDist = nil, math.huge
-                    for _, pos in ipairs(pool) do
-                        local d = (pos - myPos).Magnitude
-                        if d < nearestDist then
-                            nearestDist = d
-                            nearest = pos
+                -- Chọn điểm nằm ở TÂM CỤM (có nhiều điểm spawn cùng loại xung quanh trong 160 studs nhất)
+                local bestClusterPos, bestNeighbors, bestRefDist = pool[1], -1, math.huge
+                for i = 1, #pool do
+                    local p = pool[i]
+                    local neighbors = 0
+                    for j = 1, #pool do
+                        if i ~= j and (pool[j] - p).Magnitude <= 160 then
+                            neighbors = neighbors + 1
                         end
                     end
-                    if nearest then return nearest end
+                    local dRef = refPos and (p - refPos).Magnitude or 0
+                    if neighbors > bestNeighbors or (neighbors == bestNeighbors and dRef < bestRefDist) then
+                        bestNeighbors = neighbors
+                        bestRefDist = dRef
+                        bestClusterPos = p
+                    end
                 end
-                return pool[1]
+                return bestClusterPos, true
             end
         end
 
-        -- 3. Fallback: kiểm tra xem tọa độ cũ có còn nằm trên đất liền hay đã rơi ra khoảng không/biển sau Update 30!
+        -- 3. Fallback: kiểm tra xem tọa độ cũ có còn nằm trên đất liền hay đã rơi ra khoảng không/biển/mây rìa sau Update 30!
         if fallbackPos then
             if isSubmerged or hasSolidGroundBelow(fallbackPos) then
-                return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
+                return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10), false
             end
-            -- Nếu tọa độ cũ nằm ngoài khoảng không (như Skylands/Desert bị đổi vị trí sau Update 30),
-            -- giữ gần khu vực NPC nhiệm vụ đang đứng thay vì bay tít ra ngoài khoảng không!
             if refPos and (refPos - fallbackPos).Magnitude > 180 then
                 local okRef, groundRef = hasSolidGroundBelow(refPos)
                 if okRef and groundRef then
-                    return groundRef + Vector3.new(0, 12, 0)
+                    return groundRef + Vector3.new(0, 12, 0), false
                 end
-                return WorldResolver.EnsureSafeAboveWater(refPos, isSubmerged, 12)
+                return WorldResolver.EnsureSafeAboveWater(refPos, isSubmerged, 12), false
             end
-            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10), false
         end
-        return nil
+        return nil, false
     end
 
     function WorldResolver.FindLiveNpcPos(npcName, fallbackPos, isSubmerged, islandName)

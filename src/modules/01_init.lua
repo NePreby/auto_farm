@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.5"
+local RequestedScriptVersion = "3.2.6"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.5 — UPPER SKYLANDS 2 PORTAL & ZERO-OVERSHOOT FLIGHT
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.6 — ROYAL SQUAD CLUSTER CENTER, CLOUD-EDGE REJECT & KEEP ACTIVE QUEST
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
