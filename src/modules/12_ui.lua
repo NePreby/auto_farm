@@ -583,39 +583,73 @@ local function disableOtherCoreFarm(optionId, globalKey)
     end
 end
 
-FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
-    Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
-    Description = "Gặp Military Detective lấy Key → mở cửa Frozen Village → đánh Ice Admiral → báo Detective → tự qua Biển 2. Bật sẵn dưới Lv 700 vẫn farm cấp bình thường.",
-    Default = _G.AutoSea2Quest,
-    Callback = function(v)
-        _G.AutoSea2Quest = v
-        if v then
-            if WorldSea ~= 1 then
-                notify("🌊 Qua Biển 2", "Bạn đã ở Biển " .. WorldSea .. " rồi!", 4)
-            elseif getPlayerLevel() < 700 then
-                notify("🌊 Đã bật chờ Lv 700", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp bình thường và sẽ tự qua Biển 2 ngay khi đạt 700.", 5)
+if WorldSea == 1 then
+    FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
+        Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
+        Description = "Gặp Military Detective lấy Key → mở cửa Frozen Village → đánh Ice Admiral → báo Detective → tự qua Biển 2. Bật sẵn dưới Lv 700 vẫn farm cấp bình thường.",
+        Default = _G.AutoSea2Quest,
+        Callback = function(v)
+            _G.AutoSea2Quest = v
+            if v then
+                if getPlayerLevel() < 700 then
+                    notify("🌊 Đã bật chờ Lv 700", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp bình thường và sẽ tự qua Biển 2 ngay khi đạt 700.", 5)
+                else
+                    notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+                end
             else
-                notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+                stopFarmMovement()
             end
-        else
-            stopFarmMovement()
-        end
-    end,
-})
+        end,
+    })
 
-FarmCoreSection:AddButton({
-    Title = "🔍 Xem tiến độ qua Biển 2 (từ Server)",
-    Description = "Kiểm tra trực tiếp TalkedDetective / UsedKey / KilledIceBoss / Key / Cửa Ice Admiral.",
-    Callback = function()
-        task.spawn(function()
-            notify("🌊 Tiến độ qua Biển 2", Sea2Quest.GetDiagnostic(), 9)
-        end)
-    end,
-})
+    FarmCoreSection:AddButton({
+        Title = "🔍 Xem tiến độ qua Biển 2 (từ Server)",
+        Description = "Kiểm tra trực tiếp TalkedDetective / UsedKey / KilledIceBoss / Key / Cửa Ice Admiral.",
+        Callback = function()
+            task.spawn(function()
+                notify("🌊 Tiến độ qua Biển 2", Sea2Quest.GetDiagnostic(), 9)
+            end)
+        end,
+    })
+elseif WorldSea == 2 then
+    FarmCoreSection:AddToggle("AutoSea3QuestToggle", {
+        Title = "🌊 Tự động làm nhiệm vụ qua Biển 3 (Lv 1500+)",
+        Description = "Tự làm chuỗi Bartilo → Trevor & Don Swan → King Red Head & rip_indra → Mr. Captain qua Biển 3. Bật sẵn dưới Lv 1500 vẫn farm cấp bình thường.",
+        Default = _G.AutoSea3Quest,
+        Callback = function(v)
+            _G.AutoSea3Quest = v
+            if v then
+                if getPlayerLevel() < 1500 then
+                    notify("🌊 Đã bật chờ Lv 1500", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp Biển 2 bình thường và sẽ tự làm chuỗi qua Biển 3 khi đạt 1500.", 6)
+                else
+                    notify("🌊 Bắt đầu mở Biển 3", "Đang kiểm tra Bartilo → Trevor/Don Swan → King Red Head/rip_indra...", 5)
+                end
+            else
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmCoreSection:AddButton({
+        Title = "🔍 Xem tiến độ qua Biển 3 (từ Server)",
+        Description = "Kiểm tra trực tiếp Bartilo (0-3) / Trevor / Don Swan / ZQuestProgress (rip_indra).",
+        Callback = function()
+            task.spawn(function()
+                notify("🌊 Tiến độ qua Biển 3", Sea3Quest.GetDiagnostic(), 9)
+            end)
+        end,
+    })
+end
+
+local autoFarmLevelDesc = WorldSea == 1
+    and "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2"
+    or (WorldSea == 2
+        and "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 1500 sẽ tự làm chuỗi qua Biển 3"
+        or "Tự động nhận nhiệm vụ → đánh quái → lên cấp tại Biển 3")
 
 FarmCoreSection:AddToggle("AutoFarmLevel", {
     Title = "Tự động luyện cấp",
-    Description = "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2",
+    Description = autoFarmLevelDesc,
     Default = _G.AutoFarmLevel,
     Callback = function(v)
         _G.AutoFarmLevel = v
@@ -2462,6 +2496,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoSea2QuestToggle = "AutoSea2Quest",
+        AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",

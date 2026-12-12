@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.3.7"
+local RequestedScriptVersion = "3.4.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.3.7 — FIX SEA 2 FALSE progNum==0 SKIP & EXPERIENCED CAPTAIN DOCK
+    ⚡ HAOTOOL | BLOX FRUITS V3.4.0 — AUTO SEA 3 QUEST (BARTILO + DON SWAN + RIP_INDRA + TRAVEL ZOU)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -605,6 +605,7 @@ setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
 setDefault("AutoSea2Quest", false)
+setDefault("AutoSea3Quest", false)
 setDefault("SelectedFightingStyleShop", "Dark Step")
 
 -- Nâng Tộc (Race V2 / V3 / V4)
@@ -668,7 +669,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "RaidChip",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoSea2Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -1290,6 +1291,7 @@ local function getActiveMovementMode()
         if raceMode then return raceMode end
     end
     if _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then return "sea2" end
+    if _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then return "sea3" end
     if _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then return "saber" end
     if _G.AutoFarmObs then return "obs" end
     if _G.AutoFarmLevel then return "level" end
@@ -4833,6 +4835,431 @@ Sea2Quest.GetDiagnostic = function()
     )
 end
 end
+
+-- ====== Tự động mở Sea 3 khi đạt cấp 1500 tại Biển 2 (Bartilo → Trevor/Don Swan → King Red Head/rip_indra → TravelZou) ======
+local Sea3Quest = {}
+do
+local lastSea3QuestStatus = "Chờ đạt cấp 1500 tại Biển 2"
+local lastStageNotified = ""
+local lastStateCheckAt = -math.huge
+local cachedBartilo = nil
+local cachedZCheck = nil
+local cachedFlamingoAccess = false
+local lastTravelZouAt = -math.huge
+local lastBeginAttemptAt = -math.huge
+local lastTrevorAttemptAt = -math.huge
+local lastTrevorWarnAt = -math.huge
+local lastBartiloStartAt = -math.huge
+local lastDonSwanEntranceAt = -math.huge
+local donSwanEngaged = false
+local donSwanKilledThisRun = false
+local ripIndraEngaged = false
+
+-- Danh sách trái 1M–1.5M phổ thông có thể tự lấy từ kho để đưa Trevor (KHÔNG BAO GIỜ tự lấy trái hiếm/Mythical/Buddha/Portal!)
+local CHEAP_1M_FRUITS = {
+    "Quake-Quake", "Love-Love", "Spider-Spider", "Sound-Sound", "Pain-Pain", "Creation-Creation",
+    "Quake", "Love", "Spider", "Sound", "Pain", "Creation",
+}
+
+local ANY_1M_FRUIT_KEYWORDS = {
+    "quake", "love", "spider", "sound", "pain", "creation", "phoenix", "portal", "rumble",
+    "blizzard", "buddha", "gravity", "mammoth", "t-rex", "dough", "shadow", "venom",
+    "control", "spirit", "dragon", "leopard", "kitsune", "gas", "yeti", "lightning", "magnet",
+}
+
+local SEA3_POINTS = {
+    Bartilo = CFrame.new(-460.0, 75.0, 300.0),
+    SwanPirates = CFrame.new(1065.367, 137.640, 1324.380),
+    Jeremy = CFrame.new(2173.0, 448.0, 853.0),
+    ColosseumRoom = CFrame.new(-1836.0, 12.0, 1715.0),
+    Trevor = CFrame.new(-288.0, 306.0, 597.0),
+    DonSwanEntrance = Vector3.new(2284.912, 15.152, 905.483),
+    DonSwanRoom = CFrame.new(2288.0, 20.0, 863.0),
+    KingRedHead = CFrame.new(-1836.0, 12.0, 1715.0),
+    MrCaptain = CFrame.new(-1926.0, 15.0, 1738.0),
+}
+
+local function setSea3Status(message, stageKey)
+    lastSea3QuestStatus = tostring(message or "Đang kiểm tra nhiệm vụ mở Biển 3")
+    if stageKey and stageKey ~= lastStageNotified then
+        lastStageNotified = stageKey
+        notify("🌊 Tự động qua Biển 3", lastSea3QuestStatus, 5)
+    end
+end
+
+local function getSea3CommF()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if commF and commF:IsA("RemoteFunction") then return commF end
+    return nil
+end
+
+local function invokeSea3Remote(...)
+    local commF = getSea3CommF()
+    if not commF then return false, "Không tìm thấy RemoteFunction CommF_." end
+    local args = table.pack(...)
+    return pcall(function()
+        return commF:InvokeServer(table.unpack(args, 1, args.n))
+    end)
+end
+
+local function sea3CanContinue()
+    if WorldSea ~= 2 then return false end
+    if getPlayerLevel() < 1500 then return false end
+    return (_G.AutoSea3Quest and modeCanMove("sea3"))
+        or (_G.AutoFarmLevel and modeCanMove("level"))
+end
+
+local function travelSea3(label, targetCFrame, earlyStopCheck)
+    if not sea3CanContinue() then return false end
+    clearFarmTarget()
+    setSea3Status("Mở Biển 3: đang đến " .. label)
+    return toTarget(targetCFrame, earlyStopCheck)
+end
+
+local function refreshSea3State(force)
+    if not force and (os.clock() - lastStateCheckAt) < 1.8 then
+        return cachedZCheck, cachedBartilo, cachedFlamingoAccess
+    end
+    lastStateCheckAt = os.clock()
+
+    local okZ, resZ = invokeSea3Remote("ZQuestProgress", "Check")
+    cachedZCheck = okZ and resZ or nil
+
+    local okB, resB = invokeSea3Remote("BartiloQuestProgress", "Bartilo")
+    cachedBartilo = okB and tonumber(resB) or nil
+
+    local okU, resU = invokeSea3Remote("GetUnlockables")
+    if okU and type(resU) == "table" then
+        cachedFlamingoAccess = (resU.FlamingoAccess == true)
+    end
+    return cachedZCheck, cachedBartilo, cachedFlamingoAccess
+end
+
+local function findHeld1MFruit()
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({char, bp}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    if low:find("fruit", 1, true) then
+                        for _, kw in ipairs(ANY_1M_FRUIT_KEYWORDS) do
+                            if low:find(kw, 1, true) then
+                                return item
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function tryLoadCheap1MFruitFromInventory()
+    local ok, inv = invokeSea3Remote("getInventory")
+    if not ok or type(inv) ~= "table" then return nil end
+    for _, wanted in ipairs(CHEAP_1M_FRUITS) do
+        local lowWanted = string.lower(wanted)
+        for _, entry in pairs(inv) do
+            if type(entry) == "table" and entry.Type == "Blox Fruit" then
+                local eName = tostring(entry.Name or "")
+                local lowE = string.lower(eName)
+                if lowE == lowWanted or lowE:find(lowWanted, 1, true) then
+                    invokeSea3Remote("LoadFruit", eName)
+                    task.wait(0.6)
+                    local loaded = findHeld1MFruit()
+                    if loaded then return loaded end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function solveColosseumPlates()
+    setSea3Status("Mở Biển 3 (Bước 3/5): đang giải mật mã 8 phiến đá Colosseum (Bartilo)", "colosseum_plates")
+    -- Thử gửi hoàn thành trực tiếp trước
+    invokeSea3Remote("BartiloQuestProgress", "DidPlates")
+    task.wait(0.5)
+    local _, bNow = refreshSea3State(true)
+    if bNow == 3 then return true end
+
+    if not travelSea3("hầm Colosseum (giải mã Bartilo)", SEA3_POINTS.ColosseumRoom) then return false end
+    task.wait(0.5)
+
+    local map = Workspace:FindFirstChild("Map")
+    local dressrosa = map and map:FindFirstChild("Dressrosa")
+    local plates = dressrosa and (dressrosa:FindFirstChild("QuestPlates") or dressrosa:FindFirstChild("BartiloPlates"))
+    if plates then
+        local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+        -- Thứ tự chuẩn 8 ký tự trên bàn Mansion: Y -> M -> ∞ -> C -> S -> M -> F -> N (Plate1..Plate8)
+        for idx = 1, 8 do
+            if not sea3CanContinue() then return false end
+            local plate = plates:FindFirstChild("Plate" .. idx)
+            if plate then
+                local part = plate:IsA("BasePart") and plate or plate:FindFirstChildWhichIsA("BasePart", true)
+                if part then
+                    toTarget(part.CFrame * CFrame.new(0, 1.5, 0))
+                    local cd = plate:FindFirstChildWhichIsA("ClickDetector", true)
+                    if cd and type(clickFn) == "function" then
+                        pcall(function() clickFn(cd) end)
+                    end
+                    local char = Player.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if hrp and type(firetouchinterest) == "function" then
+                        pcall(function()
+                            firetouchinterest(hrp, part, 0)
+                            task.wait(0.08)
+                            firetouchinterest(hrp, part, 1)
+                        end)
+                    end
+                    task.wait(0.25)
+                end
+            end
+        end
+    end
+
+    invokeSea3Remote("BartiloQuestProgress", "DidPlates")
+    lastStateCheckAt = -math.huge
+    task.wait(0.6)
+    return true
+end
+
+local function tryTravelZou()
+    if (os.clock() - lastTravelZouAt) < 4 then return end
+    lastTravelZouAt = os.clock()
+    clearFarmTarget()
+    saveTeleportState()
+    setSea3Status("Mở Biển 3 (Bước 5/5): đã hoàn thành rip_indra! Đang chuyển sang Biển 3...", "travel_sea3")
+    invokeSea3Remote("TravelZou")
+    task.wait(2.4)
+
+    if WorldSea == 2 and sea3CanContinue() then
+        local capPos = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+        local capCF = capPos and CFrame.new(capPos) or SEA3_POINTS.MrCaptain
+        if travelSea3("Mr. Captain (bến tàu Green Zone)", capCF) then
+            task.wait(0.45)
+            local liveCap = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+            if liveCap and (liveCap - capCF.Position).Magnitude > 15 then
+                toTarget(CFrame.new(liveCap))
+            end
+            saveTeleportState()
+            invokeSea3Remote("TravelZou")
+            task.wait(3)
+        end
+    end
+end
+
+Sea3Quest.ShouldRun = function(level)
+    return WorldSea == 2 and (tonumber(level) or getPlayerLevel()) >= 1500
+end
+
+Sea3Quest.Step = function()
+    if not sea3CanContinue() then return false end
+
+    -- 0. Kiểm tra trực tiếp tiến độ từ server (ZQuestProgress, Bartilo, FlamingoAccess)
+    local zCheck, bartiloStep, hasFlamingo = refreshSea3State(false)
+
+    -- Đã hoàn thành rip_indra -> chuyển thẳng sang Biển 3!
+    if zCheck == 1 or tostring(zCheck) == "1" then
+        tryTravelZou()
+        return true
+    end
+
+    -- Nếu đang ở trong đấu trường và boss rip_indra đang có mặt -> đánh hạ rip_indra ngay lập tức!
+    local ripIndra = findBoss("rip_indra")
+    if ripIndra then
+        ripIndraEngaged = true
+        setSea3Status("Mở Biển 3 (Bước 5/5): đang đánh boss rip_indra!", "fight_indra")
+        equipWeapon(_G.SelectWeapon)
+        engageTarget(ripIndra, ripIndra.Name, _G.SelectWeapon, true)
+        return true
+    elseif ripIndraEngaged then
+        ripIndraEngaged = false
+        lastStateCheckAt = -math.huge
+        local zNow = refreshSea3State(true)
+        if zNow == 1 or tostring(zNow) == "1" then
+            tryTravelZou()
+            return true
+        end
+    end
+
+    -- Bước 1–3: Hoàn thành chuỗi Bartilo Quest nếu chưa xong (bartiloStep < 3)
+    if bartiloStep ~= nil and bartiloStep < 3 then
+        if bartiloStep == 0 then
+            setSea3Status("Mở Biển 3 (Bước 1/5): nhiệm vụ Bartilo — đánh 50 Swan Pirates", "bartilo_swans")
+            if not hasClassicQuestGuiVisible() and (os.clock() - lastBartiloStartAt) >= 4 then
+                lastBartiloStartAt = os.clock()
+                invokeSea3Remote("StartQuest", "BartiloQuest", 1)
+                task.wait(0.35)
+            end
+            local anchor = WorldResolver.GetLiveMobAnchor("Swan Pirate", SEA3_POINTS.SwanPirates.Position, false, "Kingdom of Rose") or SEA3_POINTS.SwanPirates.Position
+            local swanMob = findMob("Swan Pirate", false, anchor)
+            if swanMob then
+                engageTarget(swanMob, swanMob.Name, _G.SelectWeapon)
+            else
+                local safePos = WorldResolver.EnsureSafeAboveWater(anchor, false, 16)
+                travelSea3("bãi Swan Pirate (Bartilo)", CFrame.new(safePos), function()
+                    return (not sea3CanContinue()) or (findMob("Swan Pirate", false, anchor) ~= nil)
+                end)
+            end
+            return true
+        elseif bartiloStep == 1 then
+            setSea3Status("Mở Biển 3 (Bước 2/5): nhiệm vụ Bartilo — đánh boss Jeremy", "bartilo_jeremy")
+            local jeremy = findBoss("Jeremy")
+            if jeremy then
+                equipWeapon(_G.SelectWeapon)
+                engageTarget(jeremy, jeremy.Name, _G.SelectWeapon, true)
+            else
+                local jPos = WorldResolver.GetLiveBossPos("Jeremy", SEA3_POINTS.Jeremy.Position) or SEA3_POINTS.Jeremy.Position
+                local safeJ = WorldResolver.EnsureSafeAboveWater(jPos, false, 18)
+                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if not hrp or (hrp.Position - safeJ).Magnitude > 45 then
+                    travelSea3("đồi boss Jeremy (Bartilo)", CFrame.new(safeJ))
+                else
+                    holdWaitHover(safeJ)
+                end
+                task.wait(0.8)
+            end
+            return true
+        elseif bartiloStep == 2 then
+            solveColosseumPlates()
+            return true
+        end
+    end
+
+    -- Bước 4A: Mở phòng Don Swan bằng Trevor (cần đưa 1 trái ≥ 1.000.000 Beli)
+    if not hasFlamingo then
+        local fruit = findHeld1MFruit() or tryLoadCheap1MFruitFromInventory()
+        if not fruit then
+            if (os.clock() - lastTrevorWarnAt) >= 15 then
+                lastTrevorWarnAt = os.clock()
+                notify(
+                    "🌊 Cần trái ≥ 1M Beli cho Trevor",
+                    "Hãy cầm sẵn 1 Trái Ác Quỷ giá từ 1.000.000 Beli (VD: Quake / Love / Spider) trên tay để tự đưa Trevor mở phòng Don Swan!",
+                    8
+                )
+            end
+            setSea3Status("Mở Biển 3 (Bước 4/5): chờ trái ≥ 1.000.000 Beli trên tay để đưa Trevor (Mansion)")
+            task.wait(1.5)
+            return true
+        end
+
+        setSea3Status("Mở Biển 3 (Bước 4/5): mang " .. fruit.Name .. " cho Trevor mở phòng Don Swan", "trevor_fruit")
+        local trevorPos = WorldResolver.FindLiveNpcPos("Trevor", SEA3_POINTS.Trevor.Position, false, "Mansion")
+        local trevorCF = trevorPos and CFrame.new(trevorPos) or SEA3_POINTS.Trevor
+        if travelSea3("Trevor (Mansion)", trevorCF) then
+            local char = Player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and fruit.Parent ~= char then
+                pcall(function() hum:EquipTool(fruit) end)
+                task.wait(0.25)
+            end
+            if (os.clock() - lastTrevorAttemptAt) >= 2 then
+                lastTrevorAttemptAt = os.clock()
+                invokeSea3Remote("TalkTrevor", "1")
+                invokeSea3Remote("TalkTrevor", "2")
+                invokeSea3Remote("TalkTrevor", "3")
+                lastStateCheckAt = -math.huge
+            end
+            task.wait(0.8)
+        end
+        return true
+    end
+
+    -- Bước 4B / 5: Đã mở phòng Don Swan -> thử gọi King Red Head (ZQuestProgress Begin); nếu chưa hạ Don Swan thì đánh Don Swan trước!
+    if donSwanKilledThisRun then
+        -- Thử gọi vào đấu trường rip_indra qua King Red Head
+        if (os.clock() - lastBeginAttemptAt) >= 3.5 then
+            lastBeginAttemptAt = os.clock()
+            setSea3Status("Mở Biển 3 (Bước 5/5): nói chuyện với King Red Head vào đấu trường rip_indra", "king_red_head")
+            invokeSea3Remote("ZQuestProgress", "Begin")
+            task.wait(1.0)
+            if findBoss("rip_indra") then return true end
+        end
+        local krhPos = WorldResolver.FindLiveNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position, false, "Kingdom of Rose")
+        local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
+        if travelSea3("King Red Head (Colosseum)", krhCF) then
+            invokeSea3Remote("ZQuestProgress", "Begin")
+            lastStateCheckAt = -math.huge
+            task.wait(1.2)
+        end
+        return true
+    end
+
+    -- Kiểm tra nhanh xem đã đủ điều kiện gọi thẳng rip_indra chưa (trường hợp bạn đã hạ Don Swan từ trước!)
+    if (os.clock() - lastBeginAttemptAt) >= 6 then
+        lastBeginAttemptAt = os.clock()
+        local okBegin, resBegin = invokeSea3Remote("ZQuestProgress", "Begin")
+        task.wait(0.8)
+        if findBoss("rip_indra") then
+            donSwanKilledThisRun = true
+            return true
+        end
+        if okBegin and (resBegin == 1 or resBegin == true) then
+            donSwanKilledThisRun = true
+            return true
+        end
+    end
+
+    -- Chưa hạ Don Swan -> vào phòng Don Swan và đánh hạ Don Swan!
+    local donSwan = findBoss("Don Swan")
+    if donSwan then
+        donSwanEngaged = true
+        setSea3Status("Mở Biển 3 (Bước 4/5): đang đánh boss Don Swan!", "fight_donswan")
+        equipWeapon(_G.SelectWeapon)
+        engageTarget(donSwan, donSwan.Name, _G.SelectWeapon, true)
+        return true
+    elseif donSwanEngaged then
+        donSwanEngaged = false
+        donSwanKilledThisRun = true
+        lastBeginAttemptAt = -math.huge
+        setSea3Status("Đã hạ Don Swan! Chuyển sang gặp King Red Head đánh rip_indra...", "donswan_done")
+        return true
+    end
+
+    -- Bay / dịch chuyển vào phòng Don Swan chờ boss
+    clearFarmTarget()
+    local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp or (hrp.Position - SEA3_POINTS.DonSwanRoom.Position).Magnitude > 180 then
+        if (os.clock() - lastDonSwanEntranceAt) >= 4 then
+            lastDonSwanEntranceAt = os.clock()
+            invokeSea3Remote("requestEntrance", SEA3_POINTS.DonSwanEntrance)
+            task.wait(0.7)
+        end
+        travelSea3("phòng Don Swan (Mansion)", SEA3_POINTS.DonSwanRoom)
+    else
+        holdWaitHover(SEA3_POINTS.DonSwanRoom.Position)
+    end
+    setSea3Status("Mở Biển 3 (Bước 4/5): đang chờ boss Don Swan xuất hiện...", "wait_donswan")
+    task.wait(0.8)
+    return true
+end
+
+Sea3Quest.GetStatus = function()
+    return lastSea3QuestStatus
+end
+
+Sea3Quest.GetDiagnostic = function()
+    local zCheck, bartiloStep, hasFlamingo = refreshSea3State(true)
+    local donSwanAlive = findBoss("Don Swan") ~= nil
+    local indraAlive = findBoss("rip_indra") ~= nil
+    return string.format(
+        "Sea %d | Cấp %d\nBartilo: %s/3 | Mở phòng Don Swan (Trevor): %s\nZQuestProgress(Check): %s | Don Swan: %s | rip_indra: %s\nTrạng thái: %s",
+        WorldSea,
+        getPlayerLevel(),
+        tostring(bartiloStep),
+        tostring(hasFlamingo),
+        tostring(zCheck),
+        tostring(donSwanAlive),
+        tostring(indraAlive),
+        tostring(lastSea3QuestStatus)
+    )
+end
+end
 -- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát (tương thích StreamingEnabled + Update 30) ======
 local SaberQuest = {}
 do
@@ -6234,7 +6661,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.7"
+    local currentVersion = RequestedScriptVersion or "3.4.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -6464,6 +6891,20 @@ task.spawn(function()
                 Sea2Quest.Step()
                 lastFarmStatus = Sea2Quest.GetStatus()
             end)
+        elseif _G.AutoSea3Quest and modeCanMove("sea3") then
+            runFeature("Nhiệm vụ qua Biển 3", function()
+                if WorldSea ~= 2 then
+                    _G.AutoSea3Quest = false
+                    stopFarmMovement()
+                    return
+                end
+                if getPlayerLevel() < 1500 then
+                    lastFarmStatus = "Cần đạt cấp 1500 để mở Biển 3 (hiện cấp " .. getPlayerLevel() .. ")"
+                    return
+                end
+                Sea3Quest.Step()
+                lastFarmStatus = Sea3Quest.GetStatus()
+            end)
         elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
         end
@@ -6483,6 +6924,11 @@ task.spawn(function()
                 if Sea2Quest.ShouldRun(level) then
                     Sea2Quest.Step()
                     lastFarmStatus = Sea2Quest.GetStatus()
+                    return
+                end
+                if Sea3Quest.ShouldRun(level) then
+                    Sea3Quest.Step()
+                    lastFarmStatus = Sea3Quest.GetStatus()
                     return
                 end
 
@@ -9361,39 +9807,73 @@ local function disableOtherCoreFarm(optionId, globalKey)
     end
 end
 
-FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
-    Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
-    Description = "Gặp Military Detective lấy Key → mở cửa Frozen Village → đánh Ice Admiral → báo Detective → tự qua Biển 2. Bật sẵn dưới Lv 700 vẫn farm cấp bình thường.",
-    Default = _G.AutoSea2Quest,
-    Callback = function(v)
-        _G.AutoSea2Quest = v
-        if v then
-            if WorldSea ~= 1 then
-                notify("🌊 Qua Biển 2", "Bạn đã ở Biển " .. WorldSea .. " rồi!", 4)
-            elseif getPlayerLevel() < 700 then
-                notify("🌊 Đã bật chờ Lv 700", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp bình thường và sẽ tự qua Biển 2 ngay khi đạt 700.", 5)
+if WorldSea == 1 then
+    FarmCoreSection:AddToggle("AutoSea2QuestToggle", {
+        Title = "🌊 Tự động làm nhiệm vụ qua Biển 2 (Lv 700+)",
+        Description = "Gặp Military Detective lấy Key → mở cửa Frozen Village → đánh Ice Admiral → báo Detective → tự qua Biển 2. Bật sẵn dưới Lv 700 vẫn farm cấp bình thường.",
+        Default = _G.AutoSea2Quest,
+        Callback = function(v)
+            _G.AutoSea2Quest = v
+            if v then
+                if getPlayerLevel() < 700 then
+                    notify("🌊 Đã bật chờ Lv 700", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp bình thường và sẽ tự qua Biển 2 ngay khi đạt 700.", 5)
+                else
+                    notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+                end
             else
-                notify("🌊 Bắt đầu mở Biển 2", "Đang kiểm tra tiến độ Military Detective → Key → Ice Admiral...", 5)
+                stopFarmMovement()
             end
-        else
-            stopFarmMovement()
-        end
-    end,
-})
+        end,
+    })
 
-FarmCoreSection:AddButton({
-    Title = "🔍 Xem tiến độ qua Biển 2 (từ Server)",
-    Description = "Kiểm tra trực tiếp TalkedDetective / UsedKey / KilledIceBoss / Key / Cửa Ice Admiral.",
-    Callback = function()
-        task.spawn(function()
-            notify("🌊 Tiến độ qua Biển 2", Sea2Quest.GetDiagnostic(), 9)
-        end)
-    end,
-})
+    FarmCoreSection:AddButton({
+        Title = "🔍 Xem tiến độ qua Biển 2 (từ Server)",
+        Description = "Kiểm tra trực tiếp TalkedDetective / UsedKey / KilledIceBoss / Key / Cửa Ice Admiral.",
+        Callback = function()
+            task.spawn(function()
+                notify("🌊 Tiến độ qua Biển 2", Sea2Quest.GetDiagnostic(), 9)
+            end)
+        end,
+    })
+elseif WorldSea == 2 then
+    FarmCoreSection:AddToggle("AutoSea3QuestToggle", {
+        Title = "🌊 Tự động làm nhiệm vụ qua Biển 3 (Lv 1500+)",
+        Description = "Tự làm chuỗi Bartilo → Trevor & Don Swan → King Red Head & rip_indra → Mr. Captain qua Biển 3. Bật sẵn dưới Lv 1500 vẫn farm cấp bình thường.",
+        Default = _G.AutoSea3Quest,
+        Callback = function(v)
+            _G.AutoSea3Quest = v
+            if v then
+                if getPlayerLevel() < 1500 then
+                    notify("🌊 Đã bật chờ Lv 1500", "Hiện cấp " .. getPlayerLevel() .. " — hệ thống vẫn farm cấp Biển 2 bình thường và sẽ tự làm chuỗi qua Biển 3 khi đạt 1500.", 6)
+                else
+                    notify("🌊 Bắt đầu mở Biển 3", "Đang kiểm tra Bartilo → Trevor/Don Swan → King Red Head/rip_indra...", 5)
+                end
+            else
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmCoreSection:AddButton({
+        Title = "🔍 Xem tiến độ qua Biển 3 (từ Server)",
+        Description = "Kiểm tra trực tiếp Bartilo (0-3) / Trevor / Don Swan / ZQuestProgress (rip_indra).",
+        Callback = function()
+            task.spawn(function()
+                notify("🌊 Tiến độ qua Biển 3", Sea3Quest.GetDiagnostic(), 9)
+            end)
+        end,
+    })
+end
+
+local autoFarmLevelDesc = WorldSea == 1
+    and "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2"
+    or (WorldSea == 2
+        and "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 1500 sẽ tự làm chuỗi qua Biển 3"
+        or "Tự động nhận nhiệm vụ → đánh quái → lên cấp tại Biển 3")
 
 FarmCoreSection:AddToggle("AutoFarmLevel", {
     Title = "Tự động luyện cấp",
-    Description = "Tự động nhận nhiệm vụ → đánh quái → lên cấp; đạt cấp 700 sẽ tự mở và qua Biển 2",
+    Description = autoFarmLevelDesc,
     Default = _G.AutoFarmLevel,
     Callback = function(v)
         _G.AutoFarmLevel = v
@@ -11240,6 +11720,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoSea2QuestToggle = "AutoSea2Quest",
+        AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoMirageGearToggle = "AutoMirageGear",

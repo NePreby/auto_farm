@@ -1,25 +1,72 @@
 -- ====== Haki (Buso & Observation) + Combat Core ======
-local activateObservation, checkHaki, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
+local isObservationActive, activateObservation, checkHaki, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
 ;(function()
 local lastBusoAttempt = 0
 local lastObservationAttempt = 0
 
+function isObservationActive()
+    local active = false
+    pcall(function()
+        local char = Player.Character
+        if char then
+            if char:GetAttribute("Observing") == true
+                or char:GetAttribute("Instinct") == true
+                or char:GetAttribute("Ken") == true
+                or char:FindFirstChild("Ken")
+                or char:FindFirstChild("Observation")
+                or char:FindFirstChild("Instinct") then
+                active = true
+                return
+            end
+        end
+        local pg = Player:FindFirstChild("PlayerGui")
+        if pg then
+            local sg = pg:FindFirstChild("ScreenGui")
+            local img = sg and sg:FindFirstChild("ImageLabel")
+            if img and img:IsA("ImageLabel") and img.Visible and (img.ImageTransparency or 0) < 0.98 then
+                active = true
+                return
+            end
+        end
+        for _, child in ipairs(Lighting:GetChildren()) do
+            if child:IsA("ColorCorrectionEffect") and child.Enabled then
+                local low = string.lower(child.Name)
+                if low:find("ken", 1, true) or low:find("instinct", 1, true) or low:find("obs", 1, true) then
+                    active = true
+                    return
+                end
+            end
+        end
+    end)
+    return active
+end
+
 function activateObservation(force)
     local now = os.clock()
     if not force and now - lastObservationAttempt < 2 then return false end
-    if userPointerActive or UserInputService:GetFocusedTextBox() then return false end
     lastObservationAttempt = now
 
     return runFeature("Observation", function()
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commE = remotes and remotes:FindFirstChild("CommE")
         local ken = remotes and remotes:FindFirstChild("Ken")
+        -- Blox Fruits hiện đại (Update 20–30): CommE:FireServer("Ken", true) bật Haki Quan Sát 1 chiều (không bị tắt nhầm!)
+        if commE and commE:IsA("RemoteEvent") then
+            commE:FireServer("Ken", true)
+            return true
+        end
         if ken and ken:IsA("RemoteEvent") then
             ken:FireServer(true)
-        else
+            return true
+        end
+        -- Chỉ dùng phím E dự phòng khi không tìm thấy Remote VÀ Haki Quan Sát đang tắt (tránh bấm E tắt ngược!)
+        if not isObservationActive() and not userPointerActive and not UserInputService:GetFocusedTextBox() then
             VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
             task.wait(0.05)
             VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+            return true
         end
+        return false
     end)
 end
 

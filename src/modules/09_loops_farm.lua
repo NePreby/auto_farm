@@ -5,6 +5,7 @@
 -- ====== LOOP 0: Tự động làm Saber Puzzle ======
 local lastFarmStatus = "Chờ bật Auto Farm Level"
 local lastFruitStatus = "Chờ bật Auto Nhặt Trái"
+local ObsTrainer = {}
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -22,6 +23,20 @@ task.spawn(function()
                 end
                 Sea2Quest.Step()
                 lastFarmStatus = Sea2Quest.GetStatus()
+            end)
+        elseif _G.AutoSea3Quest and modeCanMove("sea3") then
+            runFeature("Nhiệm vụ qua Biển 3", function()
+                if WorldSea ~= 2 then
+                    _G.AutoSea3Quest = false
+                    stopFarmMovement()
+                    return
+                end
+                if getPlayerLevel() < 1500 then
+                    lastFarmStatus = "Cần đạt cấp 1500 để mở Biển 3 (hiện cấp " .. getPlayerLevel() .. ")"
+                    return
+                end
+                Sea3Quest.Step()
+                lastFarmStatus = Sea3Quest.GetStatus()
             end)
         elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
@@ -42,6 +57,11 @@ task.spawn(function()
                 if Sea2Quest.ShouldRun(level) then
                     Sea2Quest.Step()
                     lastFarmStatus = Sea2Quest.GetStatus()
+                    return
+                end
+                if Sea3Quest.ShouldRun(level) then
+                    Sea3Quest.Step()
+                    lastFarmStatus = Sea3Quest.GetStatus()
                     return
                 end
 
@@ -379,9 +399,291 @@ task.spawn(function()
         if _G.AutoHaki or _G.AutoKen or _G.AutoObsV2 then
             checkHaki()
         end
-        if _G.AutoFarmObs then activateObservation(false) end
     end
 end)
+
+-- ====== LOOP 5B: Tự động luyện Haki Quan Sát (Auto Train Observation — Bait + Recharge an toàn) ======
+do
+    local obsStatus = "Chờ bật Tự động luyện Haki Quan Sát"
+    local obsPhase = "approach"
+    local rechargeUntil = 0
+    local rechargeAnchor = nil
+    local baitStartAt = 0
+    local lastObsHp = 0
+    local sawObsActive = false
+    local lastKenRefreshAt = 0
+    local lastPortalAt = 0
+    local obsCycles = 0
+    local ignoredObsMobs = setmetatable({}, {__mode = "k"})
+    local lastStageNotify = ""
+
+    local function setObsStatus(msg, stageKey)
+        obsStatus = tostring(msg or obsStatus)
+        lastFarmStatus = obsStatus
+        if stageKey and stageKey ~= lastStageNotify then
+            lastStageNotify = stageKey
+            notify("👁️ Luyện Haki Quan Sát", obsStatus, 5)
+        end
+    end
+
+    local function pickObsTrainingSpot()
+        local level = getPlayerLevel()
+        if WorldSea == 1 then
+            -- Shanda (Upper Skylands, Lv 475) có Buso Haki (đánh xuyên Logia) & sát thương thấp — bãi luyện Haki Quan Sát chuẩn nhất Biển 1!
+            if level >= 425 then
+                return {
+                    MobName = "Shanda",
+                    Island = "Upper Skylands (Đảo Trời 2)",
+                    MobPosition = Vector3.new(-7678.490, 5566.404, -497.216),
+                    Entrance = Vector3.new(-7894.618, 5547.142, -380.291),
+                }
+            end
+            local q = getQuestData(level)
+            if q then return q end
+            return {
+                MobName = "Military Soldier",
+                Island = "Magma Village",
+                MobPosition = Vector3.new(-5411.165, 20.0, 8454.293),
+            }
+        elseif WorldSea == 2 then
+            if level >= 1400 then
+                return {
+                    MobName = "Sea Soldier",
+                    Island = "Forgotten Island",
+                    MobPosition = Vector3.new(-3185.510, 58.789, -9663.635),
+                }
+            elseif level <= 850 then
+                return {
+                    MobName = "Swan Pirate",
+                    Island = "Kingdom of Rose",
+                    MobPosition = Vector3.new(1065.367, 137.640, 1324.380),
+                }
+            end
+            local q = getQuestData(level)
+            if q then return q end
+            return {
+                MobName = "Swan Pirate",
+                Island = "Kingdom of Rose",
+                MobPosition = Vector3.new(1065.367, 137.640, 1324.380),
+            }
+        else
+            if level >= 1800 then
+                return {
+                    MobName = "Forest Pirate",
+                    Island = "Floating Turtle",
+                    MobPosition = Vector3.new(-13225.021, 428.194, -7753.467),
+                }
+            end
+            local q = getQuestData(level)
+            if q then return q end
+            return {
+                MobName = "Forest Pirate",
+                Island = "Floating Turtle",
+                MobPosition = Vector3.new(-13225.021, 428.194, -7753.467),
+            }
+        end
+    end
+
+    local function findObsTrainingMob(mobName, anchorPos)
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return nil end
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local refPos = myRoot and myRoot.Position or anchorPos
+        local now = os.clock()
+        local bestMob, bestScore = nil, math.huge
+        local wantedNorm = normalizeMobName(mobName)
+
+        for _, mob in ipairs(enemies:GetChildren()) do
+            if mob:IsA("Model") and not getBossData(mob.Name) then
+                local ignoreUntil = ignoredObsMobs[mob]
+                if not ignoreUntil or now >= ignoreUntil then
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    local hrp = mob:FindFirstChild("HumanoidRootPart")
+                    if hum and hum.Health > 0 and hrp and mobNameMatches(mob.Name, wantedNorm) then
+                        local dist = refPos and (hrp.Position - refPos).Magnitude or 0
+                        -- Ưu tiên quái có Buso Haki để xuyên Logia
+                        local busoBonus = mob:FindFirstChild("HasBuso") and -120 or 0
+                        local score = dist + busoBonus
+                        if score < bestScore then
+                            bestScore = score
+                            bestMob = mob
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob
+    end
+
+    ObsTrainer.Reset = function()
+        obsPhase = "approach"
+        rechargeUntil = 0
+        rechargeAnchor = nil
+        baitStartAt = 0
+        lastObsHp = 0
+        sawObsActive = false
+        lastKenRefreshAt = 0
+        lastStageNotify = ""
+        obsStatus = _G.AutoFarmObs and "Đang chuẩn bị bay tới bãi luyện Haki Quan Sát..." or "Đã dừng luyện Haki Quan Sát"
+    end
+
+    ObsTrainer.GetStatus = function()
+        return obsStatus
+    end
+
+    ObsTrainer.CheckExp = function()
+        local ok, res = safeCommF("KenTalk", "Start")
+        local serverText = (ok and res ~= nil) and tostring(res) or "Không đọc được phản hồi từ KenTalk"
+        return obsStatus .. "\n[KenTalk]: " .. serverText
+    end
+
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(0.15)
+            if not _G.AutoFarmObs then
+                if obsPhase ~= "approach" then
+                    obsPhase = "approach"
+                    rechargeAnchor = nil
+                end
+            elseif modeCanMove("obs") then
+                runFeature("Luyện Haki Quan Sát", function()
+                    local char = Player.Character
+                    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                    if not humanoid or humanoid.Health <= 0 or not rootPart then
+                        obsPhase = "approach"
+                        lastObsHp = 0
+                        sawObsActive = false
+                        return
+                    end
+
+                    local now = os.clock()
+                    local curHp = humanoid.Health
+                    local maxHp = math.max(1, humanoid.MaxHealth)
+                    local hpRatio = curHp / maxHp
+
+                    -- PHA 2: Đang bay cao hồi né & hồi máu an toàn
+                    if obsPhase == "recharge" then
+                        if rechargeAnchor then
+                            local safeSky = WorldResolver.EnsureSafeAboveWater(rechargeAnchor, false, 65)
+                            local dist = (rootPart.Position - safeSky).Magnitude
+                            if dist > 25 then
+                                toTarget(CFrame.new(safeSky), function() return not _G.AutoFarmObs end)
+                            else
+                                holdWaitHover(safeSky)
+                            end
+                        end
+                        local rem = math.max(0, math.ceil(rechargeUntil - now))
+                        obsStatus = "Đang hồi né trên cao (" .. rem .. "s | HP " .. math.floor(hpRatio * 100) .. "% | Xong " .. obsCycles .. " lượt)"
+                        lastFarmStatus = obsStatus
+                        if now >= rechargeUntil and hpRatio >= 0.85 then
+                            activateObservation(true)
+                            obsPhase = "bait"
+                            baitStartAt = now
+                            lastObsHp = humanoid.Health
+                            sawObsActive = isObservationActive()
+                            lastKenRefreshAt = now
+                        end
+                        return
+                    end
+
+                    -- PHA 1: Chọn bãi quái chuẩn & tiếp cận quái
+                    local spot = pickObsTrainingSpot()
+                    local isSub = spot.Travel == "Submerged"
+                    local liveAnchor = WorldResolver.GetLiveMobAnchor(spot.MobName, spot.MobPosition, isSub, spot.Island) or spot.MobPosition
+                    local mob = findObsTrainingMob(spot.MobName, liveAnchor)
+
+                    if not mob then
+                        -- Dùng cổng dịch chuyển Upper Skylands nếu ở xa
+                        if spot.Entrance and (rootPart.Position - liveAnchor).Magnitude > 1100 and (now - lastPortalAt) >= 4 then
+                            lastPortalAt = now
+                            safeCommF("requestEntrance", spot.Entrance)
+                            task.wait(0.8)
+                        end
+                        local safeWait = WorldResolver.EnsureSafeAboveWater(liveAnchor, isSub, 18)
+                        local dist = (rootPart.Position - safeWait).Magnitude
+                        setObsStatus("Đang bay tới bãi " .. tostring(spot.MobName) .. " (" .. tostring(spot.Island or "Sea " .. WorldSea) .. ")", "travel_" .. tostring(spot.MobName))
+                        if dist > 30 then
+                            toTarget(CFrame.new(safeWait), function()
+                                return (not _G.AutoFarmObs) or (findObsTrainingMob(spot.MobName, liveAnchor) ~= nil)
+                            end)
+                        else
+                            holdWaitHover(safeWait)
+                        end
+                        return
+                    end
+
+                    local mobHRP = mob:FindFirstChild("HumanoidRootPart")
+                    if not mobHRP then return end
+
+                    -- Đảm bảo Haki Quan Sát đã bật khi vào tầm đánh
+                    if obsPhase ~= "bait" then
+                        obsPhase = "bait"
+                        baitStartAt = now
+                        lastObsHp = curHp
+                        activateObservation(true)
+                        task.wait(0.15)
+                        sawObsActive = isObservationActive()
+                        lastKenRefreshAt = now
+                    else
+                        if isObservationActive() then
+                            sawObsActive = true
+                        elseif (not sawObsActive) and (now - lastKenRefreshAt >= 3.0) then
+                            activateObservation(true)
+                            lastKenRefreshAt = now
+                        end
+                    end
+
+                    -- Phát hiện hết lượt né (mất máu thật / tụt HP < 72% / Ken bị vỡ) -> Bay lên cao hồi né ngay lập tức!
+                    local tookDamage = (lastObsHp > 0 and curHp < lastObsHp - 1.5)
+                    local kenBroke = sawObsActive and (not isObservationActive()) and (now - baitStartAt >= 1.8)
+                    if tookDamage or hpRatio < 0.72 or kenBroke then
+                        obsCycles = obsCycles + 1
+                        obsPhase = "recharge"
+                        rechargeUntil = now + 16
+                        rechargeAnchor = Vector3.new(mobHRP.Position.X, math.max(mobHRP.Position.Y + 65, 85), mobHRP.Position.Z)
+                        clearFarmTarget()
+                        local safeSky = WorldResolver.EnsureSafeAboveWater(rechargeAnchor, false, 65)
+                        setObsStatus("Hết né (Lượt #" .. obsCycles .. ") → bay cao hồi 16s", "recharge_" .. tostring(obsCycles))
+                        toTarget(CFrame.new(safeSky), function() return not _G.AutoFarmObs end)
+                        if _G.AutoFarmObs then holdWaitHover(safeSky) end
+                        return
+                    end
+
+                    if curHp > lastObsHp then lastObsHp = curHp end
+
+                    -- Đứng ngay trước mặt quái (cự ly cận chiến 3.5 studs, KHÔNG đánh) để quái chém liên tục vào Haki Quan Sát
+                    local flatDelta = Vector3.new(rootPart.Position.X - mobHRP.Position.X, 0, rootPart.Position.Z - mobHRP.Position.Z)
+                    local dir = flatDelta.Magnitude > 0.5 and flatDelta.Unit or Vector3.new(0, 0, 1)
+                    local baitPos = mobHRP.Position + dir * 3.5 + Vector3.new(0, 0.5, 0)
+                    local distToMob = (rootPart.Position - mobHRP.Position).Magnitude
+
+                    if distToMob > 40 then
+                        toTarget(CFrame.new(baitPos), function()
+                            return (not _G.AutoFarmObs) or ((rootPart.Position - mobHRP.Position).Magnitude <= 14)
+                        end)
+                        lastObsHp = humanoid.Health
+                        baitStartAt = os.clock()
+                    else
+                        holdWaitHover(baitPos)
+                    end
+
+                    -- Chống kẹt: nếu đứng quá 22 giây mà quái không hề đánh vỡ Ken (VD: bị kẹt địa hình hoặc Logia chặn), đổi sang con quái khác
+                    if now - baitStartAt >= 22 then
+                        ignoredObsMobs[mob] = now + 20
+                        baitStartAt = now
+                        lastObsHp = curHp
+                        activateObservation(true)
+                        return
+                    end
+
+                    setObsStatus("Đang dụ đòn luyện Haki Quan Sát: " .. mob.Name .. " (Lượt #" .. (obsCycles + 1) .. ")", "bait_" .. mob.Name)
+                end)
+            end
+        end
+    end)
+end
 
 -- ====== LOOP 6: Auto Farm Bone ======
 local BoneMobNames = {
