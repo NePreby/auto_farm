@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.2"
+local RequestedScriptVersion = "3.8.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.2 — FIX DON SWAN STEP BEFORE KING RED HEAD (SEA 3 QUEST)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.4 — CLEAN 11-TAB MENU REORGANIZATION (EASY NAVIGATION)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -9020,39 +9020,95 @@ task.spawn(function()
         end
     end
 end)
--- ====== LOOP 4: Auto Farm Sea Beast ======
+-- ====== LOOP 4: Auto Farm Quái Biển & Hải Tặc Biển (Sea Beast / Terrorshark / Shark / Piranha / Pirate Brigade) ======
 local lastSeaBeastWarning = 0
+local lastSeaBeastSkillHint = 0
 task.spawn(function()
+    local SEA_ENEMY_KEYWORDS = {
+        "terrorshark", "terror shark", "piranha", "shark", "fish crew",
+        "haunted crew", "piratebrigade", "pirate brigade", "pirategrandbrigade",
+        "ghost ship", "ghostship", "leviathan",
+    }
+    local function findSeaEventTarget()
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position or nil
+
+        -- 1. Quét Sea Beast trong workspace.SeaBeasts & workspace
+        local sbFolder = workspace:FindFirstChild("SeaBeasts")
+        local sbSources = sbFolder and {sbFolder, workspace} or {workspace}
+        for _, container in ipairs(sbSources) do
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local lowerName = string.lower(obj.Name)
+                    if lowerName:find("seabeast", 1, true) or lowerName:find("sea beast", 1, true) then
+                        local hum = obj:FindFirstChildOfClass("Humanoid")
+                        local healthVal = obj:FindFirstChild("Health")
+                        local alive = (hum and hum.Health > 0) or (healthVal and healthVal:IsA("NumberValue") and healthVal.Value > 0)
+                        local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                        if alive and rootPart then
+                            return obj, rootPart, true
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2. Quét Terrorshark / Shark / Piranha / Hải tặc tàu biển trong workspace.Enemies & workspace.Boats
+        local bestMob, bestRoot, bestDist = nil, nil, math.huge
+        local enemiesF = workspace:FindFirstChild("Enemies")
+        local boatsF = workspace:FindFirstChild("Boats")
+        for _, container in ipairs({enemiesF, boatsF}) do
+            if container then
+                for _, obj in ipairs(container:GetChildren()) do
+                    if obj:IsA("Model") then
+                        local lowerName = string.lower(obj.Name)
+                        local matched = false
+                        for _, kw in ipairs(SEA_ENEMY_KEYWORDS) do
+                            if lowerName:find(kw, 1, true) then
+                                matched = true
+                                break
+                            end
+                        end
+                        if matched then
+                            local hum = obj:FindFirstChildOfClass("Humanoid")
+                            local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                            if hum and hum.Health > 0 and rootPart then
+                                local d = myPos and (rootPart.Position - myPos).Magnitude or 0
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestMob = obj
+                                    bestRoot = rootPart
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob, bestRoot, false
+    end
+
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.05)
+        task.wait(0.06)
 
         if _G.AutoFarmSeaBeast and modeCanMove("sea_beast") then
             runFeature("Auto Sea Beast", function()
                 if WorldSea == 1 then
                     if os.clock() - lastSeaBeastWarning >= 15 then
                         lastSeaBeastWarning = os.clock()
-                        notify("Quái biển", "Quái biển chỉ xuất hiện tại Biển 2 và Biển 3.", 5)
+                        notify("Quái biển", "Quái biển & Hải tặc biển chỉ xuất hiện tại Biển 2 và Biển 3.", 5)
                     end
                     return
                 end
-                local candidates = {}
-                for _, obj in ipairs(workspace:GetChildren()) do
-                    table.insert(candidates, obj)
-                    if obj:IsA("Folder") and string.find(string.lower(obj.Name), "sea", 1, true) then
-                        for _, child in ipairs(obj:GetChildren()) do table.insert(candidates, child) end
+                local target, targetRoot, isSeaBeast = findSeaEventTarget()
+                if target and targetRoot then
+                    if isSeaBeast and not _G.AutoSkill and (os.clock() - lastSeaBeastSkillHint) >= 20 then
+                        lastSeaBeastSkillHint = os.clock()
+                        notify("🐉 Gặp Sea Beast", "Sea Beast chỉ nhận sát thương từ Kỹ năng (Z/X/C/V) — hãy bật 'Tự dùng kỹ năng' trong tab Chiến đấu!", 6)
                     end
-                end
-
-                for _, obj in ipairs(candidates) do
-                    local humanoid = obj:FindFirstChildOfClass("Humanoid")
-                    local rootPart = obj:FindFirstChild("HumanoidRootPart")
-                    local lowerName = string.lower(obj.Name)
-                    if humanoid and humanoid.Health > 0 and rootPart
-                        and (string.find(lowerName, "sea beast", 1, true)
-                            or string.find(lowerName, "seabeast", 1, true)) then
-                        engageTarget(obj, obj.Name, _G.SelectWeapon, true)
-                        return
-                    end
+                    engageTarget(target, target.Name, _G.SelectWeapon, false)
+                    return
                 end
                 clearFarmTarget()
             end)
@@ -9663,9 +9719,71 @@ end)()
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
+    local pirateRaidActiveUntil = 0
+    local pirateCastleArrivedAt = 0
+    local lastPirateMobSeenAt = 0
     local lastEliteQuestAt = 0
+    local lastEliteAbandonAt = 0
     local lastCursedShipEntranceAt = 0
     local torchDropNotified = false
+
+    local function checkPirateRaidAnnouncementText(rawText)
+        if WorldSea ~= 3 or type(rawText) ~= "string" or #rawText < 6 then return end
+        local low = string.lower(rawText)
+        local isStart = (low:find("pirates have been spotted", 1, true) ~= nil)
+            or (low:find("approaching the castle", 1, true) ~= nil)
+            or (low:find("pirate raid", 1, true) ~= nil and not low:find("defeat", 1, true))
+            or ((low:find("hải tặc", 1, true) or low:find("cướp biển", 1, true))
+                and (low:find("lâu đài", 1, true) or low:find("castle", 1, true) or low:find("tiến tới", 1, true) or low:find("tấn công", 1, true)))
+        if isStart then
+            pirateRaidActiveUntil = os.clock() + 300
+            lastPirateMobSeenAt = os.clock()
+            pirateCastleArrivedAt = 0
+            if _G.EventNotifier then
+                notify("🏴‍☠️ Pirate Raid bắt đầu!", "Hải tặc đang tấn công Castle on the Sea! Đang tự bay về dọn đợt...", 6)
+            end
+            return
+        end
+        local isEnd = (low:find("good job", 1, true) ~= nil and low:find("castle", 1, true) ~= nil)
+            or (low:find("pirates have been defeated", 1, true) ~= nil)
+            or (low:find("đã bị đánh bại", 1, true) ~= nil and (low:find("hải tặc", 1, true) or low:find("lâu đài", 1, true)))
+        if isEnd and pirateRaidActiveUntil > os.clock() then
+            pirateRaidActiveUntil = os.clock() + 6
+        end
+    end
+
+    -- Lắng nghe thông báo Pirate Raid từ mọi đảo tại Sea 3 (khắc phục StreamingEnabled không thấy quái ở xa!)
+    task.spawn(function()
+        task.wait(1)
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            local notifGui = pg and pg:FindFirstChild("Notifications")
+            if notifGui then
+                trackConnection(notifGui.DescendantAdded:Connect(function(desc)
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if desc:IsA("TextLabel") then
+                        task.defer(function()
+                            if desc and desc.Parent then
+                                checkPirateRaidAnnouncementText(desc.Text)
+                            end
+                        end)
+                    end
+                end))
+            end
+        end)
+        pcall(function()
+            local tcs = game:GetService("TextChatService")
+            if tcs and tcs.MessageReceived then
+                trackConnection(tcs.MessageReceived:Connect(function(msg)
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if msg and msg.Text then
+                        checkPirateRaidAnnouncementText(msg.Text)
+                    end
+                end))
+            end
+        end)
+    end)
 
     local function isAliveMob(mob)
         if not mob or not mob.Parent then return false end
@@ -9930,21 +10048,39 @@ end)()
 
     local function findPirateRaidMob()
         if WorldSea ~= 3 then return nil end
+        local best, bestDist = nil, 1350
         local enemies = workspace:FindFirstChild("Enemies")
-        if not enemies then return nil end
-        local best, bestDist = nil, 950
-        for _, mob in ipairs(enemies:GetChildren()) do
-            if isAliveMob(mob) then
-                local root = mob:FindFirstChild("HumanoidRootPart")
-                local d = (root.Position - CASTLE_SEA_POS).Magnitude
-                if d <= bestDist then
-                    -- Lọc đúng khu vực Castle on the Sea (tránh nhầm quái đảo khác)
-                    bestDist = d
-                    best = mob
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local d = (root.Position - CASTLE_SEA_POS).Magnitude
+                    if d <= bestDist then
+                        bestDist = d
+                        best = mob
+                    end
                 end
             end
         end
-        return best
+        if best then
+            lastPirateMobSeenAt = os.clock()
+            return best
+        end
+        -- Quét cả ReplicatedStorage để bắt Pirate Raid ngay cả khi đang farm ở đảo khác (StreamingEnabled)!
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") then
+                local root = obj:FindFirstChild("HumanoidRootPart")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    local d = (root.Position - CASTLE_SEA_POS).Magnitude
+                    if d <= 1350 then
+                        lastPirateMobSeenAt = os.clock()
+                        return obj
+                    end
+                end
+            end
+        end
+        return nil
     end
 
     local function findEliteBoss()
@@ -9961,10 +10097,18 @@ end)()
                 end
             end
         end
-        for _, eName in ipairs(ELITE_NAMES) do
-            local rep = ReplicatedStorage:FindFirstChild(eName)
-            if rep and rep:FindFirstChild("HumanoidRootPart") then
-                return rep
+        -- Quét toàn bộ ReplicatedStorage theo mobNameMatches (hỗ trợ hậu tố "Diablo [Lv. 1750]" / "Deandre [Lv. 1750]" / "Urban [Lv. 1750]")
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") then
+                local root = obj:FindFirstChild("HumanoidRootPart")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    for _, eName in ipairs(ELITE_NAMES) do
+                        if mobNameMatches(obj.Name, eName) then
+                            return obj
+                        end
+                    end
+                end
             end
         end
         return nil
@@ -10076,7 +10220,7 @@ end)()
         end
 
         activePirateMob = findPirateRaidMob()
-        if activePirateMob then
+        if activePirateMob or (WorldSea == 3 and os.clock() < pirateRaidActiveUntil) then
             table.insert(activeList, "🏴‍☠️ Pirate Raid (Castle on the Sea)")
             notifyOnce("PirateRaid", "Sự kiện: Pirate Raid", "Đợt tấn công Castle on the Sea đang diễn ra!")
         end
@@ -10121,7 +10265,8 @@ end)()
         if _G.AutoEventBoss and activeEventBoss and activeEventBoss.Parent then
             return "event_boss"
         end
-        if _G.AutoPirateRaid and WorldSea == 3 and activePirateMob and activePirateMob.Parent then
+        if _G.AutoPirateRaid and WorldSea == 3
+            and ((activePirateMob and activePirateMob.Parent) or os.clock() < pirateRaidActiveUntil) then
             return "pirate_raid"
         end
         if _G.AutoEliteHunter and WorldSea == 3 and activeEliteBoss and activeEliteBoss.Parent then
@@ -10215,15 +10360,54 @@ end)()
                     local mob = findPirateRaidMob()
                     activePirateMob = mob
                     if mob then
-                        engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                        pirateCastleArrivedAt = 0
+                        if mob.Parent == ReplicatedStorage then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            if root then
+                                toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
+                                    local live = findPirateRaidMob()
+                                    return (not _G.AutoPirateRaid) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                                end)
+                            end
+                        else
+                            engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                        end
                     else
-                        toTarget(CFrame.new(CASTLE_SEA_POS))
+                        local char = Player.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        local waitPos = CASTLE_SEA_POS + Vector3.new(0, 22, 0)
+                        if not hrp or (hrp.Position - waitPos).Magnitude > 140 then
+                            pirateCastleArrivedAt = 0
+                            toTarget(CFrame.new(waitPos), function()
+                                return (not _G.AutoPirateRaid) or (findPirateRaidMob() ~= nil)
+                            end)
+                        else
+                            if pirateCastleArrivedAt == 0 then
+                                pirateCastleArrivedAt = os.clock()
+                            end
+                            holdWaitHover(waitPos)
+                            -- Đã đứng tại sân lâu đài >= 25s không thấy đợt quái nào nữa -> kết thúc Pirate Raid, trả lại Auto Farm!
+                            if (os.clock() - pirateCastleArrivedAt) >= 25 and (os.clock() - lastPirateMobSeenAt) >= 25 then
+                                pirateRaidActiveUntil = 0
+                                pirateCastleArrivedAt = 0
+                                clearFarmTarget()
+                            end
+                        end
                     end
                 end)
             elseif mode == "elite_hunter" then
                 runFeature("Auto Elite Hunter", function()
                     local now = os.clock()
-                    if not hasActiveQuest() and now - lastEliteQuestAt >= 8 then
+                    local qText = hasClassicQuestGuiVisible() and getActiveQuestText() or ""
+                    local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
+                        or qText:find("urban", 1, true) or qText:find("elite", 1, true) or qText:find("tinh anh", 1, true))
+                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 6 then
+                        lastEliteAbandonAt = now
+                        abandonQuest()
+                        acceptedQuestSignature = nil
+                        task.wait(0.35)
+                    end
+                    if not hasEliteQ and now - lastEliteQuestAt >= 6 then
                         lastEliteQuestAt = now
                         safeCommF("EliteHunter")
                     end
@@ -10232,9 +10416,14 @@ end)()
                     if not elite then return end
                     if elite.Parent == ReplicatedStorage then
                         local root = elite:FindFirstChild("HumanoidRootPart")
-                        if root then toTarget(root.CFrame + Vector3.new(0, 12, 0)) end
+                        if root then
+                            toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
+                                local live = findEliteBoss()
+                                return (not _G.AutoEliteHunter) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                            end)
+                        end
                     else
-                        engageTarget(elite, elite.Name, _G.SelectWeapon, true)
+                        engageTarget(elite, elite.Name, _G.SelectWeapon, false)
                     end
                 end)
             elseif mode == "cake_prince" then
@@ -11782,17 +11971,19 @@ local function addTabSafe(name, title)
     return nil
 end
 
--- Tạo tuần tự toàn bộ tab theo phong cách Cyber Terminal.
+-- Tạo tuần tự toàn bộ 11 tab phân nhóm rõ ràng theo phong cách Cyber Terminal (dễ tìm, 1 chạm tới đúng chức năng).
 local UITabs = {}
-UITabs.Main = addTabSafe("Tổng quan", "01 // Tổng quan")
-UITabs.Farm = addTabSafe("Luyện cấp", "02 // Auto Farm")
-UITabs.Raid = addTabSafe("Đột kích", "03 // Đột kích")
-UITabs.Fruit = addTabSafe("Trái ác quỷ", "04 // Trái ác quỷ")
-UITabs.ESP = addTabSafe("Đánh dấu", "05 // Radar ESP")
-UITabs.Teleport = addTabSafe("Di chuyển", "06 // Dịch chuyển")
-UITabs.Combat = addTabSafe("Chiến đấu", "07 // Chiến đấu")
-UITabs.Misc = addTabSafe("Tiện ích", "08 // Tiện ích")
-UITabs.Settings = addTabSafe("Cài đặt", "09 // Hệ thống")
+UITabs.Main      = addTabSafe("Tổng quan",     "01 // Tổng quan")
+UITabs.Farm      = addTabSafe("Auto Farm",     "02 // Auto Farm")
+UITabs.BossEvent = addTabSafe("Boss & Sự kiện","03 // Boss & Sự kiện")
+UITabs.Raid      = addTabSafe("Đột kích",      "04 // Đột kích")
+UITabs.Fruit     = addTabSafe("Trái ác quỷ",   "05 // Trái ác quỷ")
+UITabs.RaceQuest = addTabSafe("Nâng Tộc & NV", "06 // Nâng Tộc & NV")
+UITabs.Combat    = addTabSafe("Chiến đấu",     "07 // Chiến đấu & Shop")
+UITabs.Teleport  = addTabSafe("Dịch chuyển",   "08 // Dịch chuyển")
+UITabs.ESP       = addTabSafe("Radar ESP",     "09 // Radar ESP")
+UITabs.Misc      = addTabSafe("Hiệu năng",     "10 // Hiệu năng & Tiện ích")
+UITabs.Settings  = addTabSafe("Hệ thống",      "11 // Hệ thống")
 RuntimeEnv.HAOTOOL_TAB_COUNT = createdTabCount
 local currentBossNames = {}
 local bossStatusLabels = {}
@@ -12191,7 +12382,7 @@ FarmCoreSection:AddDropdown("SelectedMobDrop", {
     Callback = function(v) _G.SelectedMob = v end,
 })
 
-local FarmPositionSection = FarmTab:AddSection("Vị trí & chiến đấu")
+local FarmPositionSection = UITabs.Combat:AddSection("⚙️ Tốc độ đánh, Gom quái & Kỹ năng")
 
 FarmPositionSection:AddSlider("FarmHeightSlider", {
     Title = "Độ cao so với quái",
@@ -12316,7 +12507,46 @@ FarmPositionSection:AddSlider("SkillCDSlider", {
     Callback = function(v) _G.SkillCooldown = v end,
 })
 
-local FarmBossSection = FarmTab:AddSection("Trùm và tài nguyên")
+local FarmResourceSection = FarmTab:AddSection("📦 Tài nguyên & Haki Quan Sát")
+
+FarmResourceSection:AddToggle("AutoFarmObs", {
+    Title = "Tự động luyện Haki quan sát",
+    Description = "Tự bay tới bãi quái chuẩn (Shanda / quái có Aura xuyên Logia), bật Haki Quan Sát cho quái đánh để cày né, hết né tự bay cao hồi 16s.",
+    Default = _G.AutoFarmObs,
+    Callback = function(v)
+        _G.AutoFarmObs = v
+        ObsTrainer.Reset()
+        stopFarmMovement()
+        if v then
+            activateObservation(true)
+            notify("👁️ Luyện Haki Quan Sát", "Đã bắt đầu tự động bay tới bãi quái, dụ đòn tăng né và tự bay cao hồi né khi cạn.", 6)
+        else
+            notify("👁️ Luyện Haki Quan Sát", "Đã dừng luyện Haki Quan Sát.", 4)
+        end
+    end,
+})
+
+FarmResourceSection:AddToggle("AutoFarmBone", {
+    Title = "Tự động kiếm Xương",
+    Default = _G.AutoFarmBone,
+    Callback = function(v) _G.AutoFarmBone = v end,
+})
+
+FarmResourceSection:AddToggle("AutoFarmFragment", {
+    Title = "Tự động kiếm Mảnh qua đột kích",
+    Description = "Mua chip, bắt đầu đột kích và đánh quái để nhận Mảnh.",
+    Default = _G.AutoFarmFragment,
+    Callback = function(v) _G.AutoFarmFragment = v end,
+})
+
+FarmResourceSection:AddToggle("AutoFarmChest", {
+    Title = "Tự động nhặt Rương",
+    Description = "Tự động tìm và mở rương",
+    Default = _G.AutoFarmChest,
+    Callback = function(v) _G.AutoFarmChest = v end,
+})
+
+local FarmBossSection = UITabs.BossEvent:AddSection("👑 Săn Boss, Quái biển & Nhà máy")
 
 refreshBossCache()
 if #currentBossNames > 0 and (_G.SelectedBoss == "" or not table.find(currentBossNames, _G.SelectedBoss)) then
@@ -12391,7 +12621,8 @@ FarmBossSection:AddButton({
     Callback = function() refreshBossInterface(true) end,
 })
 FarmBossSection:AddToggle("AutoFarmSeaBeast", {
-    Title = "Tự động đánh Quái biển",
+    Title = "🐉 Tự động săn Quái biển & Hải tặc biển",
+    Description = "Tự động đánh Sea Beast, Terrorshark, Shark, Piranha và Tàu Hải Tặc Biển (Biển 2 & Biển 3).",
     Default = _G.AutoFarmSeaBeast,
     Callback = function(v)
         _G.AutoFarmSeaBeast = v
@@ -12415,44 +12646,7 @@ FarmBossSection:AddToggle("AutoFactory", {
     end,
 })
 
-FarmBossSection:AddToggle("AutoFarmObs", {
-    Title = "Tự động luyện Haki quan sát",
-    Description = "Tự bay tới bãi quái chuẩn (Shanda / quái có Aura xuyên Logia), bật Haki Quan Sát cho quái đánh để cày né, hết né tự bay cao hồi 16s.",
-    Default = _G.AutoFarmObs,
-    Callback = function(v)
-        _G.AutoFarmObs = v
-        ObsTrainer.Reset()
-        stopFarmMovement()
-        if v then
-            activateObservation(true)
-            notify("👁️ Luyện Haki Quan Sát", "Đã bắt đầu tự động bay tới bãi quái, dụ đòn tăng né và tự bay cao hồi né khi cạn.", 6)
-        else
-            notify("👁️ Luyện Haki Quan Sát", "Đã dừng luyện Haki Quan Sát.", 4)
-        end
-    end,
-})
-
-FarmBossSection:AddToggle("AutoFarmBone", {
-    Title = "Tự động kiếm Xương",
-    Default = _G.AutoFarmBone,
-    Callback = function(v) _G.AutoFarmBone = v end,
-})
-
-FarmBossSection:AddToggle("AutoFarmFragment", {
-    Title = "Tự động kiếm Mảnh qua đột kích",
-    Description = "Mua chip, bắt đầu đột kích và đánh quái để nhận Mảnh.",
-    Default = _G.AutoFarmFragment,
-    Callback = function(v) _G.AutoFarmFragment = v end,
-})
-
-FarmBossSection:AddToggle("AutoFarmChest", {
-    Title = "Tự động nhặt Rương",
-    Description = "Tự động tìm và mở rương",
-    Default = _G.AutoFarmChest,
-    Callback = function(v) _G.AutoFarmChest = v end,
-})
-
-local FarmEventSection = FarmTab:AddSection("Sự kiện (Auto Events)")
+local FarmEventSection = UITabs.BossEvent:AddSection("⚡ Sự kiện thế giới (Auto Events)")
 
 local eventStatusParagraph = FarmEventSection:AddParagraph({
     Title = "Trạng thái sự kiện máy chủ",
@@ -12555,8 +12749,8 @@ FarmEventSection:AddToggle("AutoEventBossToggle", {
 })
 
 FarmEventSection:AddToggle("AutoPirateRaidToggle", {
-    Title = "Tự động đánh Pirate Raid (Sea 3)",
-    Description = "Tự bay về Castle on the Sea dọn đợt Pirate Raid để nhận Trái ác quỷ.",
+    Title = "🏴‍☠️ Tự động đánh Pirate Raid (Hải tặc Lâu Đài — Sea 3)",
+    Description = "Tự bắt thông báo sự kiện từ mọi đảo Sea 3, bay về Castle on the Sea dọn đợt Hải tặc nhận Trái ác quỷ rồi quay lại farm.",
     Default = _G.AutoPirateRaid,
     Callback = function(v)
         _G.AutoPirateRaid = v
@@ -13353,7 +13547,7 @@ CombatAutoSection:AddToggle("AutoDodgeToggle", {
     Callback = function(v) _G.AutoDodge = v end,
 })
 
-local SaberQuestSection = CombatTab:AddSection("Saber Puzzle & Haki Quan Sát")
+local SaberQuestSection = UITabs.RaceQuest:AddSection("⚔️ Saber Puzzle & Kiểm tra Haki Quan Sát")
 
 SaberQuestSection:AddToggle("AutoSaberQuestToggle", {
     Title = "Tự động làm nhiệm vụ lấy Saber",
@@ -13494,7 +13688,7 @@ CombatActionSection:AddButton({
     end
 })
 
-local RaceUpgradeSection = CombatTab:AddSection("Nâng Tộc (Race V2 / V3 / V4)")
+local RaceUpgradeSection = UITabs.RaceQuest:AddSection("🧬 Nâng Tộc (Race V2 / V3 / V4)")
 
 local raceStatusParagraph = RaceUpgradeSection:AddParagraph({
     Title = "Trạng thái Nâng Tộc",
@@ -13596,126 +13790,9 @@ RaceUpgradeSection:AddButton({
 
 end)
 
--- ==================== TAB 8: MISC ====================
+-- ==================== TAB 10: HIỆU NĂNG & TIỆN ÍCH ====================
 local MiscTab = UITabs.Misc
 runFeature("Giao diện Tiện ích", function()
-
-local MovementSection = MiscTab:AddSection("Di chuyển nhân vật")
-
--- Speed & Jump
-MovementSection:AddToggle("WalkSpeedToggle", {
-    Title = "Điều chỉnh tốc độ chạy",
-    Default = _G.WalkSpeedHack,
-    Callback = function(v) _G.WalkSpeedHack = v; if not v then restoreMovementStats("WalkSpeed") end end,
-})
-
-MovementSection:AddSlider("WalkSpeedSlider", {
-    Title = "Tốc Độ Chạy",
-    Min = 16,
-    Max = 300,
-    Default = _G.WalkSpeedVal,
-    Rounding = 0,
-    Callback = function(v) _G.WalkSpeedVal = v end,
-})
-
-MovementSection:AddToggle("JumpPowerToggle", {
-    Title = "Điều chỉnh sức nhảy",
-    Default = _G.JumpPowerHack,
-    Callback = function(v) _G.JumpPowerHack = v; if not v then restoreMovementStats("JumpPower") end end,
-})
-
-MovementSection:AddSlider("JumpPowerSlider", {
-    Title = "Sức Nhảy",
-    Min = 50,
-    Max = 500,
-    Default = _G.JumpPowerVal,
-    Rounding = 0,
-    Callback = function(v) _G.JumpPowerVal = v end,
-})
-
-MovementSection:AddToggle("InfiniteJumpToggle", {
-    Title = "Nhảy vô hạn",
-    Description = "Nhảy không giới hạn trên không",
-    Default = _G.InfiniteJump,
-    Callback = function(v) _G.InfiniteJump = v end,
-})
-
-MovementSection:AddToggle("InfiniteEnergyToggle", {
-    Title = "Năng lượng vô hạn",
-    Description = "Năng lượng không giới hạn",
-    Default = _G.InfiniteEnergy,
-    Callback = function(v) _G.InfiniteEnergy = v end,
-})
-
--- Stats
-local StatsSection = MiscTab:AddSection("Chỉ số tự động")
-
-StatsSection:AddToggle("AutoStatsToggle", {
-    Title = "Tự động cộng điểm chỉ số",
-    Default = _G.AutoStats,
-    Callback = function(v) _G.AutoStats = v end,
-})
-
-StatsSection:AddDropdown("StatDropdown", {
-    Title = "Chọn chỉ số",
-    Values = statLabels,
-    Default = statValueToLabel[_G.StatToUpgrade] or statLabels[1],
-    Callback = function(v) _G.StatToUpgrade = statLabelToValue[v] or _G.StatToUpgrade end,
-})
-
--- Mã quà tặng
-local RewardCodeSection = MiscTab:AddSection("Mã x2 EXP & đặt lại chỉ số")
-
-RewardCodeSection:AddParagraph({
-    Title = "Danh sách mã đang hoạt động",
-    Content = "Đã đối chiếu ngày 31/07/2026 • 18 mã x2 EXP • 3 mã đặt lại chỉ số."
-})
-
-RewardCodeSection:AddToggle("AutoRedeemExpCodesToggle", {
-    Title = "Tự nhập mã x2 EXP",
-    Description = "Mặc định tắt; bật để tự nhập toàn bộ mã x2 EXP (thời gian hợp lệ sẽ cộng dồn).",
-    Default = _G.AutoRedeemExpCodes,
-    Callback = function(v)
-        _G.AutoRedeemExpCodes = v
-        if v then RewardCodes.SetPending("exp") end
-    end,
-})
-
-RewardCodeSection:AddToggle("AutoRedeemResetCodesToggle", {
-    Title = "Tự nhập mã đặt lại chỉ số",
-    Description = "Cảnh báo: mã hợp lệ sẽ đặt lại toàn bộ điểm đã cộng. Mặc định tắt.",
-    Default = _G.AutoRedeemResetCodes,
-    Callback = function(v)
-        _G.AutoRedeemResetCodes = v
-        if v then RewardCodes.SetPending("reset") end
-    end,
-})
-
-RewardCodeSection:AddButton({
-    Title = "Nhập lại toàn bộ mã x2 EXP",
-    Description = "Thử lại cả mã mới lẫn mã đã thử trong phiên hiện tại.",
-    Callback = function()
-        task.spawn(function() RewardCodes.RedeemExp(true) end)
-    end,
-})
-
-RewardCodeSection:AddButton({
-    Title = "Nhập mã đặt lại chỉ số ngay",
-    Description = "Chỉ dùng khi bạn thực sự muốn xóa cách cộng điểm hiện tại.",
-    Callback = function()
-        task.spawn(function() RewardCodes.RedeemReset(true) end)
-    end,
-})
-
--- Anti-AFK
-local ProtectionSection = MiscTab:AddSection("Bảo vệ phiên chơi")
-
-ProtectionSection:AddToggle("AntiAFKToggle", {
-    Title = "Chống mất kết nối khi đứng yên",
-    Description = "Ngăn game ngắt kết nối do đứng yên quá lâu",
-    Default = _G.AntiAFK,
-    Callback = function(v) _G.AntiAFK = v end,
-})
 
 -- FPS Boost & Tối ưu mượt toàn diện
 local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng & Tối ưu mượt (FPS Boost)")
@@ -13845,6 +13922,123 @@ PerformanceSection:AddButton({
             notify("⬛", "Black Screen đã bật", 2)
         end)
     end
+})
+
+local MovementSection = MiscTab:AddSection("Di chuyển nhân vật")
+
+-- Speed & Jump
+MovementSection:AddToggle("WalkSpeedToggle", {
+    Title = "Điều chỉnh tốc độ chạy",
+    Default = _G.WalkSpeedHack,
+    Callback = function(v) _G.WalkSpeedHack = v; if not v then restoreMovementStats("WalkSpeed") end end,
+})
+
+MovementSection:AddSlider("WalkSpeedSlider", {
+    Title = "Tốc Độ Chạy",
+    Min = 16,
+    Max = 300,
+    Default = _G.WalkSpeedVal,
+    Rounding = 0,
+    Callback = function(v) _G.WalkSpeedVal = v end,
+})
+
+MovementSection:AddToggle("JumpPowerToggle", {
+    Title = "Điều chỉnh sức nhảy",
+    Default = _G.JumpPowerHack,
+    Callback = function(v) _G.JumpPowerHack = v; if not v then restoreMovementStats("JumpPower") end end,
+})
+
+MovementSection:AddSlider("JumpPowerSlider", {
+    Title = "Sức Nhảy",
+    Min = 50,
+    Max = 500,
+    Default = _G.JumpPowerVal,
+    Rounding = 0,
+    Callback = function(v) _G.JumpPowerVal = v end,
+})
+
+MovementSection:AddToggle("InfiniteJumpToggle", {
+    Title = "Nhảy vô hạn",
+    Description = "Nhảy không giới hạn trên không",
+    Default = _G.InfiniteJump,
+    Callback = function(v) _G.InfiniteJump = v end,
+})
+
+MovementSection:AddToggle("InfiniteEnergyToggle", {
+    Title = "Năng lượng vô hạn",
+    Description = "Năng lượng không giới hạn",
+    Default = _G.InfiniteEnergy,
+    Callback = function(v) _G.InfiniteEnergy = v end,
+})
+
+-- Stats
+local StatsSection = MiscTab:AddSection("Chỉ số tự động")
+
+StatsSection:AddToggle("AutoStatsToggle", {
+    Title = "Tự động cộng điểm chỉ số",
+    Default = _G.AutoStats,
+    Callback = function(v) _G.AutoStats = v end,
+})
+
+StatsSection:AddDropdown("StatDropdown", {
+    Title = "Chọn chỉ số",
+    Values = statLabels,
+    Default = statValueToLabel[_G.StatToUpgrade] or statLabels[1],
+    Callback = function(v) _G.StatToUpgrade = statLabelToValue[v] or _G.StatToUpgrade end,
+})
+
+-- Mã quà tặng
+local RewardCodeSection = MiscTab:AddSection("Mã x2 EXP & đặt lại chỉ số")
+
+RewardCodeSection:AddParagraph({
+    Title = "Danh sách mã đang hoạt động",
+    Content = "Đã đối chiếu ngày 31/07/2026 • 18 mã x2 EXP • 3 mã đặt lại chỉ số."
+})
+
+RewardCodeSection:AddToggle("AutoRedeemExpCodesToggle", {
+    Title = "Tự nhập mã x2 EXP",
+    Description = "Mặc định tắt; bật để tự nhập toàn bộ mã x2 EXP (thời gian hợp lệ sẽ cộng dồn).",
+    Default = _G.AutoRedeemExpCodes,
+    Callback = function(v)
+        _G.AutoRedeemExpCodes = v
+        if v then RewardCodes.SetPending("exp") end
+    end,
+})
+
+RewardCodeSection:AddToggle("AutoRedeemResetCodesToggle", {
+    Title = "Tự nhập mã đặt lại chỉ số",
+    Description = "Cảnh báo: mã hợp lệ sẽ đặt lại toàn bộ điểm đã cộng. Mặc định tắt.",
+    Default = _G.AutoRedeemResetCodes,
+    Callback = function(v)
+        _G.AutoRedeemResetCodes = v
+        if v then RewardCodes.SetPending("reset") end
+    end,
+})
+
+RewardCodeSection:AddButton({
+    Title = "Nhập lại toàn bộ mã x2 EXP",
+    Description = "Thử lại cả mã mới lẫn mã đã thử trong phiên hiện tại.",
+    Callback = function()
+        task.spawn(function() RewardCodes.RedeemExp(true) end)
+    end,
+})
+
+RewardCodeSection:AddButton({
+    Title = "Nhập mã đặt lại chỉ số ngay",
+    Description = "Chỉ dùng khi bạn thực sự muốn xóa cách cộng điểm hiện tại.",
+    Callback = function()
+        task.spawn(function() RewardCodes.RedeemReset(true) end)
+    end,
+})
+
+-- Anti-AFK
+local ProtectionSection = MiscTab:AddSection("Bảo vệ phiên chơi")
+
+ProtectionSection:AddToggle("AntiAFKToggle", {
+    Title = "Chống mất kết nối khi đứng yên",
+    Description = "Ngăn game ngắt kết nối do đứng yên quá lâu",
+    Default = _G.AntiAFK,
+    Callback = function(v) _G.AntiAFK = v end,
 })
 
 -- Server Hop
