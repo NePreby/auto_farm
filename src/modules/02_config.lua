@@ -21,6 +21,8 @@ setDefault("AutoPirateRaid", false)
 setDefault("AutoCakePrince", false)
 setDefault("AutoEliteHunter", false)
 setDefault("AutoEventBoss", false)
+setDefault("AutoDarkbeard", false)
+setDefault("AutoCursedCaptain", false)
 setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
@@ -141,7 +143,7 @@ local saveTeleportState, teleportReloadReady
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",

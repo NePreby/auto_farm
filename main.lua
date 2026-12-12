@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.5.5"
+local RequestedScriptVersion = "3.6.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.5.5 — FIX STALE/PHANTOM FRUIT ESP & INSTANT CLEANUP
+    ⚡ HAOTOOL | BLOX FRUITS V3.6.0 — AUTO DARKBEARD & CURSED CAPTAIN (GHOUL BOSS) ON SPAWN
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -544,6 +544,8 @@ setDefault("AutoPirateRaid", false)
 setDefault("AutoCakePrince", false)
 setDefault("AutoEliteHunter", false)
 setDefault("AutoEventBoss", false)
+setDefault("AutoDarkbeard", false)
+setDefault("AutoCursedCaptain", false)
 setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
@@ -664,7 +666,7 @@ local saveTeleportState, teleportReloadReady
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
@@ -7080,7 +7082,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.5.5"
+    local currentVersion = RequestedScriptVersion or "3.6.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -8181,11 +8183,15 @@ end)()
 ;(function()
     local CASTLE_SEA_POS = Vector3.new(-5540, 314, -2800)
     local CAKE_LAND_POS = Vector3.new(-2020, 70, -12100)
+    local DARKBEARD_POS = Vector3.new(3876, 28, -3820)
+    local CURSED_SHIP_ENTRANCE = Vector3.new(923.212, 126.976, 32852.832)
+    local CURSED_CAPTAIN_POS = Vector3.new(917, 181, 33422)
     local ELITE_NAMES = {"Diablo", "Deandre", "Urban"}
     local CAKE_MOB_NAMES = {"Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker"}
     local EVENT_BOSS_NAMES = {
         "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince",
-        "Darkbeard", "Soul Reaper", "The Great Pumpkin", "Hellfire"
+        "Darkbeard", "Cursed Captain", "Order", "Soul Reaper",
+        "Tyrant of the Skies", "The Great Pumpkin", "Hellfire"
     }
     local HOLIDAY_ITEM_KEYWORDS = {
         "gift", "present", "christmas", "holiday", "candy", "easter", "egg", "pumpkin"
@@ -8200,16 +8206,23 @@ end)()
     local activeHolidayTarget = nil
     local activeMagnetMob = nil
     local activeAwakenedBoss = nil
+    local activeDarkbeard = nil
+    local activeCursedCaptain = nil
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
     local lastEliteQuestAt = 0
+    local lastCursedShipEntranceAt = 0
+    local torchDropNotified = false
 
     local function isAliveMob(mob)
         if not mob or not mob.Parent then return false end
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = mob:FindFirstChild("HumanoidRootPart")
-        return hum ~= nil and hum.Health > 0 and root ~= nil
+        if not hum or hum.Health <= 0 or not root then return false end
+        local okSt, st = pcall(function() return hum:GetState() end)
+        if okSt and st == Enum.HumanoidStateType.Dead then return false end
+        return true
     end
 
     local function formatClockShort(seconds)
@@ -8385,12 +8398,12 @@ end)()
         return nil, nil, nil
     end
 
-    local function findEventBoss()
+    local function findNamedSpawnBoss(nameList)
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) then
-                    for _, bName in ipairs(EVENT_BOSS_NAMES) do
+                    for _, bName in ipairs(nameList) do
                         if mobNameMatches(mob.Name, bName) then
                             return mob
                         end
@@ -8398,13 +8411,70 @@ end)()
                 end
             end
         end
-        for _, bName in ipairs(EVENT_BOSS_NAMES) do
-            local rep = ReplicatedStorage:FindFirstChild(bName)
-            if rep and rep:FindFirstChild("HumanoidRootPart") then
-                return rep
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") then
+                for _, bName in ipairs(nameList) do
+                    if mobNameMatches(obj.Name, bName) then
+                        return obj
+                    end
+                end
             end
         end
         return nil
+    end
+
+    local function findDarkbeardBoss()
+        if WorldSea ~= 2 then return nil end
+        return findNamedSpawnBoss({"Darkbeard"})
+    end
+
+    local function findCursedCaptainBoss()
+        if WorldSea ~= 2 then return nil end
+        return findNamedSpawnBoss({"Cursed Captain"})
+    end
+
+    local function findEventBoss()
+        return findNamedSpawnBoss(EVENT_BOSS_NAMES)
+    end
+
+    local function hasHellfireTorch()
+        local char = Player.Character
+        local bp = Player:FindFirstChildOfClass("Backpack")
+        for _, cont in ipairs({char, bp}) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
+                    if item:IsA("Tool") and string.lower(item.Name):find("hellfire", 1, true) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function engageSpawnedBoss(boss, isCursedShip, fallbackPos)
+        if not boss then return end
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+
+        -- Cursed Captain ở trong tàu Cursed Ship (Z ~ 33422): bắt buộc vào qua cổng requestEntrance!
+        if isCursedShip and myRoot and (myRoot.Position - CURSED_CAPTAIN_POS).Magnitude > 2200 then
+            if os.clock() - lastCursedShipEntranceAt >= 4 then
+                lastCursedShipEntranceAt = os.clock()
+                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+                task.wait(0.8)
+            end
+        end
+
+        if boss.Parent == ReplicatedStorage then
+            local bRoot = boss:FindFirstChild("HumanoidRootPart")
+            local targetPos = (bRoot and bRoot.Position) or fallbackPos
+            if targetPos then
+                toTarget(CFrame.new(targetPos + Vector3.new(0, 12, 0)))
+            end
+        else
+            engageTarget(boss, boss.Name, _G.SelectWeapon, true)
+        end
     end
 
     local function findPirateRaidMob()
@@ -8531,6 +8601,23 @@ end)()
             notifyOnce("Holiday_" .. tostring(hObj.Name), "Sự kiện theo mùa", "Phát hiện: " .. tostring(hObj.Name))
         end
 
+        activeDarkbeard = findDarkbeardBoss()
+        if activeDarkbeard then
+            table.insert(activeList, "☠️ Râu Đen (Darkbeard — Dark Arena)")
+            notifyOnce("Darkbeard", "☠️ Boss Râu Đen xuất hiện!", "Darkbeard đang có mặt tại Dark Arena (Biển 2)!")
+        end
+
+        activeCursedCaptain = findCursedCaptainBoss()
+        if activeCursedCaptain then
+            table.insert(activeList, "👻 Boss Tộc Quỷ (Cursed Captain — Cursed Ship)")
+            notifyOnce("CursedCaptain", "👻 Boss Tộc Quỷ xuất hiện!", "Cursed Captain đang có mặt tại Cursed Ship (rơi Hellfire Torch)!")
+        end
+
+        if WorldSea == 2 and hasHellfireTorch() and not torchDropNotified then
+            torchDropNotified = true
+            notify("🔥 ĐÃ NHẬN HELLFIRE TORCH!", "Bạn vừa nhận được Hellfire Torch từ Cursed Captain! Gặp Experimic trong Cursed Ship (100 Ectoplasm) để đổi Tộc Quỷ (Ghoul).", 10)
+        end
+
         activeEventBoss = findEventBoss()
         if activeEventBoss then
             table.insert(activeList, "👑 Boss hiếm: " .. tostring(activeEventBoss.Name))
@@ -8565,6 +8652,12 @@ end)()
     end
 
     function EventModule.GetPriorityMode()
+        if _G.AutoDarkbeard and WorldSea == 2 and activeDarkbeard and activeDarkbeard.Parent then
+            return "event_darkbeard"
+        end
+        if _G.AutoCursedCaptain and WorldSea == 2 and activeCursedCaptain and activeCursedCaptain.Parent then
+            return "event_cursed_captain"
+        end
         if _G.AutoAwakenedBoss and activeAwakenedBoss and activeAwakenedBoss.Parent then
             return "event_awakened_boss"
         end
@@ -8605,7 +8698,21 @@ end)()
             task.wait(0.12)
             local mode = getActiveMovementMode()
 
-            if mode == "event_awakened_boss" then
+            if mode == "event_darkbeard" then
+                runFeature("Auto Râu Đen (Darkbeard)", function()
+                    local boss = findDarkbeardBoss()
+                    activeDarkbeard = boss
+                    if not boss then return end
+                    engageSpawnedBoss(boss, false, DARKBEARD_POS)
+                end)
+            elseif mode == "event_cursed_captain" then
+                runFeature("Auto Boss Tộc Quỷ (Cursed Captain)", function()
+                    local boss = findCursedCaptainBoss()
+                    activeCursedCaptain = boss
+                    if not boss then return end
+                    engageSpawnedBoss(boss, true, CURSED_CAPTAIN_POS)
+                end)
+            elseif mode == "event_awakened_boss" then
                 runFeature("Auto Boss Thức Tỉnh", function()
                     local boss = findAwakenedBoss()
                     activeAwakenedBoss = boss
@@ -8649,12 +8756,8 @@ end)()
                     local boss = findEventBoss()
                     activeEventBoss = boss
                     if not boss then return end
-                    if boss.Parent == ReplicatedStorage then
-                        local root = boss:FindFirstChild("HumanoidRootPart")
-                        if root then toTarget(root.CFrame + Vector3.new(0, 12, 0)) end
-                    else
-                        engageTarget(boss, boss.Name, _G.SelectWeapon, true)
-                    end
+                    local isCursed = mobNameMatches(boss.Name, "Cursed Captain")
+                    engageSpawnedBoss(boss, isCursed, isCursed and CURSED_CAPTAIN_POS or nil)
                 end)
             elseif mode == "pirate_raid" then
                 runFeature("Auto Pirate Raid", function()
@@ -10928,9 +11031,29 @@ FarmEventSection:AddToggle("AutoHolidayEventToggle", {
     end,
 })
 
+FarmEventSection:AddToggle("AutoDarkbeardToggle", {
+    Title = "☠️ Tự săn Râu Đen (Darkbeard) khi xuất hiện",
+    Description = "Biển 2: vừa phát hiện Râu Đen (Darkbeard) spawn sẽ tự tạm dừng farm, bay thẳng tới Dark Arena tiêu diệt rồi quay lại farm tiếp.",
+    Default = _G.AutoDarkbeard,
+    Callback = function(v)
+        _G.AutoDarkbeard = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoCursedCaptainToggle", {
+    Title = "👻 Tự săn Boss lấy Tộc Quỷ (Cursed Captain)",
+    Description = "Biển 2: vừa thấy Cursed Captain xuất hiện sẽ tự dịch chuyển vào Cursed Ship tiêu diệt (rơi Hellfire Torch đổi tộc Ghoul) rồi quay lại farm tiếp.",
+    Default = _G.AutoCursedCaptain,
+    Callback = function(v)
+        _G.AutoCursedCaptain = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
 FarmEventSection:AddToggle("AutoEventBossToggle", {
-    Title = "Tự động săn Boss sự kiện hiếm",
-    Description = "Ưu tiên đánh ngay khi xuất hiện rip_indra, Dough King, Cake Prince, Darkbeard, Soul Reaper.",
+    Title = "👑 Tự động săn tất cả Boss sự kiện hiếm",
+    Description = "Ưu tiên đánh ngay khi xuất hiện Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant.",
     Default = _G.AutoEventBoss,
     Callback = function(v)
         _G.AutoEventBoss = v
@@ -12358,6 +12481,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoEventBossToggle = "AutoEventBoss",
+        AutoDarkbeardToggle = "AutoDarkbeard",
+        AutoCursedCaptainToggle = "AutoCursedCaptain",
         AutoPirateRaidToggle = "AutoPirateRaid",
         AutoCakePrinceToggle = "AutoCakePrince",
         AutoEliteHunterToggle = "AutoEliteHunter",

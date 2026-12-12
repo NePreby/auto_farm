@@ -1242,9 +1242,29 @@ FarmEventSection:AddToggle("AutoHolidayEventToggle", {
     end,
 })
 
+FarmEventSection:AddToggle("AutoDarkbeardToggle", {
+    Title = "☠️ Tự săn Râu Đen (Darkbeard) khi xuất hiện",
+    Description = "Biển 2: vừa phát hiện Râu Đen (Darkbeard) spawn sẽ tự tạm dừng farm, bay thẳng tới Dark Arena tiêu diệt rồi quay lại farm tiếp.",
+    Default = _G.AutoDarkbeard,
+    Callback = function(v)
+        _G.AutoDarkbeard = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
+FarmEventSection:AddToggle("AutoCursedCaptainToggle", {
+    Title = "👻 Tự săn Boss lấy Tộc Quỷ (Cursed Captain)",
+    Description = "Biển 2: vừa thấy Cursed Captain xuất hiện sẽ tự dịch chuyển vào Cursed Ship tiêu diệt (rơi Hellfire Torch đổi tộc Ghoul) rồi quay lại farm tiếp.",
+    Default = _G.AutoCursedCaptain,
+    Callback = function(v)
+        _G.AutoCursedCaptain = v
+        if not v then stopFarmMovement() end
+    end,
+})
+
 FarmEventSection:AddToggle("AutoEventBossToggle", {
-    Title = "Tự động săn Boss sự kiện hiếm",
-    Description = "Ưu tiên đánh ngay khi xuất hiện rip_indra, Dough King, Cake Prince, Darkbeard, Soul Reaper.",
+    Title = "👑 Tự động săn tất cả Boss sự kiện hiếm",
+    Description = "Ưu tiên đánh ngay khi xuất hiện Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant.",
     Default = _G.AutoEventBoss,
     Callback = function(v)
         _G.AutoEventBoss = v
@@ -2672,6 +2692,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoEventBossToggle = "AutoEventBoss",
+        AutoDarkbeardToggle = "AutoDarkbeard",
+        AutoCursedCaptainToggle = "AutoCursedCaptain",
         AutoPirateRaidToggle = "AutoPirateRaid",
         AutoCakePrinceToggle = "AutoCakePrince",
         AutoEliteHunterToggle = "AutoEliteHunter",
