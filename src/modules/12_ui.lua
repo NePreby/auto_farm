@@ -600,6 +600,24 @@ local teamValueToLabel = {
     ["Pirates"] = "Hải Tặc",
     ["Marines"] = "Hải Quân",
 }
+local raidPriceLabels = {
+    "≤ 100k (Rocket → Smoke)",
+    "≤ 350k (Rocket → Ice)",
+    "≤ 600k (Rocket → Diamond)",
+    "≤ 960k (Rocket → Magma — dưới 1M)",
+}
+local raidPriceLabelToValue = {
+    ["≤ 100k (Rocket → Smoke)"] = 100000,
+    ["≤ 350k (Rocket → Ice)"] = 350000,
+    ["≤ 600k (Rocket → Diamond)"] = 600000,
+    ["≤ 960k (Rocket → Magma — dưới 1M)"] = 960000,
+}
+local raidPriceValueToLabel = {
+    [100000] = "≤ 100k (Rocket → Smoke)",
+    [350000] = "≤ 350k (Rocket → Ice)",
+    [600000] = "≤ 600k (Rocket → Diamond)",
+    [960000] = "≤ 960k (Rocket → Magma — dưới 1M)",
+}
 
 local function refreshBossCache()
     currentBossNames = getBossList()
@@ -1297,6 +1315,23 @@ RaidMainSection:AddDropdown("RaidChipDrop", {
     Values = RaidChips,
     Default = _G.RaidChip,
     Callback = function(v) _G.RaidChip = v end,
+})
+
+RaidMainSection:AddToggle("UseCheapFruitForRaidToggle", {
+    Title = "Ưu tiên dùng trái ít tiền để mua Chip Raid",
+    Description = "Tự rút trái rẻ nhất trong túi (Rocket → Spin → Blade → Spring...) đổi Chip không hồi chiêu 2h; tuyệt đối không dùng trái ≥ 1M Beli.",
+    Default = _G.UseCheapFruitForRaid,
+    Callback = function(v) _G.UseCheapFruitForRaid = v end,
+})
+
+RaidMainSection:AddDropdown("RaidMaxFruitPriceDrop", {
+    Title = "Giới hạn giá trái dùng để Raid",
+    Description = "Chỉ lấy trái có giá nhỏ hơn hoặc bằng mức này (luôn ưu tiên trái rẻ nhất trước).",
+    Values = raidPriceLabels,
+    Default = raidPriceValueToLabel[tonumber(_G.RaidMaxFruitPrice)] or raidPriceLabels[3],
+    Callback = function(v)
+        _G.RaidMaxFruitPrice = raidPriceLabelToValue[v] or 600000
+    end,
 })
 
 RaidMainSection:AddToggle("AutoAwakeningToggle", {
@@ -2650,6 +2685,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoRaidToggle = "AutoRaid",
         AutoRaidFarmToggle = "AutoRaidFarm",
         RaidChipDrop = "RaidChip",
+        UseCheapFruitForRaidToggle = "UseCheapFruitForRaid",
+        RaidMaxFruitPriceDrop = "RaidMaxFruitPrice",
         AutoAwakeningToggle = "AutoAwakening",
         AutoFindFruitToggle = "AutoFruitFinder",
         AutoCollectFruitToggle = "AutoCollectFruit",
@@ -2714,6 +2751,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = statValueToLabel[value] or value
             elseif optionId == "PreferredTeamDrop" then
                 displayValue = teamValueToLabel[value] or value
+            elseif optionId == "RaidMaxFruitPriceDrop" then
+                displayValue = raidPriceValueToLabel[tonumber(value)] or raidPriceLabels[3]
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then

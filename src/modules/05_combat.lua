@@ -1,8 +1,65 @@
 -- ====== Haki (Buso & Observation) + Combat Core ======
-local isObservationActive, activateObservation, checkHaki, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
+local isObservationActive, activateObservation, checkHaki, dismissFruitPromptDialog, restoreAttackAnimationWeights, attack, useSkills, normalizeMobName, mobNameMatches, engageTarget
 ;(function()
 local lastBusoAttempt = 0
 local lastObservationAttempt = 0
+
+local function isPhysicalFruitTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    if tool:FindFirstChild("EatRemote") then return true end
+    local low = string.lower(tool.Name or "")
+    if string.find(low, "fruit", 1, true) or string.find(low, "trái", 1, true) then
+        return true
+    end
+    return false
+end
+
+function dismissFruitPromptDialog()
+    local closed = false
+    pcall(function()
+        local pg = Player:FindFirstChild("PlayerGui")
+        local mainGui = pg and pg:FindFirstChild("Main")
+        local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+        if not dlg or not dlg.Visible then return end
+
+        local looksLikeFruitPrompt = false
+        for _, obj in ipairs(dlg:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+                local low = string.lower(obj.Text or "")
+                if string.find(low, "trái blox", 1, true)
+                    or string.find(low, "blox fruit", 1, true)
+                    or string.find(low, "muốn làm gì", 1, true)
+                    or string.find(low, "what would you like to do", 1, true)
+                    or string.find(low, "lưu trữ", 1, true) then
+                    looksLikeFruitPrompt = true
+                    break
+                end
+            end
+        end
+        if not looksLikeFruitPrompt then return end
+
+        -- TUYỆT ĐỐI KHÔNG bấm Ăn (Option1) hoặc Thả (Option2) — chỉ đóng bằng Cancel / Bỏ qua!
+        local cancelBtn = dlg:FindFirstChild("Cancel", true)
+        if not cancelBtn then
+            for _, obj in ipairs(dlg:GetDescendants()) do
+                if obj:IsA("TextButton") then
+                    local low = string.lower(obj.Text or "")
+                    if string.find(low, "bỏ qua", 1, true) or string.find(low, "cancel", 1, true) or string.find(low, "nevermind", 1, true) then
+                        cancelBtn = obj
+                        break
+                    end
+                end
+            end
+        end
+        if cancelBtn and type(firesignal) == "function" then
+            pcall(function() firesignal(cancelBtn.MouseButton1Click) end)
+            pcall(function() firesignal(cancelBtn.Activated) end)
+        end
+        dlg.Visible = false
+        closed = true
+    end)
+    return closed
+end
 
 function isObservationActive()
     local active = false
@@ -441,13 +498,19 @@ function attack()
 
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     armSilentAttack(humanoid)
+    dismissFruitPromptDialog()
     local tool = char:FindFirstChildOfClass("Tool")
+    -- TUYỆT ĐỐI không kích hoạt trái vật lý (tránh bật bảng "Bạn muốn làm gì với Trái Blox này?" gây treo/ăn nhầm!)
+    if tool and isPhysicalFruitTool(tool) then
+        if humanoid then pcall(function() humanoid:UnequipTools() end) end
+        tool = nil
+    end
     if not tool and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
         tool = char:FindFirstChildOfClass("Tool")
     end
-    if not tool then
-        lastAttackMethod = "Không tìm thấy vũ khí trong Balo"
+    if not tool or isPhysicalFruitTool(tool) then
+        lastAttackMethod = "Không tìm thấy vũ khí hợp lệ trong Balo"
         return false
     end
 
@@ -611,30 +674,32 @@ equipWeapon = function(weaponType)
 
         weaponType = weaponType or _G.SelectWeapon or "Melee"
 
-        -- Nếu nhân vật đã cầm đúng loại vũ khí trên tay
+        -- Nếu nhân vật đã cầm đúng loại vũ khí trên tay (KHÔNG BAO GIỜ chấp nhận trái vật lý!)
         local equipped = char:FindFirstChildOfClass("Tool")
-        if equipped then
+        if equipped and not isPhysicalFruitTool(equipped) then
             local eqName = equipped.Name
             local eqTip = equipped.ToolTip or ""
             local isMatch = false
             if weaponType == "Melee" and (table.find(MeleeNames, eqName) or eqTip == "Melee" or eqName == "Combat" or eqTip:find("Melee") or eqName:lower():find("combat") or eqName:lower():find("style")) then isMatch = true end
             if weaponType == "Sword" and (table.find(SwordNames, eqName) or eqTip == "Sword" or eqTip:find("Sword") or eqName:lower():find("sword")) then isMatch = true end
             if weaponType == "Gun" and (table.find(GunNames, eqName) or eqTip == "Gun" or eqTip:find("Gun") or eqName:lower():find("gun")) then isMatch = true end
-            if weaponType == "Blox Fruit" and (eqTip == "Blox Fruit" or eqName:find("Fruit") or eqTip:find("Fruit") or eqName:lower():find("fruit")) then isMatch = true end
+            if weaponType == "Blox Fruit" and eqTip == "Blox Fruit" then isMatch = true end
             if isMatch then return end
+        elseif equipped and isPhysicalFruitTool(equipped) then
+            pcall(function() humanoid:UnequipTools() end)
         end
 
-        -- Tìm trong Backpack vũ khí khớp với loại được chọn
+        -- Tìm trong Backpack vũ khí khớp với loại được chọn (bỏ qua hoàn toàn trái vật lý!)
         if backpack then
             for _, tool in ipairs(backpack:GetChildren()) do
-                if tool:IsA("Tool") then
+                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
                     local tName = tool.Name
                     local tTip = tool.ToolTip or ""
                     local match = false
                     if weaponType == "Melee" and (table.find(MeleeNames, tName) or tTip == "Melee" or tName == "Combat" or tTip:find("Melee") or tName:lower():find("combat") or tName:lower():find("style")) then match = true end
                     if weaponType == "Sword" and (table.find(SwordNames, tName) or tTip == "Sword" or tTip:find("Sword") or tName:lower():find("sword")) then match = true end
                     if weaponType == "Gun" and (table.find(GunNames, tName) or tTip == "Gun" or tTip:find("Gun") or tName:lower():find("gun")) then match = true end
-                    if weaponType == "Blox Fruit" and (tTip == "Blox Fruit" or tName:find("Fruit") or tTip:find("Fruit") or tName:lower():find("fruit")) then match = true end
+                    if weaponType == "Blox Fruit" and tTip == "Blox Fruit" then match = true end
 
                     if match then
                         humanoid:EquipTool(tool)
@@ -644,11 +709,13 @@ equipWeapon = function(weaponType)
                 end
             end
 
-            -- Fallback: Cầm Tool đầu tiên có trong Backpack
-            local fallback = backpack:FindFirstChildOfClass("Tool")
-            if fallback then
-                humanoid:EquipTool(fallback)
-                if fallback.Parent ~= char then fallback.Parent = char end
+            -- Fallback: Cầm Tool đầu tiên KHÔNG PHẢI trái vật lý trong Backpack
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
+                    humanoid:EquipTool(tool)
+                    if tool.Parent ~= char then tool.Parent = char end
+                    return
+                end
             end
         end
     end)
@@ -683,10 +750,11 @@ local lastSimRadiusAt = 0
 
 local function grantSimulationRadius()
     local now = os.clock()
-    if now - lastSimRadiusAt < 2.0 then return end
+    if now - lastSimRadiusAt < 0.75 then return end
     lastSimRadiusAt = now
     pcall(function()
         if sethiddenproperty then
+            sethiddenproperty(Player, "MaxSimulationRadius", math.huge)
             sethiddenproperty(Player, "SimulationRadius", math.huge)
         elseif setsimulationradius then
             setsimulationradius(math.huge, math.huge)
@@ -767,19 +835,21 @@ local lastBringRunAt = 0
 local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
     local now = os.clock()
-    if not force and (now - lastBringRunAt) < 0.10 then return end
+    if not force and (now - lastBringRunAt) < 0.04 then return end
     lastBringRunAt = now
     pcall(function()
         local enemies = workspace:FindFirstChild("Enemies")
         if not enemies then return end
         grantSimulationRadius()
 
-        local radiusLimit = _G.SafetyMode and 380 or 1000
-        local radius = math.clamp(tonumber(_G.BringRadius) or 300, 50, radiusLimit)
+        local radiusLimit = _G.SafetyMode and 550 or 1000
+        local radius = math.clamp(tonumber(_G.BringRadius) or 420, 50, radiusLimit)
         local primaryName = activeFarmTarget and activeFarmTarget.Name or targetName
         local wantedNorm = normalizeMobName(targetName or primaryName)
         local primaryNorm = normalizeMobName(primaryName)
+        local charRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         local centerPos = centerCFrame.Position
+        local playerPos = charRoot and charRoot.Position or centerPos
 
         for _, mob in ipairs(enemies:GetChildren()) do
             local humanoid = mob:FindFirstChildOfClass("Humanoid")
@@ -791,12 +861,20 @@ local function bringMobsNear(targetName, centerCFrame, force)
                     or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
                     or (primaryNorm ~= "" and (mobNorm == primaryNorm or mobNorm:find(primaryNorm, 1, true)))
                 if matched then
-                    local distance = (rootPart.Position - centerPos).Magnitude
-                    if distance <= radius or mob == activeFarmTarget then
+                    local distToAnchor = (rootPart.Position - centerPos).Magnitude
+                    local distToPlayer = (rootPart.Position - playerPos).Magnitude
+                    if distToAnchor <= radius or distToPlayer <= radius or mob == activeFarmTarget then
                         freezeMob(mob)
-                        if distance > 2.5 then
+                        if distToAnchor > 1.5 then
                             rootPart.CFrame = centerCFrame
+                            rootPart.AssemblyLinearVelocity = Vector3.zero
+                            rootPart.AssemblyAngularVelocity = Vector3.zero
                         end
+                        pcall(function()
+                            if humanoid.WalkSpeed ~= 0 then humanoid.WalkSpeed = 0 end
+                            if humanoid.JumpPower ~= 0 then humanoid.JumpPower = 0 end
+                            humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+                        end)
                     end
                 end
             end
@@ -830,6 +908,9 @@ function engageTarget(target, targetName, weaponType, forceSkills)
     local isNewTarget = (target ~= bringAnchorTarget or not bringAnchorCFrame)
     if isNewTarget then
         bringAnchorTarget = target
+        -- Nếu gom quái đang bật, chọn điểm neo tại vị trí mục tiêu (và luôn đồng bộ nếu quái bị đẩy lệch)
+        bringAnchorCFrame = CFrame.new(targetRoot.Position)
+    elseif (targetRoot.Position - bringAnchorCFrame.Position).Magnitude > 140 then
         bringAnchorCFrame = CFrame.new(targetRoot.Position)
     end
     activeBringName = targetName or target.Name

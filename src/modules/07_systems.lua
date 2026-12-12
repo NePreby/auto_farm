@@ -1922,15 +1922,34 @@ local function getOwnedFruitTools()
     return tools
 end
 
+local function unequipPhysicalFruitAndRestoreWeapon(tool)
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if char and tool and tool.Parent == char then
+        if hum then pcall(function() hum:UnequipTools() end) end
+        local bp = Player:FindFirstChildOfClass("Backpack")
+        if bp and tool.Parent == char then
+            pcall(function() tool.Parent = bp end)
+        end
+        if equipWeapon then
+            pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+        end
+    end
+    if dismissFruitPromptDialog then
+        dismissFruitPromptDialog()
+    end
+end
+
 local function lockToolAsDuplicate(tool, state)
     state.lockedDuplicate = true
     state.nextAttempt = math.huge
-    lastFruitStoreStatus = tool.Name .. " đã có trong túi — đã bỏ qua (không spam cất lại)"
+    unequipPhysicalFruitAndRestoreWeapon(tool)
+    lastFruitStoreStatus = tool.Name .. " đã có trong túi — đã cất xuống balo & bỏ qua (không spam)"
     if not state.duplicateNotified then
         state.duplicateNotified = true
         notify(
             "📦 Trái đã có trong túi",
-            tool.Name .. " đã tồn tại trong túi đồ. Hệ thống đã bỏ qua và sẽ không spam cất lại.",
+            tool.Name .. " đã có sẵn trong túi đồ. Đã bỏ cầm tay, chuyển lại vũ khí và ngừng spam cất lại.",
             5
         )
     end
@@ -2022,6 +2041,7 @@ local function storeOwnedFruitTool(tool, force)
     end
 
     state.failCount = (state.failCount or 0) + 1
+    unequipPhysicalFruitAndRestoreWeapon(tool)
     if state.failCount >= 3 then
         state.lockedFailed = true
         lastFruitStoreStatus = "Không thể cất " .. tool.Name .. " (có thể đang trong PvP hoặc túi đã đầy) — đã dừng thử lại"
@@ -2053,7 +2073,16 @@ end
 task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        if _G.AutoStoreFruit then
+        -- Nếu đang Auto Farm/Auto Nhặt mà bảng hỏi "Trái Blox" bị bật lên hoặc trái vật lý lỡ cầm trên tay -> tự bỏ cầm & đóng bảng ngay!
+        if getActiveMovementMode() ~= nil then
+            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+            local char = Player.Character
+            local equipped = char and char:FindFirstChildOfClass("Tool")
+            if equipped and isOwnedPhysicalFruitTool(equipped) then
+                unequipPhysicalFruitAndRestoreWeapon(equipped)
+            end
+        end
+        if _G.AutoStoreFruit and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
             -- Chỉ gọi kiểm tra khi thật sự có trái vật lý chưa bị khóa trùng trong Backpack/Character (0 spam remote!)
             local hasPending = false
             for _, tool in ipairs(getOwnedFruitTools()) do
@@ -2066,9 +2095,9 @@ task.spawn(function()
             if hasPending then
                 runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
             end
-            task.wait(1.0)
+            task.wait(0.8)
         else
-            task.wait(1.5)
+            task.wait(1.2)
         end
     end
 end)
@@ -2446,11 +2475,141 @@ task.spawn(function()
     end
 end)
 end)()
--- ====== Raid helpers: mua chip rồi bấm nút raid thật trên bản đồ ======
-local isInRaid, startSelectedRaid
+-- ====== Raid helpers: ưu tiên trái rẻ tiền mua chip + tự bay tới phòng Raid + vượt Đảo 1→5 ======
+local isInRaid, startSelectedRaid, getNextRaidIslandCFrame
 ;(function()
 local lastRaidStartAttempt = 0
 local lastRaidCapabilityWarning = 0
+
+-- Bảng giá trái rẻ tiền sắp xếp tăng dần (tuyệt đối < 1.000.000 Beli — KHÔNG BAO GIỜ đụng trái hiếm / Mythical / ≥ 1M!)
+local CHEAP_RAID_FRUITS = {
+    {Key = "rocket",  Names = {"rocket", "kilo"},          Price = 5000,   Label = "Rocket (5k)"},
+    {Key = "spin",    Names = {"spin"},                    Price = 7500,   Label = "Spin (7.5k)"},
+    {Key = "blade",   Names = {"blade", "chop"},           Price = 30000,  Label = "Blade/Chop (30k)"},
+    {Key = "spring",  Names = {"spring"},                  Price = 60000,  Label = "Spring (60k)"},
+    {Key = "bomb",    Names = {"bomb"},                    Price = 80000,  Label = "Bomb (80k)"},
+    {Key = "smoke",   Names = {"smoke"},                   Price = 100000, Label = "Smoke (100k)"},
+    {Key = "spike",   Names = {"spike"},                   Price = 180000, Label = "Spike (180k)"},
+    {Key = "flame",   Names = {"flame"},                   Price = 250000, Label = "Flame (250k)"},
+    {Key = "eagle",   Names = {"eagle", "falcon"},         Price = 300000, Label = "Eagle/Falcon (300k)"},
+    {Key = "ice",     Names = {"ice"},                     Price = 350000, Label = "Ice (350k)"},
+    {Key = "sand",    Names = {"sand"},                    Price = 420000, Label = "Sand (420k)"},
+    {Key = "dark",    Names = {"dark"},                    Price = 500000, Label = "Dark (500k)"},
+    {Key = "diamond", Names = {"diamond"},                 Price = 600000, Label = "Diamond (600k)"},
+    {Key = "light",   Names = {"light"},                   Price = 650000, Label = "Light (650k)"},
+    {Key = "rubber",  Names = {"rubber"},                  Price = 750000, Label = "Rubber (750k)"},
+    {Key = "ghost",   Names = {"ghost", "revive"},         Price = 940000, Label = "Ghost (940k)"},
+    {Key = "magma",   Names = {"magma"},                   Price = 960000, Label = "Magma (960k)"},
+}
+
+local RAID_LAB_CFRAMES = {
+    [2] = CFrame.new(-6438.735, 250.645, -4501.506), -- Hot & Cold Raid Lab (Sea 2)
+    [3] = CFrame.new(-5057.146, 314.541, -2934.799), -- Castle on the Sea Raid Lab (Sea 3)
+}
+
+local function matchCheapFruitTier(rawName, maxPrice)
+    if type(rawName) ~= "string" or rawName == "" then return nil end
+    local low = string.lower(rawName)
+    for _, tier in ipairs(CHEAP_RAID_FRUITS) do
+        if tier.Price <= maxPrice then
+            for _, alias in ipairs(tier.Names) do
+                if string.find(low, alias, 1, true) then
+                    return tier
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function isRaidPhysicalFruitTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    if tool:FindFirstChild("EatRemote") then return true end
+    local low = string.lower(tool.Name or "")
+    return string.find(low, "fruit", 1, true) ~= nil or string.find(low, "trái", 1, true) ~= nil
+end
+
+local function findCheapestHeldFruit(maxPrice)
+    local bestTool, bestTier = nil, nil
+    local containers = {Player:FindFirstChildOfClass("Backpack"), Player.Character}
+    for _, container in ipairs(containers) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if isRaidPhysicalFruitTool(item) then
+                    local tier = matchCheapFruitTier(item.Name, maxPrice)
+                    if tier and (not bestTier or tier.Price < bestTier.Price) then
+                        bestTool = item
+                        bestTier = tier
+                    end
+                end
+            end
+        end
+    end
+    return bestTool, bestTier
+end
+
+local function prepareCheapestFruitForRaid()
+    -- Khóa cứng trần giá ≤ 960.000 Beli (tuyệt đối không dùng trái ≥ 1M Beli)
+    local maxPrice = math.min(tonumber(_G.RaidMaxFruitPrice) or 600000, 960000)
+
+    -- 1. Ưu tiên dùng trái rẻ nhất đang có sẵn trên người / balo
+    local heldTool, heldTier = findCheapestHeldFruit(maxPrice)
+    if heldTool and heldTier then
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 12
+        return heldTool, heldTier
+    end
+
+    -- 2. Rút trái rẻ tiền nhất trong túi đồ (getInventory / getInventoryFruits) theo thứ tự giá tăng dần
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF or not commF:IsA("RemoteFunction") then return nil, nil end
+
+    local bestInvName, bestTier = nil, nil
+    local function scanInventoryTable(tbl)
+        if type(tbl) ~= "table" then return end
+        for key, entry in pairs(tbl) do
+            local eName = nil
+            local isFruitEntry = true
+            if type(entry) == "table" then
+                eName = entry.Name or entry.name or entry.FruitName
+                if entry.Type and entry.Type ~= "Blox Fruit" then
+                    isFruitEntry = false
+                end
+            elseif type(entry) == "string" then
+                eName = entry
+            elseif type(key) == "string" then
+                eName = key
+            end
+            if isFruitEntry and eName then
+                local tier = matchCheapFruitTier(eName, maxPrice)
+                if tier and (not bestTier or tier.Price < bestTier.Price) then
+                    bestInvName = eName
+                    bestTier = tier
+                end
+            end
+        end
+    end
+
+    local ok1, inv1 = pcall(function() return commF:InvokeServer("getInventory") end)
+    if ok1 then scanInventoryTable(inv1) end
+    if not bestInvName then
+        local ok2, inv2 = pcall(function() return commF:InvokeServer("getInventoryFruits") end)
+        if ok2 then scanInventoryTable(inv2) end
+    end
+
+    if bestInvName and bestTier then
+        -- Tạm dừng Auto Store Fruit 12 giây để trái vừa rút không bị cất ngược lại kho trước khi đổi Chip Raid!
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 12
+        pcall(function() commF:InvokeServer("LoadFruit", bestInvName) end)
+        task.wait(0.55)
+        local loadedTool, loadedTier = findCheapestHeldFruit(maxPrice)
+        if loadedTool then
+            return loadedTool, loadedTier or bestTier
+        end
+    end
+
+    return nil, nil
+end
 
 function isInRaid()
     local mainGui = Player:FindFirstChild("PlayerGui")
@@ -2466,6 +2625,24 @@ function isInRaid()
         end
     end
     return false
+end
+
+function getNextRaidIslandCFrame()
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    if not locations then return nil end
+    -- Duyệt từ Đảo 5 về Đảo 1 để luôn bay tới đảo đột kích cao nhất đã mở khóa
+    for index = 5, 1, -1 do
+        local isl = locations:FindFirstChild("Island " .. index)
+        if isl then
+            if isl:IsA("BasePart") then return isl.CFrame end
+            if isl:IsA("Model") then
+                local p = isl.PrimaryPart or isl:FindFirstChildWhichIsA("BasePart", true)
+                if p then return p.CFrame end
+            end
+        end
+    end
+    return nil
 end
 
 local function hasRaidChip()
@@ -2495,12 +2672,41 @@ end
 
 local function purchaseRaidChip()
     if hasRaidChip() then return true end
+
+    local usedTier = nil
+    if _G.UseCheapFruitForRaid then
+        local cheapTool, cheapTier = prepareCheapestFruitForRaid()
+        if cheapTool and cheapTier then
+            usedTier = cheapTier
+        end
+    end
+
     local ok = runFeature("Mua chip raid", function()
         safeCommF("RaidsNpc", "Check")
         safeCommF("RaidsNpc", "Select", _G.RaidChip)
     end)
-    if ok then task.wait(1) end
-    return hasRaidChip()
+    if ok then task.wait(0.85) end
+
+    if hasRaidChip() then
+        if usedTier then
+            notify("⚡ Đột kích (Trái rẻ)", "Đã ưu tiên đổi " .. usedTier.Label .. " lấy Chip " .. tostring(_G.RaidChip) .. " (không hồi chiêu 2h).", 5)
+        else
+            notify("⚡ Đột kích (Beli)", "Đã mua Chip " .. tostring(_G.RaidChip) .. " bằng 100.000 Beli.", 4)
+        end
+        return true
+    end
+
+    -- Không mua được (hết trái rẻ trong giới hạn giá và 100k Beli đang hồi 2h)
+    if os.clock() - lastRaidCapabilityWarning >= 15 then
+        lastRaidCapabilityWarning = os.clock()
+        local capK = math.floor((math.min(tonumber(_G.RaidMaxFruitPrice) or 600000, 960000)) / 1000)
+        notify(
+            "⚠️ Chưa mua được Chip Raid",
+            "Không có trái rẻ ≤ " .. capK .. "k Beli trong túi/balo và lượt mua bằng 100k Beli có thể đang hồi 2 giờ.",
+            6
+        )
+    end
+    return false
 end
 
 function startSelectedRaid()
@@ -2518,10 +2724,31 @@ function startSelectedRaid()
     lastRaidStartAttempt = now
 
     if not purchaseRaidChip() then return false end
+
     local detector = findRaidStartDetector()
-    if detector and type(fireclickdetector) == "function" then
+    -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải map rồi bấm nút!
+    if not detector then
+        local labCF = RAID_LAB_CFRAMES[WorldSea]
+        if labCF then
+            toTarget(labCF)
+            task.wait(0.6)
+            detector = findRaidStartDetector()
+        end
+    end
+
+    local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+    if detector and type(clickFn) == "function" then
+        -- Đứng gần khu vực nút / buồng đột kích để server kéo vào đảo 1
+        local btnPart = detector.Parent
+        if btnPart and btnPart:IsA("BasePart") then
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - btnPart.Position).Magnitude > 35 then
+                toTarget(btnPart.CFrame * CFrame.new(0, 2, 0))
+            end
+        end
         local ok = runFeature("Bắt đầu raid", function()
-            fireclickdetector(detector)
+            clickFn(detector)
         end)
         if ok then task.wait(2) end
         return ok
@@ -2529,7 +2756,7 @@ function startSelectedRaid()
 
     if now - lastRaidCapabilityWarning >= 15 then
         lastRaidCapabilityWarning = now
-        notify("Đột kích cần thao tác", "Đã mua chip nhưng trình thực thi không bấm được nút; hãy đứng tại phòng đột kích và bấm nút một lần.", 6)
+        notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
     end
     return false
 end
@@ -2720,7 +2947,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.5.0"
+    local currentVersion = RequestedScriptVersion or "3.5.3"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

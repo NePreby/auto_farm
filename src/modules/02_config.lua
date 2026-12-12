@@ -33,7 +33,7 @@ setDefault("SelectWeapon", "Melee")
 setDefault("FarmMethod", "Quest")
 setDefault("SelectedMob", "")
 setDefault("BringMob", true)
-setDefault("BringRadius", 300)
+setDefault("BringRadius", 420)
 setDefault("FarmHeight", 15)
 setDefault("FarmDistance", 0)
 setDefault("HoldFarmPosition", true)
@@ -51,6 +51,8 @@ setDefault("AutoRaid", false)
 setDefault("AutoRaidFarm", false)
 setDefault("AutoAwakening", false)
 setDefault("RaidChip", "Flame")
+setDefault("UseCheapFruitForRaid", true)
+setDefault("RaidMaxFruitPrice", 600000)
 
 -- Fruit
 setDefault("AutoFruitFinder", false)
@@ -145,7 +147,7 @@ local TELEPORT_STATE_KEYS = {
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
-    "AutoRaid", "AutoRaidFarm", "AutoAwakening", "RaidChip",
+    "AutoRaid", "AutoRaidFarm", "AutoAwakening", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",

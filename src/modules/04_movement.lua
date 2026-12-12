@@ -162,7 +162,7 @@ local function getActiveMovementMode()
     if _G.AutoFarmSeaBeast then return "sea_beast" end
     if _G.AutoFarmBone then return "bone" end
     if _G.AutoFarmFragment then return "fragment" end
-    if _G.AutoRaid and _G.AutoRaidFarm then return "raid" end
+    if _G.AutoRaid or _G.AutoRaidFarm then return "raid" end
     if _G.AutoFarmChest then return "chest" end
     return nil
 end

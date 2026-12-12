@@ -782,9 +782,16 @@ task.spawn(function()
                             activeFruitTarget = nil
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
                             notify("🍎 Đã nhặt trái", fruit.Name, 5)
+                            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                             if (_G.AutoStoreFruit or _G.AutoCollectFruit) and FruitStorage and FruitStorage.StoreNow then
-                                task.delay(0.35, function() FruitStorage.StoreNow(false) end)
-                                task.delay(1.3, function() FruitStorage.StoreNow(false) end)
+                                task.delay(0.25, function()
+                                    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                                    FruitStorage.StoreNow(false)
+                                end)
+                                task.delay(1.1, function()
+                                    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                                    FruitStorage.StoreNow(false)
+                                end)
                             end
                         else
                             local fails = (fruitFailCounts[fruit] or 0) + 1
@@ -828,6 +835,19 @@ task.spawn(function()
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
                     else
                         clearFarmTarget()
+                        local nextIslandCF = getNextRaidIslandCFrame and getNextRaidIslandCFrame()
+                        if nextIslandCF then
+                            local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 45, 0)
+                            local char = Player.Character
+                            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                            if not hrp or (hrp.Position - safeRaidPos).Magnitude > 55 then
+                                toTarget(CFrame.new(safeRaidPos), function()
+                                    return (not isInRaid()) or (findMob("", true) ~= nil)
+                                end)
+                            else
+                                holdWaitHover(safeRaidPos)
+                            end
+                        end
                     end
                 end
             end)
