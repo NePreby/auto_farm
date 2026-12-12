@@ -114,6 +114,11 @@ setDefault("AutoRedeemResetCodes", false)
 setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
 setDefault("AutoHopAdmin", true)
+setDefault("AutoFPSBoost", false)
+setDefault("AutoClearVFX", true)
+setDefault("HideDamageCounter", false)
+setDefault("Disable3DRender", false)
+setDefault("TargetFPSCap", 60)
 setDefault("AutoUpdateFromGit", false)
 setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua")
 
@@ -161,7 +166,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     "AutoChooseTeam", "PreferredTeam",
-    "AutoHopAdmin", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
+    "AutoHopAdmin", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
 

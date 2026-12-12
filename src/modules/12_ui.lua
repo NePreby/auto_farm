@@ -304,6 +304,11 @@ RuntimeEnv.HAOTOOL_DESTROY_UI = function()
     launcherStatusDot = nil
     pcall(stopFarmMovement)
     pcall(function() setNoclip(false) end)
+    pcall(function()
+        if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
+            RuntimeEnv.HAOTOOL_PERF.Cleanup()
+        end
+    end)
     pcall(disconnectAllTrackedConnections)
     for _, conn in ipairs(launcherConnections) do
         pcall(function() conn:Disconnect() end)
@@ -481,16 +486,19 @@ local function applyHackerTerminalSkin()
 
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(2.5)
+                task.wait(2.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and fText.Parent then
                     local mode = getActiveMovementMode() or "STANDBY"
+                    local perf = RuntimeEnv.HAOTOOL_PERF
+                    local fpsNow = perf and perf.GetFPS and perf.GetFPS() or 60
+                    local pingNow = perf and perf.GetPingMs and perf.GetPingMs() or 0
                     fText.Text = string.format(
-                        "[●] ROOT@HAOTOOL  |  SEA-%d  |  LV.%d  |  MODE:%s  |  %dP  |  v%s",
+                        "[●] ROOT@HAOTOOL  |  SEA-%d  |  LV.%d  |  FPS:%d  |  %dms  |  MODE:%s",
                         WorldSea,
                         getPlayerLevel(),
-                        string.upper(tostring(mode)),
-                        #Players:GetPlayers(),
-                        RequestedScriptVersion
+                        fpsNow,
+                        pingNow,
+                        string.upper(tostring(mode))
                     )
                 end
             end
@@ -617,6 +625,27 @@ local raidPriceValueToLabel = {
     [350000] = "≤ 350k (Rocket → Ice)",
     [600000] = "≤ 600k (Rocket → Diamond)",
     [960000] = "≤ 960k (Rocket → Magma — dưới 1M)",
+}
+local fpsCapLabels = {
+    "30 FPS (Siêu mát máy / Tiết kiệm pin)",
+    "60 FPS (Mượt chuẩn)",
+    "90 FPS",
+    "120 FPS",
+    "Không giới hạn (Max FPS)",
+}
+local fpsCapLabelToValue = {
+    ["30 FPS (Siêu mát máy / Tiết kiệm pin)"] = 30,
+    ["60 FPS (Mượt chuẩn)"] = 60,
+    ["90 FPS"] = 90,
+    ["120 FPS"] = 120,
+    ["Không giới hạn (Max FPS)"] = 0,
+}
+local fpsCapValueToLabel = {
+    [30] = "30 FPS (Siêu mát máy / Tiết kiệm pin)",
+    [60] = "60 FPS (Mượt chuẩn)",
+    [90] = "90 FPS",
+    [120] = "120 FPS",
+    [0] = "Không giới hạn (Max FPS)",
 }
 
 local function refreshBossCache()
@@ -2435,43 +2464,86 @@ ProtectionSection:AddToggle("AntiAFKToggle", {
     Callback = function(v) _G.AntiAFK = v end,
 })
 
--- FPS Boost
-local PerformanceSection = MiscTab:AddSection("Hiệu năng & hiển thị")
+-- FPS Boost & Tối ưu mượt toàn diện
+local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng & Tối ưu mượt (FPS Boost)")
+
+PerformanceSection:AddToggle("AutoFPSBoostToggle", {
+    Title = "🚀 Chế độ Siêu Mượt (Tự tối ưu liên tục)",
+    Description = "Tắt bóng đổ, sóng nước 3D, cỏ 3D, vật liệu nặng & tự tối ưu đảo mới tải vào theo từng đợt (không đứng hình).",
+    Default = _G.AutoFPSBoost,
+    Callback = function(v)
+        _G.AutoFPSBoost = v
+        if v and RuntimeEnv.HAOTOOL_PERF then
+            RuntimeEnv.HAOTOOL_PERF.RunBoost(true, false)
+        end
+    end,
+})
+
+PerformanceSection:AddToggle("AutoClearVFXToggle", {
+    Title = "✨ Tắt hiệu ứng chiêu thức & hạt chiến đấu",
+    Description = "Mặc định BẬT — chặn Particle/Beam/Trail/Ánh sáng mới sinh khi đánh quái/boss, giảm 50–70% giật lag lúc combat.",
+    Default = _G.AutoClearVFX,
+    Callback = function(v)
+        _G.AutoClearVFX = v
+        if RuntimeEnv.HAOTOOL_PERF then
+            RuntimeEnv.HAOTOOL_PERF.SetClearVFX(v)
+        end
+    end,
+})
+
+PerformanceSection:AddToggle("HideDamageCounterToggle", {
+    Title = "🔢 Ẩn số sát thương bay lên",
+    Description = "Tắt bảng nhảy số damage liên tục khi đánh AOE gom nhiều quái, giúp khung hình ổn định hơn trên mobile.",
+    Default = _G.HideDamageCounter,
+    Callback = function(v)
+        _G.HideDamageCounter = v
+        if RuntimeEnv.HAOTOOL_PERF then
+            RuntimeEnv.HAOTOOL_PERF.SetHideDamageCounter(v)
+        end
+    end,
+})
+
+PerformanceSection:AddToggle("Disable3DRenderToggle", {
+    Title = "🖥️ Tắt Render 3D (Treo AFK siêu mát máy)",
+    Description = "Tắt vẽ đồ họa 3D và hiện màn hình Terminal thống kê — giảm ~95% GPU/Pin khi treo Auto Farm, bấm 1 nút để bật lại.",
+    Default = _G.Disable3DRender,
+    Callback = function(v)
+        _G.Disable3DRender = v
+        if RuntimeEnv.HAOTOOL_PERF then
+            RuntimeEnv.HAOTOOL_PERF.Set3DRenderDisabled(v)
+        end
+    end,
+})
+
+PerformanceSection:AddDropdown("TargetFPSCapDrop", {
+    Title = "🎚️ Giới hạn FPS (setfpscap)",
+    Description = "Chọn 30 FPS để mát máy khi treo lâu, hoặc 60–120 FPS để mượt tối đa.",
+    Values = fpsCapLabels,
+    Default = fpsCapValueToLabel[tonumber(_G.TargetFPSCap)] or fpsCapLabels[2],
+    Callback = function(v)
+        local cap = fpsCapLabelToValue[v]
+        if cap ~= nil then
+            _G.TargetFPSCap = cap
+            if RuntimeEnv.HAOTOOL_PERF then
+                RuntimeEnv.HAOTOOL_PERF.ApplyFPSCap(cap)
+            end
+        end
+    end,
+})
 
 PerformanceSection:AddButton({
-    Title = "Tối ưu FPS",
-    Description = "Tắt họa tiết và hiệu ứng hạt để giảm giật; vào lại máy chủ để hoàn tác.",
+    Title = "⚡ Quét tối ưu sâu ngay (1 lần — Không đứng hình)",
+    Description = "Tắt bóng, sóng nước, hậu kỳ ánh sáng, hiệu ứng hạt và đơn giản hóa toàn bộ map theo từng đợt nhẹ.",
     Callback = function()
-        pcall(function()
-            local removed = 0
-            for _, obj in pairs(game:GetDescendants()) do
-                if obj:IsA("Decal") or obj:IsA("Texture") then
-                    obj:Destroy()
-                    removed = removed + 1
-                elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke")
-                    or obj:IsA("Fire") or obj:IsA("Sparkles") then
-                    obj:Destroy()
-                    removed = removed + 1
-                end
-            end
-            -- Đơn giản hóa material
-            for _, obj in pairs(workspace:GetDescendants()) do
-                if obj:IsA("BasePart") then
-                    obj.Material = Enum.Material.SmoothPlastic
-                end
-            end
-            -- Giảm chất lượng ánh sáng
-            pcall(function()
-                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-            end)
-            notify("⚡ FPS Boost", "Đã xóa " .. removed .. " hiệu ứng + đơn giản hóa vật liệu", 3)
-        end)
+        if RuntimeEnv.HAOTOOL_PERF then
+            RuntimeEnv.HAOTOOL_PERF.RunBoost(true, false)
+        end
     end
 })
 
 PerformanceSection:AddButton({
     Title = "Chế độ nền trắng",
-    Description = "Xóa bầu trời và đổi nền thành màu trắng",
+    Description = "Xóa bầu trời và đổi nền thành màu trắng (giữ nguyên hiệu ứng Haki Quan Sát)",
     Callback = function()
         pcall(function()
             Lighting.Ambient = Color3.new(1, 1, 1)
@@ -2481,8 +2553,13 @@ PerformanceSection:AddButton({
             for _, obj in pairs(Lighting:GetChildren()) do
                 if obj:IsA("Sky") or obj:IsA("Atmosphere") or obj:IsA("Clouds")
                     or obj:IsA("BloomEffect") or obj:IsA("BlurEffect")
-                    or obj:IsA("SunRaysEffect") or obj:IsA("ColorCorrectionEffect") then
+                    or obj:IsA("SunRaysEffect") then
                     obj:Destroy()
+                elseif obj:IsA("ColorCorrectionEffect") then
+                    local low = string.lower(obj.Name)
+                    if not (low:find("ken", 1, true) or low:find("instinct", 1, true) or low:find("obs", 1, true)) then
+                        obj:Destroy()
+                    end
                 end
             end
             notify("⬜", "White Screen đã bật", 2)
@@ -2492,7 +2569,7 @@ PerformanceSection:AddButton({
 
 PerformanceSection:AddButton({
     Title = "Chế độ nền đen",
-    Description = "Xóa bầu trời và đổi nền thành màu đen",
+    Description = "Xóa bầu trời và đổi nền thành màu đen (giữ nguyên hiệu ứng Haki Quan Sát)",
     Callback = function()
         pcall(function()
             Lighting.Ambient = Color3.new(0, 0, 0)
@@ -2503,8 +2580,13 @@ PerformanceSection:AddButton({
             for _, obj in pairs(Lighting:GetChildren()) do
                 if obj:IsA("Sky") or obj:IsA("Atmosphere") or obj:IsA("Clouds")
                     or obj:IsA("BloomEffect") or obj:IsA("BlurEffect")
-                    or obj:IsA("SunRaysEffect") or obj:IsA("ColorCorrectionEffect") then
+                    or obj:IsA("SunRaysEffect") then
                     obj:Destroy()
+                elseif obj:IsA("ColorCorrectionEffect") then
+                    local low = string.lower(obj.Name)
+                    if not (low:find("ken", 1, true) or low:find("instinct", 1, true) or low:find("obs", 1, true)) then
+                        obj:Destroy()
+                    end
                 end
             end
             notify("⬛", "Black Screen đã bật", 2)
@@ -2724,6 +2806,11 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoCakePrinceToggle = "AutoCakePrince",
         AutoEliteHunterToggle = "AutoEliteHunter",
         AutoHopAdminToggle = "AutoHopAdmin",
+        AutoFPSBoostToggle = "AutoFPSBoost",
+        AutoClearVFXToggle = "AutoClearVFX",
+        HideDamageCounterToggle = "HideDamageCounter",
+        Disable3DRenderToggle = "Disable3DRender",
+        TargetFPSCapDrop = "TargetFPSCap",
         AutoUpdateFromGit = "AutoUpdateFromGit",
         GitUrlInput = "HAOTOOL_GIT_URL",
         AutoFarmObs = "AutoFarmObs",
@@ -2802,6 +2889,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = teamValueToLabel[value] or value
             elseif optionId == "RaidMaxFruitPriceDrop" then
                 displayValue = raidPriceValueToLabel[tonumber(value)] or raidPriceLabels[3]
+            elseif optionId == "TargetFPSCapDrop" then
+                displayValue = fpsCapValueToLabel[tonumber(value)] or fpsCapLabels[2]
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then

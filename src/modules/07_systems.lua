@@ -3162,7 +3162,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.6.2"
+    local currentVersion = RequestedScriptVersion or "3.7.0"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -3197,4 +3197,356 @@ GitUpdateModule.Check = function(isManual)
         return false
     end
 end
+end
+
+-- ====== HỆ THỐNG TỐI ƯU GAME / SIÊU MƯỢT (CHUNKED FPS BOOST + VFX SUPPRESSOR + 3D AFK MODE) ======
+do
+    local Perf = {}
+    local liveFPS = 60
+    local frameCounter = 0
+    local lastFpsSampleAt = os.clock()
+    local chunkBoostBusy = false
+    local vfxHookedContainers = setmetatable({}, {__mode = "k"})
+    local mapHooked = false
+    local afkOverlayGui = nil
+    local afkStatsLabel = nil
+
+    trackConnection(RunService.RenderStepped:Connect(function()
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        frameCounter = frameCounter + 1
+        local now = os.clock()
+        local dt = now - lastFpsSampleAt
+        if dt >= 1.0 then
+            liveFPS = math.max(1, math.floor((frameCounter / dt) + 0.5))
+            frameCounter = 0
+            lastFpsSampleAt = now
+        end
+    end))
+
+    local function suppressVfxObject(obj)
+        if not obj or not obj.Parent then return false end
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+            or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
+            or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            if obj.Enabled then
+                pcall(function() obj.Enabled = false end)
+                return true
+            end
+        elseif obj:IsA("Explosion") then
+            pcall(function() obj.Visible = false end)
+            return true
+        end
+        return false
+    end
+
+    local function hookVfxContainer(container)
+        if not container or vfxHookedContainers[container] then return end
+        vfxHookedContainers[container] = true
+        trackConnection(container.DescendantAdded:Connect(function(desc)
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+            if _G.AutoClearVFX or _G.AutoFPSBoost then
+                suppressVfxObject(desc)
+            end
+        end))
+        if _G.AutoClearVFX or _G.AutoFPSBoost then
+            task.spawn(function()
+                local list = container:GetDescendants()
+                for i, desc in ipairs(list) do
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                    suppressVfxObject(desc)
+                    if i % 200 == 0 then task.wait() end
+                end
+            end)
+        end
+    end
+
+    local function ensureVfxHooks()
+        hookVfxContainer(Workspace:FindFirstChild("_WorldOrigin"))
+        hookVfxContainer(Workspace:FindFirstChild("Effects"))
+    end
+
+    local function optimizeLightingAndTerrain()
+        pcall(function()
+            Lighting.GlobalShadows = false
+            Lighting.FogEnd = 9e9
+            Lighting.ShadowSoftness = 0
+            pcall(function() Lighting.EnvironmentDiffuseScale = 0 end)
+            pcall(function() Lighting.EnvironmentSpecularScale = 0 end)
+            for _, obj in ipairs(Lighting:GetChildren()) do
+                if obj:IsA("BloomEffect") or obj:IsA("BlurEffect")
+                    or obj:IsA("SunRaysEffect") or obj:IsA("DepthOfFieldEffect")
+                    or obj:IsA("Atmosphere") or obj:IsA("Clouds") then
+                    pcall(function() obj.Enabled = false end)
+                elseif obj:IsA("ColorCorrectionEffect") then
+                    -- Giữ nguyên hiệu ứng Haki Quan Sát (KenColor / Instinct) để không làm lỗi nhận diện Ken!
+                    local low = string.lower(obj.Name)
+                    if not (low:find("ken", 1, true) or low:find("instinct", 1, true) or low:find("obs", 1, true)) then
+                        pcall(function() obj.Enabled = false end)
+                    end
+                end
+            end
+        end)
+        pcall(function()
+            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if terrain then
+                terrain.WaterWaveSize = 0
+                terrain.WaterWaveSpeed = 0
+                terrain.WaterReflectance = 0
+                terrain.WaterTransparency = 0
+                pcall(function() terrain.Decoration = false end)
+            end
+        end)
+        pcall(function()
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        end)
+    end
+
+    local function optimizeContainerChunked(rootContainer, deepPotato, onDone)
+        if not rootContainer then
+            if onDone then onDone(0) end
+            return
+        end
+        task.spawn(function()
+            local count = 0
+            local myChar = Player.Character
+            local list = rootContainer:GetDescendants()
+            for i, obj in ipairs(list) do
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                if not myChar or not obj:IsDescendantOf(myChar) then
+                    if suppressVfxObject(obj) then
+                        count = count + 1
+                    elseif obj:IsA("BasePart") then
+                        if obj.CastShadow then
+                            pcall(function() obj.CastShadow = false end)
+                            count = count + 1
+                        end
+                        if obj.Reflectance ~= 0 then
+                            pcall(function() obj.Reflectance = 0 end)
+                        end
+                        if deepPotato and obj.Material ~= Enum.Material.SmoothPlastic then
+                            pcall(function() obj.Material = Enum.Material.SmoothPlastic end)
+                        end
+                    elseif deepPotato and (obj:IsA("Decal") or obj:IsA("Texture")) then
+                        if obj.Transparency < 1 then
+                            pcall(function() obj.Transparency = 1 end)
+                            count = count + 1
+                        end
+                    end
+                end
+                -- Chia nhỏ từng 250 đối tượng mỗi frame -> tuyệt đối không đứng hình / treo máy trên Delta Android!
+                if i % 250 == 0 then task.wait() end
+            end
+            if onDone then onDone(count) end
+        end)
+    end
+
+    Perf.ApplyFPSCap = function(capVal)
+        local fps = tonumber(capVal) or 60
+        local capFn = (getgenv and getgenv().setfpscap) or _G.setfpscap
+        if type(capFn) == "function" then
+            pcall(function()
+                capFn(fps <= 0 and 999 or fps)
+            end)
+            return true
+        end
+        return false
+    end
+
+    Perf.SetHideDamageCounter = function(enabled)
+        pcall(function()
+            local assets = ReplicatedStorage:FindFirstChild("Assets")
+            local guiFolder = assets and assets:FindFirstChild("GUI")
+            local dmg = guiFolder and guiFolder:FindFirstChild("DamageCounter")
+            if dmg then
+                if dmg:IsA("BillboardGui") or dmg:IsA("ScreenGui") then
+                    dmg.Enabled = not enabled
+                end
+            end
+        end)
+    end
+
+    Perf.RunBoost = function(deepPotato, silent)
+        if chunkBoostBusy then return end
+        chunkBoostBusy = true
+        optimizeLightingAndTerrain()
+        ensureVfxHooks()
+        Perf.SetHideDamageCounter(_G.HideDamageCounter == true)
+        Perf.ApplyFPSCap(_G.TargetFPSCap)
+
+        local mapFolder = Workspace:FindFirstChild("Map")
+        if mapFolder and not mapHooked then
+            mapHooked = true
+            trackConnection(mapFolder.ChildAdded:Connect(function(newIsland)
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                if _G.AutoFPSBoost then
+                    task.delay(0.8, function()
+                        if _G.AutoFPSBoost and newIsland and newIsland.Parent then
+                            optimizeContainerChunked(newIsland, true)
+                        end
+                    end)
+                end
+            end))
+        end
+
+        optimizeContainerChunked(mapFolder or Workspace, deepPotato, function(count)
+            chunkBoostBusy = false
+            if not silent then
+                notify(
+                    "🚀 Tối ưu mượt hoàn tất",
+                    "Đã tối ưu " .. tostring(count) .. " chi tiết bản đồ + tắt bóng/nước 3D/hiệu ứng (không treo frame).",
+                    5
+                )
+            end
+        end)
+    end
+
+    Perf.SetClearVFX = function(enabled)
+        _G.AutoClearVFX = enabled == true
+        if enabled then
+            ensureVfxHooks()
+        end
+    end
+
+    local function destroyAfkOverlay()
+        if afkOverlayGui and afkOverlayGui.Parent then
+            pcall(function() afkOverlayGui:Destroy() end)
+        end
+        afkOverlayGui = nil
+        afkStatsLabel = nil
+    end
+
+    Perf.Set3DRenderDisabled = function(disabled)
+        local off = disabled == true
+        _G.Disable3DRender = off
+        pcall(function()
+            RunService:Set3dRenderingEnabled(not off)
+        end)
+        if not off then
+            destroyAfkOverlay()
+            return
+        end
+
+        destroyAfkOverlay()
+        pcall(function()
+            local sg = Instance.new("ScreenGui")
+            sg.Name = "HAOTOOL_AFK_Overlay"
+            sg.ResetOnSpawn = false
+            sg.IgnoreGuiInset = true
+            sg.DisplayOrder = 999900
+            sg.Parent = getSafeGuiContainer()
+
+            local bg = Instance.new("Frame")
+            bg.Size = UDim2.new(1, 0, 1, 0)
+            bg.BackgroundColor3 = Color3.fromRGB(5, 10, 8)
+            bg.BorderSizePixel = 0
+            bg.Parent = sg
+
+            local title = Instance.new("TextLabel")
+            title.Size = UDim2.new(1, -40, 0, 42)
+            title.Position = UDim2.new(0, 20, 0.30, 0)
+            title.BackgroundTransparency = 1
+            title.Text = ">_ HAOTOOL // CHẾ ĐỘ AFK SIÊU MƯỢT (3D RENDER OFF)"
+            title.TextColor3 = Color3.fromRGB(0, 255, 136)
+            title.TextSize = 20
+            title.Font = Enum.Font.RobotoMono
+            title.Parent = bg
+
+            local info = Instance.new("TextLabel")
+            info.Size = UDim2.new(1, -40, 0, 72)
+            info.Position = UDim2.new(0, 20, 0.42, 0)
+            info.BackgroundTransparency = 1
+            info.Text = "Đang treo máy siêu tiết kiệm GPU/Pin — Auto Farm vẫn chạy 100% tốc độ..."
+            info.TextColor3 = Color3.fromRGB(190, 255, 225)
+            info.TextSize = 15
+            info.Font = Enum.Font.RobotoMono
+            info.TextWrapped = true
+            info.Parent = bg
+            afkStatsLabel = info
+
+            local wakeBtn = Instance.new("TextButton")
+            wakeBtn.Size = UDim2.fromOffset(250, 46)
+            wakeBtn.AnchorPoint = Vector2.new(0.5, 0)
+            wakeBtn.Position = UDim2.new(0.5, 0, 0.62, 0)
+            wakeBtn.BackgroundColor3 = Color3.fromRGB(10, 40, 30)
+            wakeBtn.BorderSizePixel = 0
+            wakeBtn.Text = "[ BẬT LẠI MÀN HÌNH 3D ]"
+            wakeBtn.TextColor3 = Color3.fromRGB(0, 255, 136)
+            wakeBtn.TextSize = 15
+            wakeBtn.Font = Enum.Font.RobotoMono
+            wakeBtn.Parent = bg
+            local wc = Instance.new("UICorner")
+            wc.CornerRadius = UDim.new(0, 10)
+            wc.Parent = wakeBtn
+            local ws = Instance.new("UIStroke")
+            ws.Color = Color3.fromRGB(0, 255, 136)
+            ws.Thickness = 1.6
+            ws.Parent = wakeBtn
+
+            trackConnection(wakeBtn.Activated:Connect(function()
+                Perf.Set3DRenderDisabled(false)
+                local opt = Fluent and Fluent.Options and Fluent.Options.Disable3DRenderToggle
+                if opt and opt.SetValue then pcall(function() opt:SetValue(false) end) end
+            end))
+
+            afkOverlayGui = sg
+        end)
+    end
+
+    Perf.GetFPS = function()
+        return liveFPS
+    end
+
+    Perf.GetPingMs = function()
+        local ping = 0
+        pcall(function()
+            local stats = game:GetService("Stats")
+            local net = stats and stats:FindFirstChild("Network")
+            local ssi = net and net:FindFirstChild("ServerStatsItem")
+            local dataPing = ssi and ssi:FindFirstChild("Data Ping")
+            if dataPing and dataPing.GetValue then
+                ping = math.floor(tonumber(dataPing:GetValue()) or 0)
+            end
+        end)
+        return ping
+    end
+
+    Perf.Cleanup = function()
+        pcall(function() RunService:Set3dRenderingEnabled(true) end)
+        destroyAfkOverlay()
+    end
+
+    RuntimeEnv.HAOTOOL_PERF = Perf
+
+    -- Khởi tạo tự động theo cấu hình người dùng ngay khi script chạy
+    task.spawn(function()
+        task.wait(1.5)
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        if _G.AutoClearVFX then ensureVfxHooks() end
+        if _G.HideDamageCounter then Perf.SetHideDamageCounter(true) end
+        if _G.TargetFPSCap then Perf.ApplyFPSCap(_G.TargetFPSCap) end
+        if _G.AutoFPSBoost then Perf.RunBoost(true, true) end
+        if _G.Disable3DRender then Perf.Set3DRenderDisabled(true) end
+    end)
+
+    -- Cập nhật thông số trên màn hình AFK mỗi 2s khi đang tắt 3D
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(2)
+            if afkStatsLabel and afkStatsLabel.Parent then
+                local mode = getActiveMovementMode() or "STANDBY"
+                local data = Player:FindFirstChild("Data")
+                local frags = data and data:FindFirstChild("Fragments")
+                afkStatsLabel.Text = string.format(
+                    "SEA-%d  |  LV.%d  |  BELI: %s  |  FRAGS: %s\nMODE: %s  |  FPS: %d  |  PING: %dms",
+                    WorldSea,
+                    getPlayerLevel(),
+                    tostring(getPlayerBeli()),
+                    tostring(frags and frags.Value or 0),
+                    string.upper(tostring(mode)),
+                    liveFPS,
+                    Perf.GetPingMs()
+                )
+            end
+        end
+    end)
 end
