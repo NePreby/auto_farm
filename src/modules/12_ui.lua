@@ -170,7 +170,10 @@ local function createLauncherButton()
     local button = Instance.new("TextButton")
     button.Name = "LogoButton"
     button.Size = UDim2.fromOffset(btnSize, btnSize)
-    button.Position = UDim2.new(1, -(btnSize + 18), 0.5, -math.floor(btnSize / 2))
+    -- Đặt góc trên-phải (tránh đè hoàn toàn lên cụm nút Skill / Haki / Nhảy bên phải màn hình Mobile!)
+    button.Position = isMobileUI
+        and UDim2.new(1, -(btnSize + 72), 0, 10)
+        or UDim2.new(1, -(btnSize + 24), 0, 14)
     button.BackgroundColor3 = Color3.fromRGB(6, 16, 13)
     button.BorderSizePixel = 0
     button.AutoButtonColor = false

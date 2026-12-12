@@ -809,6 +809,41 @@ local WorldResolver = {}
         return nil, false, nil
     end
 
+    -- Tìm CHÍNH XÁC NPC theo tên (dùng cho Trevor / King Red Head / Mr. Captain / Bartilo).
+    -- TUYỆT ĐỐI không dùng dấu la bàn ♦ hay fallback sang NPC có dấu "?" (tránh nhầm Trevor / King Red Head thành Bartilo ở Café!).
+    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos)
+        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
+        if wantedLow ~= "" then
+            local npcsFolder = workspace:FindFirstChild("NPCs")
+            local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
+            local bestPos, bestDist, bestModel = nil, math.huge, nil
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+                            local low = string.lower(obj.Name)
+                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                                if part then
+                                    local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
+                                    if d < bestDist then
+                                        bestDist = d
+                                        bestPos = part.Position + Vector3.new(0, 3, 0)
+                                        bestModel = obj
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestPos then
+                return bestPos, true, bestModel
+            end
+        end
+        return fallbackPos, false, nil
+    end
+
     function WorldResolver.GetLiveBossPos(bossName, fallbackPos)
         local aliases = WorldResolver.GetBossAliases(bossName)
         -- 1. Boss đang sống trong workspace.Enemies hoặc đang chờ trong ReplicatedStorage

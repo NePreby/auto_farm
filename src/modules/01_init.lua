@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.9"
+local RequestedScriptVersion = "3.8.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.9 — FIX BOSS COMBAT (ANTI-FALL HOVER, NO BOSS DESYNC, RESPECT AUTOSKILL TOGGLE)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.1 — FIX OVERLAPPING BACKPACK/SKILL BUTTONS & EXACT SEA 3 NPC ROUTING
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -102,35 +102,20 @@ do
     local startupTeamName = (preferredFromTeleport or _G.PreferredTeam) == "Marines"
         and "Marines" or "Pirates"
 
-    local startupStartedAt = os.clock()
-    local startupUiClickAttempts = 0
+    local GuiService = game:GetService("GuiService")
     local StarterGui = game:GetService("StarterGui")
+    local startupUiClickAttempts = 0
 
     local function teamAlreadySelected()
         return Player.Team ~= nil and Player.Neutral == false
     end
 
-    local function repairBloxFruitsClientUI()
-        pcall(function()
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true)
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true)
-        end)
+    -- Ẩn thanh Backpack xám mặc định của Roblox khi Blox Fruits đã vào game (tránh đè lên thanh vũ khí/skill riêng của Blox Fruits!)
+    local function hideDefaultRobloxBackpack()
         pcall(function()
             local pg = Player:FindFirstChildOfClass("PlayerGui")
-            local mainGui = pg and pg:FindFirstChild("Main")
-            local chooseGui = mainGui and mainGui:FindFirstChild("ChooseTeam")
-            if chooseGui and chooseGui:IsA("GuiObject") and chooseGui.Visible then
-                chooseGui.Visible = false
-            end
-        end)
-        pcall(function()
-            local cam = Workspace.CurrentCamera
-            local char = Player.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if cam and hum and cam.CameraType == Enum.CameraType.Scriptable then
-                cam.CameraType = Enum.CameraType.Custom
-                cam.CameraSubject = hum
+            if pg and pg:FindFirstChild("Main") and teamAlreadySelected() then
+                StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
             end
         end)
     end
@@ -155,11 +140,14 @@ do
         local chooseGui = getChooseTeamGui()
         if not chooseGui or not isChooseTeamVisible(chooseGui) then return nil, chooseGui end
 
-        -- 1. Đường dẫn chuẩn của Blox Fruits: ChooseTeam.Container[Pirates/Marines].Frame.TextButton
+        -- 1. Đường dẫn chuẩn của Blox Fruits: ChooseTeam.Container[Pirates/Marines].Frame.ViewportFrame.TextButton
         local container = chooseGui:FindFirstChild("Container")
         local teamNode = container and container:FindFirstChild(teamName)
         if teamNode then
             local frame = teamNode:FindFirstChild("Frame")
+            local vp = frame and frame:FindFirstChild("ViewportFrame")
+            local vpBtn = vp and vp:FindFirstChild("TextButton")
+            if vpBtn and vpBtn:IsA("GuiButton") then return vpBtn, chooseGui end
             local textBtn = frame and frame:FindFirstChild("TextButton")
             if textBtn and textBtn:IsA("GuiButton") then return textBtn, chooseGui end
             local anyBtn = teamNode:FindFirstChildWhichIsA("TextButton", true) or teamNode:FindFirstChildWhichIsA("GuiButton", true)
@@ -199,17 +187,17 @@ do
         if not button then return false end
         local fired = false
 
-        -- Ưu tiên getconnections để kích hoạt ĐÚNG callback LocalScript của Blox Fruits (khởi tạo Backpack, Skill HUD & NPC!)
+        -- 1. Kích hoạt trực tiếp callback LocalScript của nút ChooseTeam (để Blox Fruits khởi tạo đủ Kho Vật Phẩm, Shop Trái, Kỹ Năng & Hotbar!)
         if type(getconnections) == "function" then
             pcall(function()
                 for _, sig in ipairs({button.Activated, (button:IsA("TextButton") or button:IsA("ImageButton")) and button.MouseButton1Click or nil}) do
                     if sig then
                         for _, connection in ipairs(getconnections(sig)) do
-                            if connection.Fire then
-                                connection:Fire()
-                                fired = true
-                            elseif connection.Function then
+                            if connection.Function then
                                 task.spawn(connection.Function)
+                                fired = true
+                            elseif connection.Fire then
+                                connection:Fire()
                                 fired = true
                             end
                         end
@@ -218,83 +206,70 @@ do
             end)
         end
 
-        if not fired and type(firesignal) == "function" then
-            local ok = pcall(function()
+        if type(firesignal) == "function" then
+            pcall(function()
                 firesignal(button.Activated)
                 if button:IsA("TextButton") or button:IsA("ImageButton") then
                     firesignal(button.MouseButton1Click)
                 end
+                fired = true
             end)
-            fired = ok
         end
 
-        if not fired and button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
-            local center = button.AbsolutePosition + button.AbsoluteSize / 2
-            local ok = pcall(function()
-                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
-                task.wait(0.06)
-                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0)
+        task.wait(0.35)
+        if teamAlreadySelected() then return true end
+
+        -- 2. Chạm/Click trực tiếp đúng tâm nút trên màn hình (cộng bù GuiInset cho Mobile/Delta & PC)
+        if button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
+            local inset = Vector2.zero
+            pcall(function() inset = GuiService:GetGuiInset() end)
+            local cx = math.floor(button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5 + inset.X)
+            local cy = math.floor(button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5 + inset.Y)
+            pcall(function()
+                if UserInputService.TouchEnabled then
+                    VirtualInputManager:SendTouchEvent(1, 0, cx, cy)
+                    task.wait(0.05)
+                    VirtualInputManager:SendTouchEvent(1, 2, cx, cy)
+                else
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+                    task.wait(0.06)
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+                end
+                fired = true
             end)
-            fired = ok
         end
         return fired
     end
 
-    local function tryStartupTeam(teamName, allowRemoteFallback)
+    local function tryStartupTeam(teamName, _allowRemoteFallback)
         if teamAlreadySelected() then
-            repairBloxFruitsClientUI()
+            hideDefaultRobloxBackpack()
             RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã có phe"
             return true, "Nhân vật đã có phe."
         end
 
-        -- BẮT BUỘC ưu tiên bấm nút thật trên giao diện ChooseTeam trước!
-        -- Gọi CommF_:InvokeServer("SetTeam") trước khi ChooseTeam khởi tạo sẽ làm Blox Fruits mất Backpack/Skill HUD & khóa NPC!
-        local button, chooseGui = findStartupTeamButton(teamName)
+        -- TUYỆT ĐỐI KHÔNG tự gọi remote CommF_:InvokeServer("SetTeam") và KHÔNG ép bật CoreGui.Backpack!
+        -- Gọi SetTeam vượt mặt màn hình ChooseTeam sẽ khiến Blox Fruits mất Hotbar riêng, mất nút Kỹ Năng, không mở được Kho Vật Phẩm & NPC Bán Trái!
+        local button = findStartupTeamButton(teamName)
         if button then
             startupUiClickAttempts = startupUiClickAttempts + 1
-            local clicked = clickStartupTeamButton(button)
-            if clicked then task.wait(0.85) end
+            clickStartupTeamButton(button)
+            task.wait(0.6)
             if teamAlreadySelected() then
-                task.wait(0.35)
-                repairBloxFruitsClientUI()
+                task.wait(0.3)
+                hideDefaultRobloxBackpack()
                 RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " trên giao diện"
                 return true, "Đã chọn phe."
             end
         end
 
-        -- Chỉ dùng remote SetTeam dự phòng nếu đã chờ >= 12s (hoặc bấm tay thủ công) mà nút ChooseTeam không hoạt động
-        local canUseRemote = (allowRemoteFallback == true)
-            or ((os.clock() - startupStartedAt) >= 12 and (not chooseGui or startupUiClickAttempts >= 4))
-        if canUseRemote then
-            local remoteSent = false
-            pcall(function()
-                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-                local commF = remotes and remotes:FindFirstChild("CommF_")
-                if commF and commF:IsA("RemoteFunction") then
-                    commF:InvokeServer("SetTeam", teamName)
-                    remoteSent = true
-                end
-            end)
-            task.wait(0.6)
-            if teamAlreadySelected() then
-                repairBloxFruitsClientUI()
-                RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " bằng máy chủ (đã khôi phục HUD)"
-                return true, "Đã chọn phe."
-            end
-            if remoteSent then
-                RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã gửi yêu cầu, đang chờ game xác nhận"
-                return false, "Đã gửi yêu cầu; đang chờ game xác nhận."
-            end
-        end
-
         RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = button
-            and "Đang bấm nút chọn phe trên màn hình Blox Fruits..."
+            and ("Đang bấm nút chọn phe (" .. startupUiClickAttempts .. ")...")
             or "Đang chờ màn hình chọn phe Blox Fruits tải xong..."
         return false, RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS
     end
 
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER = tryStartupTeam
-    RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI = repairBloxFruitsClientUI
 
     task.spawn(function()
         if not startupAutoEnabled then
@@ -302,16 +277,19 @@ do
             return
         end
 
-        local deadline = os.clock() + 120
+        -- Chờ game load xong giao diện ChooseTeam (tối đa 10 lần bấm UI; nếu không được giữ nguyên màn hình để bạn chạm tay không bị lỗi HUD)
+        local deadline = os.clock() + 45
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
             and RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY ~= true
-            and not teamAlreadySelected() and os.clock() < deadline do
+            and not teamAlreadySelected()
+            and startupUiClickAttempts < 10
+            and os.clock() < deadline do
             tryStartupTeam(startupTeamName, false)
-            task.wait(0.75)
+            task.wait(0.85)
         end
         if teamAlreadySelected() then
-            task.wait(0.6)
-            repairBloxFruitsClientUI()
+            task.wait(0.5)
+            hideDefaultRobloxBackpack()
         end
     end)
 end

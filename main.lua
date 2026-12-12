@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.9"
+local RequestedScriptVersion = "3.8.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.9 — FIX BOSS COMBAT (ANTI-FALL HOVER, NO BOSS DESYNC, RESPECT AUTOSKILL TOGGLE)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.1 — FIX OVERLAPPING BACKPACK/SKILL BUTTONS & EXACT SEA 3 NPC ROUTING
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -103,35 +103,20 @@ do
     local startupTeamName = (preferredFromTeleport or _G.PreferredTeam) == "Marines"
         and "Marines" or "Pirates"
 
-    local startupStartedAt = os.clock()
-    local startupUiClickAttempts = 0
+    local GuiService = game:GetService("GuiService")
     local StarterGui = game:GetService("StarterGui")
+    local startupUiClickAttempts = 0
 
     local function teamAlreadySelected()
         return Player.Team ~= nil and Player.Neutral == false
     end
 
-    local function repairBloxFruitsClientUI()
-        pcall(function()
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true)
-            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true)
-        end)
+    -- Ẩn thanh Backpack xám mặc định của Roblox khi Blox Fruits đã vào game (tránh đè lên thanh vũ khí/skill riêng của Blox Fruits!)
+    local function hideDefaultRobloxBackpack()
         pcall(function()
             local pg = Player:FindFirstChildOfClass("PlayerGui")
-            local mainGui = pg and pg:FindFirstChild("Main")
-            local chooseGui = mainGui and mainGui:FindFirstChild("ChooseTeam")
-            if chooseGui and chooseGui:IsA("GuiObject") and chooseGui.Visible then
-                chooseGui.Visible = false
-            end
-        end)
-        pcall(function()
-            local cam = Workspace.CurrentCamera
-            local char = Player.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if cam and hum and cam.CameraType == Enum.CameraType.Scriptable then
-                cam.CameraType = Enum.CameraType.Custom
-                cam.CameraSubject = hum
+            if pg and pg:FindFirstChild("Main") and teamAlreadySelected() then
+                StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
             end
         end)
     end
@@ -156,11 +141,14 @@ do
         local chooseGui = getChooseTeamGui()
         if not chooseGui or not isChooseTeamVisible(chooseGui) then return nil, chooseGui end
 
-        -- 1. Đường dẫn chuẩn của Blox Fruits: ChooseTeam.Container[Pirates/Marines].Frame.TextButton
+        -- 1. Đường dẫn chuẩn của Blox Fruits: ChooseTeam.Container[Pirates/Marines].Frame.ViewportFrame.TextButton
         local container = chooseGui:FindFirstChild("Container")
         local teamNode = container and container:FindFirstChild(teamName)
         if teamNode then
             local frame = teamNode:FindFirstChild("Frame")
+            local vp = frame and frame:FindFirstChild("ViewportFrame")
+            local vpBtn = vp and vp:FindFirstChild("TextButton")
+            if vpBtn and vpBtn:IsA("GuiButton") then return vpBtn, chooseGui end
             local textBtn = frame and frame:FindFirstChild("TextButton")
             if textBtn and textBtn:IsA("GuiButton") then return textBtn, chooseGui end
             local anyBtn = teamNode:FindFirstChildWhichIsA("TextButton", true) or teamNode:FindFirstChildWhichIsA("GuiButton", true)
@@ -200,17 +188,17 @@ do
         if not button then return false end
         local fired = false
 
-        -- Ưu tiên getconnections để kích hoạt ĐÚNG callback LocalScript của Blox Fruits (khởi tạo Backpack, Skill HUD & NPC!)
+        -- 1. Kích hoạt trực tiếp callback LocalScript của nút ChooseTeam (để Blox Fruits khởi tạo đủ Kho Vật Phẩm, Shop Trái, Kỹ Năng & Hotbar!)
         if type(getconnections) == "function" then
             pcall(function()
                 for _, sig in ipairs({button.Activated, (button:IsA("TextButton") or button:IsA("ImageButton")) and button.MouseButton1Click or nil}) do
                     if sig then
                         for _, connection in ipairs(getconnections(sig)) do
-                            if connection.Fire then
-                                connection:Fire()
-                                fired = true
-                            elseif connection.Function then
+                            if connection.Function then
                                 task.spawn(connection.Function)
+                                fired = true
+                            elseif connection.Fire then
+                                connection:Fire()
                                 fired = true
                             end
                         end
@@ -219,83 +207,70 @@ do
             end)
         end
 
-        if not fired and type(firesignal) == "function" then
-            local ok = pcall(function()
+        if type(firesignal) == "function" then
+            pcall(function()
                 firesignal(button.Activated)
                 if button:IsA("TextButton") or button:IsA("ImageButton") then
                     firesignal(button.MouseButton1Click)
                 end
+                fired = true
             end)
-            fired = ok
         end
 
-        if not fired and button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
-            local center = button.AbsolutePosition + button.AbsoluteSize / 2
-            local ok = pcall(function()
-                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 0)
-                task.wait(0.06)
-                VirtualInputManager:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 0)
+        task.wait(0.35)
+        if teamAlreadySelected() then return true end
+
+        -- 2. Chạm/Click trực tiếp đúng tâm nút trên màn hình (cộng bù GuiInset cho Mobile/Delta & PC)
+        if button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
+            local inset = Vector2.zero
+            pcall(function() inset = GuiService:GetGuiInset() end)
+            local cx = math.floor(button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5 + inset.X)
+            local cy = math.floor(button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5 + inset.Y)
+            pcall(function()
+                if UserInputService.TouchEnabled then
+                    VirtualInputManager:SendTouchEvent(1, 0, cx, cy)
+                    task.wait(0.05)
+                    VirtualInputManager:SendTouchEvent(1, 2, cx, cy)
+                else
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+                    task.wait(0.06)
+                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+                end
+                fired = true
             end)
-            fired = ok
         end
         return fired
     end
 
-    local function tryStartupTeam(teamName, allowRemoteFallback)
+    local function tryStartupTeam(teamName, _allowRemoteFallback)
         if teamAlreadySelected() then
-            repairBloxFruitsClientUI()
+            hideDefaultRobloxBackpack()
             RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã có phe"
             return true, "Nhân vật đã có phe."
         end
 
-        -- BẮT BUỘC ưu tiên bấm nút thật trên giao diện ChooseTeam trước!
-        -- Gọi CommF_:InvokeServer("SetTeam") trước khi ChooseTeam khởi tạo sẽ làm Blox Fruits mất Backpack/Skill HUD & khóa NPC!
-        local button, chooseGui = findStartupTeamButton(teamName)
+        -- TUYỆT ĐỐI KHÔNG tự gọi remote CommF_:InvokeServer("SetTeam") và KHÔNG ép bật CoreGui.Backpack!
+        -- Gọi SetTeam vượt mặt màn hình ChooseTeam sẽ khiến Blox Fruits mất Hotbar riêng, mất nút Kỹ Năng, không mở được Kho Vật Phẩm & NPC Bán Trái!
+        local button = findStartupTeamButton(teamName)
         if button then
             startupUiClickAttempts = startupUiClickAttempts + 1
-            local clicked = clickStartupTeamButton(button)
-            if clicked then task.wait(0.85) end
+            clickStartupTeamButton(button)
+            task.wait(0.6)
             if teamAlreadySelected() then
-                task.wait(0.35)
-                repairBloxFruitsClientUI()
+                task.wait(0.3)
+                hideDefaultRobloxBackpack()
                 RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " trên giao diện"
                 return true, "Đã chọn phe."
             end
         end
 
-        -- Chỉ dùng remote SetTeam dự phòng nếu đã chờ >= 12s (hoặc bấm tay thủ công) mà nút ChooseTeam không hoạt động
-        local canUseRemote = (allowRemoteFallback == true)
-            or ((os.clock() - startupStartedAt) >= 12 and (not chooseGui or startupUiClickAttempts >= 4))
-        if canUseRemote then
-            local remoteSent = false
-            pcall(function()
-                local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-                local commF = remotes and remotes:FindFirstChild("CommF_")
-                if commF and commF:IsA("RemoteFunction") then
-                    commF:InvokeServer("SetTeam", teamName)
-                    remoteSent = true
-                end
-            end)
-            task.wait(0.6)
-            if teamAlreadySelected() then
-                repairBloxFruitsClientUI()
-                RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " bằng máy chủ (đã khôi phục HUD)"
-                return true, "Đã chọn phe."
-            end
-            if remoteSent then
-                RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã gửi yêu cầu, đang chờ game xác nhận"
-                return false, "Đã gửi yêu cầu; đang chờ game xác nhận."
-            end
-        end
-
         RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = button
-            and "Đang bấm nút chọn phe trên màn hình Blox Fruits..."
+            and ("Đang bấm nút chọn phe (" .. startupUiClickAttempts .. ")...")
             or "Đang chờ màn hình chọn phe Blox Fruits tải xong..."
         return false, RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS
     end
 
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER = tryStartupTeam
-    RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI = repairBloxFruitsClientUI
 
     task.spawn(function()
         if not startupAutoEnabled then
@@ -303,16 +278,19 @@ do
             return
         end
 
-        local deadline = os.clock() + 120
+        -- Chờ game load xong giao diện ChooseTeam (tối đa 10 lần bấm UI; nếu không được giữ nguyên màn hình để bạn chạm tay không bị lỗi HUD)
+        local deadline = os.clock() + 45
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
             and RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY ~= true
-            and not teamAlreadySelected() and os.clock() < deadline do
+            and not teamAlreadySelected()
+            and startupUiClickAttempts < 10
+            and os.clock() < deadline do
             tryStartupTeam(startupTeamName, false)
-            task.wait(0.75)
+            task.wait(0.85)
         end
         if teamAlreadySelected() then
-            task.wait(0.6)
-            repairBloxFruitsClientUI()
+            task.wait(0.5)
+            hideDefaultRobloxBackpack()
         end
     end)
 end
@@ -2052,21 +2030,37 @@ function dismissFruitPromptDialog()
         local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
         if not dlg or not dlg.Visible then return end
 
-        local looksLikeFruitPrompt = false
+        -- CHỈ đóng đúng bảng hỏi trái vật lý cầm trên tay ("Bạn muốn làm gì với Trái Blox này?" / Eat+Drop)
+        -- TUYỆT ĐỐI KHÔNG đóng hộp thoại NPC như Blox Fruit Dealer / Gacha / Bartilo / Trevor!
+        local hasPromptQuestion = false
+        local hasEatBtn = false
+        local hasDropBtn = false
+        local isNpcShopDialogue = false
         for _, obj in ipairs(dlg:GetDescendants()) do
             if obj:IsA("TextLabel") or obj:IsA("TextButton") then
                 local low = string.lower(obj.Text or "")
-                if string.find(low, "trái blox", 1, true)
-                    or string.find(low, "blox fruit", 1, true)
-                    or string.find(low, "muốn làm gì", 1, true)
-                    or string.find(low, "what would you like to do", 1, true)
-                    or string.find(low, "lưu trữ", 1, true) then
-                    looksLikeFruitPrompt = true
+                if string.find(low, "dealer", 1, true)
+                    or string.find(low, "người bán", 1, true)
+                    or string.find(low, "gacha", 1, true)
+                    or string.find(low, "cửa hàng", 1, true)
+                    or string.find(low, "stock", 1, true)
+                    or string.find(low, "shop", 1, true)
+                    or string.find(low, "ngẫu nhiên", 1, true)
+                    or string.find(low, "random", 1, true) then
+                    isNpcShopDialogue = true
                     break
+                end
+                if string.find(low, "muốn làm gì", 1, true)
+                    or string.find(low, "what would you like to do", 1, true) then
+                    hasPromptQuestion = true
+                elseif low == "ăn" or low == "eat" then
+                    hasEatBtn = true
+                elseif low == "thả" or low == "drop" then
+                    hasDropBtn = true
                 end
             end
         end
-        if not looksLikeFruitPrompt then return end
+        if isNpcShopDialogue or not (hasPromptQuestion or (hasEatBtn and hasDropBtn)) then return end
 
         -- TUYỆT ĐỐI KHÔNG bấm Ăn (Option1) hoặc Thả (Option2) — chỉ đóng bằng Cancel / Bỏ qua!
         local cancelBtn = dlg:FindFirstChild("Cancel", true)
@@ -3854,6 +3848,41 @@ local WorldResolver = {}
         return nil, false, nil
     end
 
+    -- Tìm CHÍNH XÁC NPC theo tên (dùng cho Trevor / King Red Head / Mr. Captain / Bartilo).
+    -- TUYỆT ĐỐI không dùng dấu la bàn ♦ hay fallback sang NPC có dấu "?" (tránh nhầm Trevor / King Red Head thành Bartilo ở Café!).
+    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos)
+        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
+        if wantedLow ~= "" then
+            local npcsFolder = workspace:FindFirstChild("NPCs")
+            local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
+            local bestPos, bestDist, bestModel = nil, math.huge, nil
+            for _, container in ipairs(containers) do
+                if container then
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+                            local low = string.lower(obj.Name)
+                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                                local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                                if part then
+                                    local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
+                                    if d < bestDist then
+                                        bestDist = d
+                                        bestPos = part.Position + Vector3.new(0, 3, 0)
+                                        bestModel = obj
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if bestPos then
+                return bestPos, true, bestModel
+            end
+        end
+        return fallbackPos, false, nil
+    end
+
     function WorldResolver.GetLiveBossPos(bossName, fallbackPos)
         local aliases = WorldResolver.GetBossAliases(bossName)
         -- 1. Boss đang sống trong workspace.Enemies hoặc đang chờ trong ReplicatedStorage
@@ -5502,11 +5531,11 @@ local function ensureBartiloStage1Quest()
 
     -- 2. Chỉ bay về Café gặp Bartilo nếu nhận từ xa thất bại và đã qua 60s kể từ lần ghé Café trước
     if (os.clock() - lastBartiloCafeVisitAt) >= 60 then
-        local bartPos = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+        local bartPos = WorldResolver.FindExactNamedNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position)
         local bartCF = bartPos and CFrame.new(bartPos) or SEA3_POINTS.Bartilo
         if travelSea3("NPC Bartilo trong Café (nhận NV 50 Swan Pirates)", bartCF) then
             task.wait(0.35)
-            local liveBart = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+            local liveBart = WorldResolver.FindExactNamedNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position)
             if liveBart and (liveBart - bartCF.Position).Magnitude > 18 then
                 toTarget(CFrame.new(liveBart))
                 task.wait(0.25)
@@ -5654,11 +5683,11 @@ local function tryTravelZou()
     task.wait(2.4)
 
     if WorldSea == 2 and sea3CanContinue() then
-        local capPos = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+        local capPos = WorldResolver.FindExactNamedNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position)
         local capCF = capPos and CFrame.new(capPos) or SEA3_POINTS.MrCaptain
         if travelSea3("Mr. Captain (bến tàu Green Zone)", capCF) then
             task.wait(0.45)
-            local liveCap = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+            local liveCap = WorldResolver.FindExactNamedNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position)
             if liveCap and (liveCap - capCF.Position).Magnitude > 15 then
                 toTarget(CFrame.new(liveCap))
             end
@@ -5813,7 +5842,7 @@ Sea3Quest.Step = function()
         end
 
         setSea3Status("Mở Biển 3 (Bước 4/5): mang " .. fruit.Name .. " cho Trevor mở phòng Don Swan", "trevor_fruit")
-        local trevorPos = WorldResolver.FindLiveNpcPos("Trevor", SEA3_POINTS.Trevor.Position, false, "Mansion")
+        local trevorPos = WorldResolver.FindExactNamedNpcPos("Trevor", SEA3_POINTS.Trevor.Position)
         local trevorCF = trevorPos and CFrame.new(trevorPos) or SEA3_POINTS.Trevor
         if travelSea3("Trevor (Mansion)", trevorCF) then
             RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 15
@@ -5850,7 +5879,7 @@ Sea3Quest.Step = function()
             task.wait(1.5)
             if findBoss("rip_indra", true) then return true end
         end
-        local krhPos = WorldResolver.FindLiveNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position, false, "Kingdom of Rose")
+        local krhPos = WorldResolver.FindExactNamedNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position)
         local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
         if travelSea3("King Red Head (hầm Colosseum)", krhCF) then
             invokeSea3Remote("ZQuestProgress", "Begin")
@@ -7116,33 +7145,11 @@ function choosePreferredTeam(force)
 
     local picker = RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER
     if type(picker) == "function" then
-        local ok, selected, message = pcall(picker, normalizedPreferredTeam(), force == true)
+        local ok, selected, message = pcall(picker, normalizedPreferredTeam(), false)
         if ok then return selected == true, tostring(message or "") end
     end
 
-    -- Chỉ fallback sang SetTeam khi người dùng bấm thủ công (force == true) để không làm mất HUD/NPC sau khi đổi server
-    if not force then
-        return false, "Đang chờ giao diện chọn phe của Blox Fruits..."
-    end
-
-    local sent = false
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local commF = remotes and remotes:FindFirstChild("CommF_")
-        if commF and commF:IsA("RemoteFunction") then
-            commF:InvokeServer("SetTeam", normalizedPreferredTeam())
-            sent = true
-        end
-    end)
-    task.wait(0.6)
-    if teamIsSelected() then
-        if type(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI) == "function" then
-            pcall(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI)
-        end
-        return true, "Đã chọn phe."
-    end
-    return false, sent and "Đã gửi yêu cầu; đang chờ game xác nhận."
-        or "Không tìm thấy hệ thống chọn phe."
+    return false, "Đang chờ màn hình chọn phe Blox Fruits tải xong..."
 end
 
 RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = true
@@ -11393,7 +11400,10 @@ local function createLauncherButton()
     local button = Instance.new("TextButton")
     button.Name = "LogoButton"
     button.Size = UDim2.fromOffset(btnSize, btnSize)
-    button.Position = UDim2.new(1, -(btnSize + 18), 0.5, -math.floor(btnSize / 2))
+    -- Đặt góc trên-phải (tránh đè hoàn toàn lên cụm nút Skill / Haki / Nhảy bên phải màn hình Mobile!)
+    button.Position = isMobileUI
+        and UDim2.new(1, -(btnSize + 72), 0, 10)
+        or UDim2.new(1, -(btnSize + 24), 0, 14)
     button.BackgroundColor3 = Color3.fromRGB(6, 16, 13)
     button.BorderSizePixel = 0
     button.AutoButtonColor = false

@@ -991,11 +991,11 @@ local function ensureBartiloStage1Quest()
 
     -- 2. Chỉ bay về Café gặp Bartilo nếu nhận từ xa thất bại và đã qua 60s kể từ lần ghé Café trước
     if (os.clock() - lastBartiloCafeVisitAt) >= 60 then
-        local bartPos = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+        local bartPos = WorldResolver.FindExactNamedNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position)
         local bartCF = bartPos and CFrame.new(bartPos) or SEA3_POINTS.Bartilo
         if travelSea3("NPC Bartilo trong Café (nhận NV 50 Swan Pirates)", bartCF) then
             task.wait(0.35)
-            local liveBart = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+            local liveBart = WorldResolver.FindExactNamedNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position)
             if liveBart and (liveBart - bartCF.Position).Magnitude > 18 then
                 toTarget(CFrame.new(liveBart))
                 task.wait(0.25)
@@ -1143,11 +1143,11 @@ local function tryTravelZou()
     task.wait(2.4)
 
     if WorldSea == 2 and sea3CanContinue() then
-        local capPos = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+        local capPos = WorldResolver.FindExactNamedNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position)
         local capCF = capPos and CFrame.new(capPos) or SEA3_POINTS.MrCaptain
         if travelSea3("Mr. Captain (bến tàu Green Zone)", capCF) then
             task.wait(0.45)
-            local liveCap = WorldResolver.FindLiveNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position, false, "Green Zone")
+            local liveCap = WorldResolver.FindExactNamedNpcPos("Mr. Captain", SEA3_POINTS.MrCaptain.Position)
             if liveCap and (liveCap - capCF.Position).Magnitude > 15 then
                 toTarget(CFrame.new(liveCap))
             end
@@ -1302,7 +1302,7 @@ Sea3Quest.Step = function()
         end
 
         setSea3Status("Mở Biển 3 (Bước 4/5): mang " .. fruit.Name .. " cho Trevor mở phòng Don Swan", "trevor_fruit")
-        local trevorPos = WorldResolver.FindLiveNpcPos("Trevor", SEA3_POINTS.Trevor.Position, false, "Mansion")
+        local trevorPos = WorldResolver.FindExactNamedNpcPos("Trevor", SEA3_POINTS.Trevor.Position)
         local trevorCF = trevorPos and CFrame.new(trevorPos) or SEA3_POINTS.Trevor
         if travelSea3("Trevor (Mansion)", trevorCF) then
             RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 15
@@ -1339,7 +1339,7 @@ Sea3Quest.Step = function()
             task.wait(1.5)
             if findBoss("rip_indra", true) then return true end
         end
-        local krhPos = WorldResolver.FindLiveNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position, false, "Kingdom of Rose")
+        local krhPos = WorldResolver.FindExactNamedNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position)
         local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
         if travelSea3("King Red Head (hầm Colosseum)", krhCF) then
             invokeSea3Remote("ZQuestProgress", "Begin")
@@ -2605,33 +2605,11 @@ function choosePreferredTeam(force)
 
     local picker = RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER
     if type(picker) == "function" then
-        local ok, selected, message = pcall(picker, normalizedPreferredTeam(), force == true)
+        local ok, selected, message = pcall(picker, normalizedPreferredTeam(), false)
         if ok then return selected == true, tostring(message or "") end
     end
 
-    -- Chỉ fallback sang SetTeam khi người dùng bấm thủ công (force == true) để không làm mất HUD/NPC sau khi đổi server
-    if not force then
-        return false, "Đang chờ giao diện chọn phe của Blox Fruits..."
-    end
-
-    local sent = false
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local commF = remotes and remotes:FindFirstChild("CommF_")
-        if commF and commF:IsA("RemoteFunction") then
-            commF:InvokeServer("SetTeam", normalizedPreferredTeam())
-            sent = true
-        end
-    end)
-    task.wait(0.6)
-    if teamIsSelected() then
-        if type(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI) == "function" then
-            pcall(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI)
-        end
-        return true, "Đã chọn phe."
-    end
-    return false, sent and "Đã gửi yêu cầu; đang chờ game xác nhận."
-        or "Không tìm thấy hệ thống chọn phe."
+    return false, "Đang chờ màn hình chọn phe Blox Fruits tải xong..."
 end
 
 RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = true
