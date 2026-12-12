@@ -1427,9 +1427,17 @@ local function resolveLiveNpcCFrame(npc)
     return npc.Position and CFrame.new(npc.Position) or nil
 end
 
+local ISLAND_PORTAL_ENTRANCES = {
+    ["Upper Skylands (Tầng 1)"]     = Vector3.new(-4607.823, 872.542, -1667.557),
+    ["Upper Skylands (Đảo Trời 2)"] = Vector3.new(-7894.618, 5547.142, -380.291),
+    ["Upper Skylands (Đền Royal)"]  = Vector3.new(-7894.618, 5547.142, -380.291),
+    ["Underwater City"]             = Vector3.new(61163.852, 11.680, 1819.785),
+    ["Cursed Ship"]                 = Vector3.new(923.213, 126.976, 32852.832),
+}
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Ưu tiên đọc tọa độ thực trên bản đồ (chuẩn Update 30) rồi bay tới đảo đã chọn",
+    Description = "Ưu tiên cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma) + tọa độ thực Update 30",
     Callback = function()
         local selected = _G.SelectedIsland
         local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
@@ -1437,6 +1445,12 @@ IslandSection:AddButton({
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
+                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if entrance and rootPart and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
+                    safeCommF("requestEntrance", entrance)
+                    task.wait(0.8)
+                end
                 local arrived = manualTeleportTo(targetCF)
                 notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
             end)

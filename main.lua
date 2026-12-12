@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.4"
+local RequestedScriptVersion = "3.2.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.4 — DEFAULT FARM HEIGHT 15 & SOLID-GROUND SKYLANDS WAIT
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.5 — UPPER SKYLANDS 2 PORTAL & ZERO-OVERSHOOT FLIGHT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -822,13 +822,15 @@ local IslandsSea1 = {
     ["Desert"]            = Vector3.new(944, 24, 4373),
     ["Frozen Village"]    = Vector3.new(1389, 92, -1298),
     ["Marine Fortress"]   = Vector3.new(-5036, 30, 4317),
-    ["Skylands"]          = Vector3.new(-4839, 720, -2620),
-    ["Prison"]            = Vector3.new(4875, 24, 735),
-    ["Colosseum"]         = Vector3.new(-1516, 24, -2994),
-    ["Magma Village"]     = Vector3.new(-5241, 24, 8504),
-    ["Underwater City"]   = Vector3.new(61163, 24, 1819),
-    ["Fountain City"]     = Vector3.new(5121, 35, 4110),
-    ["Upper Skylands"]    = Vector3.new(-7900, 5600, -1800),
+    ["Skylands"]                 = Vector3.new(-4839, 720, -2620),
+    ["Upper Skylands (Tầng 1)"]  = Vector3.new(-4721, 848, -1950),
+    ["Upper Skylands (Đảo Trời 2)"] = Vector3.new(-7894, 5552, -380),
+    ["Upper Skylands (Đền Royal)"]  = Vector3.new(-7906, 5638, -1412),
+    ["Prison"]                   = Vector3.new(4875, 24, 735),
+    ["Colosseum"]                = Vector3.new(-1516, 24, -2994),
+    ["Magma Village"]            = Vector3.new(-5241, 24, 8504),
+    ["Underwater City"]          = Vector3.new(61163, 24, 1819),
+    ["Fountain City"]            = Vector3.new(5121, 35, 4110),
 }
 
 -- ==================== ĐẢO - SEA 2 ====================
@@ -887,8 +889,8 @@ local QuestsSea1 = {
     {MinLevel=90, MaxLevel=99, QuestName="SnowQuest", QuestNumber=1, MobName="Snow Bandit", KillCount=7, MinReward=4500, Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1354.348,87.273,-1393.947)},
     {MinLevel=100, MaxLevel=119, QuestName="SnowQuest", QuestNumber=2, MobName="Snowman", KillCount=8, MinReward=5000, Island="Frozen Village", NpcName="Villager", QuestNpc=Vector3.new(1389.745,88.152,-1298.908), MobPosition=Vector3.new(1201.641,144.580,-1550.067)},
     {MinLevel=120, MaxLevel=149, QuestName="MarineQuest2", QuestNumber=1, MobName="Chief Petty Officer", KillCount=8, MinReward=5500, Island="Marine Fortress", NpcName="Marine", QuestNpc=Vector3.new(-5039.586,28.0,4324.680), MobPosition=Vector3.new(-4881.231,26.0,4273.752)},
-    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", KillCount=7, MinReward=6000, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4953.207,295.744,-2899.229)},
-    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", KillCount=8, MinReward=6500, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5259.845,391.398,-2229.035)},
+    {MinLevel=150, MaxLevel=174, QuestName="SkyQuest", QuestNumber=1, MobName="Sky Bandit", KillCount=7, MinReward=6000, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-4955.640,365.460,-2908.180)},
+    {MinLevel=175, MaxLevel=189, QuestName="SkyQuest", QuestNumber=2, MobName="Dark Master", KillCount=8, MinReward=6500, Island="Skylands", NpcName="Sky Adventurer", QuestNpc=Vector3.new(-4839.530,716.369,-2619.442), MobPosition=Vector3.new(-5148.160,439.040,-2332.960)},
     {MinLevel=190, MaxLevel=209, QuestName="PrisonerQuest", QuestNumber=1, MobName="Prisoner", KillCount=8, MinReward=6500, Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5098.974,20.0,474.237)},
     {MinLevel=210, MaxLevel=249, QuestName="PrisonerQuest", QuestNumber=2, MobName="Dangerous Prisoner", KillCount=8, MinReward=7000, Island="Prison", NpcName="Jail Keeper", QuestNpc=Vector3.new(5308.931,18.0,475.121), MobPosition=Vector3.new(5654.563,20.0,866.299)},
     {MinLevel=250, MaxLevel=274, QuestName="ColosseumQuest", QuestNumber=1, MobName="Toga Warrior", KillCount=7, MinReward=6500, Island="Colosseum", NpcName="Colosseum Quest Giver", QuestNpc=Vector3.new(-1580.047,18.0,-2986.475), MobPosition=Vector3.new(-1820.215,51.684,-2740.665)},
@@ -897,10 +899,10 @@ local QuestsSea1 = {
     {MinLevel=325, MaxLevel=374, QuestName="MagmaQuest", QuestNumber=2, MobName="Military Spy", KillCount=8, MinReward=8000, Island="Magma Village", NpcName="The Mayor", QuestNpc=Vector3.new(-5313.370,18.0,8515.294), MobPosition=Vector3.new(-5802.868,86.262,8828.859)},
     {MinLevel=375, MaxLevel=399, QuestName="FishmanQuest", QuestNumber=1, MobName="Fishman Warrior", KillCount=8, MinReward=7500, Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(60878.301,18.483,1543.757), Entrance=Vector3.new(61163.852,11.680,1819.785)},
     {MinLevel=400, MaxLevel=449, QuestName="FishmanQuest", QuestNumber=2, MobName="Fishman Commando", KillCount=7, MinReward=8000, Island="Underwater City", NpcName="King Neptune", QuestNpc=Vector3.new(61122.652,18.497,1569.400), MobPosition=Vector3.new(61922.633,18.483,1493.934), Entrance=Vector3.new(61163.852,11.680,1819.785)},
-    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", KillCount=7, MinReward=8000, Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
-    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", KillCount=9, MinReward=8500, Island="Skylands", NpcName="Mole", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", KillCount=8, MinReward=8500, Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
-    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", KillCount=8, MinReward=9000, Island="Skylands", NpcName="Royal Quest Giver", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=450, MaxLevel=474, QuestName="SkyExp1Quest", QuestNumber=1, MobName="God's Guard", KillCount=7, MinReward=8000, Island="Upper Skylands (Tầng 1)", NpcName="Mole", QuestNpc=Vector3.new(-4721.889,843.875,-1949.966), MobPosition=Vector3.new(-4710.043,845.277,-1927.308), Entrance=Vector3.new(-4607.823,872.542,-1667.557)},
+    {MinLevel=475, MaxLevel=524, QuestName="SkyExp1Quest", QuestNumber=2, MobName="Shanda", KillCount=9, MinReward=8500, Island="Upper Skylands (Đảo Trời 2)", NpcName="Mole", QuestNpc=Vector3.new(-7859.098,5544.190,-381.476), MobPosition=Vector3.new(-7678.490,5566.404,-497.216), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=525, MaxLevel=549, QuestName="SkyExp2Quest", QuestNumber=1, MobName="Royal Squad", KillCount=8, MinReward=8500, Island="Upper Skylands (Đền Royal)", NpcName="Sky Quest Giver 2", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7624.252,5658.133,-1467.354), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
+    {MinLevel=550, MaxLevel=624, QuestName="SkyExp2Quest", QuestNumber=2, MobName="Royal Soldier", KillCount=8, MinReward=9000, Island="Upper Skylands (Đền Royal)", NpcName="Sky Quest Giver 2", QuestNpc=Vector3.new(-7906.816,5634.663,-1411.992), MobPosition=Vector3.new(-7836.753,5645.664,-1790.623), Entrance=Vector3.new(-7894.618,5547.142,-380.291)},
     {MinLevel=625, MaxLevel=649, QuestName="FountainQuest", QuestNumber=1, MobName="Galley Pirate", KillCount=8, MinReward=9000, Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5551.022,78.901,3930.413)},
     {MinLevel=650, MaxLevel=math.huge, QuestName="FountainQuest", QuestNumber=2, MobName="Galley Captain", KillCount=9, MinReward=9500, Island="Fountain City", NpcName="Freezeburg Quest Giver", QuestNpc=Vector3.new(5259.820,37.350,4050.029), MobPosition=Vector3.new(5441.952,42.502,4950.094)},
 }
@@ -1487,14 +1489,14 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
         local dist = offset.Magnitude
 
         if dist > 20 then
-            -- Bay tiếp cận mượt với tốc độ giới hạn an toàn, tránh nhảy cóc 1 frame
+            -- Bay tiếp cận mượt thẳng trục đứng (không nghiêng thân gây lệch/vượt quá quái!)
             local approachSpeed = _G.SafetyMode and 265 or 330
             local step = math.min(dist, approachSpeed * clampedDt)
             local nextPos = rootPart.Position + offset.Unit * step
-            rootPart.CFrame = CFrame.new(nextPos, targetRoot.Position)
+            rootPart.CFrame = CFrame.new(nextPos)
         else
-            -- Lơ lửng mượt độc lập theo FPS (30 FPS hay 144 FPS đều êm)
-            local alpha = 1 - math.exp(-16 * clampedDt)
+            -- Lơ lửng chính xác ngay trên đỉnh quái (không đi quá, không rung lắc)
+            local alpha = 1 - math.exp(-18 * clampedDt)
             rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
         end
 
@@ -1511,7 +1513,7 @@ local MIN_SAFE_CRUISE_Y = 140
 local SAFE_CRUISE_CLEARANCE = 45
 local currentTweenTargetPos = nil
 
-function toTarget(targetCFrame)
+function toTarget(targetCFrame, earlyStopCheck)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -1526,8 +1528,8 @@ function toTarget(targetCFrame)
     local targetPos = targetCFrame.Position
     local distance = (rootPart.Position - targetPos).Magnitude
 
-    if distance < 15 then
-        rootPart.CFrame = targetCFrame
+    if distance <= 4 then
+        rootPart.CFrame = CFrame.new(targetPos)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
         farmState = "idle"
@@ -1536,8 +1538,8 @@ function toTarget(targetCFrame)
         return true
     end
 
-    -- Nếu đang bay tới cùng điểm đích (< 12 studs), chờ chuyến bay hiện tại hoàn tất
-    if farmState == "moving" and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 12 then
+    -- Nếu đang bay tới cùng điểm đích (< 8 studs), chờ chuyến bay hiện tại hoàn tất
+    if farmState == "moving" and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 8 then
         return true
     end
 
@@ -1565,6 +1567,8 @@ function toTarget(targetCFrame)
     bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     bv.Velocity = Vector3.zero
 
+    local earlyStopped = false
+    local lastEarlyCheckAt = 0
     local function flyStepTo(goalPos, arriveRadius, timeoutSec)
         local deadline = os.clock() + (timeoutSec or 45)
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
@@ -1579,6 +1583,21 @@ function toTarget(targetCFrame)
                 return false
             end
 
+            -- Nếu đang bay tới bãi chờ mà quái nhiệm vụ ĐÃ xuất hiện -> dừng ngay giữa đường để đánh, KHÔNG bay vượt quá bãi!
+            if type(earlyStopCheck) == "function" then
+                local now = os.clock()
+                if (now - lastEarlyCheckAt) >= 0.12 then
+                    lastEarlyCheckAt = now
+                    local okStop, shouldStop = pcall(earlyStopCheck)
+                    if okStop and shouldStop == true then
+                        earlyStopped = true
+                        rootPart.AssemblyLinearVelocity = Vector3.zero
+                        rootPart.AssemblyAngularVelocity = Vector3.zero
+                        return true
+                    end
+                end
+            end
+
             local curPos = rootPart.Position
             local offset = goalPos - curPos
             local dist = offset.Magnitude
@@ -1589,8 +1608,7 @@ function toTarget(targetCFrame)
                 return true
             end
 
-            -- Luôn tiến từ vị trí THỰC TẾ hiện tại với bước tối đa speed*dt:
-            -- Nếu server kéo lùi nhẹ sẽ tự lướt tiếp êm ái, KHÔNG BAO GIỜ giật nhảy cóc tăng dần!
+            -- Luôn tiến từ vị trí THỰC TẾ hiện tại với bước tối đa speed*dt và giảm tốc khi gần đích -> DỪNG ĐÚNG TỌA ĐỘ, KHÔNG ĐI QUÁ!
             local clampedDt = math.clamp(dt or 0.016, 0.001, 0.05)
             local step = math.min(dist, speed * clampedDt)
             local nextPos = curPos + offset.Unit * step
@@ -1615,16 +1633,16 @@ function toTarget(targetCFrame)
         )
         local estTime = math.max(25, (horizDist / speed) * 2.5 + 10)
         -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại
-        arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 18, 12)
-        -- 2. Lướt ngang mượt qua biển tới ngay trên đầu đảo đích
-        if arrived then
-            arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 22, estTime)
+        arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 8, 12)
+        -- 2. Lướt ngang mượt qua biển tới đúng trên đầu điểm đích
+        if arrived and not earlyStopped then
+            arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 10, estTime)
         end
     end
 
-    -- 3. Hạ cánh mượt xuống đúng điểm đích
-    if arrived then
-        arrived = flyStepTo(targetPos, 14, 18)
+    -- 3. Hạ cánh chính xác xuống ĐÚNG điểm đích (sai số <= 4 studs, không đi quá, không đi lệch!)
+    if arrived and not earlyStopped then
+        arrived = flyStepTo(targetPos, 4, 18)
     end
 
     if requestId ~= movementSerial then
@@ -1637,11 +1655,12 @@ function toTarget(targetCFrame)
     if bv and bv.Parent then bv:Destroy() end
     currentTweenTargetPos = nil
 
-    if arrived and horizDist >= LONG_TRAVEL_DISTANCE then
-        task.wait(0.35)
+    if arrived and not earlyStopped and horizDist >= LONG_TRAVEL_DISTANCE then
+        task.wait(0.25)
     end
 
-    return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 35
+    if earlyStopped then return true end
+    return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 25
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
@@ -5522,7 +5541,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.4"
+    local currentVersion = RequestedScriptVersion or "3.2.5"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -5843,9 +5862,15 @@ task.spawn(function()
                                 local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
                                 local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                 local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
-                                if horizDist > 85 or vertDist > 65 then
-                                    toTarget(CFrame.new(safeWaitPos))
-                                    holdWaitHover(safeWaitPos)
+                                if horizDist > 25 or vertDist > 30 then
+                                    -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
+                                    toTarget(CFrame.new(safeWaitPos), function()
+                                        return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
+                                    end)
+                                    if _G.AutoFarmLevel and not findMob(quest.MobName, false, liveMobPos) then
+                                        local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                                        holdWaitHover(curR and curR.Position or safeWaitPos)
+                                    end
                                 elseif farmState ~= "waiting" then
                                     holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
                                 end
@@ -9161,9 +9186,17 @@ local function resolveLiveNpcCFrame(npc)
     return npc.Position and CFrame.new(npc.Position) or nil
 end
 
+local ISLAND_PORTAL_ENTRANCES = {
+    ["Upper Skylands (Tầng 1)"]     = Vector3.new(-4607.823, 872.542, -1667.557),
+    ["Upper Skylands (Đảo Trời 2)"] = Vector3.new(-7894.618, 5547.142, -380.291),
+    ["Upper Skylands (Đền Royal)"]  = Vector3.new(-7894.618, 5547.142, -380.291),
+    ["Underwater City"]             = Vector3.new(61163.852, 11.680, 1819.785),
+    ["Cursed Ship"]                 = Vector3.new(923.213, 126.976, 32852.832),
+}
+
 IslandSection:AddButton({
     Title = "✈️ Bay Tới Đảo",
-    Description = "Ưu tiên đọc tọa độ thực trên bản đồ (chuẩn Update 30) rồi bay tới đảo đã chọn",
+    Description = "Ưu tiên cổng dịch chuyển (Đảo Trời 2 / Đảo Cá / Tàu Ma) + tọa độ thực Update 30",
     Callback = function()
         local selected = _G.SelectedIsland
         local targetCF = resolveLiveIslandCFrame(selected, currentIslands[selected])
@@ -9171,6 +9204,12 @@ IslandSection:AddButton({
             pauseAutoFarmForManualTeleport()
             notify("✈️ Teleport", "Đang bay tới " .. tostring(selected) .. "...", 3)
             task.spawn(function()
+                local entrance = ISLAND_PORTAL_ENTRANCES[selected]
+                local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if entrance and rootPart and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
+                    safeCommF("requestEntrance", entrance)
+                    task.wait(0.8)
+                end
                 local arrived = manualTeleportTo(targetCF)
                 notify(arrived and "✅ Đã Đến" or "⚠️ Di chuyển bị gián đoạn", tostring(selected), 2)
             end)

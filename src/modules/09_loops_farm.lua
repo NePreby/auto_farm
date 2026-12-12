@@ -115,9 +115,15 @@ task.spawn(function()
                                 local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
                                 local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                 local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
-                                if horizDist > 85 or vertDist > 65 then
-                                    toTarget(CFrame.new(safeWaitPos))
-                                    holdWaitHover(safeWaitPos)
+                                if horizDist > 25 or vertDist > 30 then
+                                    -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
+                                    toTarget(CFrame.new(safeWaitPos), function()
+                                        return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
+                                    end)
+                                    if _G.AutoFarmLevel and not findMob(quest.MobName, false, liveMobPos) then
+                                        local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                                        holdWaitHover(curR and curR.Position or safeWaitPos)
+                                    end
                                 elseif farmState ~= "waiting" then
                                     holdWaitHover(Vector3.new(rootPart.Position.X, math.max(rootPart.Position.Y, safeWaitPos.Y), rootPart.Position.Z))
                                 end

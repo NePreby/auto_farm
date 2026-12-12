@@ -378,14 +378,14 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
         local dist = offset.Magnitude
 
         if dist > 20 then
-            -- Bay tiếp cận mượt với tốc độ giới hạn an toàn, tránh nhảy cóc 1 frame
+            -- Bay tiếp cận mượt thẳng trục đứng (không nghiêng thân gây lệch/vượt quá quái!)
             local approachSpeed = _G.SafetyMode and 265 or 330
             local step = math.min(dist, approachSpeed * clampedDt)
             local nextPos = rootPart.Position + offset.Unit * step
-            rootPart.CFrame = CFrame.new(nextPos, targetRoot.Position)
+            rootPart.CFrame = CFrame.new(nextPos)
         else
-            -- Lơ lửng mượt độc lập theo FPS (30 FPS hay 144 FPS đều êm)
-            local alpha = 1 - math.exp(-16 * clampedDt)
+            -- Lơ lửng chính xác ngay trên đỉnh quái (không đi quá, không rung lắc)
+            local alpha = 1 - math.exp(-18 * clampedDt)
             rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
         end
 
@@ -402,7 +402,7 @@ local MIN_SAFE_CRUISE_Y = 140
 local SAFE_CRUISE_CLEARANCE = 45
 local currentTweenTargetPos = nil
 
-function toTarget(targetCFrame)
+function toTarget(targetCFrame, earlyStopCheck)
     if typeof(targetCFrame) == "Vector3" then targetCFrame = CFrame.new(targetCFrame) end
     if typeof(targetCFrame) ~= "CFrame" then return false end
 
@@ -417,8 +417,8 @@ function toTarget(targetCFrame)
     local targetPos = targetCFrame.Position
     local distance = (rootPart.Position - targetPos).Magnitude
 
-    if distance < 15 then
-        rootPart.CFrame = targetCFrame
+    if distance <= 4 then
+        rootPart.CFrame = CFrame.new(targetPos)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
         farmState = "idle"
@@ -427,8 +427,8 @@ function toTarget(targetCFrame)
         return true
     end
 
-    -- Nếu đang bay tới cùng điểm đích (< 12 studs), chờ chuyến bay hiện tại hoàn tất
-    if farmState == "moving" and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 12 then
+    -- Nếu đang bay tới cùng điểm đích (< 8 studs), chờ chuyến bay hiện tại hoàn tất
+    if farmState == "moving" and currentTweenTargetPos and (currentTweenTargetPos - targetPos).Magnitude < 8 then
         return true
     end
 
@@ -456,6 +456,8 @@ function toTarget(targetCFrame)
     bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     bv.Velocity = Vector3.zero
 
+    local earlyStopped = false
+    local lastEarlyCheckAt = 0
     local function flyStepTo(goalPos, arriveRadius, timeoutSec)
         local deadline = os.clock() + (timeoutSec or 45)
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
@@ -470,6 +472,21 @@ function toTarget(targetCFrame)
                 return false
             end
 
+            -- Nếu đang bay tới bãi chờ mà quái nhiệm vụ ĐÃ xuất hiện -> dừng ngay giữa đường để đánh, KHÔNG bay vượt quá bãi!
+            if type(earlyStopCheck) == "function" then
+                local now = os.clock()
+                if (now - lastEarlyCheckAt) >= 0.12 then
+                    lastEarlyCheckAt = now
+                    local okStop, shouldStop = pcall(earlyStopCheck)
+                    if okStop and shouldStop == true then
+                        earlyStopped = true
+                        rootPart.AssemblyLinearVelocity = Vector3.zero
+                        rootPart.AssemblyAngularVelocity = Vector3.zero
+                        return true
+                    end
+                end
+            end
+
             local curPos = rootPart.Position
             local offset = goalPos - curPos
             local dist = offset.Magnitude
@@ -480,8 +497,7 @@ function toTarget(targetCFrame)
                 return true
             end
 
-            -- Luôn tiến từ vị trí THỰC TẾ hiện tại với bước tối đa speed*dt:
-            -- Nếu server kéo lùi nhẹ sẽ tự lướt tiếp êm ái, KHÔNG BAO GIỜ giật nhảy cóc tăng dần!
+            -- Luôn tiến từ vị trí THỰC TẾ hiện tại với bước tối đa speed*dt và giảm tốc khi gần đích -> DỪNG ĐÚNG TỌA ĐỘ, KHÔNG ĐI QUÁ!
             local clampedDt = math.clamp(dt or 0.016, 0.001, 0.05)
             local step = math.min(dist, speed * clampedDt)
             local nextPos = curPos + offset.Unit * step
@@ -506,16 +522,16 @@ function toTarget(targetCFrame)
         )
         local estTime = math.max(25, (horizDist / speed) * 2.5 + 10)
         -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại
-        arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 18, 12)
-        -- 2. Lướt ngang mượt qua biển tới ngay trên đầu đảo đích
-        if arrived then
-            arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 22, estTime)
+        arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 8, 12)
+        -- 2. Lướt ngang mượt qua biển tới đúng trên đầu điểm đích
+        if arrived and not earlyStopped then
+            arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 10, estTime)
         end
     end
 
-    -- 3. Hạ cánh mượt xuống đúng điểm đích
-    if arrived then
-        arrived = flyStepTo(targetPos, 14, 18)
+    -- 3. Hạ cánh chính xác xuống ĐÚNG điểm đích (sai số <= 4 studs, không đi quá, không đi lệch!)
+    if arrived and not earlyStopped then
+        arrived = flyStepTo(targetPos, 4, 18)
     end
 
     if requestId ~= movementSerial then
@@ -528,11 +544,12 @@ function toTarget(targetCFrame)
     if bv and bv.Parent then bv:Destroy() end
     currentTweenTargetPos = nil
 
-    if arrived and horizDist >= LONG_TRAVEL_DISTANCE then
-        task.wait(0.35)
+    if arrived and not earlyStopped and horizDist >= LONG_TRAVEL_DISTANCE then
+        task.wait(0.25)
     end
 
-    return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 35
+    if earlyStopped then return true end
+    return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 25
 end
 
 -- Dịch chuyển thủ công có quyền ưu tiên, không bị vòng farm hoặc supervisor hủy tween giữa đường.
