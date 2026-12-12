@@ -858,6 +858,20 @@ task.spawn(function()
     end
 end)
 
+-- ====== LOOP 8B: Auto Raid Law (Order Boss — Sea 2 Hot & Cold) ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if _G.AutoLawRaid and modeCanMove("law_raid") then
+            runFeature("Auto Raid Law (Order)", function()
+                if stepLawRaid then stepLawRaid(false) end
+            end)
+            task.wait(0.08)
+        else
+            task.wait(0.6)
+        end
+    end
+end)
+
 -- ====== LOOP 9: Auto Awakening ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do

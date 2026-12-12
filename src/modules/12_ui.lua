@@ -1373,6 +1373,32 @@ RaidMainSection:AddButton({
     end
 })
 
+local LawRaidSection = RaidTab:AddSection("Raid Law (Order — Biển 2)")
+
+LawRaidSection:AddToggle("AutoLawRaidToggle", {
+    Title = "⚡ Tự động Raid Law (Order — 1.000 Mảnh/lượt)",
+    Description = "Biển 2: tự mua Law Microchip (1.000 Fragments) → bấm nút triệu hồi Order → tự hạ boss Order (cày Core Brain / Koko / Zebra Cap / Level).",
+    Default = _G.AutoLawRaid,
+    Callback = function(v)
+        _G.AutoLawRaid = v
+        if not v then
+            stopFarmMovement()
+        elseif WorldSea ~= 2 then
+            notify("⚡ Raid Law", "Raid Law chỉ mở tại Biển 2 (Hot & Cold Lab).", 4)
+        end
+    end,
+})
+
+LawRaidSection:AddButton({
+    Title = "🚀 Chạy 1 lượt Raid Law (Order) ngay",
+    Description = "Mua Law Microchip (1.000 Fragments) và bấm nút triệu hồi Order tại Hot & Cold.",
+    Callback = function()
+        task.spawn(function()
+            if stepLawRaid then stepLawRaid(true) end
+        end)
+    end,
+})
+
 end)
 
 -- ==================== TAB 4: FRUIT ====================
@@ -2709,6 +2735,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         RaidChipDrop = "RaidChip",
         UseCheapFruitForRaidToggle = "UseCheapFruitForRaid",
         RaidMaxFruitPriceDrop = "RaidMaxFruitPrice",
+        AutoLawRaidToggle = "AutoLawRaid",
         AutoAwakeningToggle = "AutoAwakening",
         AutoFindFruitToggle = "AutoFruitFinder",
         AutoCollectFruitToggle = "AutoCollectFruit",

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.6.1"
+local RequestedScriptVersion = "3.6.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.6.1 — FIX FRUIT RAID (RAIDSUMMON2) VS LAW RAID MIXUP
+    ⚡ HAOTOOL | BLOX FRUITS V3.6.2 — AUTO LAW RAID (ORDER BOSS — SEA 2) + FRUIT RAID RAIDSUMMON2
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -575,6 +575,7 @@ setDefault("SkillCooldown", 1.5)
 setDefault("AutoRaid", false)
 setDefault("AutoRaidFarm", false)
 setDefault("AutoAwakening", false)
+setDefault("AutoLawRaid", false)
 setDefault("RaidChip", "Flame")
 setDefault("UseCheapFruitForRaid", true)
 setDefault("RaidMaxFruitPrice", 600000)
@@ -672,7 +673,7 @@ local TELEPORT_STATE_KEYS = {
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
-    "AutoRaid", "AutoRaidFarm", "AutoAwakening", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
+    "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
@@ -1304,6 +1305,7 @@ local function getActiveMovementMode()
     if _G.AutoFarmSeaBeast then return "sea_beast" end
     if _G.AutoFarmBone then return "bone" end
     if _G.AutoFarmFragment then return "fragment" end
+    if _G.AutoLawRaid and WorldSea == 2 then return "law_raid" end
     if _G.AutoRaid or _G.AutoRaidFarm then return "raid" end
     if _G.AutoFarmChest then return "chest" end
     return nil
@@ -6610,8 +6612,8 @@ task.spawn(function()
     end
 end)
 end)()
--- ====== Raid helpers: ưu tiên trái rẻ tiền mua chip + tự bay tới phòng Raid + vượt Đảo 1→5 ======
-local isInRaid, startSelectedRaid, getNextRaidIslandCFrame
+-- ====== Raid helpers: Fruit Raid (RaidSummon2 + trái rẻ) & Law Raid / Order (RaidSummon) ======
+local isInRaid, startSelectedRaid, getNextRaidIslandCFrame, stepLawRaid
 ;(function()
 local lastRaidStartAttempt = 0
 local lastRaidCapabilityWarning = 0
@@ -6784,13 +6786,33 @@ local function hasRaidChip()
     local function containsChip(container)
         if not container then return false end
         for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("Tool") and string.find(string.lower(item.Name), "microchip", 1, true) then
-                return true
+            if item:IsA("Tool") then
+                local low = string.lower(item.Name)
+                -- Fruit Raid dùng "Special Microchip" (phân biệt rõ với "Microchip" của Law Raid!)
+                if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
+                    return true
+                end
             end
         end
         return false
     end
     return containsChip(Player:FindFirstChild("Backpack")) or containsChip(Player.Character)
+end
+
+local function hasLawMicrochip()
+    local function containsLawChip(container)
+        if not container then return false end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                local low = string.lower(item.Name)
+                if string.find(low, "microchip", 1, true) and not string.find(low, "special", 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    return containsLawChip(Player:FindFirstChild("Backpack")) or containsLawChip(Player.Character)
 end
 
 local function findFruitRaidObjects()
@@ -6941,6 +6963,152 @@ function startSelectedRaid()
     if now - lastRaidCapabilityWarning >= 15 then
         lastRaidCapabilityWarning = now
         notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
+    end
+    return false
+end
+
+-- ====== AUTO RAID LAW (ORDER BOSS — SEA 2 HOT & COLD — 1.000 FRAGMENTS/LƯỢT) ======
+local ORDER_ARENA_POS = Vector3.new(-6221, 28, -5045)
+local lastLawStartAttempt = 0
+local lastLawWarnAt = 0
+local lawCoreBrainNotified = false
+
+local function getPlayerFragments()
+    local data = Player:FindFirstChild("Data")
+    local frags = data and data:FindFirstChild("Fragments")
+    return frags and tonumber(frags.Value) or 0
+end
+
+local function findLawRaidDetector()
+    local map = workspace:FindFirstChild("Map")
+    local ci = map and map:FindFirstChild("CircleIsland")
+    local raidSummon = ci and ci:FindFirstChild("RaidSummon")
+    if not raidSummon then return nil end
+    local btnFolder = raidSummon:FindFirstChild("Button")
+    local btnMain = btnFolder and (btnFolder:FindFirstChild("Main") or btnFolder)
+    return (btnMain and btnMain:FindFirstChildWhichIsA("ClickDetector", true))
+        or raidSummon:FindFirstChildWhichIsA("ClickDetector", true)
+end
+
+local function findOrderBoss()
+    local live = findBoss("Order")
+    if live then return live end
+    for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+        if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and mobNameMatches(obj.Name, "Order") then
+            return obj
+        end
+    end
+    return nil
+end
+
+local function checkCoreBrainDrop()
+    if lawCoreBrainNotified then return end
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, cont in ipairs({char, bp}) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
+                if item:IsA("Tool") and string.lower(item.Name):find("core brain", 1, true) then
+                    lawCoreBrainNotified = true
+                    notify("🧠 ĐÃ RƠI CORE BRAIN!", "Bạn vừa nhận được Core Brain từ boss Order (Law Raid)! Dùng để mở khóa Tộc Người Máy (Cyborg).", 10)
+                    return
+                end
+            end
+        end
+    end
+end
+
+function stepLawRaid(manualTrigger)
+    if WorldSea ~= 2 then
+        if manualTrigger or (os.clock() - lastLawWarnAt >= 15) then
+            lastLawWarnAt = os.clock()
+            notify("⚡ Raid Law (Order)", "Raid Law chỉ hoạt động tại Biển 2 (Hot & Cold Lab).", 5)
+        end
+        return false
+    end
+
+    checkCoreBrainDrop()
+
+    -- 1. Nếu boss Order (Law) đang có mặt -> đánh hạ Order ngay!
+    local orderBoss = findOrderBoss()
+    if orderBoss then
+        if orderBoss.Parent == ReplicatedStorage then
+            local bRoot = orderBoss:FindFirstChild("HumanoidRootPart")
+            local pos = (bRoot and bRoot.Position) or ORDER_ARENA_POS
+            toTarget(CFrame.new(pos + Vector3.new(0, 14, 0)))
+        else
+            equipWeapon(_G.SelectWeapon)
+            engageTarget(orderBoss, orderBoss.Name, _G.SelectWeapon, true)
+        end
+        return true
+    end
+
+    local now = os.clock()
+    if not manualTrigger and (now - lastLawStartAttempt) < 5 then
+        return false
+    end
+    lastLawStartAttempt = now
+
+    -- 2. Chưa có Law Microchip -> kiểm tra đủ 1.000 Fragments rồi mua Microchip (BlackbeardReward / Microchip / 2)
+    if not hasLawMicrochip() then
+        local frags = getPlayerFragments()
+        if frags < 1000 then
+            if manualTrigger or (now - lastLawWarnAt >= 15) then
+                lastLawWarnAt = now
+                notify("⚠️ Thiếu Mảnh (Fragments)", "Cần ít nhất 1.000 Fragments để mua Chip Law Raid (hiện có " .. tostring(frags) .. " Fragments).", 6)
+            end
+            return false
+        end
+        runFeature("Mua Chip Raid Law", function()
+            safeCommF("BlackbeardReward", "Microchip", "1")
+            safeCommF("BlackbeardReward", "Microchip", "2")
+        end)
+        task.wait(0.7)
+        if not hasLawMicrochip() then
+            if manualTrigger or (now - lastLawWarnAt >= 15) then
+                lastLawWarnAt = now
+                notify("⚠️ Chưa mua được Chip Law", "Game chưa trả về Microchip (kiểm tra lại số Fragments ≥ 1.000).", 5)
+            end
+            return false
+        end
+        notify("⚡ Raid Law", "Đã mua Law Microchip (1.000 Fragments) — đang tới nút triệu hồi Order!", 4)
+    end
+
+    -- 3. Tìm nút Map.CircleIsland.RaidSummon (đúng nút Raid Law, KHÔNG đụng RaidSummon2!)
+    local detector = findLawRaidDetector()
+    if not detector then
+        toTarget(RAID_LAB_CFRAMES[2])
+        task.wait(0.65)
+        detector = findLawRaidDetector()
+    end
+
+    local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+    if detector and type(clickFn) == "function" then
+        local btnPart = detector.Parent
+        if btnPart and btnPart:IsA("BasePart") then
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - btnPart.Position).Magnitude > 20 then
+                toTarget(btnPart.CFrame * CFrame.new(0, 2, 0))
+                task.wait(0.2)
+            end
+        end
+        local ok = runFeature("Triệu hồi Order (Law Raid)", function()
+            clickFn(detector)
+        end)
+        if ok then
+            notify("⚡ Raid Law", "Đã bấm nút triệu hồi boss Order! Đang bay ra đấu trường...", 4)
+            task.wait(1.2)
+            if not findOrderBoss() then
+                toTarget(CFrame.new(ORDER_ARENA_POS))
+            end
+        end
+        return ok
+    end
+
+    if manualTrigger or (now - lastLawWarnAt >= 15) then
+        lastLawWarnAt = now
+        notify("⚡ Raid Law", "Đã có Law Microchip nhưng chưa tìm thấy nút bấm RaidSummon; hãy đứng tại phòng Lab Hot & Cold.", 6)
     end
     return false
 end
@@ -7131,7 +7299,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.6.1"
+    local currentVersion = RequestedScriptVersion or "3.6.2"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -8213,6 +8381,20 @@ task.spawn(function()
                     end
                 end
             end)
+        end
+    end
+end)
+
+-- ====== LOOP 8B: Auto Raid Law (Order Boss — Sea 2 Hot & Cold) ======
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if _G.AutoLawRaid and modeCanMove("law_raid") then
+            runFeature("Auto Raid Law (Order)", function()
+                if stepLawRaid then stepLawRaid(false) end
+            end)
+            task.wait(0.08)
+        else
+            task.wait(0.6)
         end
     end
 end)
@@ -11214,6 +11396,32 @@ RaidMainSection:AddButton({
     end
 })
 
+local LawRaidSection = RaidTab:AddSection("Raid Law (Order — Biển 2)")
+
+LawRaidSection:AddToggle("AutoLawRaidToggle", {
+    Title = "⚡ Tự động Raid Law (Order — 1.000 Mảnh/lượt)",
+    Description = "Biển 2: tự mua Law Microchip (1.000 Fragments) → bấm nút triệu hồi Order → tự hạ boss Order (cày Core Brain / Koko / Zebra Cap / Level).",
+    Default = _G.AutoLawRaid,
+    Callback = function(v)
+        _G.AutoLawRaid = v
+        if not v then
+            stopFarmMovement()
+        elseif WorldSea ~= 2 then
+            notify("⚡ Raid Law", "Raid Law chỉ mở tại Biển 2 (Hot & Cold Lab).", 4)
+        end
+    end,
+})
+
+LawRaidSection:AddButton({
+    Title = "🚀 Chạy 1 lượt Raid Law (Order) ngay",
+    Description = "Mua Law Microchip (1.000 Fragments) và bấm nút triệu hồi Order tại Hot & Cold.",
+    Callback = function()
+        task.spawn(function()
+            if stepLawRaid then stepLawRaid(true) end
+        end)
+    end,
+})
+
 end)
 
 -- ==================== TAB 4: FRUIT ====================
@@ -12550,6 +12758,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         RaidChipDrop = "RaidChip",
         UseCheapFruitForRaidToggle = "UseCheapFruitForRaid",
         RaidMaxFruitPriceDrop = "RaidMaxFruitPrice",
+        AutoLawRaidToggle = "AutoLawRaid",
         AutoAwakeningToggle = "AutoAwakening",
         AutoFindFruitToggle = "AutoFruitFinder",
         AutoCollectFruitToggle = "AutoCollectFruit",
