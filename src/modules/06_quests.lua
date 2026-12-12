@@ -1185,10 +1185,20 @@ local function findMob(mobName, useNearest, anchorPos)
     local exactBest, exactDist = nil, math.huge
     local partialBest, partialDist = nil, math.huge
 
+    local ghostTable = RuntimeEnv.HAOTOOL_GHOST_MOBS
+    local now = os.clock()
     for _, mob in ipairs(enemiesFolder:GetChildren()) do
+        local ghostUntil = ghostTable and ghostTable[mob]
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local mobRoot = mob:FindFirstChild("HumanoidRootPart")
-        if hum and hum.Health > 0 and mobRoot then
+        local okState, st = false, nil
+        if hum then okState, st = pcall(function() return hum:GetState() end) end
+        local head = mob:FindFirstChild("Head")
+        local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+        local corpseBroken = (okState and st == Enum.HumanoidStateType.Dead)
+            or (head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (mobRoot and (head.Position - mobRoot.Position).Magnitude >= 16)))
+            or (torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
+        if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and mobRoot and not corpseBroken then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
             if useNearest or wantedNorm == "" then
                 if dist < exactDist then
@@ -1222,10 +1232,15 @@ findBoss = function(bossName)
     local enemies = workspace:FindFirstChild("Enemies")
     if not enemies then return nil end
     local aliases = WorldResolver.GetBossAliases(bossName)
+    local ghostTable = RuntimeEnv.HAOTOOL_GHOST_MOBS
+    local now = os.clock()
     for _, mob in pairs(enemies:GetChildren()) do
+        local ghostUntil = ghostTable and ghostTable[mob]
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = mob:FindFirstChild("HumanoidRootPart")
-        if hum and hum.Health > 0 and root then
+        local okState, st = false, nil
+        if hum then okState, st = pcall(function() return hum:GetState() end) end
+        if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and root and not (okState and st == Enum.HumanoidStateType.Dead) then
             if mobNameMatches(mob.Name, bossName) then
                 return mob
             end

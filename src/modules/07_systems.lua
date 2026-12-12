@@ -2947,7 +2947,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.5.3"
+    local currentVersion = RequestedScriptVersion or "3.5.4"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then

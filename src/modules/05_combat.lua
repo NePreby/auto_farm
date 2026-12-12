@@ -456,6 +456,30 @@ end
 local nextAttackJitter = 0
 local virtualTapBusy = false
 local lastVirtualTapAt = 0
+local bringAnchorTarget = nil
+local bringAnchorCFrame = nil
+local activeBringName = nil
+local lastBringRunAt = 0
+RuntimeEnv.HAOTOOL_GHOST_MOBS = setmetatable({}, {__mode = "k"})
+
+local function isValidAliveMob(mob)
+    if not mob or not mob.Parent then return false end
+    local ghostUntil = RuntimeEnv.HAOTOOL_GHOST_MOBS[mob]
+    if ghostUntil and os.clock() < ghostUntil then return false end
+    local hum = mob:FindFirstChildOfClass("Humanoid")
+    local root = mob:FindFirstChild("HumanoidRootPart")
+    if not hum or hum.Health <= 0 or not root then return false end
+    local okState, st = pcall(function() return hum:GetState() end)
+    if okState and st == Enum.HumanoidStateType.Dead then return false end
+    local head = mob:FindFirstChild("Head")
+    if head and head:IsA("BasePart") then
+        if head.Transparency >= 0.95 then return false end
+        if (head.Position - root.Position).Magnitude >= 16 then return false end
+    end
+    local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+    if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
+    return true
+end
 
 function attack()
     local now = os.clock()
@@ -493,6 +517,18 @@ function attack()
     local charRoot = char:FindFirstChild("HumanoidRootPart")
     if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 75 then
         lastAttackMethod = "Đang bay áp sát mục tiêu"
+        return false
+    end
+
+    -- Chống kẹt quái ảo / xác chết desync: đánh sát mục tiêu >= 4.5s không mất giọt máu nào -> tự bỏ qua 25s
+    if target and (not isValidAliveMob(target) or (targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
+        if target then
+            RuntimeEnv.HAOTOOL_GHOST_MOBS[target] = now + 25
+        end
+        clearFarmTarget()
+        bringAnchorTarget = nil
+        bringAnchorCFrame = nil
+        lastAttackMethod = "Bỏ qua quái ảo / xác chết"
         return false
     end
 
@@ -827,11 +863,6 @@ restoreFrozenMobs = function()
     end
 end
 
-local bringAnchorTarget = nil
-local bringAnchorCFrame = nil
-local activeBringName = nil
-local lastBringRunAt = 0
-
 local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
     local now = os.clock()
@@ -852,15 +883,14 @@ local function bringMobsNear(targetName, centerCFrame, force)
         local playerPos = charRoot and charRoot.Position or centerPos
 
         for _, mob in ipairs(enemies:GetChildren()) do
-            local humanoid = mob:FindFirstChildOfClass("Humanoid")
-            local rootPart = mob:FindFirstChild("HumanoidRootPart")
-
-            if humanoid and humanoid.Health > 0 and rootPart then
+            if isValidAliveMob(mob) then
+                local humanoid = mob:FindFirstChildOfClass("Humanoid")
+                local rootPart = mob:FindFirstChild("HumanoidRootPart")
                 local mobNorm = normalizeMobName(mob.Name)
                 local matched = (mob == activeFarmTarget)
                     or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
                     or (primaryNorm ~= "" and (mobNorm == primaryNorm or mobNorm:find(primaryNorm, 1, true)))
-                if matched then
+                if matched and humanoid and rootPart then
                     local distToAnchor = (rootPart.Position - centerPos).Magnitude
                     local distToPlayer = (rootPart.Position - playerPos).Magnitude
                     if distToAnchor <= radius or distToPlayer <= radius or mob == activeFarmTarget then
@@ -870,11 +900,6 @@ local function bringMobsNear(targetName, centerCFrame, force)
                             rootPart.AssemblyLinearVelocity = Vector3.zero
                             rootPart.AssemblyAngularVelocity = Vector3.zero
                         end
-                        pcall(function()
-                            if humanoid.WalkSpeed ~= 0 then humanoid.WalkSpeed = 0 end
-                            if humanoid.JumpPower ~= 0 then humanoid.JumpPower = 0 end
-                            humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-                        end)
                     end
                 end
             end
@@ -895,7 +920,7 @@ function engageTarget(target, targetName, weaponType, forceSkills)
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
     local targetRoot = target:FindFirstChild("HumanoidRootPart")
-    if not humanoid or humanoid.Health <= 0 or not targetRoot then
+    if not isValidAliveMob(target) or not humanoid or not targetRoot then
         clearFarmTarget()
         bringAnchorTarget = nil
         bringAnchorCFrame = nil
