@@ -1783,9 +1783,17 @@ CombatShopSection:AddDropdown("FightingStyleShopDrop", {
 
 CombatShopSection:AddButton({
     Title = "Mua / trang bị phong cách đã chọn",
-    Description = "Game tự kiểm tra tiền, Mảnh, thông thạo, nhiệm vụ và nguyên liệu.",
+    Description = "Gửi đúng lệnh mua/trang bị (tự thử đủ kiểu remote & kiểm tra Balo).",
     Callback = function()
         task.spawn(function() CombatShop.BuyStyle(_G.SelectedFightingStyleShop) end)
+    end,
+})
+
+CombatShopSection:AddButton({
+    Title = "✈️ Bay tới NPC dạy võ đã chọn",
+    Description = "Bay thẳng tới thầy dạy võ (nếu game yêu cầu đứng gần NPC khi mua).",
+    Callback = function()
+        CombatShop.TeleportToTeacher(_G.SelectedFightingStyleShop)
     end,
 })
 
@@ -1802,25 +1810,25 @@ local AbilityShopSection = CombatTab:AddSection("Cửa hàng Haki & kỹ năng c
 AbilityShopSection:AddButton({
     Title = "Mua Nhảy trên không — 10.000 Beli",
     Description = "Tên nội bộ: Geppo / Air Jump.",
-    Callback = function() CombatShop.BuyAbility("AirJump") end,
+    Callback = function() task.spawn(function() CombatShop.BuyAbility("AirJump") end) end,
 })
 
 AbilityShopSection:AddButton({
     Title = "Mua Haki Vũ Trang — 25.000 Beli",
     Description = "Aura/Buso giúp đánh trúng mục tiêu hệ Nguyên tố.",
-    Callback = function() CombatShop.BuyAbility("Aura") end,
+    Callback = function() task.spawn(function() CombatShop.BuyAbility("Aura") end) end,
 })
 
 AbilityShopSection:AddButton({
     Title = "Mua Bước nhanh — 100.000 Beli",
     Description = "Flash Step/Soru.",
-    Callback = function() CombatShop.BuyAbility("FlashStep") end,
+    Callback = function() task.spawn(function() CombatShop.BuyAbility("FlashStep") end) end,
 })
 
 AbilityShopSection:AddButton({
     Title = "Mua Haki Quan Sát — 750.000 Beli",
     Description = "Yêu cầu cấp 300 trở lên và hoàn thành Saber Puzzle.",
-    Callback = function() CombatShop.BuyAbility("Instinct") end,
+    Callback = function() task.spawn(function() CombatShop.BuyAbility("Instinct") end) end,
 })
 
 AbilityShopSection:AddButton({

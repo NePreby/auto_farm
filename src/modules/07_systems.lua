@@ -138,17 +138,31 @@ local function invokeCombatShop(...)
 end
 
 local styleToolNames = {
-    ["Dark Step"] = "Black Leg",
-    ["Electric"] = "Electro",
-    ["Water Kung Fu"] = "Fishman Karate",
-    ["Dragon Breath"] = "Dragon Claw",
-    ["Superhuman"] = "Superhuman",
-    ["Death Step"] = "Death Step",
-    ["Sharkman Karate"] = "Sharkman Karate",
-    ["Electric Claw"] = "Electric Claw",
-    ["Dragon Talon"] = "Dragon Talon",
-    ["Godhuman"] = "Godhuman",
-    ["Sanguine Art"] = "Sanguine Art",
+    ["Dark Step"] = {"Black Leg", "Dark Step"},
+    ["Electric"] = {"Electro", "Electric"},
+    ["Water Kung Fu"] = {"Fishman Karate", "Water Kung Fu"},
+    ["Dragon Breath"] = {"Dragon Claw", "Dragon Breath"},
+    ["Superhuman"] = {"Superhuman"},
+    ["Death Step"] = {"Death Step"},
+    ["Sharkman Karate"] = {"Sharkman Karate"},
+    ["Electric Claw"] = {"Electric Claw"},
+    ["Dragon Talon"] = {"Dragon Talon"},
+    ["Godhuman"] = {"Godhuman"},
+    ["Sanguine Art"] = {"Sanguine Art"},
+}
+
+local styleTeacherLocations = {
+    ["Dark Step"]       = {Sea = 1, Island = "Pirate Village",   Position = Vector3.new(-1182, 24, 3851),   SearchNames = {"Dark Step Teacher", "Parlus", "Sanji"}},
+    ["Electric"]        = {Sea = 1, Island = "Skylands",         Position = Vector3.new(-5389, 20, -2148),  SearchNames = {"Mad Scientist"}},
+    ["Water Kung Fu"]   = {Sea = 1, Island = "Underwater City",  Position = Vector3.new(61163, 24, 1819),   SearchNames = {"Water Kung-fu Teacher", "Water Kung Fu Teacher", "Daigrock"}, Portal = Vector3.new(61163.852, 11.680, 1819.785)},
+    ["Dragon Breath"]   = {Sea = 2, Island = "Kingdom of Rose",  Position = Vector3.new(-360, 75, 390),     SearchNames = {"Sabi"}},
+    ["Superhuman"]      = {Sea = 2, Island = "Snow Mountain",    Position = Vector3.new(1375, 250, -4900),  SearchNames = {"Martial Arts Master"}},
+    ["Death Step"]      = {Sea = 2, Island = "Ice Castle",       Position = Vector3.new(6371, 297, -6839),  SearchNames = {"Phoeyu, the Reformed", "Phoeyu"}},
+    ["Sharkman Karate"] = {Sea = 2, Island = "Forgotten Island", Position = Vector3.new(-2604, 240, -10315),SearchNames = {"Daigrock, the Sharkman", "Daigrock"}},
+    ["Electric Claw"]   = {Sea = 3, Island = "Floating Turtle",  Position = Vector3.new(-10371, 332, -10131),SearchNames = {"Previous Hero"}},
+    ["Dragon Talon"]    = {Sea = 3, Island = "Haunted Castle",   Position = Vector3.new(-9516, 172, 5765),  SearchNames = {"Uzoth"}},
+    ["Godhuman"]        = {Sea = 3, Island = "Floating Turtle",  Position = Vector3.new(-13776, 334, -9876),SearchNames = {"Ancient Monk"}},
+    ["Sanguine Art"]    = {Sea = 3, Island = "Tiki Outpost",     Position = Vector3.new(-16547, 65, -173),  SearchNames = {"Shafi"}},
 }
 
 local shopCosts = {
@@ -180,12 +194,27 @@ end
 
 local function findStyleTool(entry)
     if not entry then return nil end
-    local mainToolName = styleToolNames[entry.Id] or entry.Id
+    local aliases = styleToolNames[entry.Id] or {entry.Id}
     local character = Player.Character
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    local tool = (character and (character:FindFirstChild(mainToolName) or character:FindFirstChild(entry.Id)))
-        or (backpack and (backpack:FindFirstChild(mainToolName) or backpack:FindFirstChild(entry.Id)))
-    if tool and tool:IsA("Tool") then return tool end
+    for _, container in ipairs({character, backpack}) do
+        if container then
+            for _, wanted in ipairs(aliases) do
+                local exact = container:FindFirstChild(wanted)
+                if exact and exact:IsA("Tool") then return exact end
+            end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    for _, wanted in ipairs(aliases) do
+                        if low == string.lower(wanted) then
+                            return item
+                        end
+                    end
+                end
+            end
+        end
+    end
     return nil
 end
 
@@ -261,37 +290,111 @@ CombatShop.BuyStyle = function(styleId)
         return false
     end
 
+    -- Nếu đang sở hữu/trang bị sẵn võ này rồi -> báo ngay
+    local alreadyOwned = findStyleTool(entry)
+    if alreadyOwned then
+        notify("Mua " .. entry.Id, "Bạn đang trang bị sẵn " .. entry.Id .. " (" .. alreadyOwned.Name .. ").", 5)
+        return true, "AlreadyEquipped"
+    end
+
     local ok, result
+    local verifiedTool = nil
+
     if entry.Special == "DragonBreath" then
         invokeCombatShop("BlackbeardReward", "DragonClaw", "1")
+        task.wait(0.2)
         ok, result = invokeCombatShop("BlackbeardReward", "DragonClaw", "2")
+        verifiedTool = waitForStyleTool(entry, 1.2)
     else
-        -- Trong Blox Fruits, gửi true để xác nhận mua/trang bị võ
-        ok, result = invokeCombatShop(entry.Command, true)
-        if not ok or result == 0 or tostring(result) == "0" or result == nil then
-            -- Fallback thử chuỗi "1"/"2" hoặc tham số mặc định
+        -- Bước 1: Gọi ĐÚNG lệnh mua/trang bị chính của Blox Fruits (KHÔNG truyền tham số true — vì true chỉ là lệnh hỏi trạng thái!)
+        ok, result = invokeCombatShop(entry.Command)
+        verifiedTool = waitForStyleTool(entry, 0.8)
+
+        -- Bước 2: Một số võ nâng cao (Sharkman Karate, Dragon Talon, Godhuman, Sanguine Art) cần hỏi thoại (true) rồi mới mua
+        if not verifiedTool then
+            invokeCombatShop(entry.Command, true)
+            task.wait(0.2)
+            local ok2, res2 = invokeCombatShop(entry.Command)
+            if ok2 and res2 ~= nil then ok, result = ok2, res2 end
+            verifiedTool = waitForStyleTool(entry, 0.8)
+        end
+
+        -- Bước 3: Fallback thử cặp "1"/"2" nếu game đổi định dạng thoại
+        if not verifiedTool then
             invokeCombatShop(entry.Command, "1")
-            local ok2, result2 = invokeCombatShop(entry.Command, "2")
-            if ok2 and result2 ~= nil and result2 ~= 0 then
-                ok, result = ok2, result2
-            else
-                local ok3, result3 = invokeCombatShop(entry.Command)
-                if ok3 and result3 ~= nil then
-                    ok, result = ok3, result3
-                end
-            end
+            task.wait(0.15)
+            local ok3, res3 = invokeCombatShop(entry.Command, "2")
+            if ok3 and res3 ~= nil and res3 ~= 0 then ok, result = ok3, res3 end
+            verifiedTool = waitForStyleTool(entry, 0.8)
         end
     end
 
-    local verifiedTool = ok and waitForStyleTool(entry, 2.5) or nil
+    local msg = resultText(ok, result, entry, verifiedTool)
+    if not verifiedTool then
+        local teacher = styleTeacherLocations[entry.Id]
+        if teacher and teacher.Sea and teacher.Sea ~= WorldSea then
+            msg = msg .. "\n(NPC dạy võ này nằm ở Biển " .. teacher.Sea .. " — " .. tostring(teacher.Island) .. ".)"
+        else
+            msg = msg .. "\nMẹo: Nếu game yêu cầu đứng gần NPC, bấm 'Bay tới NPC dạy võ' rồi bấm Mua lại."
+        end
+    end
 
     notify(
         "Mua " .. entry.Id,
-        "Giá: " .. entry.Price .. "\nĐiều kiện: " .. entry.Requirement
-            .. "\n" .. resultText(ok, result, entry, verifiedTool),
-        7
+        "Giá: " .. entry.Price .. "\nĐiều kiện: " .. entry.Requirement .. "\n" .. msg,
+        8
     )
-    return ok, result
+    return verifiedTool ~= nil, result
+end
+
+CombatShop.TeleportToTeacher = function(styleId)
+    local realId = CombatShop.GetStyleId(styleId)
+    local entry = styleById[realId] or styleById[styleId]
+    local teacher = entry and styleTeacherLocations[entry.Id]
+    if not entry or not teacher then
+        notify("NPC Dạy Võ", "Không tìm thấy vị trí NPC cho phong cách đã chọn.", 4)
+        return false
+    end
+    if teacher.Sea and teacher.Sea ~= WorldSea then
+        notify("Sai Biển", entry.Id .. " nằm tại Biển " .. teacher.Sea .. " (" .. tostring(teacher.Island) .. "). Hãy chuyển sang Biển " .. teacher.Sea .. " trước.", 6)
+        return false
+    end
+    notify("✈️ Bay tới NPC dạy võ", "Đang bay tới thầy dạy " .. entry.Id .. " (" .. tostring(teacher.Island) .. ")...", 4)
+    task.spawn(function()
+        local function findTeacherCF()
+            local npcs = workspace:FindFirstChild("NPCs")
+            for _, container in ipairs(npcs and {npcs, workspace} or {workspace}) do
+                for _, wanted in ipairs(teacher.SearchNames or {}) do
+                    local lowW = string.lower(wanted)
+                    for _, obj in ipairs(container:GetChildren()) do
+                        if obj:IsA("Model") and string.lower(obj.Name):find(lowW, 1, true) then
+                            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                            if part then return part.CFrame * CFrame.new(0, 2, -4), true end
+                        end
+                    end
+                end
+            end
+            return nil, false
+        end
+
+        local liveCF, found = findTeacherCF()
+        local targetCF = liveCF or CFrame.new(teacher.Position)
+        local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if not found and teacher.Portal and rootPart and (rootPart.Position - targetCF.Position).Magnitude > 2500 then
+            safeCommF("requestEntrance", teacher.Portal)
+            task.wait(0.8)
+        end
+        local arrived = manualTeleportTo(targetCF)
+        if arrived and not found then
+            task.wait(0.5)
+            local streamedCF, foundNow = findTeacherCF()
+            if foundNow and streamedCF then
+                arrived = manualTeleportTo(streamedCF)
+            end
+        end
+        notify(arrived and "✅ Đã tới NPC dạy võ" or "⚠️ Di chuyển bị gián đoạn", entry.Id .. " — hãy bấm Mua ngay bây giờ.", 5)
+    end)
+    return true
 end
 
 CombatShop.ShowStyleInfo = function(styleId)
@@ -308,6 +411,10 @@ end
 CombatShop.BuyAbility = function(abilityId)
     local entry = abilityById[abilityId]
     if not entry then return false end
+    if abilityId == "Instinct" then
+        invokeCombatShop("KenTalk", "Start")
+        task.wait(0.15)
+    end
     local ok, result = invokeCombatShop(table.unpack(entry.Args))
     notify(
         "Mua " .. entry.Name,
@@ -1824,7 +1931,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.0"
+    local currentVersion = RequestedScriptVersion or "3.3.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
