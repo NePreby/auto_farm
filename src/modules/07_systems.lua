@@ -858,7 +858,9 @@ local lastTrevorAttemptAt = -math.huge
 local lastTrevorWarnAt = -math.huge
 local lastBartiloStartAt = -math.huge
 local lastBartiloAbandonAt = -math.huge
-local lastBartiloVisitAt = {}
+local bartiloStage1Accepted = false
+local lastBartiloCafeVisitAt = -math.huge
+local jeremyEngaged = false
 local lastDonSwanEntranceAt = -math.huge
 local swanPatrolIdx = 1
 local lastSwanPatrolStepAt = 0
@@ -937,56 +939,61 @@ local function travelSea3(label, targetCFrame, earlyStopCheck)
     return toTarget(targetCFrame, earlyStopCheck)
 end
 
-local function hasMatchingBartiloQuest(keywords)
+local function isBartiloSwanQuestActive()
     if not hasClassicQuestGuiVisible() then return false end
+    if bartiloStage1Accepted then return true end
     local qText = getActiveQuestText()
     if qText == "" then return true end
-    for _, kw in ipairs(keywords) do
-        if qText:find(kw, 1, true) then
-            return true
-        end
+    if qText:find("swan", 1, true)
+        or qText:find("50", 1, true)
+        or qText:find("bartilo", 1, true)
+        or qText:find("thiên nga", 1, true)
+        or qText:find("nga", 1, true) then
+        bartiloStage1Accepted = true
+        return true
     end
     return false
 end
 
-local function ensureBartiloQuestAccepted(questNum, keywords, label)
-    if hasMatchingBartiloQuest(keywords) then
+local function ensureBartiloStage1Quest()
+    -- Đã có nhiệm vụ Bartilo (50 Swan Pirates) trên HUD -> TUYỆT ĐỐI không bỏ NV, không bay về Café!
+    if isBartiloSwanQuestActive() then
         return true
     end
 
-    -- Nếu đang dính nhiệm vụ farm thường cũ (VD: Water Fighter / ForgottenQuest) -> hủy trước để nhận BartiloQuest!
+    -- Nếu trên HUD đang dính nhiệm vụ cũ không phải Bartilo (VD: Water Fighter / Triệu Phú Cướp Biển) -> hủy 1 lần rồi nhận lại
     if hasClassicQuestGuiVisible() and (os.clock() - lastBartiloAbandonAt) >= 4 then
         lastBartiloAbandonAt = os.clock()
-        setSea3Status("Mở Biển 3: đang hủy nhiệm vụ cũ để nhận Bartilo (" .. label .. ")")
+        bartiloStage1Accepted = false
+        setSea3Status("Mở Biển 3: đang hủy nhiệm vụ cũ để nhận Bartilo (50 Swan Pirates)")
         abandonQuest()
         acceptedQuestSignature = nil
         task.wait(0.35)
     end
 
-    if hasMatchingBartiloQuest(keywords) then
+    if isBartiloSwanQuestActive() then
         return true
     end
 
-    -- Tránh spam bay về Café liên tục nếu vừa gặp Bartilo trong 20 giây gần nhất
-    local lastVisit = lastBartiloVisitAt[questNum] or -math.huge
-    if (os.clock() - lastBartiloStartAt) < 3.5 then
+    if (os.clock() - lastBartiloStartAt) < 4.0 then
         return false
     end
     lastBartiloStartAt = os.clock()
 
-    -- 1. Thử nhận từ xa trước
+    -- 1. Thử nhận BartiloQuest #1 từ xa trước (không làm gián đoạn vị trí bãi farm!)
     invokeSea3Remote("BartiloQuestProgress", "Bartilo")
-    invokeSea3Remote("StartQuest", "BartiloQuest", questNum)
+    invokeSea3Remote("StartQuest", "BartiloQuest", 1)
     task.wait(0.45)
-    if hasMatchingBartiloQuest(keywords) then
+    if hasClassicQuestGuiVisible() then
+        bartiloStage1Accepted = true
         return true
     end
 
-    -- 2. Nếu server yêu cầu đứng gần NPC Bartilo trong Café -> bay thẳng tới Bartilo nhận nhiệm vụ!
-    if (os.clock() - lastVisit) >= 20 then
+    -- 2. Chỉ bay về Café gặp Bartilo nếu nhận từ xa thất bại và đã qua 60s kể từ lần ghé Café trước
+    if (os.clock() - lastBartiloCafeVisitAt) >= 60 then
         local bartPos = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
         local bartCF = bartPos and CFrame.new(bartPos) or SEA3_POINTS.Bartilo
-        if travelSea3("NPC Bartilo trong Café (nhận NV " .. label .. ")", bartCF) then
+        if travelSea3("NPC Bartilo trong Café (nhận NV 50 Swan Pirates)", bartCF) then
             task.wait(0.35)
             local liveBart = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
             if liveBart and (liveBart - bartCF.Position).Magnitude > 18 then
@@ -996,22 +1003,23 @@ local function ensureBartiloQuestAccepted(questNum, keywords, label)
             for _ = 1, 2 do
                 if not sea3CanContinue() then return false end
                 invokeSea3Remote("BartiloQuestProgress", "Bartilo")
-                invokeSea3Remote("StartQuest", "BartiloQuest", questNum)
+                invokeSea3Remote("StartQuest", "BartiloQuest", 1)
                 task.wait(0.45)
-                if hasMatchingBartiloQuest(keywords) then
-                    lastBartiloVisitAt[questNum] = os.clock()
+                if hasClassicQuestGuiVisible() then
+                    bartiloStage1Accepted = true
+                    lastBartiloCafeVisitAt = os.clock()
                     return true
                 end
             end
-            lastBartiloVisitAt[questNum] = os.clock()
+            lastBartiloCafeVisitAt = os.clock()
             lastStateCheckAt = -math.huge
         end
     end
-    return hasMatchingBartiloQuest(keywords)
+    return isBartiloSwanQuestActive()
 end
 
 local function refreshSea3State(force)
-    if not force and (os.clock() - lastStateCheckAt) < 1.8 then
+    if not force and (os.clock() - lastStateCheckAt) < 3.0 then
         return cachedZCheck, cachedBartilo, cachedFlamingoAccess
     end
     lastStateCheckAt = os.clock()
@@ -1185,8 +1193,11 @@ Sea3Quest.Step = function()
     if bartiloStep ~= nil and bartiloStep < 3 then
         if bartiloStep == 0 then
             setSea3Status("Mở Biển 3 (Bước 1/5): nhiệm vụ Bartilo — đánh 50 Swan Pirates", "bartilo_swans")
-            ensureBartiloQuestAccepted(1, {"swan", "50", "bartilo", "thiên nga"}, "50 Swan Pirates")
-            if not sea3CanContinue() then return false end
+            -- Chỉ kiểm tra/nhận NV khi chưa nhận trên HUD; khi đã nhận rồi thì ở nguyên bãi farm Swan Pirate!
+            if not isBartiloSwanQuestActive() then
+                ensureBartiloStage1Quest()
+                if not sea3CanContinue() then return false end
+            end
 
             local anchor, isLiveAnchor = WorldResolver.GetLiveMobAnchor(
                 "Swan Pirate",
@@ -1221,31 +1232,39 @@ Sea3Quest.Step = function()
             end
             return true
         elseif bartiloStep == 1 then
-            setSea3Status("Mở Biển 3 (Bước 2/5): nhiệm vụ Bartilo — đánh boss Jeremy", "bartilo_jeremy")
-            ensureBartiloQuestAccepted(2, {"jeremy", "bartilo"}, "boss Jeremy")
-            if not sea3CanContinue() then return false end
-
+            bartiloStage1Accepted = false
+            -- Bước 2 Bartilo (Jeremy) KHÔNG có khung BartiloQuest #2 trên HUD -> tuyệt đối KHÔNG bay về Café giữa lúc đánh Boss!
             local jeremy = findBoss("Jeremy", false)
             if jeremy then
+                jeremyEngaged = true
+                setSea3Status("Mở Biển 3 (Bước 2/5): đang đánh boss Jeremy (Bartilo)", "bartilo_jeremy")
                 equipWeapon(_G.SelectWeapon)
                 engageTarget(jeremy, jeremy.Name, _G.SelectWeapon, true)
-            else
-                local jeremySpawned = findBoss("Jeremy", true) ~= nil
-                local jPos = WorldResolver.GetLiveBossPos("Jeremy", SEA3_POINTS.Jeremy.Position) or SEA3_POINTS.Jeremy.Position
-                local safeJ = WorldResolver.EnsureSafeAboveWater(jPos, false, 18)
-                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if jeremySpawned or not hrp or (hrp.Position - safeJ).Magnitude > 45 then
-                    travelSea3("đồi boss Jeremy (Bartilo)", CFrame.new(safeJ), function()
-                        return (not sea3CanContinue()) or (findBoss("Jeremy", false) ~= nil)
-                    end)
-                else
-                    setSea3Status("Mở Biển 3 (Bước 2/5): đang chờ boss Jeremy hồi sinh...", "wait_jeremy")
-                    holdWaitHover(safeJ)
-                end
-                task.wait(0.6)
+                return true
+            elseif jeremyEngaged then
+                jeremyEngaged = false
+                lastStateCheckAt = -math.huge
+                refreshSea3State(true)
+                return true
             end
+
+            setSea3Status("Mở Biển 3 (Bước 2/5): nhiệm vụ Bartilo — tìm boss Jeremy", "bartilo_jeremy")
+            local jeremySpawned = findBoss("Jeremy", true) ~= nil
+            local jPos = WorldResolver.GetLiveBossPos("Jeremy", SEA3_POINTS.Jeremy.Position) or SEA3_POINTS.Jeremy.Position
+            local safeJ = WorldResolver.EnsureSafeAboveWater(jPos, false, 18)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if jeremySpawned or not hrp or (hrp.Position - safeJ).Magnitude > 45 then
+                travelSea3("đồi boss Jeremy (Bartilo)", CFrame.new(safeJ), function()
+                    return (not sea3CanContinue()) or (findBoss("Jeremy", false) ~= nil)
+                end)
+            else
+                setSea3Status("Mở Biển 3 (Bước 2/5): đang chờ boss Jeremy hồi sinh...", "wait_jeremy")
+                holdWaitHover(safeJ)
+            end
+            task.wait(0.6)
             return true
         elseif bartiloStep == 2 then
+            jeremyEngaged = false
             solveColosseumPlates()
             return true
         end
@@ -1310,22 +1329,7 @@ Sea3Quest.Step = function()
         return true
     end
 
-    -- Kiểm tra nhanh xem đã đủ điều kiện gọi thẳng rip_indra chưa (trường hợp bạn đã hạ Don Swan từ trước!)
-    if (os.clock() - lastBeginAttemptAt) >= 6 then
-        lastBeginAttemptAt = os.clock()
-        local okBegin, resBegin = invokeSea3Remote("ZQuestProgress", "Begin")
-        task.wait(0.8)
-        if findBoss("rip_indra", true) then
-            donSwanKilledThisRun = true
-            return true
-        end
-        if okBegin and (resBegin == 1 or resBegin == true) then
-            donSwanKilledThisRun = true
-            return true
-        end
-    end
-
-    -- Chưa hạ Don Swan -> vào phòng Don Swan và đánh hạ Don Swan!
+    -- Đang đánh boss Don Swan -> đánh liên tục tới khi hạ xong, KHÔNG gọi remote cắt ngang giữa trận!
     local donSwan = findBoss("Don Swan", false)
     if donSwan then
         donSwanEngaged = true
@@ -1339,6 +1343,21 @@ Sea3Quest.Step = function()
         lastBeginAttemptAt = -math.huge
         setSea3Status("Đã hạ Don Swan! Chuyển sang gặp King Red Head đánh rip_indra...", "donswan_done")
         return true
+    end
+
+    -- Kiểm tra nhanh xem đã đủ điều kiện gọi thẳng rip_indra chưa (trường hợp bạn đã hạ Don Swan từ trước!)
+    if (os.clock() - lastBeginAttemptAt) >= 8 then
+        lastBeginAttemptAt = os.clock()
+        local okBegin, resBegin = invokeSea3Remote("ZQuestProgress", "Begin")
+        task.wait(0.8)
+        if findBoss("rip_indra", true) then
+            donSwanKilledThisRun = true
+            return true
+        end
+        if okBegin and (resBegin == 1 or resBegin == true) then
+            donSwanKilledThisRun = true
+            return true
+        end
     end
 
     -- Bay / dịch chuyển vào phòng Don Swan chờ boss
