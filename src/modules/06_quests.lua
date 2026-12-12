@@ -68,8 +68,13 @@ local QuestTracker = {}
     end
 
     local function scanReactQuestHud(forceRefresh)
+        -- Nếu giao diện Quest cổ điển (PlayerGui.Main.Quest) đang tồn tại -> không cần quét GetDescendants toàn bộ PlayerGui (giảm mạnh CPU/RAM!)
+        if getQuestGui() ~= nil then
+            cachedReactState = nil
+            return nil
+        end
         local now = os.clock()
-        if not forceRefresh and (now - lastReactScanAt) < 0.2 then
+        if not forceRefresh and (now - lastReactScanAt) < 1.0 then
             return cachedReactState
         end
         lastReactScanAt = now
@@ -350,7 +355,10 @@ end
 local WorldResolver = {}
 ;(function()
     local spawnCacheByName = {}
+    local clusterCacheByName = {}
     local spawnCacheTime = 0
+    local cachedCompassPos = nil
+    local lastCompassScanAt = -math.huge
     local BOSS_NAME_ALIASES = {
         orbitus = {"orbitus", "fajita"},
         fajita = {"orbitus", "fajita"},
@@ -469,6 +477,7 @@ local WorldResolver = {}
         local now = os.clock()
         if (now - spawnCacheTime) > 15 then
             table.clear(spawnCacheByName)
+            table.clear(clusterCacheByName)
             spawnCacheTime = now
         end
         local cached = spawnCacheByName[wantedNorm]
@@ -603,6 +612,8 @@ local WorldResolver = {}
         if wantedNorm == "" then return {} end
         local rawSpawns = getLiveSpawnParts(wantedNorm)
         if #rawSpawns == 0 then return {} end
+        local cachedClusters = clusterCacheByName[wantedNorm]
+        if cachedClusters then return cachedClusters end
 
         local pool = {}
         for _, pos in ipairs(rawSpawns) do
@@ -660,6 +671,7 @@ local WorldResolver = {}
         for _, m in ipairs(merged) do
             table.insert(result, m.Pos)
         end
+        clusterCacheByName[wantedNorm] = result
         return result
     end
 
@@ -694,6 +706,15 @@ local WorldResolver = {}
     -- Đọc trực tiếp tọa độ 3D của dấu kim cương xanh (♦ XXXm) la bàn chỉ đường nhiệm vụ của game!
     -- Trong Update 30, dấu ♦ luôn chỉ chính xác 100% vị trí NPC nhiệm vụ thật cho dù đảo có bị dời đi đâu!
     function WorldResolver.GetCompassQuestTargetPos(refY)
+        local now = os.clock()
+        if (now - lastCompassScanAt) < 3.0 then
+            if cachedCompassPos and (not refY or math.abs(cachedCompassPos.Y - refY) <= 1200) then
+                return cachedCompassPos
+            end
+            return nil
+        end
+        lastCompassScanAt = now
+
         local function extractPosFromBillboard(gui)
             if not gui or not gui:IsA("BillboardGui") or not gui.Enabled then return nil end
             local hasMeterText = false
@@ -752,7 +773,8 @@ local WorldResolver = {}
             end
             return nil
         end)
-        return ok and foundPos or nil
+        cachedCompassPos = ok and foundPos or nil
+        return cachedCompassPos
     end
 
     local verifiedNpcBySig = {}
@@ -981,6 +1003,7 @@ local function startQuest(quest)
             end
             if invokeStartQuestWithFallback() then
                 acceptedQuestSignature = sig
+                WorldResolver.LastQuestNpcPos = quest.QuestNpc
                 QuestTracker.OnAccepted(quest)
                 return true
             end

@@ -3366,6 +3366,7 @@ do
     local lastFpsSampleAt = os.clock()
     local chunkBoostBusy = false
     local vfxHookedContainers = setmetatable({}, {__mode = "k"})
+    local optimizedContainers = setmetatable({}, {__mode = "k"})
     local mapHooked = false
     local afkOverlayGui = nil
     local afkStatusLabel = nil
@@ -3463,10 +3464,11 @@ do
     end
 
     local function optimizeContainerChunked(rootContainer, deepPotato, onDone)
-        if not rootContainer then
+        if not rootContainer or optimizedContainers[rootContainer] then
             if onDone then onDone(0) end
             return
         end
+        optimizedContainers[rootContainer] = true
         task.spawn(function()
             local count = 0
             local myChar = Player.Character
@@ -3494,8 +3496,8 @@ do
                         end
                     end
                 end
-                -- Chia nhỏ từng 250 đối tượng mỗi frame -> tuyệt đối không đứng hình / treo máy trên Delta Android!
-                if i % 250 == 0 then task.wait() end
+                -- Chia nhỏ từng 120 đối tượng mỗi frame -> tránh tăng RAM đột ngột / đứng hình trên Android!
+                if i % 120 == 0 then task.wait() end
             end
             if onDone then onDone(count) end
         end)
@@ -3539,10 +3541,13 @@ do
             mapHooked = true
             trackConnection(mapFolder.ChildAdded:Connect(function(newIsland)
                 if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-                if _G.AutoFPSBoost then
-                    task.delay(0.8, function()
-                        if _G.AutoFPSBoost and newIsland and newIsland.Parent then
-                            optimizeContainerChunked(newIsland, true)
+                if _G.AutoFPSBoost and not chunkBoostBusy and not optimizedContainers[newIsland] then
+                    task.delay(1.2, function()
+                        if _G.AutoFPSBoost and not chunkBoostBusy and newIsland and newIsland.Parent and not optimizedContainers[newIsland] then
+                            chunkBoostBusy = true
+                            optimizeContainerChunked(newIsland, true, function()
+                                chunkBoostBusy = false
+                            end)
                         end
                     end)
                 end

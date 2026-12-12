@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.6"
+local RequestedScriptVersion = "3.8.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.6 — FIX HYDRA ISLAND REWORK QUESTS (LV 1575–1699 DRAGONCREW/VENOMCREW)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.7 — FIX 1S FREEZE SPIKES & AFK OOM CRASH (REMOVE GETGC/GETDESCENDANTS SPAM)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2253,6 +2253,8 @@ local function findControllerFromGC()
     return nil
 end
 
+local cachedRegisterAttack, cachedRegisterHit = nil, nil
+local combatControllerExhausted = false
 local function resolveCombatController(force)
     if combatControllerCache
         and (type(combatControllerCache.attack) == "function"
@@ -2260,9 +2262,15 @@ local function resolveCombatController(force)
         return combatControllerCache
     end
 
-    local now = os.clock()
-    if not force and now - lastCombatControllerResolve < 25 then return nil end
-    lastCombatControllerResolve = now
+    -- Blox Fruits Update 24–30 dùng đường Net (RE/RegisterAttack + RE/RegisterHit):
+    -- TUYỆT ĐỐI KHÔNG quét getgc(true) mỗi 25s (nguyên nhân chính gây đứng hình 1 giây & tràn RAM văng game trên Android/Delta!)
+    if cachedRegisterAttack and cachedRegisterHit then
+        return nil
+    end
+    if combatControllerExhausted and not force then
+        return nil
+    end
+    combatControllerExhausted = true
 
     local controller = nil
     local playerScripts = Player:FindFirstChild("PlayerScripts")
@@ -2274,7 +2282,6 @@ local function resolveCombatController(force)
                 or findControllerInFunction(framework)
         end
     end
-    controller = controller or findControllerFromGC()
     if controller then combatControllerCache = controller end
     return controller
 end
@@ -2325,7 +2332,6 @@ function restoreAttackAnimationWeights()
 end
 
 -- Cache RemoteEvent & SendHitsToServer chuẩn Blox Fruits (Update 24–30)
-local cachedRegisterAttack, cachedRegisterHit = nil, nil
 local cachedSendHitsFn = nil
 local lastNetResolveTime = 0
 local lastSendHitsScanAt = 0
@@ -2333,7 +2339,7 @@ local sendHitsScanCount = 0
 
 local function resolveSendHitsFunction()
     if type(cachedSendHitsFn) == "function" then return cachedSendHitsFn end
-    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag)
+    -- Chỉ kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag — KHÔNG quét getgc gây đứng hình 1s / tràn RAM!)
     if type(getrenv) == "function" then
         local ok, renv = pcall(getrenv)
         if ok and type(renv) == "table" and type(renv._G) == "table" then
@@ -2341,37 +2347,6 @@ local function resolveSendHitsFunction()
             if type(fn) == "function" then
                 cachedSendHitsFn = fn
                 return fn
-            end
-        end
-    end
-    -- 2. Dự phòng: quét getgc() TỐI ĐA 1 lần mỗi 25s (tối đa 2 lần) — TUYỆT ĐỐI không quét mỗi frame gây tụt FPS!
-    local now = os.clock()
-    if sendHitsScanCount >= 2 or (now - lastSendHitsScanAt) < 25 then
-        return nil
-    end
-    lastSendHitsScanAt = now
-    sendHitsScanCount = sendHitsScanCount + 1
-    if type(getgc) == "function" and type(debug) == "table" then
-        local ok, gc = pcall(getgc, false)
-        if ok and type(gc) == "table" then
-            local hasDebugInfo = type(debug.info) == "function"
-            local hasGetInfo = type(debug.getinfo) == "function"
-            for i = 1, #gc do
-                local v = gc[i]
-                if type(v) == "function" then
-                    local fnName = nil
-                    if hasDebugInfo then
-                        local okI, nm = pcall(debug.info, v, "n")
-                        if okI then fnName = nm end
-                    elseif hasGetInfo then
-                        local okI, info = pcall(debug.getinfo, v)
-                        if okI and type(info) == "table" then fnName = info.name end
-                    end
-                    if fnName == "SendHitsToServer" then
-                        cachedSendHitsFn = v
-                        return v
-                    end
-                end
             end
         end
     end
@@ -3030,7 +3005,7 @@ task.spawn(function()
                 end
                 attack()
             end
-            task.wait(_G.SafetyMode and 0.045 or 0.025)
+            task.wait(_G.SafetyMode and 0.055 or 0.04)
         else
             task.wait(0.15)
         end
@@ -3107,8 +3082,13 @@ local QuestTracker = {}
     end
 
     local function scanReactQuestHud(forceRefresh)
+        -- Nếu giao diện Quest cổ điển (PlayerGui.Main.Quest) đang tồn tại -> không cần quét GetDescendants toàn bộ PlayerGui (giảm mạnh CPU/RAM!)
+        if getQuestGui() ~= nil then
+            cachedReactState = nil
+            return nil
+        end
         local now = os.clock()
-        if not forceRefresh and (now - lastReactScanAt) < 0.2 then
+        if not forceRefresh and (now - lastReactScanAt) < 1.0 then
             return cachedReactState
         end
         lastReactScanAt = now
@@ -3389,7 +3369,10 @@ end
 local WorldResolver = {}
 ;(function()
     local spawnCacheByName = {}
+    local clusterCacheByName = {}
     local spawnCacheTime = 0
+    local cachedCompassPos = nil
+    local lastCompassScanAt = -math.huge
     local BOSS_NAME_ALIASES = {
         orbitus = {"orbitus", "fajita"},
         fajita = {"orbitus", "fajita"},
@@ -3508,6 +3491,7 @@ local WorldResolver = {}
         local now = os.clock()
         if (now - spawnCacheTime) > 15 then
             table.clear(spawnCacheByName)
+            table.clear(clusterCacheByName)
             spawnCacheTime = now
         end
         local cached = spawnCacheByName[wantedNorm]
@@ -3642,6 +3626,8 @@ local WorldResolver = {}
         if wantedNorm == "" then return {} end
         local rawSpawns = getLiveSpawnParts(wantedNorm)
         if #rawSpawns == 0 then return {} end
+        local cachedClusters = clusterCacheByName[wantedNorm]
+        if cachedClusters then return cachedClusters end
 
         local pool = {}
         for _, pos in ipairs(rawSpawns) do
@@ -3699,6 +3685,7 @@ local WorldResolver = {}
         for _, m in ipairs(merged) do
             table.insert(result, m.Pos)
         end
+        clusterCacheByName[wantedNorm] = result
         return result
     end
 
@@ -3733,6 +3720,15 @@ local WorldResolver = {}
     -- Đọc trực tiếp tọa độ 3D của dấu kim cương xanh (♦ XXXm) la bàn chỉ đường nhiệm vụ của game!
     -- Trong Update 30, dấu ♦ luôn chỉ chính xác 100% vị trí NPC nhiệm vụ thật cho dù đảo có bị dời đi đâu!
     function WorldResolver.GetCompassQuestTargetPos(refY)
+        local now = os.clock()
+        if (now - lastCompassScanAt) < 3.0 then
+            if cachedCompassPos and (not refY or math.abs(cachedCompassPos.Y - refY) <= 1200) then
+                return cachedCompassPos
+            end
+            return nil
+        end
+        lastCompassScanAt = now
+
         local function extractPosFromBillboard(gui)
             if not gui or not gui:IsA("BillboardGui") or not gui.Enabled then return nil end
             local hasMeterText = false
@@ -3791,7 +3787,8 @@ local WorldResolver = {}
             end
             return nil
         end)
-        return ok and foundPos or nil
+        cachedCompassPos = ok and foundPos or nil
+        return cachedCompassPos
     end
 
     local verifiedNpcBySig = {}
@@ -4020,6 +4017,7 @@ local function startQuest(quest)
             end
             if invokeStartQuestWithFallback() then
                 acceptedQuestSignature = sig
+                WorldResolver.LastQuestNpcPos = quest.QuestNpc
                 QuestTracker.OnAccepted(quest)
                 return true
             end
@@ -7990,6 +7988,7 @@ do
     local lastFpsSampleAt = os.clock()
     local chunkBoostBusy = false
     local vfxHookedContainers = setmetatable({}, {__mode = "k"})
+    local optimizedContainers = setmetatable({}, {__mode = "k"})
     local mapHooked = false
     local afkOverlayGui = nil
     local afkStatusLabel = nil
@@ -8087,10 +8086,11 @@ do
     end
 
     local function optimizeContainerChunked(rootContainer, deepPotato, onDone)
-        if not rootContainer then
+        if not rootContainer or optimizedContainers[rootContainer] then
             if onDone then onDone(0) end
             return
         end
+        optimizedContainers[rootContainer] = true
         task.spawn(function()
             local count = 0
             local myChar = Player.Character
@@ -8118,8 +8118,8 @@ do
                         end
                     end
                 end
-                -- Chia nhỏ từng 250 đối tượng mỗi frame -> tuyệt đối không đứng hình / treo máy trên Delta Android!
-                if i % 250 == 0 then task.wait() end
+                -- Chia nhỏ từng 120 đối tượng mỗi frame -> tránh tăng RAM đột ngột / đứng hình trên Android!
+                if i % 120 == 0 then task.wait() end
             end
             if onDone then onDone(count) end
         end)
@@ -8163,10 +8163,13 @@ do
             mapHooked = true
             trackConnection(mapFolder.ChildAdded:Connect(function(newIsland)
                 if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-                if _G.AutoFPSBoost then
-                    task.delay(0.8, function()
-                        if _G.AutoFPSBoost and newIsland and newIsland.Parent then
-                            optimizeContainerChunked(newIsland, true)
+                if _G.AutoFPSBoost and not chunkBoostBusy and not optimizedContainers[newIsland] then
+                    task.delay(1.2, function()
+                        if _G.AutoFPSBoost and not chunkBoostBusy and newIsland and newIsland.Parent and not optimizedContainers[newIsland] then
+                            chunkBoostBusy = true
+                            optimizeContainerChunked(newIsland, true, function()
+                                chunkBoostBusy = false
+                            end)
                         end
                     end)
                 end
@@ -11441,17 +11444,16 @@ task.spawn(function()
                 local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                 if not humanoid or humanoid.Health <= 0 or not rootPart then return end
 
-                local containers = {workspace:FindFirstChild("_WorldOrigin"), workspace:FindFirstChild("Effects")}
-                for _, container in ipairs(containers) do
-                    if container then
-                        for _, obj in ipairs(container:GetDescendants()) do
-                            if looksLikeHazard(obj) and (obj.Position - rootPart.Position).Magnitude < 28 then
-                                local side = math.random(0, 1) == 0 and -10 or 10
-                                rootPart.CFrame = rootPart.CFrame * CFrame.new(side, 0, 0)
-                                rootPart.AssemblyLinearVelocity = Vector3.zero
-                                lastDodgeTime = os.clock()
-                                return
-                            end
+                local effectsFolder = workspace:FindFirstChild("Effects")
+                if effectsFolder then
+                    for _, obj in ipairs(effectsFolder:GetChildren()) do
+                        local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+                        if part and looksLikeHazard(part) and (part.Position - rootPart.Position).Magnitude < 28 then
+                            local side = math.random(0, 1) == 0 and -10 or 10
+                            rootPart.CFrame = rootPart.CFrame * CFrame.new(side, 0, 0)
+                            rootPart.AssemblyLinearVelocity = Vector3.zero
+                            lastDodgeTime = os.clock()
+                            return
                         end
                     end
                 end

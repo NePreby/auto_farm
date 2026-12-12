@@ -22,21 +22,37 @@ function dismissFruitPromptDialog()
         local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
         if not dlg or not dlg.Visible then return end
 
-        local looksLikeFruitPrompt = false
+        -- CHỈ đóng đúng bảng hỏi trái vật lý cầm trên tay ("Bạn muốn làm gì với Trái Blox này?" / Eat+Drop)
+        -- TUYỆT ĐỐI KHÔNG đóng hộp thoại NPC như Blox Fruit Dealer / Gacha / Bartilo / Trevor!
+        local hasPromptQuestion = false
+        local hasEatBtn = false
+        local hasDropBtn = false
+        local isNpcShopDialogue = false
         for _, obj in ipairs(dlg:GetDescendants()) do
             if obj:IsA("TextLabel") or obj:IsA("TextButton") then
                 local low = string.lower(obj.Text or "")
-                if string.find(low, "trái blox", 1, true)
-                    or string.find(low, "blox fruit", 1, true)
-                    or string.find(low, "muốn làm gì", 1, true)
-                    or string.find(low, "what would you like to do", 1, true)
-                    or string.find(low, "lưu trữ", 1, true) then
-                    looksLikeFruitPrompt = true
+                if string.find(low, "dealer", 1, true)
+                    or string.find(low, "người bán", 1, true)
+                    or string.find(low, "gacha", 1, true)
+                    or string.find(low, "cửa hàng", 1, true)
+                    or string.find(low, "stock", 1, true)
+                    or string.find(low, "shop", 1, true)
+                    or string.find(low, "ngẫu nhiên", 1, true)
+                    or string.find(low, "random", 1, true) then
+                    isNpcShopDialogue = true
                     break
+                end
+                if string.find(low, "muốn làm gì", 1, true)
+                    or string.find(low, "what would you like to do", 1, true) then
+                    hasPromptQuestion = true
+                elseif low == "ăn" or low == "eat" then
+                    hasEatBtn = true
+                elseif low == "thả" or low == "drop" then
+                    hasDropBtn = true
                 end
             end
         end
-        if not looksLikeFruitPrompt then return end
+        if isNpcShopDialogue or not (hasPromptQuestion or (hasEatBtn and hasDropBtn)) then return end
 
         -- TUYỆT ĐỐI KHÔNG bấm Ăn (Option1) hoặc Thả (Option2) — chỉ đóng bằng Cancel / Bỏ qua!
         local cancelBtn = dlg:FindFirstChild("Cancel", true)
@@ -229,6 +245,8 @@ local function findControllerFromGC()
     return nil
 end
 
+local cachedRegisterAttack, cachedRegisterHit = nil, nil
+local combatControllerExhausted = false
 local function resolveCombatController(force)
     if combatControllerCache
         and (type(combatControllerCache.attack) == "function"
@@ -236,9 +254,15 @@ local function resolveCombatController(force)
         return combatControllerCache
     end
 
-    local now = os.clock()
-    if not force and now - lastCombatControllerResolve < 25 then return nil end
-    lastCombatControllerResolve = now
+    -- Blox Fruits Update 24–30 dùng đường Net (RE/RegisterAttack + RE/RegisterHit):
+    -- TUYỆT ĐỐI KHÔNG quét getgc(true) mỗi 25s (nguyên nhân chính gây đứng hình 1 giây & tràn RAM văng game trên Android/Delta!)
+    if cachedRegisterAttack and cachedRegisterHit then
+        return nil
+    end
+    if combatControllerExhausted and not force then
+        return nil
+    end
+    combatControllerExhausted = true
 
     local controller = nil
     local playerScripts = Player:FindFirstChild("PlayerScripts")
@@ -250,7 +274,6 @@ local function resolveCombatController(force)
                 or findControllerInFunction(framework)
         end
     end
-    controller = controller or findControllerFromGC()
     if controller then combatControllerCache = controller end
     return controller
 end
@@ -301,7 +324,6 @@ function restoreAttackAnimationWeights()
 end
 
 -- Cache RemoteEvent & SendHitsToServer chuẩn Blox Fruits (Update 24–30)
-local cachedRegisterAttack, cachedRegisterHit = nil, nil
 local cachedSendHitsFn = nil
 local lastNetResolveTime = 0
 local lastSendHitsScanAt = 0
@@ -309,7 +331,7 @@ local sendHitsScanCount = 0
 
 local function resolveSendHitsFunction()
     if type(cachedSendHitsFn) == "function" then return cachedSendHitsFn end
-    -- 1. Kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag)
+    -- Chỉ kiểm tra getrenv()._G.SendHitsToServer (O(1), 0 lag — KHÔNG quét getgc gây đứng hình 1s / tràn RAM!)
     if type(getrenv) == "function" then
         local ok, renv = pcall(getrenv)
         if ok and type(renv) == "table" and type(renv._G) == "table" then
@@ -317,37 +339,6 @@ local function resolveSendHitsFunction()
             if type(fn) == "function" then
                 cachedSendHitsFn = fn
                 return fn
-            end
-        end
-    end
-    -- 2. Dự phòng: quét getgc() TỐI ĐA 1 lần mỗi 25s (tối đa 2 lần) — TUYỆT ĐỐI không quét mỗi frame gây tụt FPS!
-    local now = os.clock()
-    if sendHitsScanCount >= 2 or (now - lastSendHitsScanAt) < 25 then
-        return nil
-    end
-    lastSendHitsScanAt = now
-    sendHitsScanCount = sendHitsScanCount + 1
-    if type(getgc) == "function" and type(debug) == "table" then
-        local ok, gc = pcall(getgc, false)
-        if ok and type(gc) == "table" then
-            local hasDebugInfo = type(debug.info) == "function"
-            local hasGetInfo = type(debug.getinfo) == "function"
-            for i = 1, #gc do
-                local v = gc[i]
-                if type(v) == "function" then
-                    local fnName = nil
-                    if hasDebugInfo then
-                        local okI, nm = pcall(debug.info, v, "n")
-                        if okI then fnName = nm end
-                    elseif hasGetInfo then
-                        local okI, info = pcall(debug.getinfo, v)
-                        if okI and type(info) == "table" then fnName = info.name end
-                    end
-                    if fnName == "SendHitsToServer" then
-                        cachedSendHitsFn = v
-                        return v
-                    end
-                end
             end
         end
     end
@@ -1006,7 +997,7 @@ task.spawn(function()
                 end
                 attack()
             end
-            task.wait(_G.SafetyMode and 0.045 or 0.025)
+            task.wait(_G.SafetyMode and 0.055 or 0.04)
         else
             task.wait(0.15)
         end

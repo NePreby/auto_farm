@@ -275,17 +275,16 @@ task.spawn(function()
                 local rootPart = char and char:FindFirstChild("HumanoidRootPart")
                 if not humanoid or humanoid.Health <= 0 or not rootPart then return end
 
-                local containers = {workspace:FindFirstChild("_WorldOrigin"), workspace:FindFirstChild("Effects")}
-                for _, container in ipairs(containers) do
-                    if container then
-                        for _, obj in ipairs(container:GetDescendants()) do
-                            if looksLikeHazard(obj) and (obj.Position - rootPart.Position).Magnitude < 28 then
-                                local side = math.random(0, 1) == 0 and -10 or 10
-                                rootPart.CFrame = rootPart.CFrame * CFrame.new(side, 0, 0)
-                                rootPart.AssemblyLinearVelocity = Vector3.zero
-                                lastDodgeTime = os.clock()
-                                return
-                            end
+                local effectsFolder = workspace:FindFirstChild("Effects")
+                if effectsFolder then
+                    for _, obj in ipairs(effectsFolder:GetChildren()) do
+                        local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+                        if part and looksLikeHazard(part) and (part.Position - rootPart.Position).Magnitude < 28 then
+                            local side = math.random(0, 1) == 0 and -10 or 10
+                            rootPart.CFrame = rootPart.CFrame * CFrame.new(side, 0, 0)
+                            rootPart.AssemblyLinearVelocity = Vector3.zero
+                            lastDodgeTime = os.clock()
+                            return
                         end
                     end
                 end
