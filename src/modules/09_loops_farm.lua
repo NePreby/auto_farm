@@ -80,7 +80,8 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
-                local liveMobPos, isLiveVerified = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, WorldResolver.LastQuestNpcPos)
+                local liveNpcAnchor = WorldResolver.LastQuestNpcPos or WorldResolver.GetCompassQuestTargetPos(quest.QuestNpc.Y)
+                local liveMobPos, isLiveVerified = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, liveNpcAnchor)
                 liveMobPos = liveMobPos or quest.MobPosition
 
                 local targetMob

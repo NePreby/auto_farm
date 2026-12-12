@@ -617,6 +617,70 @@ local WorldResolver = {}
         return false
     end
 
+    -- Đọc trực tiếp tọa độ 3D của dấu kim cương xanh (♦ XXXm) la bàn chỉ đường nhiệm vụ của game!
+    -- Trong Update 30, dấu ♦ luôn chỉ chính xác 100% vị trí NPC nhiệm vụ thật cho dù đảo có bị dời đi đâu!
+    function WorldResolver.GetCompassQuestTargetPos(refY)
+        local function extractPosFromBillboard(gui)
+            if not gui or not gui:IsA("BillboardGui") or not gui.Enabled then return nil end
+            local hasMeterText = false
+            for _, d in ipairs(gui:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible then
+                    local t = tostring(d.Text or "")
+                    if t:match("^%s*%d+m%s*$") or t:match("%d+m") then
+                        hasMeterText = true
+                        break
+                    end
+                end
+            end
+            if not hasMeterText then return nil end
+
+            local target = gui.Adornee or gui.Parent
+            if not target then return nil end
+            local pos = nil
+            if target:IsA("BasePart") then
+                pos = target.Position
+            elseif target:IsA("Attachment") then
+                pos = target.WorldPosition
+            elseif target:IsA("Model") then
+                local p = target.PrimaryPart or target:FindFirstChild("HumanoidRootPart") or target:FindFirstChildWhichIsA("BasePart")
+                if p then pos = p.Position end
+            end
+            if not pos then return nil end
+            if refY and math.abs(pos.Y - refY) > 1200 then return nil end
+            return pos
+        end
+
+        local ok, foundPos = pcall(function()
+            local playerGui = Player:FindFirstChild("PlayerGui")
+            if playerGui then
+                for _, desc in ipairs(playerGui:GetDescendants()) do
+                    if desc:IsA("BillboardGui") then
+                        local p = extractPosFromBillboard(desc)
+                        if p then return p end
+                    end
+                end
+            end
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            if origin then
+                for _, desc in ipairs(origin:GetDescendants()) do
+                    if desc:IsA("BillboardGui") then
+                        local p = extractPosFromBillboard(desc)
+                        if p then return p end
+                    end
+                end
+            end
+            for _, child in ipairs(workspace:GetChildren()) do
+                if child:IsA("BasePart") then
+                    local b = child:FindFirstChildOfClass("BillboardGui")
+                    local p = extractPosFromBillboard(b)
+                    if p then return p end
+                end
+            end
+            return nil
+        end)
+        return ok and foundPos or nil
+    end
+
     local verifiedNpcBySig = {}
     function WorldResolver.RememberVerifiedNpc(sig, model)
         if sig and model and model.Parent then
@@ -634,21 +698,47 @@ local WorldResolver = {}
             end
         end
 
+        -- 0.5. ĐỌC TRỰC TIẾP DẤU LA BÀN NHIỆM VỤ (♦ XXXm) CỦA BLOX FRUITS!
+        -- Chuẩn 100% vị trí NPC thật trên bản đồ Update 30 (kể cả map cuối Đảo Trời!)
+        local compassPos = WorldResolver.GetCompassQuestTargetPos(fallbackPos and fallbackPos.Y or nil)
+        if compassPos then
+            -- Nếu có model NPC đứng sát dấu la bàn (< 60 studs), trả luôn model đó để cache!
+            local npcsF = workspace:FindFirstChild("NPCs")
+            local nearModel = nil
+            if npcsF then
+                local bestD = 60
+                for _, obj in ipairs(npcsF:GetChildren()) do
+                    if obj:IsA("Model") then
+                        local p = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
+                        if p then
+                            local d = (p.Position - compassPos).Magnitude
+                            if d < bestD then
+                                bestD = d
+                                nearModel = obj
+                            end
+                        end
+                    end
+                end
+            end
+            return compassPos + Vector3.new(0, 3, 0), true, nearModel
+        end
+
         local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
-        -- Ưu tiên tìm quanh VỊ TRÍ THẬT CỦA NGƯỜI CHƠI nếu đang đứng trên đảo nhiệm vụ (<= 1500 studs),
-        -- tránh tìm quanh tọa độ cũ ngoài biển/rìa mây!
-        local onIsland = myPos and fallbackPos and (myPos - fallbackPos).Magnitude <= 1500
+        local refY = fallbackPos and fallbackPos.Y or (myPos and myPos.Y or 0)
+        -- Mở rộng bán kính lên 2200 studs (đủ bắt NPC kể cả khi đảo Update 30 bị dời 300m ~ 1050 studs!),
+        -- nhưng khóa cùng tầng độ cao (|Y - refY| <= 600) để Đảo Trời không bao giờ nhầm NPC dưới biển!
+        local onIsland = myPos and fallbackPos and (myPos - fallbackPos).Magnitude <= 2200 and math.abs(myPos.Y - refY) <= 600
         local anchor = onIsland and myPos or fallbackPos
 
         local npcsFolder = workspace:FindFirstChild("NPCs")
         local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
 
-        local bestTier1, bestT1Dist, bestT1Model = nil, onIsland and 750 or 900, nil
-        local bestTier2, bestT2Dist, bestT2Model = nil, onIsland and 650 or 700, nil
-        local bestTier3, bestT3Dist, bestT3Model = nil, 480, nil
+        local bestTier1, bestT1Dist, bestT1Model = nil, 2200, nil
+        local bestTier2, bestT2Dist, bestT2Model = nil, 2200, nil
+        local bestTier3, bestT3Dist, bestT3Model = nil, 1400, nil
 
         for _, container in ipairs(containers) do
             if container then
@@ -656,7 +746,7 @@ local WorldResolver = {}
                 for _, obj in ipairs(container:GetChildren()) do
                     if obj:IsA("Model") and obj ~= char and not Players:GetPlayerFromCharacter(obj) then
                         local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
-                        if part then
+                        if part and math.abs(part.Position.Y - refY) <= 600 then
                             local low = string.lower(obj.Name)
                             if not isIgnoredNonQuestNpc(low) then
                                 local dAnchor = anchor and (part.Position - anchor).Magnitude or 0
@@ -682,7 +772,7 @@ local WorldResolver = {}
                                     bestT2Model = obj
                                 end
 
-                                -- Tier 3: Khi đã ở ngay trên đảo, lấy NPC gần người chơi nhất trong workspace.NPCs (nằm trên đất liền thật!)
+                                -- Tier 3: Khi đã ở cùng tầng đảo, lấy NPC gần người chơi nhất trong workspace.NPCs (nằm trên đất liền thật!)
                                 if isNpcFolder and onIsland and dPlayer < bestT3Dist
                                     and (isSubmerged or hasSolidGroundBelow(part.Position)) then
                                     bestT3Dist = dPlayer
@@ -782,7 +872,7 @@ local function startQuest(quest)
 
     if not isLiveNpc then
         local liveNpcAfter, foundAfter, modelAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island, sig)
-        if foundAfter and liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 25 and (liveNpcAfter - npcPos).Magnitude < 700 then
+        if foundAfter and liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 25 and (liveNpcAfter - npcPos).Magnitude < 2200 then
             npcPos = liveNpcAfter
             npcModel = modelAfter
             toTarget(CFrame.new(npcPos))
