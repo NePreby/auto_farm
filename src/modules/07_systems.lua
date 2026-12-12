@@ -1069,6 +1069,8 @@ local function tryLoadCheap1MFruitFromInventory()
                 local eName = tostring(entry.Name or "")
                 local lowE = string.lower(eName)
                 if lowE == lowWanted or lowE:find(lowWanted, 1, true) then
+                    -- Tạm khóa Auto Cất Trái để FruitStorage không cất ngược lại trước khi kịp đưa cho Trevor!
+                    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 25
                     invokeSea3Remote("LoadFruit", eName)
                     task.wait(0.6)
                     local loaded = findHeld1MFruit()
@@ -1104,7 +1106,8 @@ local function solveColosseumPlates()
             if plate then
                 local part = plate:IsA("BasePart") and plate or plate:FindFirstChildWhichIsA("BasePart", true)
                 if part then
-                    toTarget(part.CFrame * CFrame.new(0, 1.5, 0))
+                    -- Dùng Vector3 world-up (KHÔNG nhân part.CFrame xoay ngang tường!) để đứng đúng ngay trước phiến đá tường
+                    toTarget(CFrame.new(part.Position + Vector3.new(0, 1.5, 0)))
                     local cd = plate:FindFirstChildWhichIsA("ClickDetector", true)
                     if cd and type(clickFn) == "function" then
                         pcall(function() clickFn(cd) end)
@@ -1118,7 +1121,7 @@ local function solveColosseumPlates()
                             firetouchinterest(hrp, part, 1)
                         end)
                     end
-                    task.wait(0.25)
+                    task.wait(0.35)
                 end
             end
         end
@@ -1181,6 +1184,7 @@ Sea3Quest.Step = function()
         return true
     elseif ripIndraEngaged then
         ripIndraEngaged = false
+        task.wait(1.5) -- Chờ cutscene rip_indra (50% máu) hoàn tất & dịch chuyển về Biển 2
         lastStateCheckAt = -math.huge
         local zNow = refreshSea3State(true)
         if zNow == 1 or tostring(zNow) == "1" then
@@ -1193,6 +1197,14 @@ Sea3Quest.Step = function()
     if bartiloStep ~= nil and bartiloStep < 3 then
         if bartiloStep == 0 then
             setSea3Status("Mở Biển 3 (Bước 1/5): nhiệm vụ Bartilo — đánh 50 Swan Pirates", "bartilo_swans")
+            -- Nếu vừa xong 50/50 Swan Pirates (HUD vừa tắt) -> kiểm tra ngay tiến độ từ server trước khi nhận lại!
+            if bartiloStage1Accepted and not hasClassicQuestGuiVisible() then
+                bartiloStage1Accepted = false
+                local _, bFresh = refreshSea3State(true)
+                if bFresh and bFresh >= 1 then
+                    return true
+                end
+            end
             -- Chỉ kiểm tra/nhận NV khi chưa nhận trên HUD; khi đã nhận rồi thì ở nguyên bãi farm Swan Pirate!
             if not isBartiloSwanQuestActive() then
                 ensureBartiloStage1Quest()
@@ -1258,7 +1270,7 @@ Sea3Quest.Step = function()
                     return (not sea3CanContinue()) or (findBoss("Jeremy", false) ~= nil)
                 end)
             else
-                setSea3Status("Mở Biển 3 (Bước 2/5): đang chờ boss Jeremy hồi sinh...", "wait_jeremy")
+                setSea3Status("Mở Biển 3 (Bước 2/5): đang chờ boss Jeremy hồi sinh (có thể đổi server cho nhanh)...", "wait_jeremy")
                 holdWaitHover(safeJ)
             end
             task.wait(0.6)
@@ -1272,17 +1284,19 @@ Sea3Quest.Step = function()
 
     -- Bước 4A: Mở phòng Don Swan bằng Trevor (cần đưa 1 trái ≥ 1.000.000 Beli)
     if not hasFlamingo then
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 20
         local fruit = findHeld1MFruit() or tryLoadCheap1MFruitFromInventory()
         if not fruit then
+            RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
             if (os.clock() - lastTrevorWarnAt) >= 15 then
                 lastTrevorWarnAt = os.clock()
                 notify(
                     "🌊 Cần trái ≥ 1M Beli cho Trevor",
-                    "Hãy cầm sẵn 1 Trái Ác Quỷ giá từ 1.000.000 Beli (VD: Quake / Love / Spider) trên tay để tự đưa Trevor mở phòng Don Swan!",
+                    "Hãy cầm sẵn 1 Trái Ác Quỷ giá từ 1.000.000 Beli (VD: Quake / Love / Spider) trên tay hoặc trong kho để tự đưa Trevor mở phòng Don Swan!",
                     8
                 )
             end
-            setSea3Status("Mở Biển 3 (Bước 4/5): chờ trái ≥ 1.000.000 Beli trên tay để đưa Trevor (Mansion)")
+            setSea3Status("Mở Biển 3 (Bước 4/5): chờ trái ≥ 1.000.000 Beli trên tay/kho để đưa Trevor (Mansion)")
             task.wait(1.5)
             return true
         end
@@ -1291,6 +1305,7 @@ Sea3Quest.Step = function()
         local trevorPos = WorldResolver.FindLiveNpcPos("Trevor", SEA3_POINTS.Trevor.Position, false, "Mansion")
         local trevorCF = trevorPos and CFrame.new(trevorPos) or SEA3_POINTS.Trevor
         if travelSea3("Trevor (Mansion)", trevorCF) then
+            RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 15
             local char = Player.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if hum and fruit.Parent ~= char then
@@ -1309,22 +1324,27 @@ Sea3Quest.Step = function()
         return true
     end
 
+    -- Nếu ZQuestProgress("Check") == 0 -> ĐÃ hạ Don Swan từ trước, nhảy thẳng sang King Red Head đánh rip_indra!
+    if zCheck == 0 or tostring(zCheck) == "0" then
+        donSwanKilledThisRun = true
+    end
+
     -- Bước 4B / 5: Đã mở phòng Don Swan -> thử gọi King Red Head (ZQuestProgress Begin); nếu chưa hạ Don Swan thì đánh Don Swan trước!
     if donSwanKilledThisRun then
         -- Thử gọi vào đấu trường rip_indra qua King Red Head
-        if (os.clock() - lastBeginAttemptAt) >= 3.5 then
+        if (os.clock() - lastBeginAttemptAt) >= 4.0 then
             lastBeginAttemptAt = os.clock()
             setSea3Status("Mở Biển 3 (Bước 5/5): nói chuyện với King Red Head vào đấu trường rip_indra", "king_red_head")
             invokeSea3Remote("ZQuestProgress", "Begin")
-            task.wait(1.0)
+            task.wait(1.5)
             if findBoss("rip_indra", true) then return true end
         end
         local krhPos = WorldResolver.FindLiveNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position, false, "Kingdom of Rose")
         local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
-        if travelSea3("King Red Head (Colosseum)", krhCF) then
+        if travelSea3("King Red Head (hầm Colosseum)", krhCF) then
             invokeSea3Remote("ZQuestProgress", "Begin")
             lastStateCheckAt = -math.huge
-            task.wait(1.2)
+            task.wait(1.5)
         end
         return true
     end
@@ -2214,7 +2234,8 @@ task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         -- Nếu đang Auto Farm/Auto Nhặt mà bảng hỏi "Trái Blox" bị bật lên hoặc trái vật lý lỡ cầm trên tay -> tự bỏ cầm & đóng bảng ngay!
-        if getActiveMovementMode() ~= nil then
+        -- (Tôn trọng HAOTOOL_PAUSE_FRUIT_STORE_UNTIL để KHÔNG giật trái ra khỏi tay khi đang nộp trái cho Trevor / đổi Chip Raid!)
+        if getActiveMovementMode() ~= nil and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
             local char = Player.Character
             local equipped = char and char:FindFirstChildOfClass("Tool")
@@ -2584,8 +2605,13 @@ function choosePreferredTeam(force)
 
     local picker = RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER
     if type(picker) == "function" then
-        local ok, selected, message = pcall(picker, normalizedPreferredTeam())
+        local ok, selected, message = pcall(picker, normalizedPreferredTeam(), force == true)
         if ok then return selected == true, tostring(message or "") end
+    end
+
+    -- Chỉ fallback sang SetTeam khi người dùng bấm thủ công (force == true) để không làm mất HUD/NPC sau khi đổi server
+    if not force then
+        return false, "Đang chờ giao diện chọn phe của Blox Fruits..."
     end
 
     local sent = false
@@ -2597,8 +2623,13 @@ function choosePreferredTeam(force)
             sent = true
         end
     end)
-    task.wait(0.5)
-    if teamIsSelected() then return true, "Đã chọn phe." end
+    task.wait(0.6)
+    if teamIsSelected() then
+        if type(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI) == "function" then
+            pcall(RuntimeEnv.HAOTOOL_REPAIR_CLIENT_UI)
+        end
+        return true, "Đã chọn phe."
+    end
     return false, sent and "Đã gửi yêu cầu; đang chờ game xác nhận."
         or "Không tìm thấy hệ thống chọn phe."
 end
