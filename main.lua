@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.2.6"
+local RequestedScriptVersion = "3.2.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.2.6 — ROYAL SQUAD CLUSTER CENTER, CLOUD-EDGE REJECT & KEEP ACTIVE QUEST
+    ⚡ HAOTOOL | BLOX FRUITS V3.2.7 — REMOTE STARTQUEST AT MOB SPOT & VIETNAMESE HUD FIX
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2574,9 +2574,9 @@ local QuestTracker = {}
         return false
     end
 
-    local function scanReactQuestHud()
+    local function scanReactQuestHud(forceRefresh)
         local now = os.clock()
-        if (now - lastReactScanAt) < 0.25 then
+        if not forceRefresh and (now - lastReactScanAt) < 0.2 then
             return cachedReactState
         end
         lastReactScanAt = now
@@ -2584,6 +2584,23 @@ local QuestTracker = {}
 
         local playerGui = Player:FindFirstChild("PlayerGui")
         if not playerGui then return nil end
+
+        local function containerHasQuestHint(container, skipObj)
+            if not container then return false end
+            for _, sib in ipairs(container:GetChildren()) do
+                if sib:IsA("TextLabel") and sib ~= skipObj then
+                    local sl = string.lower(tostring(sib.Text or ""))
+                    -- Dùng chuỗi không phụ thuộc chữ hoa đầu Unicode ("hiệm vụ", "ục tiêu", "hần thưởng") vì Lua string.lower() không hạ chữ Đ/M/P có dấu!
+                    if sl:find("ục tiêu", 1, true) or sl:find("objective", 1, true)
+                        or sl:find("quest", 1, true) or sl:find("hiệm vụ", 1, true)
+                        or sl:find("hần thưởng", 1, true) or sl:find("reward", 1, true)
+                        or (activeMobNorm ~= "" and sl:find(activeMobNorm, 1, true)) then
+                        return true
+                    end
+                end
+            end
+            return false
+        end
 
         for _, gui in ipairs(playerGui:GetChildren()) do
             if gui:IsA("ScreenGui") and gui.Enabled then
@@ -2594,11 +2611,12 @@ local QuestTracker = {}
                     for _, desc in ipairs(gui:GetDescendants()) do
                         if desc:IsA("TextLabel") and desc.Visible then
                             local txt = tostring(desc.Text or "")
-                            if #txt >= 3 and #txt <= 140 then
+                            if #txt >= 3 and #txt <= 160 then
                                 local low = string.lower(txt)
                                 -- Loại bỏ thanh EXP, Cấp độ, Máu, Năng lượng, Beli, Thông thạo
                                 local isStatText = low:find("exp", 1, true) or low:find("2x", 1, true)
-                                    or low:find("cấp", 1, true) or low:find("level", 1, true)
+                                    or low:find("kinh nghiệm", 1, true)
+                                    or low:find("cấp ", 1, true) or low:find("level", 1, true)
                                     or low:find("máu", 1, true) or low:find("năng lượng", 1, true)
                                     or low:find("health", 1, true) or low:find("energy", 1, true)
                                     or low:find("mastery", 1, true) or low:find("thông thạo", 1, true)
@@ -2608,23 +2626,15 @@ local QuestTracker = {}
                                     local curN = tonumber(curStr)
                                     local reqN = tonumber(reqStr)
                                     if curN and reqN and reqN >= 1 and reqN <= 15 then
+                                        -- "ánh bại" khớp cả "Đánh bại" lẫn "đánh bại" (Lua string.lower không đổi Đ -> đ!)
                                         local matchesQuest = (activeMobNorm ~= "" and low:find(activeMobNorm, 1, true) ~= nil)
-                                            or low:find("đánh bại", 1, true) ~= nil
+                                            or low:find("ánh bại", 1, true) ~= nil
+                                            or low:find("iêu diệt", 1, true) ~= nil
                                             or low:find("defeat", 1, true) ~= nil
                                             or low:find("kill", 1, true) ~= nil
-                                        if not matchesQuest and desc.Parent then
-                                            -- Kiểm tra nhãn anh em (ví dụ: tiêu đề "Mục tiêu" / "Objective" / "Quest" cùng khung)
-                                            for _, sib in ipairs(desc.Parent:GetChildren()) do
-                                                if sib:IsA("TextLabel") and sib ~= desc then
-                                                    local sl = string.lower(tostring(sib.Text or ""))
-                                                    if sl:find("mục tiêu", 1, true) or sl:find("objective", 1, true)
-                                                        or sl:find("quest", 1, true) or sl:find("nhiệm vụ", 1, true)
-                                                        or (activeMobNorm ~= "" and sl:find(activeMobNorm, 1, true)) then
-                                                        matchesQuest = true
-                                                        break
-                                                    end
-                                                end
-                                            end
+                                        if not matchesQuest then
+                                            matchesQuest = containerHasQuestHint(desc.Parent, desc)
+                                                or (desc.Parent and containerHasQuestHint(desc.Parent.Parent, desc))
                                         end
                                         if matchesQuest and isGuiChainVisible(desc) then
                                             sawReactQuest = true
@@ -2644,6 +2654,10 @@ local QuestTracker = {}
             end
         end
         return nil
+    end
+
+    function QuestTracker.ScanHudNow()
+        return scanReactQuestHud(true)
     end
 
     function QuestTracker.Reset()
@@ -2703,6 +2717,13 @@ local QuestTracker = {}
                 trackedMobs[mob] = nil
                 killCount = killCount + 1
             end
+        end
+
+        -- Nếu HUD thực tế (cổ điển hoặc React Update 30) đang hiển thị rõ ràng tiến độ (VD: 4/8),
+        -- TUYỆT ĐỐI không để bộ đếm fallback kết thúc sớm giữa chừng!
+        if hasClassicQuestGuiVisible() or scanReactQuestHud(false) == "active" then
+            lastSeenBeli = getPlayerBeli()
+            return
         end
 
         -- 3. Phát hiện thưởng Beli khi trả nhiệm vụ (thưởng quest luôn cao gấp 10–20 lần 1 con quái)
@@ -3174,13 +3195,40 @@ local function startQuest(quest)
     if not ensureQuestArea(quest) then return false end
 
     local isSubmerged = quest.Travel == "Submerged"
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+
+    -- 1. NHẬN NHIỆM VỤ TỪ XA NGAY TẠI BÃI QUÁI (không cần bay ra khỏi đảo tới NPC!)
+    -- Chỉ cần đang ở gần khu vực đảo hiện tại (<= 1800 studs) -> gọi thẳng StartQuest!
+    local nearIsland = rootPart and (
+        (rootPart.Position - quest.QuestNpc).Magnitude <= 1800
+        or (rootPart.Position - quest.MobPosition).Magnitude <= 1800
+    )
+    if nearIsland then
+        for _ = 1, 2 do
+            if not _G.AutoFarmLevel then return false end
+            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                acceptedQuestSignature = questSignature(quest)
+                QuestTracker.OnAccepted(quest)
+                return true
+            end
+            safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
+            task.wait(0.32)
+            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                acceptedQuestSignature = questSignature(quest)
+                QuestTracker.OnAccepted(quest)
+                return true
+            end
+        end
+    end
+
+    -- 2. Chỉ bay tới NPC khi đang ở đảo khác (chưa đến đảo nhiệm vụ) hoặc server yêu cầu lại gần NPC
     local npcPos = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
     if not npcPos then return false end
 
     if not toTarget(CFrame.new(npcPos)) then return false end
     if not _G.AutoFarmLevel then return false end
 
-    -- Sau khi bay tới đảo và NPC kịp stream in, kiểm tra lại vị trí NPC thật 1 lần nếu lệch > 35 studs
     local liveNpcAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island)
     if liveNpcAfter and (liveNpcAfter - npcPos).Magnitude > 35 and (liveNpcAfter - npcPos).Magnitude < 600 then
         npcPos = liveNpcAfter
@@ -3188,35 +3236,29 @@ local function startQuest(quest)
     end
     WorldResolver.LastQuestNpcPos = npcPos
 
-    local char = Player.Character
-    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    char = Player.Character
+    rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart or (rootPart.Position - npcPos).Magnitude > 85 then
         return false
     end
 
-    local invokedOk = false
     for _ = 1, 2 do
         if not _G.AutoFarmLevel then return false end
-        if hasClassicQuestGuiVisible() then
+        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
             acceptedQuestSignature = questSignature(quest)
             QuestTracker.OnAccepted(quest)
             return true
         end
 
-        local ok, res = safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
-        if ok and res ~= false then
-            invokedOk = true
-        end
-
+        safeCommF("StartQuest", quest.QuestName, quest.QuestNumber)
         task.wait(0.35)
-        if hasClassicQuestGuiVisible() then
+        if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
             acceptedQuestSignature = questSignature(quest)
             QuestTracker.OnAccepted(quest)
             return true
         end
     end
 
-    -- Đã gửi StartQuest trên Update 30 (React HUD): theo dõi hoàn thành thực tế thay vì cắt ngang ở 35s
     acceptedQuestSignature = questSignature(quest)
     QuestTracker.OnAccepted(quest)
     return true
@@ -5545,7 +5587,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.2.6"
+    local currentVersion = RequestedScriptVersion or "3.2.7"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
