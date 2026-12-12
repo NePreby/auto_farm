@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.4"
+local RequestedScriptVersion = "3.7.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.4 — FIX SEA 3 QUEST (BARTILO / SWAN PIRATE / JEREMY / MR. CAPTAIN)
+    ⚡ HAOTOOL | BLOX FRUITS V3.7.5 — FIX SEA DETECTION (VNG/UPDATE 30 PLACEID + _WORLDORIGIN + WATERMARK)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -298,27 +298,119 @@ local function getPlayerBeli()
     return tonumber(getPlayerValue("Beli", 0)) or 0
 end
 
--- Nhận diện Sea hiện tại dựa trên PlaceId, Map, NPCs, Enemies và Level
+-- Nhận diện Sea hiện tại đa tầng: PlaceId (Global + Update 30/VNG) → Version HUD (-Sea1/2/3) → _WorldOrigin.Locations → EnemySpawns → Map/NPCs/Enemies
+local cachedAuthoritativeSea = nil
 local function detectWorldSea()
     local placeId = game.PlaceId
-    if placeId == 4442272183 then return 2 end
-    if placeId == 7449423635 then return 3 end
-    if placeId == 2753915549 then return 1 end
+    -- Tầng 1: PlaceId chính thức (Global & Update 30 / Sub-place / VNG)
+    if placeId == 2753915549 or placeId == 85211729168715 then return 1 end
+    if placeId == 4442272183 or placeId == 79091703265657 then return 2 end
+    if placeId == 7449423635 or placeId == 100117331123089 then return 3 end
 
-    local map = Workspace:FindFirstChild("Map") or Workspace:FindFirstChild("WorldOrigin")
+    if cachedAuthoritativeSea then
+        return cachedAuthoritativeSea
+    end
+
+    -- Tầng 2: Đọc trực tiếp nhãn phiên bản game góc dưới trái (VD: "v30.1.7-Sea2 : 77638ba7")
+    local pg = Player:FindFirstChildOfClass("PlayerGui")
+    if pg then
+        for _, desc in ipairs(pg:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local txt = desc.Text
+                if type(txt) == "string" and #txt >= 4 and #txt <= 64 then
+                    local seaNum = string.lower(txt):match("%-sea([123])")
+                    if seaNum then
+                        cachedAuthoritativeSea = tonumber(seaNum)
+                        return cachedAuthoritativeSea
+                    end
+                end
+            end
+        end
+    end
+
+    -- Tầng 3: _WorldOrigin.Locations (luôn có sẵn trên client dù StreamingEnabled đang bật!)
+    local origin = Workspace:FindFirstChild("_WorldOrigin") or Workspace:FindFirstChild("WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    if locations then
+        for _, loc in ipairs(locations:GetChildren()) do
+            local n = string.lower(loc.Name)
+            if n == "kingdom of rose" or n == "green zone" or n == "hot and cold"
+                or n == "cursed ship" or n == "forgotten island" or n == "graveyard"
+                or n == "ice castle" or n == "snow mountain" or n == "dark arena" or n == "cafe" then
+                cachedAuthoritativeSea = 2
+                return 2
+            elseif n == "port town" or n == "hydra island" or n == "great tree"
+                or n == "floating turtle" or n == "castle on the sea" or n == "haunted castle"
+                or n == "sea of treats" or n == "tiki outpost" or n == "cake land" or n == "peanut island" then
+                cachedAuthoritativeSea = 3
+                return 3
+            elseif n == "middle town" or n == "pirate starter" or n == "marine starter"
+                or n == "jungle" or n == "pirate village" or n == "frozen village"
+                or n == "marine fortress" or n == "magma village" or n == "fountain city" then
+                cachedAuthoritativeSea = 1
+                return 1
+            end
+        end
+    end
+
+    -- Tầng 4: _WorldOrigin.EnemySpawns (luôn replicate đủ toàn Sea)
+    local enemySpawns = origin and origin:FindFirstChild("EnemySpawns")
+    if enemySpawns then
+        for _, sp in ipairs(enemySpawns:GetChildren()) do
+            local n = string.lower(sp.Name)
+            if n:find("swan pirate", 1, true) or n:find("water fighter", 1, true)
+                or n:find("factory staff", 1, true) or n:find("snow trooper", 1, true)
+                or n:find("ship deckhand", 1, true) or n:find("arctic warrior", 1, true) then
+                cachedAuthoritativeSea = 2
+                return 2
+            elseif n:find("pirate millionaire", 1, true) or n:find("dragon crew", 1, true)
+                or n:find("marine commodore", 1, true) or n:find("fishman raider", 1, true)
+                or n:find("reborn skeleton", 1, true) or n:find("cookie crafter", 1, true) then
+                cachedAuthoritativeSea = 3
+                return 3
+            elseif n:find("galley pirate", 1, true) or n:find("galley captain", 1, true)
+                or n:find("desert bandit", 1, true) or n:find("fishman warrior", 1, true) then
+                cachedAuthoritativeSea = 1
+                return 1
+            end
+        end
+    end
+
+    -- Tầng 5: Map (kể cả tên thư mục nội bộ như Dressrosa / GreenBit / ForgottenIsland) + NPCs + Enemies
+    local map = Workspace:FindFirstChild("Map")
     local npcs = Workspace:FindFirstChild("NPCs")
     local enemies = Workspace:FindFirstChild("Enemies")
 
-    if (map and (map:FindFirstChild("Cafe") or map:FindFirstChild("Kingdom of Rose") or map:FindFirstChild("Green Zone") or map:FindFirstChild("Ice Side") or map:FindFirstChild("Hot and Cold") or map:FindFirstChild("Cursed Ship")))
-        or (npcs and (npcs:FindFirstChild("Manager") or npcs:FindFirstChild("Bartilo") or npcs:FindFirstChild("Trevor")))
-        or (enemies and (enemies:FindFirstChild("Raider") or enemies:FindFirstChild("Mercenary") or enemies:FindFirstChild("Swan Pirate") or enemies:FindFirstChild("Factory Staff") or enemies:FindFirstChild("Jeremy") or enemies:FindFirstChild("Fajita") or enemies:FindFirstChild("Don Swan"))) then
+    if (map and (map:FindFirstChild("Dressrosa") or map:FindFirstChild("Cafe") or map:FindFirstChild("Kingdom of Rose")
+            or map:FindFirstChild("GreenBit") or map:FindFirstChild("Green Zone") or map:FindFirstChild("CircleIsland")
+            or map:FindFirstChild("IceCastle") or map:FindFirstChild("ForgottenIsland") or map:FindFirstChild("ZombieIsland")
+            or map:FindFirstChild("DarkArena") or map:FindFirstChild("CursedShip") or map:FindFirstChild("Cursed Ship")
+            or map:FindFirstChild("Ice Side") or map:FindFirstChild("Hot and Cold")))
+        or (npcs and (npcs:FindFirstChild("Manager") or npcs:FindFirstChild("Bartilo") or npcs:FindFirstChild("Trevor") or npcs:FindFirstChild("Mr. Captain")))
+        or (enemies and (enemies:FindFirstChild("Raider") or enemies:FindFirstChild("Mercenary") or enemies:FindFirstChild("Swan Pirate")
+            or enemies:FindFirstChild("Factory Staff") or enemies:FindFirstChild("Water Fighter") or enemies:FindFirstChild("Sea Soldier")
+            or enemies:FindFirstChild("Jeremy") or enemies:FindFirstChild("Orbitus") or enemies:FindFirstChild("Don Swan"))) then
+        cachedAuthoritativeSea = 2
         return 2
     end
 
-    if (map and (map:FindFirstChild("Tiki Outpost") or map:FindFirstChild("Turtle") or map:FindFirstChild("Port Town") or map:FindFirstChild("Haunted Castle") or map:FindFirstChild("Hydra Island")))
-        or (npcs and (npcs:FindFirstChild("Horned Man") or npcs:FindFirstChild("Lunarian")))
-        or (enemies and (enemies:FindFirstChild("Pirate Millionaire") or enemies:FindFirstChild("Dragon Crew Warrior") or enemies:FindFirstChild("Marine Commodore") or enemies:FindFirstChild("Katakuri"))) then
+    if (map and (map:FindFirstChild("Tiki Outpost") or map:FindFirstChild("TikiOutpost") or map:FindFirstChild("Turtle")
+            or map:FindFirstChild("FloatingTurtle") or map:FindFirstChild("Port Town") or map:FindFirstChild("PortTown")
+            or map:FindFirstChild("Haunted Castle") or map:FindFirstChild("HauntedCastle") or map:FindFirstChild("Hydra Island")
+            or map:FindFirstChild("GreatTree") or map:FindFirstChild("CakeLoaf")))
+        or (npcs and (npcs:FindFirstChild("Horned Man") or npcs:FindFirstChild("Lunarian") or npcs:FindFirstChild("Elite Hunter")))
+        or (enemies and (enemies:FindFirstChild("Pirate Millionaire") or enemies:FindFirstChild("Dragon Crew Warrior")
+            or enemies:FindFirstChild("Marine Commodore") or enemies:FindFirstChild("Katakuri"))) then
+        cachedAuthoritativeSea = 3
         return 3
+    end
+
+    if (map and (map:FindFirstChild("Town") or map:FindFirstChild("Jungle") or map:FindFirstChild("Pirate")
+            or map:FindFirstChild("Desert") or map:FindFirstChild("Ice") or map:FindFirstChild("Prison")
+            or map:FindFirstChild("Fountain") or map:FindFirstChild("Sky")))
+        or (npcs and (npcs:FindFirstChild("Experienced Captain") or npcs:FindFirstChild("Military Detective"))) then
+        cachedAuthoritativeSea = 1
+        return 1
     end
 
     local lvl = getPlayerLevel()
@@ -331,6 +423,9 @@ end
 local WorldSea = detectWorldSea()
 
 local function getCurrentSeaPlaceId()
+    if type(game.PlaceId) == "number" and game.PlaceId > 0 then
+        return game.PlaceId
+    end
     local sea = detectWorldSea()
     if sea == 2 then return 4442272183
     elseif sea == 3 then return 7449423635
