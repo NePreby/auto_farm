@@ -744,28 +744,36 @@ Sea2Quest.GetStatus = function()
     return lastSea2QuestStatus
 end
 end
--- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát ======
+-- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát (tương thích StreamingEnabled + Update 30) ======
 local SaberQuest = {}
 do
 local lastSaberQuestStatus = "Chờ bật Tự động làm Saber Puzzle"
 local saberCompletionNotified = false
 local lastSaberInventoryCheck = -math.huge
 local cachedSaberOwned = false
+local lastSaberProgressCheck = -math.huge
+local cachedSaberProg = nil
+local lastSaberStageNotified = ""
+local platesDoneLocal = false
 
 local SABER_POINTS = {
-    JungleStart = CFrame.new(-1612.559, 36.977, 148.720),
-    Torch = CFrame.new(-1610.008, 11.505, 164.002),
-    BurnWall = CFrame.new(1114.615, 5.047, 4350.228),
-    Water = CFrame.new(1397.229, 37.348, -1320.852),
-    SickMan = CFrame.new(1458.543, 88.252, -1390.349),
-    RichMan = CFrame.new(-910.980, 13.752, 4078.146),
-    MobLeader = CFrame.new(-2852.902, 7.562, 5367.724),
-    RelicSlot = CFrame.new(-1405.420, 29.852, 5.624),
-    SaberExpert = CFrame.new(-1458.895, 29.887, -50.634),
+    JungleStart = CFrame.new(-1612.559, 38.0, 148.720),
+    Torch = CFrame.new(-1610.008, 14.0, 164.002),
+    BurnWall = CFrame.new(1114.615, 16.0, 4350.228),
+    Water = CFrame.new(1397.229, 39.0, -1320.852),
+    SickMan = CFrame.new(1458.543, 90.0, -1390.349),
+    RichMan = CFrame.new(-910.980, 18.0, 4078.146),
+    MobLeader = CFrame.new(-2852.902, 18.0, 5367.724),
+    RelicSlot = CFrame.new(-1405.420, 32.0, 5.624),
+    SaberExpert = CFrame.new(-1458.895, 32.0, -50.634),
 }
 
-local function setSaberQuestStatus(message)
+local function setSaberQuestStatus(message, stageKey)
     lastSaberQuestStatus = tostring(message or "Đang kiểm tra tiến độ Saber Puzzle")
+    if stageKey and stageKey ~= lastSaberStageNotified then
+        lastSaberStageNotified = stageKey
+        notify("⚔️ Saber Puzzle", lastSaberQuestStatus, 5)
+    end
 end
 
 local function getSaberCommF()
@@ -778,19 +786,40 @@ end
 local function invokeSaberProgress(action, ...)
     local commF = getSaberCommF()
     if not commF then return false, "Không tìm thấy RemoteFunction CommF_." end
+    if action == nil then
+        return pcall(function() return commF:InvokeServer("ProQuestProgress") end)
+    end
     local args = table.pack(...)
     return pcall(function()
         return commF:InvokeServer("ProQuestProgress", action, table.unpack(args, 1, args.n))
     end)
 end
 
+local function getServerSaberProgress(force)
+    if not force and os.clock() - lastSaberProgressCheck < 1.5 then
+        return cachedSaberProg
+    end
+    lastSaberProgressCheck = os.clock()
+    local ok, res = invokeSaberProgress()
+    cachedSaberProg = (ok and type(res) == "table") and res or nil
+    return cachedSaberProg
+end
+
 local function findQuestTool(toolName)
     local character = Player.Character
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    local tool = character and character:FindFirstChild(toolName)
-    if tool and tool:IsA("Tool") then return tool end
-    tool = backpack and backpack:FindFirstChild(toolName)
-    if tool and tool:IsA("Tool") then return tool end
+    local lowW = string.lower(toolName)
+    for _, container in ipairs({character, backpack}) do
+        if container then
+            local exact = container:FindFirstChild(toolName)
+            if exact and exact:IsA("Tool") then return exact end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") and string.lower(item.Name):find(lowW, 1, true) then
+                    return item
+                end
+            end
+        end
+    end
     return nil
 end
 
@@ -801,9 +830,9 @@ local function equipQuestTool(toolName)
     if not tool or not humanoid then return nil end
     if tool.Parent ~= character then
         pcall(function() humanoid:EquipTool(tool) end)
-        task.wait(0.15)
+        task.wait(0.18)
     end
-    return (character and character:FindFirstChild(toolName)) or tool
+    return findQuestTool(toolName) or tool
 end
 
 local function inventoryContainsSaber(inventory)
@@ -844,7 +873,17 @@ local function resolveQuestPart(object)
 end
 
 local function questPartIsOpen(part)
-    return part and (part.CanCollide == false or part.Transparency >= 0.95)
+    return part ~= nil and (part.CanCollide == false or part.Transparency >= 0.9)
+end
+
+local function getIslandMapFolder(names)
+    local map = workspace:FindFirstChild("Map")
+    if not map then return nil end
+    for _, n in ipairs(names) do
+        local f = map:FindFirstChild(n)
+        if f then return f end
+    end
+    return nil
 end
 
 local function touchQuestPart(part, tool)
@@ -870,6 +909,7 @@ end
 
 local function travelSaberQuest(label, targetCFrame)
     if not _G.AutoSaberQuest or not modeCanMove("saber") then return false end
+    clearFarmTarget()
     setSaberQuestStatus("Đang đến " .. label)
     return toTarget(targetCFrame)
 end
@@ -888,13 +928,31 @@ local function finishSaberQuest()
     end
 end
 
-local function pressJunglePlates(jungle)
+local function pressJunglePlates()
+    -- Bay tới Jungle trước để Map.Jungle tải xong (không bao giờ chờ cả Desert!)
+    local junglePos = WorldResolver.GetLiveIslandPos("Jungle")
+    local startCF = junglePos and CFrame.new(junglePos + Vector3.new(0, 20, 0)) or SABER_POINTS.JungleStart
+    local jungle = getIslandMapFolder({"Jungle"})
+    if not jungle then
+        if not travelSaberQuest("Jungle (5 nút Saber)", startCF) then return false end
+        task.wait(0.5)
+        jungle = getIslandMapFolder({"Jungle"})
+    end
     local plates = jungle and jungle:FindFirstChild("QuestPlates")
     if not plates then
-        setSaberQuestStatus("Không tìm thấy QuestPlates tại Jungle.")
-        return false
+        -- Thử gọi GetTorch luôn phòng trường hợp cửa đã mở sẵn hoặc cấu trúc Update 30 khác
+        invokeSaberProgress("GetTorch")
+        platesDoneLocal = true
+        task.wait(0.5)
+        return true
     end
-    setSaberQuestStatus("Đang kích hoạt 5 nút Jungle")
+    local plateDoor = resolveQuestPart(plates:FindFirstChild("Door"))
+    if questPartIsOpen(plateDoor) then
+        platesDoneLocal = true
+        return true
+    end
+
+    setSaberQuestStatus("Bước 1/6: Đang kích hoạt 5 nút tại Jungle", "plates")
     for index = 1, 5 do
         if not _G.AutoSaberQuest or not modeCanMove("saber") then return false end
         local plate = plates:FindFirstChild("Plate" .. index)
@@ -905,47 +963,80 @@ local function pressJunglePlates(jungle)
             task.wait(0.35)
         end
     end
-    setSaberQuestStatus("Đã bấm 5 nút; đang chờ cửa bí mật mở")
-    task.wait(0.8)
+    platesDoneLocal = true
+    lastSaberProgressCheck = -math.huge
+    setSaberQuestStatus("Đã bấm 5 nút Jungle; tiếp tục lấy Đuốc (Torch)", "plates_done")
+    task.wait(0.6)
     return true
 end
 
-local function handleTorchStage(jungle, desert, burnPart)
+local function handleTorchStage()
     local torch = findQuestTool("Torch")
     if not torch then
-        local torchObject = jungle and jungle:FindFirstChild("Torch", true)
-        local torchPart = resolveQuestPart(torchObject)
-        local target = torchPart and (torchPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.Torch
-        if travelSaberQuest("phòng Torch ở Jungle", target) then
-            touchQuestPart(torchPart)
-            setSaberQuestStatus("Đang nhặt Torch")
-            task.wait(0.6)
+        setSaberQuestStatus("Bước 2/6: Đang lấy Đuốc (Torch) tại Jungle", "get_torch")
+        invokeSaberProgress("GetTorch")
+        task.wait(0.45)
+        torch = findQuestTool("Torch")
+        if not torch then
+            local jungle = getIslandMapFolder({"Jungle"})
+            local torchPart = jungle and resolveQuestPart(jungle:FindFirstChild("Torch", true))
+            local target = torchPart and (torchPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.Torch
+            if travelSaberQuest("phòng Torch ở Jungle", target) then
+                task.wait(0.35)
+                jungle = getIslandMapFolder({"Jungle"})
+                torchPart = jungle and resolveQuestPart(jungle:FindFirstChild("Torch", true))
+                touchQuestPart(torchPart)
+                invokeSaberProgress("GetTorch")
+                task.wait(0.6)
+            end
+            return
         end
-        return
     end
 
+    -- Có Torch -> bay sang Desert (giờ mới cần tải Desert!), đốt bức tường Burn!
+    setSaberQuestStatus("Bước 3/6: Mang Đuốc sang Sa Mạc đốt tường lấy Cup", "burn_wall")
     torch = equipQuestTool("Torch")
-    local target = burnPart and (burnPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.BurnWall
+    invokeSaberProgress("DestroyTorch")
+    local desert = getIslandMapFolder({"Desert"})
+    local burnFolder = desert and desert:FindFirstChild("Burn")
+    local burnPart = burnFolder and resolveQuestPart(burnFolder:FindFirstChild("Part") or burnFolder)
+    local desertIslandPos = WorldResolver.GetLiveIslandPos("Desert")
+    local target = (burnPart and (burnPart.CFrame * CFrame.new(0, 2, 0)))
+        or (desertIslandPos and CFrame.new(desertIslandPos + Vector3.new(0, 12, 0)))
+        or SABER_POINTS.BurnWall
     if travelSaberQuest("bức tường cháy tại Desert", target) then
-        touchQuestPart(burnPart, torch)
-        setSaberQuestStatus("Đang dùng Torch mở phòng Cup")
+        task.wait(0.45)
+        desert = getIslandMapFolder({"Desert"})
+        burnFolder = desert and desert:FindFirstChild("Burn")
+        burnPart = burnFolder and resolveQuestPart(burnFolder:FindFirstChild("Part") or burnFolder)
+        torch = equipQuestTool("Torch") or torch
+        if burnPart then
+            toTarget(burnPart.CFrame * CFrame.new(0, 2, 0))
+            touchQuestPart(burnPart, torch)
+        end
+        invokeSaberProgress("DestroyTorch")
+        lastSaberProgressCheck = -math.huge
         task.wait(0.8)
     end
 end
 
-local function handleSickManStage(desert)
+local function handleSickManStage()
     local cup = findQuestTool("Cup")
     if not cup then
+        setSaberQuestStatus("Bước 4/6: Đang lấy Cốc (Cup) tại Sa Mạc", "get_cup")
         invokeSaberProgress("GetCup")
         task.wait(0.5)
         cup = findQuestTool("Cup")
         if not cup then
-            local cupObject = desert and desert:FindFirstChild("Cup", true)
-            local cupPart = resolveQuestPart(cupObject)
+            local desert = getIslandMapFolder({"Desert"})
+            local cupPart = desert and resolveQuestPart(desert:FindFirstChild("Cup", true))
             local target = cupPart and (cupPart.CFrame * CFrame.new(0, 2, 0)) or SABER_POINTS.BurnWall
             if travelSaberQuest("Cup trong căn nhà Desert", target) then
+                task.wait(0.4)
+                desert = getIslandMapFolder({"Desert"})
+                cupPart = desert and resolveQuestPart(desert:FindFirstChild("Cup", true))
                 touchQuestPart(cupPart)
-                setSaberQuestStatus("Đang nhặt Cup")
+                invokeSaberProgress("GetCup")
                 task.wait(0.6)
             end
             return
@@ -956,54 +1047,64 @@ local function handleSickManStage(desert)
     local isFull = cup and (cup:FindFirstChild("Water", true) or cup:FindFirstChild("Liquid", true) or cup:FindFirstChild("Full", true)) ~= nil
 
     if not isFull then
-        if travelSaberQuest("nguồn nước tại Frozen Village", SABER_POINTS.Water) then
-            local equippedCup = equipQuestTool("Cup") or cup
-            
-            -- Chạm vào giọt nước đọng trong hang nếu có
-            local map = workspace:FindFirstChild("Map")
-            local frozen = map and map:FindFirstChild("Frozen Village")
-            local waterDrop = frozen and frozen:FindFirstChild("Water", true)
-            if waterDrop then
-                touchQuestPart(resolveQuestPart(waterDrop), equippedCup)
+        setSaberQuestStatus("Bước 4/6: Hứng nước tại Đảo Băng (Frozen Village)", "fill_cup")
+        invokeSaberProgress("FillCup", cup)
+        task.wait(0.35)
+        isFull = cup and (cup:FindFirstChild("Water", true) or cup:FindFirstChild("Liquid", true) or cup:FindFirstChild("Full", true)) ~= nil
+        if not isFull then
+            if travelSaberQuest("nguồn nước tại Frozen Village", SABER_POINTS.Water) then
+                local equippedCup = equipQuestTool("Cup") or cup
+                local frozen = getIslandMapFolder({"Frozen Village", "Ice", "Snow"})
+                local waterDrop = frozen and frozen:FindFirstChild("Water", true)
+                if waterDrop then
+                    touchQuestPart(resolveQuestPart(waterDrop), equippedCup)
+                end
+                invokeSaberProgress("FillCup", equippedCup)
+                task.wait(0.8)
             end
-
-            invokeSaberProgress("FillCup", equippedCup)
-            setSaberQuestStatus("Đang hứng nước tại Frozen Village...")
-            task.wait(0.8)
+            return
         end
-        return
     end
 
-    if travelSaberQuest("Sick Man tại Frozen Village", SABER_POINTS.SickMan) then
+    setSaberQuestStatus("Bước 4/6: Đưa nước cho Sick Man (Frozen Village)", "sick_man")
+    local sickPos = WorldResolver.FindLiveNpcPos("Sick Man", SABER_POINTS.SickMan.Position, false, "Frozen Village")
+    local sickCF = sickPos and CFrame.new(sickPos) or SABER_POINTS.SickMan
+    if travelSaberQuest("Sick Man tại Frozen Village", sickCF) then
         local equippedCup = equipQuestTool("Cup") or cup
         invokeSaberProgress("SickMan", equippedCup)
-        setSaberQuestStatus("Đã đưa Cup đầy nước cho Sick Man")
+        invokeSaberProgress("SickMan")
+        lastSaberProgressCheck = -math.huge
         task.wait(0.7)
     end
 end
 
 local function handleRichSonStage(richStatus)
     if richStatus == 0 or tostring(richStatus) == "0" then
+        setSaberQuestStatus("Bước 5/6: Đánh Mob Leader tại Mob Island", "mob_leader")
         local mobLeader = findBoss("Mob Leader")
         if mobLeader then
-            setSaberQuestStatus("Đang đánh Mob Leader")
-            engageTarget(mobLeader, mobLeader.Name, _G.SelectWeapon)
+            engageTarget(mobLeader, mobLeader.Name, _G.SelectWeapon, true)
         else
             clearFarmTarget()
-            travelSaberQuest("điểm xuất hiện Mob Leader", SABER_POINTS.MobLeader)
-            setSaberQuestStatus("Đang chờ Mob Leader xuất hiện")
-            task.wait(0.5)
+            local mlPos = WorldResolver.GetLiveBossPos("Mob Leader", SABER_POINTS.MobLeader.Position)
+            travelSaberQuest("Mob Island (Mob Leader)", mlPos and CFrame.new(mlPos) or SABER_POINTS.MobLeader)
+            task.wait(0.6)
         end
         return
     end
 
-    if travelSaberQuest("Rich Man tại Pirate Village", SABER_POINTS.RichMan) then
+    setSaberQuestStatus("Bước 5/6: Nói chuyện với Rich Man (Pirate Village) nhận Relic", "rich_man")
+    invokeSaberProgress("RichSon")
+    task.wait(0.35)
+    if findQuestTool("Relic") then
+        lastSaberProgressCheck = -math.huge
+        return
+    end
+    local richPos = WorldResolver.FindLiveNpcPos("Rich Man", SABER_POINTS.RichMan.Position, false, "Pirate Village")
+    local richCF = richPos and CFrame.new(richPos) or SABER_POINTS.RichMan
+    if travelSaberQuest("Rich Man tại Pirate Village", richCF) then
         invokeSaberProgress("RichSon")
-        if richStatus == 1 or tostring(richStatus) == "1" then
-            setSaberQuestStatus("Đã nhận Relic từ Rich Man")
-        else
-            setSaberQuestStatus("Đã nói chuyện với Rich Man")
-        end
+        lastSaberProgressCheck = -math.huge
         task.wait(0.7)
     end
 end
@@ -1026,75 +1127,79 @@ SaberQuest.Step = function()
         return
     end
 
-    local map = workspace:FindFirstChild("Map")
-    local jungle = map and map:FindFirstChild("Jungle")
-    local desert = map and map:FindFirstChild("Desert")
-    if not jungle or not desert then
-        setSaberQuestStatus("Đang chờ bản đồ Jungle và Desert tải xong.")
-        return
-    end
+    -- ĐỌC TRỰC TIẾP TIẾN ĐỘ TỪ SERVER (KHÔNG BAO GIỜ CHỜ CẢ JUNGLE + DESERT CÙNG TẢI!)
+    local prog = getServerSaberProgress(false)
+    local usedRelic = prog and prog.UsedRelic == true
+    local usedTorch = prog and prog.UsedTorch == true
 
-    local finalFolder = jungle:FindFirstChild("Final")
+    -- Bước 6: Đã đặt Relic (hoặc phòng Saber Expert đã mở) -> Bay tới Jungle đánh Saber Expert!
+    local jungleNow = getIslandMapFolder({"Jungle"})
+    local finalFolder = jungleNow and jungleNow:FindFirstChild("Final")
     local finalPart = finalFolder and resolveQuestPart(finalFolder:FindFirstChild("Part") or finalFolder)
-    if questPartIsOpen(finalPart) then
+    if usedRelic or questPartIsOpen(finalPart) then
+        setSaberQuestStatus("Bước 6/6: Đánh trùm Saber Expert tại Jungle!", "saber_expert")
         local saberExpert = findBoss("Saber Expert")
         if saberExpert then
-            setSaberQuestStatus("Đang đánh Saber Expert")
-            engageTarget(saberExpert, saberExpert.Name, _G.SelectWeapon)
+            engageTarget(saberExpert, saberExpert.Name, _G.SelectWeapon, true)
         else
             clearFarmTarget()
-            travelSaberQuest("phòng Saber Expert", SABER_POINTS.SaberExpert)
-            setSaberQuestStatus("Đang chờ Saber Expert xuất hiện")
-            task.wait(0.5)
+            local sePos = WorldResolver.GetLiveBossPos("Saber Expert", SABER_POINTS.SaberExpert.Position)
+            travelSaberQuest("phòng Saber Expert (Jungle)", sePos and CFrame.new(sePos) or SABER_POINTS.SaberExpert)
+            task.wait(0.6)
         end
         return
     end
 
+    -- Đang cầm Relic -> bay tới Jungle đặt Relic mở phòng Saber Expert
     local relic = findQuestTool("Relic")
     if relic then
+        setSaberQuestStatus("Bước 6/6: Mang Relic tới Jungle mở phòng Saber Expert", "place_relic")
         relic = equipQuestTool("Relic")
         if travelSaberQuest("khe đặt Relic tại Jungle", SABER_POINTS.RelicSlot) then
+            task.wait(0.35)
+            jungleNow = getIslandMapFolder({"Jungle"})
+            finalFolder = jungleNow and jungleNow:FindFirstChild("Final")
+            finalPart = finalFolder and resolveQuestPart(finalFolder:FindFirstChild("Part") or finalFolder)
+            relic = equipQuestTool("Relic") or relic
             touchQuestPart(finalPart, relic)
             invokeSaberProgress("PlaceRelic")
-            setSaberQuestStatus("Đã đặt Relic; đang chờ phòng Saber Expert mở")
+            lastSaberProgressCheck = -math.huge
             task.wait(0.8)
         end
         return
     end
 
-    local plates = jungle:FindFirstChild("QuestPlates")
-    local plateDoor = plates and resolveQuestPart(plates:FindFirstChild("Door"))
-    if not questPartIsOpen(plateDoor) then
-        if not travelSaberQuest("khu nút Jungle", SABER_POINTS.JungleStart) then return end
-        pressJunglePlates(jungle)
-        return
-    end
-
-    local burnFolder = desert:FindFirstChild("Burn")
-    local burnPart = burnFolder and resolveQuestPart(burnFolder:FindFirstChild("Part") or burnFolder)
-    if not questPartIsOpen(burnPart) then
-        handleTorchStage(jungle, desert, burnPart)
-        return
-    end
-
+    -- Kiểm tra tiến độ Rich Man / Mob Leader (nếu đã qua bước Sick Man)
     local sickOk, sickStatus = invokeSaberProgress("SickMan")
-    if not sickOk then
-        setSaberQuestStatus("Không đọc được tiến độ Sick Man: " .. tostring(sickStatus))
-        task.wait(1)
-        return
+    local sickDone = sickOk and (sickStatus == 0 or tostring(sickStatus) == "0")
+    if sickDone then
+        local richOk, richStatus = invokeSaberProgress("RichSon")
+        if richOk then
+            handleRichSonStage(richStatus)
+            return
+        end
     end
-    if sickStatus ~= 0 and tostring(sickStatus) ~= "0" then
-        handleSickManStage(desert)
+
+    -- Nếu đã đốt tường Desert (hoặc đã có Cup trên người) -> làm bước Sick Man
+    if usedTorch or findQuestTool("Cup") then
+        handleSickManStage()
         return
     end
 
-    local richOk, richStatus = invokeSaberProgress("RichSon")
-    if not richOk then
-        setSaberQuestStatus("Không đọc được tiến độ Rich Man: " .. tostring(richStatus))
-        task.wait(1)
+    -- Nếu đã bấm xong 5 nút Jungle (hoặc đã có Torch trên người) -> lấy Torch & đốt tường Desert
+    local platesOpen = platesDoneLocal
+    if not platesOpen and jungleNow then
+        local plates = jungleNow:FindFirstChild("QuestPlates")
+        local plateDoor = plates and resolveQuestPart(plates:FindFirstChild("Door"))
+        if questPartIsOpen(plateDoor) then platesOpen = true end
+    end
+    if platesOpen or findQuestTool("Torch") then
+        handleTorchStage()
         return
     end
-    handleRichSonStage(richStatus)
+
+    -- Bước 1: Bay tới Jungle bấm 5 nút QuestPlates
+    pressJunglePlates()
 end
 
 SaberQuest.GetStatus = function()
@@ -1104,8 +1209,11 @@ end
 SaberQuest.PrepareStart = function()
     saberCompletionNotified = false
     cachedSaberOwned = false
+    platesDoneLocal = false
+    lastSaberStageNotified = ""
     lastSaberInventoryCheck = -math.huge
-    setSaberQuestStatus("Đang kiểm tra tiến độ Saber Puzzle")
+    lastSaberProgressCheck = -math.huge
+    setSaberQuestStatus("Đang kiểm tra tiến độ Saber Puzzle từ server...")
 end
 end
 
@@ -2037,7 +2145,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.3.3"
+    local currentVersion = RequestedScriptVersion or "3.3.4"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
