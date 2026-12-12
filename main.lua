@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.4.0"
+local RequestedScriptVersion = "3.4.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.4.0 — AUTO SEA 3 QUEST (BARTILO + DON SWAN + RIP_INDRA + TRAVEL ZOU)
+    ⚡ HAOTOOL | BLOX FRUITS V3.4.1 — AUTO OBSERVATION HAKI ON AUTO FARM + SEA 3 QUEST
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -600,7 +600,7 @@ setDefault("ESPTeamCheck", true)
 
 -- Combat
 setDefault("AutoHaki", true)
-setDefault("AutoKen", false)
+setDefault("AutoKen", true)
 setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
@@ -1758,7 +1758,9 @@ end
 
 function activateObservation(force)
     local now = os.clock()
-    if not force and now - lastObservationAttempt < 2 then return false end
+    local activeNow = isObservationActive()
+    local minInterval = activeNow and 4.0 or 1.2
+    if not force and now - lastObservationAttempt < minInterval then return false end
     lastObservationAttempt = now
 
     return runFeature("Observation", function()
@@ -2525,6 +2527,8 @@ function engageTarget(target, targetName, weaponType, forceSkills)
         activeBringName = nil
         return false
     end
+
+    checkHaki()
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
     local targetRoot = target:FindFirstChild("HumanoidRootPart")
@@ -6661,7 +6665,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.4.0"
+    local currentVersion = RequestedScriptVersion or "3.4.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -9885,6 +9889,7 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
         if v then
             acceptedQuestSignature = nil
             if QuestTracker and QuestTracker.Reset then QuestTracker.Reset() end
+            if _G.AutoKen or _G.AutoObsV2 then activateObservation(true) end
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then
@@ -9904,6 +9909,7 @@ FarmCoreSection:AddToggle("AutoFarmMastery", {
             disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
             changingCoreFarmMode = false
         end
+        if v and (_G.AutoKen or _G.AutoObsV2) then activateObservation(true) end
         if not v and not _G.AutoFarmLevel and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then
             stopFarmMovement()
@@ -11018,7 +11024,7 @@ CombatAutoSection:AddToggle("AutoBusoToggle", {
 
 CombatAutoSection:AddToggle("AutoKenToggle", {
     Title = "Tự động bật Haki quan sát",
-    Description = "Tự động bật Ken Haki (Haki Quan Sát)",
+    Description = "Mặc định BẬT — tự động bật và duy trì Haki Quan Sát khi Auto Farm / hồi sinh",
     Default = _G.AutoKen,
     Callback = function(v) _G.AutoKen = v; if v then activateObservation(true) end end,
 })

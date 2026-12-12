@@ -661,6 +661,7 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
         if v then
             acceptedQuestSignature = nil
             if QuestTracker and QuestTracker.Reset then QuestTracker.Reset() end
+            if _G.AutoKen or _G.AutoObsV2 then activateObservation(true) end
         end
         if not v and not _G.AutoFarmMastery and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then
@@ -680,6 +681,7 @@ FarmCoreSection:AddToggle("AutoFarmMastery", {
             disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
             changingCoreFarmMode = false
         end
+        if v and (_G.AutoKen or _G.AutoObsV2) then activateObservation(true) end
         if not v and not _G.AutoFarmLevel and not _G.AutoFarmBoss
             and not _G.AutoFarmSeaBeast then
             stopFarmMovement()
@@ -1794,7 +1796,7 @@ CombatAutoSection:AddToggle("AutoBusoToggle", {
 
 CombatAutoSection:AddToggle("AutoKenToggle", {
     Title = "Tự động bật Haki quan sát",
-    Description = "Tự động bật Ken Haki (Haki Quan Sát)",
+    Description = "Mặc định BẬT — tự động bật và duy trì Haki Quan Sát khi Auto Farm / hồi sinh",
     Default = _G.AutoKen,
     Callback = function(v) _G.AutoKen = v; if v then activateObservation(true) end end,
 })

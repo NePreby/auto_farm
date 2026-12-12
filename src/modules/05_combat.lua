@@ -43,7 +43,9 @@ end
 
 function activateObservation(force)
     local now = os.clock()
-    if not force and now - lastObservationAttempt < 2 then return false end
+    local activeNow = isObservationActive()
+    local minInterval = activeNow and 4.0 or 1.2
+    if not force and now - lastObservationAttempt < minInterval then return false end
     lastObservationAttempt = now
 
     return runFeature("Observation", function()
@@ -810,6 +812,8 @@ function engageTarget(target, targetName, weaponType, forceSkills)
         activeBringName = nil
         return false
     end
+
+    checkHaki()
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
     local targetRoot = target:FindFirstChild("HumanoidRootPart")

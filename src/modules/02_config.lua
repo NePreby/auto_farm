@@ -77,7 +77,7 @@ setDefault("ESPTeamCheck", true)
 
 -- Combat
 setDefault("AutoHaki", true)
-setDefault("AutoKen", false)
+setDefault("AutoKen", true)
 setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
