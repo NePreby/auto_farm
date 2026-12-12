@@ -315,8 +315,24 @@ function holdFarmTarget(target)
 
     activeFarmTarget = target
     farmState = "attacking"
-    removeFlightBV()
+    waitHoverCFrame = nil
     setNoclip(true)
+
+    -- Giữ lực nâng chống trọng lực ngay trong lúc đánh để nhân vật KHÔNG bị rơi xuống rồi kéo giật lên lại
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if rootPart then
+        local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
+        local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = rootPart
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
+    end
 end
 
 -- Di chuyển tiếp cận mượt theo tốc độ giới hạn an toàn (dt-based), không giật/snap gây rubberband.
@@ -341,7 +357,7 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             return
         end
         if farmState == "waiting" and waitHoverCFrame then
-            if not _G.AutoFarmLevel and not _G.AutoFarmBoss then
+            if getActiveMovementMode() == nil then
                 farmState = "idle"
                 removeFlightBV()
                 return
@@ -392,6 +408,15 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             local alpha = 1 - math.exp(-18 * clampedDt)
             rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
         end
+
+        local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = rootPart
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
 
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero

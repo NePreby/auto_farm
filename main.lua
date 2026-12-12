@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.7.8"
+local RequestedScriptVersion = "3.7.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.7.8 — FIX SERVER HOP MISSING SKILLS/HOTBAR & NPC DIALOGUE (CHOOSETEAM CLIENT INIT)
+    ⚡ HAOTOOL | BLOX FRUITS V3.7.9 — FIX BOSS COMBAT (ANTI-FALL HOVER, NO BOSS DESYNC, RESPECT AUTOSKILL TOGGLE)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1646,8 +1646,24 @@ function holdFarmTarget(target)
 
     activeFarmTarget = target
     farmState = "attacking"
-    removeFlightBV()
+    waitHoverCFrame = nil
     setNoclip(true)
+
+    -- Giữ lực nâng chống trọng lực ngay trong lúc đánh để nhân vật KHÔNG bị rơi xuống rồi kéo giật lên lại
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if rootPart then
+        local wbv = rootPart:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
+        local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = rootPart
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
+    end
 end
 
 -- Di chuyển tiếp cận mượt theo tốc độ giới hạn an toàn (dt-based), không giật/snap gây rubberband.
@@ -1672,7 +1688,7 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             return
         end
         if farmState == "waiting" and waitHoverCFrame then
-            if not _G.AutoFarmLevel and not _G.AutoFarmBoss then
+            if getActiveMovementMode() == nil then
                 farmState = "idle"
                 removeFlightBV()
                 return
@@ -1723,6 +1739,15 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             local alpha = 1 - math.exp(-18 * clampedDt)
             rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
         end
+
+        local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = rootPart
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
 
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
@@ -2467,10 +2492,41 @@ local activeBringName = nil
 local lastBringRunAt = 0
 RuntimeEnv.HAOTOOL_GHOST_MOBS = setmetatable({}, {__mode = "k"})
 
+local function isBossEntity(mob)
+    if not mob or not mob.Parent then return false end
+    local name = tostring(mob.Name or "")
+    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then
+        return true
+    end
+    local low = string.lower(name)
+    if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
+        or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
+        or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
+        return true
+    end
+    local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
+    if type(bossTable) == "table" then
+        for _, entry in ipairs(bossTable) do
+            local bLow = string.lower(tostring(entry.Name or ""))
+            if bLow ~= "" and (low == bLow or low:find(bLow, 1, true)) then
+                return true
+            end
+        end
+    end
+    local hum = mob:FindFirstChildOfClass("Humanoid")
+    if hum and hum.MaxHealth >= 15000 then
+        return true
+    end
+    return false
+end
+
 local function isValidAliveMob(mob)
     if not mob or not mob.Parent then return false end
-    local ghostUntil = RuntimeEnv.HAOTOOL_GHOST_MOBS[mob]
-    if ghostUntil and os.clock() < ghostUntil then return false end
+    local isBoss = isBossEntity(mob)
+    if not isBoss then
+        local ghostUntil = RuntimeEnv.HAOTOOL_GHOST_MOBS[mob]
+        if ghostUntil and os.clock() < ghostUntil then return false end
+    end
     local hum = mob:FindFirstChildOfClass("Humanoid")
     local root = mob:FindFirstChild("HumanoidRootPart")
     if not hum or hum.Health <= 0 or not root then return false end
@@ -2479,7 +2535,8 @@ local function isValidAliveMob(mob)
     local head = mob:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
         if head.Transparency >= 0.95 then return false end
-        if (head.Position - root.Position).Magnitude >= 16 then return false end
+        local maxHeadGap = isBoss and 36 or 16
+        if (head.Position - root.Position).Magnitude >= maxHeadGap then return false end
     end
     local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
     if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
@@ -2525,9 +2582,10 @@ function attack()
         return false
     end
 
-    -- Chống kẹt quái ảo / xác chết desync: đánh sát mục tiêu >= 4.5s không mất giọt máu nào -> tự bỏ qua 25s
-    if target and (not isValidAliveMob(target) or (targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
-        if target then
+    -- Chống kẹt quái ảo / xác chết desync (CHỈ áp dụng cho quái thường; TUYỆT ĐỐI không bỏ qua Boss 25s khi Boss né/nhảy/bật bất tử!)
+    local targetIsBoss = target and isBossEntity(target) or false
+    if target and (not isValidAliveMob(target) or ((not targetIsBoss) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
+        if target and not targetIsBoss then
             RuntimeEnv.HAOTOOL_GHOST_MOBS[target] = now + 25
         end
         clearFarmTarget()
@@ -2679,8 +2737,9 @@ function attack()
     return #methods > 0
 end-- ====== Auto Skill (dùng Z, X, C, V) ======
 local lastSkillTime = 0
-function useSkills(force)
-    if not force and not _G.AutoSkill then return end
+function useSkills(_force)
+    -- Luôn tôn trọng công tắc "Tự dùng kỹ năng" trong Menu: tắt = chỉ đánh thường M1 kể cả với Boss!
+    if not _G.AutoSkill then return end
     if skillSequenceBusy or userPointerActive or os.clock() < manualPointerPauseUntil
         or UserInputService:GetFocusedTextBox() then return end
 
@@ -2805,6 +2864,8 @@ end
 
 local function freezeMob(mob)
     if not mob or not mob.Parent then return end
+    -- Boss dùng vật lý phía server: tuyệt đối KHÔNG khóa WalkSpeed/ghi đè CFrame của Boss để tránh lệch hitbox thực!
+    if isBossEntity(mob) then return end
 
     local humanoid = mob:FindFirstChildOfClass("Humanoid")
     local rootPart = mob:FindFirstChild("HumanoidRootPart")
@@ -2888,7 +2949,7 @@ local function bringMobsNear(targetName, centerCFrame, force)
         local playerPos = charRoot and charRoot.Position or centerPos
 
         for _, mob in ipairs(enemies:GetChildren()) do
-            if isValidAliveMob(mob) then
+            if isValidAliveMob(mob) and not isBossEntity(mob) then
                 local humanoid = mob:FindFirstChildOfClass("Humanoid")
                 local rootPart = mob:FindFirstChild("HumanoidRootPart")
                 local mobNorm = normalizeMobName(mob.Name)
