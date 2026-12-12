@@ -3162,7 +3162,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.7.1"
+    local currentVersion = RequestedScriptVersion or "3.7.3"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -3209,6 +3209,8 @@ do
     local vfxHookedContainers = setmetatable({}, {__mode = "k"})
     local mapHooked = false
     local afkOverlayGui = nil
+    local afkStatusLabel = nil
+    local afkDetailLabel = nil
     local afkStatsLabel = nil
 
     trackConnection(RunService.RenderStepped:Connect(function()
@@ -3412,7 +3414,130 @@ do
             pcall(function() afkOverlayGui:Destroy() end)
         end
         afkOverlayGui = nil
+        afkStatusLabel = nil
+        afkDetailLabel = nil
         afkStatsLabel = nil
+    end
+
+    Perf.GetActivityInfo = function()
+        local mode = getActiveMovementMode()
+        local lv = getPlayerLevel()
+        local statusTitle = "💤 Đang chờ (Chưa bật Auto)"
+        local detail = ""
+
+        if mode == "manual" then
+            statusTitle = "🕹️ Đang bay / dịch chuyển thủ công"
+        elseif mode == "fruit" then
+            statusTitle = "🍎 Đang nhặt Trái ác quỷ"
+            detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_STATUS or "")
+        elseif mode == "factory" then
+            statusTitle = "🏭 Đang đánh Nhà Máy (Factory)"
+        elseif mode == "event_darkbeard" then
+            statusTitle = "☠️ Đang săn Boss Râu Đen"
+        elseif mode == "event_cursed_captain" then
+            statusTitle = "👻 Đang săn Boss Tộc Quỷ (Cursed Ship)"
+        elseif mode == "event_awakened_boss" then
+            statusTitle = "⚡ Đang săn Boss Thức Tỉnh (U30)"
+        elseif mode == "event_magnet" then
+            statusTitle = "🧲 Đang đánh sự kiện Magnet"
+        elseif mode == "event_holiday" then
+            statusTitle = "🎁 Đang làm sự kiện mùa"
+        elseif mode == "event_boss" then
+            statusTitle = "👑 Đang săn Boss sự kiện hiếm"
+        elseif mode == "pirate_raid" then
+            statusTitle = "🏴‍☠️ Đang đánh Pirate Raid"
+        elseif mode == "elite_hunter" then
+            statusTitle = "⚔️ Đang săn Elite Hunter"
+        elseif mode == "cake_prince" then
+            statusTitle = "🍰 Đang farm Cake Prince / Dough King"
+        elseif mode == "race_mirage" then
+            statusTitle = "🌙 Đang tìm Bánh Răng (Mirage)"
+        elseif mode == "race_trial" then
+            statusTitle = "✨ Đang làm Trial Tộc V4"
+        elseif mode == "race_v2" then
+            statusTitle = "🧬 Đang làm NV nâng Tộc V2"
+        elseif mode == "race_v3" then
+            statusTitle = "🧬 Đang làm NV nâng Tộc V3"
+        elseif mode == "sea2" then
+            statusTitle = "🌊 Đang làm NV qua Biển 2"
+            detail = Sea2Quest and Sea2Quest.GetStatus and Sea2Quest.GetStatus() or ""
+        elseif mode == "sea3" then
+            statusTitle = "🌊 Đang làm NV qua Biển 3"
+            detail = Sea3Quest and Sea3Quest.GetStatus and Sea3Quest.GetStatus() or ""
+        elseif mode == "saber" then
+            statusTitle = "⚔️ Đang làm NV lấy Saber"
+            detail = SaberQuest and SaberQuest.GetStatus and SaberQuest.GetStatus() or ""
+        elseif mode == "obs" then
+            statusTitle = "👁️ Đang luyện Haki Quan Sát"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "level" then
+            if WorldSea == 1 and lv >= 700 then
+                statusTitle = "🌊 Đang làm NV qua Biển 2"
+                detail = Sea2Quest and Sea2Quest.GetStatus and Sea2Quest.GetStatus() or ""
+            elseif WorldSea == 2 and lv >= 1500 then
+                statusTitle = "🌊 Đang làm NV qua Biển 3"
+                detail = Sea3Quest and Sea3Quest.GetStatus and Sea3Quest.GetStatus() or ""
+            else
+                detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+                if detail:find("Boss", 1, true) then
+                    statusTitle = "👑 Đang đánh Boss theo cấp"
+                else
+                    statusTitle = "⚔️ Đang Farm Lv"
+                end
+            end
+        elseif mode == "boss" then
+            statusTitle = "👑 Đang săn Boss (" .. tostring(_G.SelectedBoss ~= "" and _G.SelectedBoss or "Đã chọn") .. ")"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "mastery" then
+            statusTitle = "🔥 Đang cày Thông Thạo (" .. tostring(_G.MasteryWeapon or "Melee") .. ")"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "sea_beast" then
+            statusTitle = "🐉 Đang săn Sea Beast"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "bone" then
+            statusTitle = "🦴 Đang kiếm Xương"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "fragment" then
+            statusTitle = "💎 Đang Raid kiếm Mảnh"
+            detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")
+        elseif mode == "law_raid" then
+            statusTitle = "⚡ Đang Raid Law (Order Boss)"
+            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "raid" then
+            statusTitle = "⚡ Đang Raid (" .. tostring(_G.RaidChip or "Flame") .. ")"
+            detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")
+        elseif mode == "chest" then
+            statusTitle = "💰 Đang nhặt Rương"
+        elseif isInRaid and isInRaid() then
+            statusTitle = "⚡ Đang trong khu Đột kích"
+            detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")
+        end
+
+        return statusTitle, detail
+    end
+
+    local function updateAfkOverlayText()
+        if not afkStatsLabel or not afkStatsLabel.Parent then return end
+        local statusTitle, detail = Perf.GetActivityInfo()
+        if afkStatusLabel and afkStatusLabel.Parent then
+            afkStatusLabel.Text = "TRẠNG THÁI: " .. statusTitle
+        end
+        if afkDetailLabel and afkDetailLabel.Parent then
+            afkDetailLabel.Text = (detail ~= "" and detail ~= statusTitle)
+                and ("Chi tiết: " .. detail)
+                or "Đang chạy ngầm siêu tiết kiệm GPU & Pin..."
+        end
+        local data = Player:FindFirstChild("Data")
+        local frags = data and data:FindFirstChild("Fragments")
+        afkStatsLabel.Text = string.format(
+            "SEA-%d  |  LV.%d  |  BELI: %s  |  FRAGS: %s\nFPS: %d  |  PING: %dms",
+            WorldSea,
+            getPlayerLevel(),
+            tostring(getPlayerBeli()),
+            tostring(frags and frags.Value or 0),
+            liveFPS,
+            Perf.GetPingMs()
+        )
     end
 
     Perf.Set3DRenderDisabled = function(disabled)
@@ -3442,37 +3567,75 @@ do
             bg.Parent = sg
 
             local title = Instance.new("TextLabel")
-            title.Size = UDim2.new(1, -40, 0, 42)
-            title.Position = UDim2.new(0, 20, 0.30, 0)
+            title.Size = UDim2.new(1, -40, 0, 38)
+            title.Position = UDim2.new(0, 20, 0.18, 0)
             title.BackgroundTransparency = 1
             title.Text = ">_ HAOTOOL // CHẾ ĐỘ AFK SIÊU MƯỢT (3D RENDER OFF)"
             title.TextColor3 = Color3.fromRGB(0, 255, 136)
-            title.TextSize = 20
-            title.Font = Enum.Font.RobotoMono
+            title.TextSize = 19
+            title.Font = Enum.Font.GothamBold
             title.Parent = bg
 
+            local card = Instance.new("Frame")
+            card.Size = UDim2.new(0.86, 0, 0, 148)
+            card.AnchorPoint = Vector2.new(0.5, 0)
+            card.Position = UDim2.new(0.5, 0, 0.30, 0)
+            card.BackgroundColor3 = Color3.fromRGB(8, 22, 17)
+            card.BorderSizePixel = 0
+            card.Parent = bg
+            local cc = Instance.new("UICorner")
+            cc.CornerRadius = UDim.new(0, 12)
+            cc.Parent = card
+            local cs = Instance.new("UIStroke")
+            cs.Color = Color3.fromRGB(0, 195, 115)
+            cs.Thickness = 1.4
+            cs.Transparency = 0.25
+            cs.Parent = card
+
+            local statusLbl = Instance.new("TextLabel")
+            statusLbl.Size = UDim2.new(1, -24, 0, 34)
+            statusLbl.Position = UDim2.new(0, 12, 0, 12)
+            statusLbl.BackgroundTransparency = 1
+            statusLbl.TextColor3 = Color3.fromRGB(0, 255, 136)
+            statusLbl.TextSize = 18
+            statusLbl.Font = Enum.Font.GothamBold
+            statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            statusLbl.Parent = card
+            afkStatusLabel = statusLbl
+
+            local detailLbl = Instance.new("TextLabel")
+            detailLbl.Size = UDim2.new(1, -24, 0, 38)
+            detailLbl.Position = UDim2.new(0, 12, 0, 46)
+            detailLbl.BackgroundTransparency = 1
+            detailLbl.TextColor3 = Color3.fromRGB(125, 238, 255)
+            detailLbl.TextSize = 14
+            detailLbl.Font = Enum.Font.Gotham
+            detailLbl.TextWrapped = true
+            detailLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            detailLbl.Parent = card
+            afkDetailLabel = detailLbl
+
             local info = Instance.new("TextLabel")
-            info.Size = UDim2.new(1, -40, 0, 72)
-            info.Position = UDim2.new(0, 20, 0.42, 0)
+            info.Size = UDim2.new(1, -24, 0, 48)
+            info.Position = UDim2.new(0, 12, 0, 90)
             info.BackgroundTransparency = 1
-            info.Text = "Đang treo máy siêu tiết kiệm GPU/Pin — Auto Farm vẫn chạy 100% tốc độ..."
-            info.TextColor3 = Color3.fromRGB(190, 255, 225)
-            info.TextSize = 15
+            info.TextColor3 = Color3.fromRGB(200, 255, 230)
+            info.TextSize = 14
             info.Font = Enum.Font.RobotoMono
             info.TextWrapped = true
-            info.Parent = bg
+            info.Parent = card
             afkStatsLabel = info
 
             local wakeBtn = Instance.new("TextButton")
-            wakeBtn.Size = UDim2.fromOffset(250, 46)
+            wakeBtn.Size = UDim2.fromOffset(260, 46)
             wakeBtn.AnchorPoint = Vector2.new(0.5, 0)
-            wakeBtn.Position = UDim2.new(0.5, 0, 0.62, 0)
-            wakeBtn.BackgroundColor3 = Color3.fromRGB(10, 40, 30)
+            wakeBtn.Position = UDim2.new(0.5, 0, 0.70, 0)
+            wakeBtn.BackgroundColor3 = Color3.fromRGB(10, 42, 30)
             wakeBtn.BorderSizePixel = 0
-            wakeBtn.Text = "[ BẬT LẠI MÀN HÌNH 3D ]"
+            wakeBtn.Text = "BẬT LẠI MÀN HÌNH 3D"
             wakeBtn.TextColor3 = Color3.fromRGB(0, 255, 136)
             wakeBtn.TextSize = 15
-            wakeBtn.Font = Enum.Font.RobotoMono
+            wakeBtn.Font = Enum.Font.GothamBold
             wakeBtn.Parent = bg
             local wc = Instance.new("UICorner")
             wc.CornerRadius = UDim.new(0, 10)
@@ -3489,6 +3652,7 @@ do
             end))
 
             afkOverlayGui = sg
+            updateAfkOverlayText()
         end)
     end
 
@@ -3528,25 +3692,11 @@ do
         if _G.Disable3DRender then Perf.Set3DRenderDisabled(true) end
     end)
 
-    -- Cập nhật thông số trên màn hình AFK mỗi 2s khi đang tắt 3D
+    -- Cập nhật thông số + trạng thái live trên màn hình AFK mỗi 1.5s khi đang tắt 3D
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(2)
-            if afkStatsLabel and afkStatsLabel.Parent then
-                local mode = getActiveMovementMode() or "STANDBY"
-                local data = Player:FindFirstChild("Data")
-                local frags = data and data:FindFirstChild("Fragments")
-                afkStatsLabel.Text = string.format(
-                    "SEA-%d  |  LV.%d  |  BELI: %s  |  FRAGS: %s\nMODE: %s  |  FPS: %d  |  PING: %dms",
-                    WorldSea,
-                    getPlayerLevel(),
-                    tostring(getPlayerBeli()),
-                    tostring(frags and frags.Value or 0),
-                    string.upper(tostring(mode)),
-                    liveFPS,
-                    Perf.GetPingMs()
-                )
-            end
+            task.wait(1.5)
+            updateAfkOverlayText()
         end
     end)
 end

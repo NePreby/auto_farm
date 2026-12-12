@@ -486,19 +486,20 @@ local function applyHackerTerminalSkin()
 
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(2.0)
+                task.wait(1.5)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and fText.Parent then
-                    local mode = getActiveMovementMode() or "STANDBY"
                     local perf = RuntimeEnv.HAOTOOL_PERF
                     local fpsNow = perf and perf.GetFPS and perf.GetFPS() or 60
                     local pingNow = perf and perf.GetPingMs and perf.GetPingMs() or 0
+                    local statusTitle = (perf and perf.GetActivityInfo and perf.GetActivityInfo())
+                        or tostring(getActiveMovementMode() or "Đang chờ")
                     fText.Text = string.format(
-                        "[●] ROOT@HAOTOOL  |  SEA-%d  |  LV.%d  |  FPS:%d  |  %dms  |  MODE:%s",
+                        "[●] %s  |  SEA-%d  |  LV.%d  |  %d FPS  |  %dms",
+                        statusTitle,
                         WorldSea,
                         getPlayerLevel(),
                         fpsNow,
-                        pingNow,
-                        string.upper(tostring(mode))
+                        pingNow
                     )
                 end
             end
@@ -884,6 +885,15 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
             and not _G.AutoFarmSeaBeast then
             stopFarmMovement()
         end
+    end,
+})
+
+FarmCoreSection:AddToggle("AutoFarmBossQuestToggle", {
+    Title = "⚔️ Tự đánh Boss theo cấp khi làm nhiệm vụ",
+    Description = "Mặc định BẬT — khi đến cấp có Boss, nếu Boss đang xuất hiện sẽ tự nhận nhiệm vụ Boss để hạ rồi quay lại làm nhiệm vụ thường.",
+    Default = _G.AutoFarmBossQuest,
+    Callback = function(v)
+        _G.AutoFarmBossQuest = v
     end,
 })
 
@@ -2773,6 +2783,7 @@ end)
 if type(teleportState) == "table" and Fluent and Fluent.Options then
     local teleportOptionMap = {
         AutoFarmLevel = "AutoFarmLevel",
+        AutoFarmBossQuestToggle = "AutoFarmBossQuest",
         AutoFarmMastery = "AutoFarmMastery",
         MasteryWeaponDrop = "MasteryWeapon",
         SelectWeaponDrop = "SelectWeapon",

@@ -193,7 +193,10 @@ local QuestTracker = {}
         local enemies = workspace:FindFirstChild("Enemies")
         if root and enemies and activeMobNorm ~= "" then
             for _, mob in ipairs(enemies:GetChildren()) do
-                if not trackedMobs[mob] and normalizeMobName(mob.Name) == activeMobNorm then
+                local nameOk = activeQuest.IsBoss
+                    and mobNameMatches(mob.Name, activeQuest.MobName)
+                    or (normalizeMobName(mob.Name) == activeMobNorm)
+                if not trackedMobs[mob] and nameOk then
                     local mRoot = mob:FindFirstChild("HumanoidRootPart")
                     local mHum = mob:FindFirstChildOfClass("Humanoid")
                     if mRoot and mHum and mHum.Health > 0 and (mRoot.Position - root.Position).Magnitude <= 65 then
@@ -1240,27 +1243,51 @@ local function findMob(mobName, useNearest, anchorPos)
     return exactBest or partialBest
 end
 
--- ====== Tìm boss (hỗ trợ cả alias tên mới/cũ như Orbitus <-> Fajita) ======
-findBoss = function(bossName)
-    local enemies = workspace:FindFirstChild("Enemies")
-    if not enemies then return nil end
+-- ====== Tìm boss (hỗ trợ cả alias tên mới/cũ như Orbitus <-> Fajita và quét ReplicatedStorage khi StreamingEnabled) ======
+findBoss = function(bossName, includeReplicated)
     local aliases = WorldResolver.GetBossAliases(bossName)
     local ghostTable = RuntimeEnv.HAOTOOL_GHOST_MOBS
     local now = os.clock()
-    for _, mob in pairs(enemies:GetChildren()) do
-        local ghostUntil = ghostTable and ghostTable[mob]
-        local hum = mob:FindFirstChildOfClass("Humanoid")
-        local root = mob:FindFirstChild("HumanoidRootPart")
-        local okState, st = false, nil
-        if hum then okState, st = pcall(function() return hum:GetState() end) end
-        if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and root and not (okState and st == Enum.HumanoidStateType.Dead) then
-            if mobNameMatches(mob.Name, bossName) then
-                return mob
+
+    local function matchesAlias(mob)
+        if mobNameMatches(mob.Name, bossName) then
+            return true
+        end
+        local mNorm = normalizeMobName(mob.Name)
+        for _, al in ipairs(aliases) do
+            if mNorm == al or mNorm:find(al, 1, true) then
+                return true
             end
-            local mNorm = normalizeMobName(mob.Name)
-            for _, al in ipairs(aliases) do
-                if mNorm == al or mNorm:find(al, 1, true) then
+        end
+        return false
+    end
+
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in pairs(enemies:GetChildren()) do
+            local ghostUntil = ghostTable and ghostTable[mob]
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local root = mob:FindFirstChild("HumanoidRootPart")
+            local okState, st = false, nil
+            if hum then okState, st = pcall(function() return hum:GetState() end) end
+            if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and root and not (okState and st == Enum.HumanoidStateType.Dead) then
+                if matchesAlias(mob) then
                     return mob
+                end
+            end
+        end
+    end
+
+    if includeReplicated then
+        for _, mob in ipairs(ReplicatedStorage:GetChildren()) do
+            if mob:IsA("Model") then
+                local ghostUntil = ghostTable and ghostTable[mob]
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                local root = mob:FindFirstChild("HumanoidRootPart")
+                if (not ghostUntil or now >= ghostUntil) and root and (not hum or hum.Health > 0) then
+                    if matchesAlias(mob) then
+                        return mob
+                    end
                 end
             end
         end

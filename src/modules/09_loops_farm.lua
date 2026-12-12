@@ -47,6 +47,44 @@ end)
 -- ====== LOOP 1: Auto Farm Level ======
 local lastFarmSpotPos = nil
 local lastFarmSpotSig = nil
+local activeBossQuestRef = nil
+local bossCooldownUntil = {}
+local bossMissingSince = 0
+local lastMobEntranceAt = 0
+local cachedFlamingoUnlock = nil
+local lastFlamingoCheckAt = -math.huge
+
+local function canAttemptBossQuest(bossQuest)
+    if not bossQuest then return false end
+    if bossQuest.RequiresFlamingo then
+        if os.clock() - lastFlamingoCheckAt >= 30 then
+            lastFlamingoCheckAt = os.clock()
+            local ok, res = safeCommF("GetUnlockables")
+            if ok and type(res) == "table" then
+                cachedFlamingoUnlock = (res.FlamingoAccess == true)
+            end
+        end
+        if cachedFlamingoUnlock ~= true then
+            return false
+        end
+    end
+    return true
+end
+
+local function findBossQuestInText(qText)
+    if type(qText) ~= "string" or qText == "" then return nil end
+    local bossTable = WorldSea == 1 and BossQuestsSea1
+        or (WorldSea == 2 and BossQuestsSea2 or BossQuestsSea3)
+    for _, bq in ipairs(bossTable) do
+        for _, al in ipairs(WorldResolver.GetBossAliases(bq.MobName)) do
+            if al ~= "" and qText:find(al, 1, true) then
+                return bq
+            end
+        end
+    end
+    return nil
+end
+
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.05)
@@ -65,38 +103,72 @@ task.spawn(function()
                     return
                 end
 
-                local quest = getQuestData(level)
+                local normalQuest = getQuestData(level)
                 local method = _G.FarmMethod or "Quest"
-                if not quest then
+                if not normalQuest then
                     lastFarmStatus = "Không có dữ liệu quest cho cấp " .. level
                     return
                 end
 
-                local currentSig = questSignature(quest)
+                local quest = normalQuest
                 if method == "Quest" then
                     -- Cập nhật tiến độ giết quái / thưởng Beli mỗi tick để nhận nhiệm vụ mới NGAY LẬP TỨC khi xong
-                    QuestTracker.TrackCombatProgress(quest)
+                    QuestTracker.TrackCombatProgress(activeBossQuestRef or normalQuest)
 
-                    local expectedSignature = currentSig
-                    -- Nếu vừa mở script mà người chơi ĐANG có sẵn đúng nhiệm vụ trên đảo hiện tại (VD: 4/8 Biệt Đội Hoàng Gia),
-                    -- tiếp tục làm tiếp thay vì hủy bỏ nhiệm vụ cũ!
+                    -- Nếu vừa mở script mà người chơi ĐANG có sẵn đúng nhiệm vụ Boss hoặc quái thường trên HUD:
                     if acceptedQuestSignature == nil and hasClassicQuestGuiVisible() then
                         local qText = getActiveQuestText()
-                        local mobNorm = normalizeMobName(quest.MobName)
-                        local charR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                        local nearQuestIsland = charR and ((charR.Position - quest.QuestNpc).Magnitude <= 900 or (charR.Position - quest.MobPosition).Magnitude <= 900)
-                        if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland then
-                            acceptedQuestSignature = expectedSignature
-                            QuestTracker.OnAccepted(quest)
+                        local matchedBossQ = findBossQuestInText(qText)
+                        if matchedBossQ then
+                            activeBossQuestRef = matchedBossQ
+                            acceptedQuestSignature = questSignature(matchedBossQ)
+                            QuestTracker.OnAccepted(matchedBossQ)
+                        else
+                            local expectedNormalSig = questSignature(normalQuest)
+                            local mobNorm = normalizeMobName(normalQuest.MobName)
+                            local charR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                            local nearQuestIsland = charR and ((charR.Position - normalQuest.QuestNpc).Magnitude <= 900 or (charR.Position - normalQuest.MobPosition).Magnitude <= 900)
+                            if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland then
+                                acceptedQuestSignature = expectedNormalSig
+                                QuestTracker.OnAccepted(normalQuest)
+                            end
                         end
                     end
 
-                    -- Chỉ hủy quest cũ khi thật sự vừa lên cấp sang nhiệm vụ đảo mới (acceptedQuestSignature ~= expectedSignature)
+                    local hasQuestNow = hasActiveQuest()
+                    if activeBossQuestRef and hasQuestNow and acceptedQuestSignature == questSignature(activeBossQuestRef) then
+                        -- Tiếp tục đánh Boss cho xong nhiệm vụ Boss hiện tại
+                        quest = activeBossQuestRef
+                    elseif hasQuestNow then
+                        -- Tiếp tục hoàn thành nhiệm vụ quái thường đang làm dở rồi mới kiểm tra Boss
+                        activeBossQuestRef = nil
+                        bossMissingSince = 0
+                        quest = normalQuest
+                    else
+                        -- Chưa có / vừa xong nhiệm vụ: nếu vừa xong nhiệm vụ Boss thì chuyển ngay sang nhiệm vụ thường!
+                        if activeBossQuestRef then
+                            bossCooldownUntil[activeBossQuestRef.MobName] = os.clock() + 25
+                            activeBossQuestRef = nil
+                        end
+                        bossMissingSince = 0
+
+                        -- Nếu có Boss đang xuất hiện ở khoảng cấp hiện tại -> ưu tiên nhận nhiệm vụ Boss để đánh!
+                        if _G.AutoFarmBossQuest then
+                            local bossQ = getAvailableBossQuest(level, true, bossCooldownUntil, canAttemptBossQuest)
+                            if bossQ then
+                                quest = bossQ
+                                activeBossQuestRef = bossQ
+                            end
+                        end
+                    end
+
+                    local expectedSignature = questSignature(quest)
+                    -- Chỉ hủy quest cũ khi thật sự vừa lên cấp sang nhiệm vụ đảo mới (KHÔNG hủy nhiệm vụ Boss đang làm)
                     local needSwitchQuest = (acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSignature)
                         or (hasClassicQuestGuiVisible() and acceptedQuestSignature ~= expectedSignature)
                     if needSwitchQuest and (os.clock() - lastAbandonQuestAt) >= 8 then
                         lastAbandonQuestAt = os.clock()
-                        lastFarmStatus = "Đang đổi sang quest đảo mới: "
+                        lastFarmStatus = "Đang đổi sang quest mới: "
                             .. tostring(quest.MobName) .. " (" .. expectedSignature .. ")"
                         clearFarmTarget()
                         abandonQuest()
@@ -108,9 +180,85 @@ task.spawn(function()
                     end
 
                     if not hasActiveQuest() then
-                        lastFarmStatus = "Vừa xong/chưa có nhiệm vụ → đang nhận " .. tostring(quest.MobName)
-                        if not startQuest(quest) then return end
+                        lastFarmStatus = (quest.IsBoss and "Phát hiện Boss " or "Vừa xong/chưa có nhiệm vụ → đang nhận ")
+                            .. tostring(quest.MobName)
+                        if not startQuest(quest) then
+                            if quest.IsBoss then
+                                bossCooldownUntil[quest.MobName] = os.clock() + 20
+                                activeBossQuestRef = nil
+                            end
+                            return
+                        end
                     end
+                else
+                    activeBossQuestRef = nil
+                    bossMissingSince = 0
+                end
+
+                local currentSig = questSignature(quest)
+
+                if quest.IsBoss and method == "Quest" then
+                    local char = Player.Character
+                    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+                    -- Với Boss nằm trong phòng riêng (Don Swan / Beautiful Pirate), dùng cổng vào sau khi đã nhận quest
+                    if quest.MobEntrance and rootPart and (rootPart.Position - quest.MobPosition).Magnitude > 1200 then
+                        if os.clock() - lastMobEntranceAt >= 4 then
+                            lastMobEntranceAt = os.clock()
+                            safeCommF("requestEntrance", quest.MobEntrance)
+                            task.wait(0.8)
+                        end
+                    end
+
+                    local bossTarget = findBoss(quest.MobName, false)
+                    if bossTarget then
+                        bossMissingSince = 0
+                        lastFarmStatus = "Đang đánh Boss nhiệm vụ: " .. tostring(bossTarget.Name)
+                        engageTarget(bossTarget, bossTarget.Name, _G.SelectWeapon)
+                        return
+                    end
+
+                    -- Boss chưa stream vào Enemies hoặc vừa bị người khác hạ -> bay tới bãi Boss kiểm tra (tối đa 4s)
+                    clearFarmTarget()
+                    local liveBossPos = WorldResolver.GetLiveBossPos(quest.MobName, quest.MobPosition) or quest.MobPosition
+                    local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
+                    local safeBossWait = quest.MobEntrance
+                        and Vector3.new(liveBossPos.X, liveBossPos.Y + waitLift, liveBossPos.Z)
+                        or WorldResolver.EnsureSafeAboveWater(liveBossPos, quest.Travel == "Submerged", waitLift)
+
+                    local horizDist = rootPart
+                        and Vector3.new(rootPart.Position.X - safeBossWait.X, 0, rootPart.Position.Z - safeBossWait.Z).Magnitude
+                        or math.huge
+                    local vertDist = rootPart and math.abs(rootPart.Position.Y - safeBossWait.Y) or math.huge
+
+                    if horizDist > 90 or vertDist > 60 then
+                        lastFarmStatus = "Đang bay tới Boss " .. tostring(quest.MobName) .. "..."
+                        toTarget(CFrame.new(safeBossWait), function()
+                            return (not _G.AutoFarmLevel) or (findBoss(quest.MobName, false) ~= nil)
+                        end)
+                        bossMissingSince = 0
+                        return
+                    end
+
+                    if bossMissingSince == 0 then
+                        bossMissingSince = os.clock()
+                    end
+
+                    -- Chờ tối đa 4 giây để Roblox stream Boss vào; nếu vẫn không có Boss -> hủy Boss quest, quay về farm quái thường ngay!
+                    if (os.clock() - bossMissingSince) >= 4.0 then
+                        bossCooldownUntil[quest.MobName] = os.clock() + 60
+                        activeBossQuestRef = nil
+                        bossMissingSince = 0
+                        lastFarmStatus = "Boss " .. tostring(quest.MobName) .. " chưa xuất hiện → chuyển sang farm quái thường"
+                        abandonQuest()
+                        acceptedQuestSignature = nil
+                        task.wait(0.35)
+                        return
+                    end
+
+                    holdWaitHover(safeBossWait)
+                    lastFarmStatus = "Đang kiểm tra Boss " .. tostring(quest.MobName) .. "..."
+                    task.wait(0.2)
+                    return
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
@@ -215,6 +363,7 @@ task.spawn(function()
                 lastFarmStatus = "Đang đánh " .. tostring(targetMob.Name)
                     .. (method == "Quest" and QuestTracker.GetProgressText() or "")
                     .. " • " .. tostring(lastAttackMethod)
+                RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                 engageTarget(targetMob, bringName, _G.SelectWeapon)
             end)
         else
@@ -224,6 +373,8 @@ task.spawn(function()
                 lastFarmSpotSig = nil
             end
         end
+        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
+        RuntimeEnv.HAOTOOL_FRUIT_STATUS = lastFruitStatus
     end
 end)
 
@@ -826,6 +977,7 @@ task.spawn(function()
         if activeNow then
             runFeature("Auto Raid", function()
                 if not isInRaid() then
+                    RuntimeEnv.HAOTOOL_RAID_STATUS = wantsStart and ("Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")) or "Đang chờ Raid bắt đầu..."
                     if wantsStart then
                         startSelectedRaid()
                     end
@@ -835,11 +987,13 @@ task.spawn(function()
                 if wantsCombat then
                     local targetMob = findMob("", true)
                     if targetMob then
+                        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang đánh " .. tostring(targetMob.Name)
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
                     else
                         clearFarmTarget()
                         local nextIslandCF = getNextRaidIslandCFrame and getNextRaidIslandCFrame()
                         if nextIslandCF then
+                            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới đảo kế tiếp trong Raid"
                             local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 45, 0)
                             local char = Player.Character
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")

@@ -11,6 +11,7 @@ end
 
 -- Farm & chiến đấu
 setDefault("AutoFarmLevel", false)
+setDefault("AutoFarmBossQuest", true)
 setDefault("AutoFarmMastery", false)
 setDefault("MasteryWeapon", "Melee")
 setDefault("AutoFarmBoss", false)
@@ -147,7 +148,7 @@ local TELEPORT_SCRIPT_FILE = "HaoToolHub/autoload.lua"
 local saveTeleportState, teleportReloadReady
 ;(function()
 local TELEPORT_STATE_KEYS = {
-    "AutoFarmLevel", "AutoFarmMastery", "MasteryWeapon",
+    "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
