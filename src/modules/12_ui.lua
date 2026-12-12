@@ -10,20 +10,20 @@ local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSi
 local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
 local winWidth = math.clamp(math.floor(viewport.X - 36), 440, 720)
 local winHeight = math.clamp(math.floor(viewport.Y - 36), 310, 540)
-local tabWidth = isMobileUI and 132 or 170
+local tabWidth = isMobileUI and 142 or 182
 
 local Window = Fluent:CreateWindow({
-    Title    = "HAOTOOL  •  BLOX FRUITS",
-    SubTitle = "V" .. RequestedScriptVersion .. "  •  Biển " .. WorldSea .. "  |  Trung tâm điều khiển",
+    Title    = ">_ HAOTOOL // ROOT",
+    SubTitle = "v" .. RequestedScriptVersion .. "  •  SEA-" .. WorldSea .. "  •  [BLOX FRUITS TERMINAL]",
     TabWidth = tabWidth,
     Size     = UDim2.fromOffset(winWidth, winHeight),
     Acrylic  = false,
-    Theme    = "Amethyst",
+    Theme    = "Hacker",
     MinimizeKey = Enum.KeyCode.RightControl, -- Phím ẩn/hiện GUI
 })
 RuntimeEnv.HAOTOOL_WINDOW = Window
 
--- ====== LOGO NỔI: LUÔN CÓ THỂ MỞ LẠI MENU ======
+-- ====== LOGO NỔI CYBER TERMINAL: LUÔN CÓ THỂ MỞ LẠI MENU ======
 local launcherStatusDot = nil
 local launcherConnections = {}
 
@@ -31,8 +31,8 @@ local function updateLauncherStatusDot(visible)
     if launcherStatusDot then
         pcall(function()
             launcherStatusDot.BackgroundColor3 = visible
-                and Color3.fromRGB(52, 211, 153)
-                or Color3.fromRGB(168, 162, 188)
+                and Color3.fromRGB(0, 255, 136)
+                or Color3.fromRGB(0, 212, 255)
         end)
     end
 end
@@ -166,54 +166,79 @@ local function createLauncherButton()
         if protect then protect(launcherGui) end
     end)
 
-    local btnSize = isMobileUI and 50 or 58
+    local btnSize = isMobileUI and 52 or 60
     local button = Instance.new("TextButton")
     button.Name = "LogoButton"
     button.Size = UDim2.fromOffset(btnSize, btnSize)
     button.Position = UDim2.new(1, -(btnSize + 18), 0.5, -math.floor(btnSize / 2))
-    button.BackgroundColor3 = Color3.fromRGB(112, 72, 232)
+    button.BackgroundColor3 = Color3.fromRGB(6, 16, 13)
     button.BorderSizePixel = 0
     button.AutoButtonColor = false
-    button.Text = "H"
-    button.TextColor3 = Color3.fromRGB(255, 255, 255)
-    button.TextSize = isMobileUI and 22 or 26
-    button.Font = Enum.Font.GothamBold
+    button.Text = ">_"
+    button.TextColor3 = Color3.fromRGB(0, 255, 136)
+    button.TextSize = isMobileUI and 20 or 23
+    button.Font = Enum.Font.RobotoMono
+    button.TextYAlignment = Enum.TextYAlignment.Top
     button.Active = true
     button.ZIndex = 100000
     button.Parent = launcherGui
 
+    local pad = Instance.new("UIPadding")
+    pad.PaddingTop = UDim.new(0, isMobileUI and 7 or 9)
+    pad.Parent = button
+
+    local subTag = Instance.new("TextLabel")
+    subTag.Name = "CyberSubTag"
+    subTag.Size = UDim2.new(1, 0, 0, 14)
+    subTag.Position = UDim2.new(0, 0, 1, -16)
+    subTag.BackgroundTransparency = 1
+    subTag.Text = "HAO"
+    subTag.TextColor3 = Color3.fromRGB(0, 229, 255)
+    subTag.TextSize = isMobileUI and 9 or 10
+    subTag.Font = Enum.Font.RobotoMono
+    subTag.ZIndex = 100001
+    subTag.Parent = button
+
     local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(1, 0)
+    corner.CornerRadius = UDim.new(0, 14)
     corner.Parent = button
 
     local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(205, 188, 255)
+    stroke.Color = Color3.fromRGB(0, 255, 136)
     stroke.Thickness = 2
-    stroke.Transparency = 0.15
+    stroke.Transparency = 0.08
     stroke.Parent = button
+
+    local strokeGrad = Instance.new("UIGradient")
+    strokeGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 136)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 229, 255)),
+    })
+    strokeGrad.Rotation = 45
+    strokeGrad.Parent = stroke
 
     local gradient = Instance.new("UIGradient")
     gradient.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(139, 92, 246)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(66, 45, 140)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 38, 30)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(4, 11, 9)),
     })
-    gradient.Rotation = 45
+    gradient.Rotation = 135
     gradient.Parent = button
 
-    -- Chấm trạng thái (xanh = menu đang mở, xám tím = đang ẩn)
+    -- Đèn LED trạng thái (xanh Matrix = đang mở, xanh Cyan = đang ẩn)
     local statusDot = Instance.new("Frame")
     statusDot.Name = "StatusDot"
-    statusDot.Size = UDim2.fromOffset(12, 12)
-    statusDot.Position = UDim2.new(1, -12, 0, 2)
-    statusDot.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+    statusDot.Size = UDim2.fromOffset(10, 10)
+    statusDot.Position = UDim2.new(1, -11, 0, 3)
+    statusDot.BackgroundColor3 = Color3.fromRGB(0, 255, 136)
     statusDot.BorderSizePixel = 0
-    statusDot.ZIndex = 100001
+    statusDot.ZIndex = 100002
     statusDot.Parent = button
     local dotCorner = Instance.new("UICorner")
     dotCorner.CornerRadius = UDim.new(1, 0)
     dotCorner.Parent = statusDot
     local dotStroke = Instance.new("UIStroke")
-    dotStroke.Color = Color3.fromRGB(25, 18, 45)
+    dotStroke.Color = Color3.fromRGB(4, 12, 10)
     dotStroke.Thickness = 2
     dotStroke.Parent = statusDot
     launcherStatusDot = statusDot
@@ -325,23 +350,168 @@ pcall(function()
 
     local safeClose = Instance.new("TextButton")
     safeClose.Name = "SafeMinimizeButton"
-    safeClose.Size = UDim2.fromOffset(34, 34)
+    safeClose.Size = UDim2.fromOffset(30, 24)
     safeClose.AnchorPoint = Vector2.new(1, 0)
-    safeClose.Position = UDim2.new(1, -4, 0, 4)
-    safeClose.BackgroundTransparency = 1
+    safeClose.Position = UDim2.new(1, -8, 0, 9)
+    safeClose.BackgroundColor3 = Color3.fromRGB(12, 34, 27)
+    safeClose.BackgroundTransparency = 0.15
     safeClose.BorderSizePixel = 0
-    safeClose.Text = "×"
-    safeClose.TextColor3 = Color3.fromRGB(230, 224, 255)
-    safeClose.TextSize = 24
-    safeClose.Font = Enum.Font.Gotham
+    safeClose.Text = "[X]"
+    safeClose.TextColor3 = Color3.fromRGB(0, 255, 136)
+    safeClose.TextSize = 13
+    safeClose.Font = Enum.Font.RobotoMono
     safeClose.Active = true
     safeClose.ZIndex = 10000
     safeClose.Parent = Window.Root
-    safeClose.Activated:Connect(function()
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 6)
+    closeCorner.Parent = safeClose
+    local closeStroke = Instance.new("UIStroke")
+    closeStroke.Color = Color3.fromRGB(0, 210, 125)
+    closeStroke.Thickness = 1
+    closeStroke.Transparency = 0.25
+    closeStroke.Parent = safeClose
+    trackConnection(safeClose.Activated:Connect(function()
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         setMainWindowVisible(false)
-    end)
+    end))
 end)
+
+-- ====== LỚP GIAO DIỆN CYBER / HACKER TERMINAL (KHUNG NEON, LASER BAR, GÓC HUD, FOOTER LIVE) ======
+local function applyHackerTerminalSkin()
+    if not Window or not Window.Root then return end
+    local root = Window.Root
+    pcall(function()
+        -- 1. Viền Neon Laser Gradient quanh cửa sổ chính
+        local oldStroke = root:FindFirstChild("HAOTOOL_CyberStroke")
+        if oldStroke then oldStroke:Destroy() end
+        local outerStroke = Instance.new("UIStroke")
+        outerStroke.Name = "HAOTOOL_CyberStroke"
+        outerStroke.Color = Color3.fromRGB(0, 255, 136)
+        outerStroke.Thickness = 1.6
+        outerStroke.Transparency = 0.12
+        outerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        outerStroke.Parent = root
+        local strokeGrad = Instance.new("UIGradient")
+        strokeGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 136)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 229, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 255, 136)),
+        })
+        strokeGrad.Rotation = 25
+        strokeGrad.Parent = outerStroke
+
+        -- 2. Thanh laser neon 2px dọc mép trên cùng
+        local laser = Instance.new("Frame")
+        laser.Name = "HAOTOOL_TopLaser"
+        laser.Size = UDim2.new(1, -16, 0, 2)
+        laser.Position = UDim2.new(0, 8, 0, 0)
+        laser.BackgroundColor3 = Color3.fromRGB(0, 255, 136)
+        laser.BorderSizePixel = 0
+        laser.ZIndex = 9995
+        laser.Parent = root
+        local laserGrad = Instance.new("UIGradient")
+        laserGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 136)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 240, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 255, 136)),
+        })
+        laserGrad.Parent = laser
+
+        -- 3. 4 dấu ngoặc góc HUD (cyber corner brackets — không chặn chạm)
+        local function addBracket(name, anchorX, anchorY, posX, posY, offX, offY)
+            local h = Instance.new("Frame")
+            h.Name = "HAOTOOL_BrH_" .. name
+            h.Size = UDim2.fromOffset(14, 2)
+            h.AnchorPoint = Vector2.new(anchorX, anchorY)
+            h.Position = UDim2.new(posX, offX, posY, offY)
+            h.BackgroundColor3 = Color3.fromRGB(0, 255, 136)
+            h.BorderSizePixel = 0
+            h.ZIndex = 9996
+            h.Parent = root
+
+            local v = Instance.new("Frame")
+            v.Name = "HAOTOOL_BrV_" .. name
+            v.Size = UDim2.fromOffset(2, 14)
+            v.AnchorPoint = Vector2.new(anchorX, anchorY)
+            v.Position = UDim2.new(posX, offX, posY, offY)
+            v.BackgroundColor3 = Color3.fromRGB(0, 229, 255)
+            v.BorderSizePixel = 0
+            v.ZIndex = 9996
+            v.Parent = root
+        end
+        addBracket("TL", 0, 0, 0, 0, 2, 2)
+        addBracket("TR", 1, 0, 1, 0, -2, 2)
+        addBracket("BL", 0, 1, 0, 1, 2, -2)
+        addBracket("BR", 1, 1, 1, 1, -2, -2)
+
+        -- 4. Thanh trạng thái Terminal live ở đáy cửa sổ
+        local footer = Instance.new("Frame")
+        footer.Name = "HAOTOOL_CyberFooter"
+        footer.Size = UDim2.new(1, -12, 0, 20)
+        footer.AnchorPoint = Vector2.new(0.5, 1)
+        footer.Position = UDim2.new(0.5, 0, 1, -4)
+        footer.BackgroundColor3 = Color3.fromRGB(4, 11, 9)
+        footer.BackgroundTransparency = 0.14
+        footer.BorderSizePixel = 0
+        footer.ZIndex = 9992
+        footer.Parent = root
+        local fCorner = Instance.new("UICorner")
+        fCorner.CornerRadius = UDim.new(0, 6)
+        fCorner.Parent = footer
+        local fStroke = Instance.new("UIStroke")
+        fStroke.Color = Color3.fromRGB(0, 170, 105)
+        fStroke.Thickness = 1
+        fStroke.Transparency = 0.45
+        fStroke.Parent = footer
+
+        local fText = Instance.new("TextLabel")
+        fText.Name = "FooterTelemetry"
+        fText.Size = UDim2.new(1, -14, 1, 0)
+        fText.Position = UDim2.new(0, 8, 0, 0)
+        fText.BackgroundTransparency = 1
+        fText.TextXAlignment = Enum.TextXAlignment.Left
+        fText.TextColor3 = Color3.fromRGB(0, 255, 136)
+        fText.TextSize = isMobileUI and 10 or 11
+        fText.Font = Enum.Font.RobotoMono
+        fText.TextTruncate = Enum.TextTruncate.AtEnd
+        fText.ZIndex = 9993
+        fText.Text = "[●] SYS://ONLINE  |  SEA-" .. WorldSea .. "  |  LV." .. tostring(getPlayerLevel()) .. "  |  v" .. RequestedScriptVersion
+        fText.Parent = footer
+
+        task.spawn(function()
+            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                task.wait(2.5)
+                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and fText.Parent then
+                    local mode = getActiveMovementMode() or "STANDBY"
+                    fText.Text = string.format(
+                        "[●] ROOT@HAOTOOL  |  SEA-%d  |  LV.%d  |  MODE:%s  |  %dP  |  v%s",
+                        WorldSea,
+                        getPlayerLevel(),
+                        string.upper(tostring(mode)),
+                        #Players:GetPlayers(),
+                        RequestedScriptVersion
+                    )
+                end
+            end
+        end)
+
+        -- 5. Đổi font tiêu đề TitleBar sang RobotoMono sắc nét (hỗ trợ đủ dấu tiếng Việt)
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("TextLabel") and obj.Parent and obj.Name ~= "FooterTelemetry" then
+                local txt = obj.Text or ""
+                if string.find(txt, ">_ HAOTOOL", 1, true) then
+                    obj.Font = Enum.Font.RobotoMono
+                    obj.TextColor3 = Color3.fromRGB(0, 255, 136)
+                elseif string.find(txt, "[BLOX FRUITS TERMINAL]", 1, true) then
+                    obj.Font = Enum.Font.RobotoMono
+                    obj.TextColor3 = Color3.fromRGB(0, 229, 255)
+                end
+            end
+        end
+    end)
+end
+applyHackerTerminalSkin()
 
 -- ==================== TAB 1: MAIN ====================
 -- Tên tab ngắn, đồng nhất và ưu tiên tiếng Việt để dễ quét nhanh.
@@ -360,17 +530,17 @@ local function addTabSafe(name, title)
     return nil
 end
 
--- Tạo tuần tự toàn bộ tab trước khi thêm điều khiển.
+-- Tạo tuần tự toàn bộ tab theo phong cách Cyber Terminal.
 local UITabs = {}
-UITabs.Main = addTabSafe("Tổng quan", "Tổng quan")
-UITabs.Farm = addTabSafe("Luyện cấp", "Tự động luyện cấp")
-UITabs.Raid = addTabSafe("Đột kích", "Đột kích")
-UITabs.Fruit = addTabSafe("Trái ác quỷ", "Trái ác quỷ")
-UITabs.ESP = addTabSafe("Đánh dấu", "Đánh dấu đối tượng")
-UITabs.Teleport = addTabSafe("Di chuyển", "Di chuyển")
-UITabs.Combat = addTabSafe("Chiến đấu", "Chiến đấu")
-UITabs.Misc = addTabSafe("Tiện ích", "Tiện ích")
-UITabs.Settings = addTabSafe("Cài đặt", "Cài đặt")
+UITabs.Main = addTabSafe("Tổng quan", "01 // Tổng quan")
+UITabs.Farm = addTabSafe("Luyện cấp", "02 // Auto Farm")
+UITabs.Raid = addTabSafe("Đột kích", "03 // Đột kích")
+UITabs.Fruit = addTabSafe("Trái ác quỷ", "04 // Trái ác quỷ")
+UITabs.ESP = addTabSafe("Đánh dấu", "05 // Radar ESP")
+UITabs.Teleport = addTabSafe("Di chuyển", "06 // Dịch chuyển")
+UITabs.Combat = addTabSafe("Chiến đấu", "07 // Chiến đấu")
+UITabs.Misc = addTabSafe("Tiện ích", "08 // Tiện ích")
+UITabs.Settings = addTabSafe("Cài đặt", "09 // Hệ thống")
 RuntimeEnv.HAOTOOL_TAB_COUNT = createdTabCount
 local currentBossNames = {}
 local bossStatusLabels = {}
@@ -451,16 +621,16 @@ if createdTabCount < 9 then
     end
 end
 MainTab:AddParagraph({
-    Title = "Trạng thái giao diện • V" .. RequestedScriptVersion,
-    Content = tabStatus,
+    Title = ">_ [SYS.BOOT] HAOTOOL v" .. RequestedScriptVersion .. " // ONLINE",
+    Content = "MODULES: " .. tabStatus .. "  |  THEME: HACKER_TERMINAL",
 })
 MainTab:AddParagraph({
-    Title = "⚡  Xin chào, " .. Player.DisplayName,
-    Content = "BIỂN  " .. WorldSea
-        .. "    •    CẤP  " .. tostring(getPlayerLevel())
-        .. "    •    TIỀN  " .. tostring(getPlayerBeli())
-        .. "\nMáy chủ  " .. game.JobId:sub(1, 8) .. "..."
-        .. "\n\nRightControl hoặc nút H  •  Ẩn / hiện bảng điều khiển"
+    Title = ">_ USER: " .. Player.DisplayName .. "  [ROOT_ACCESS]",
+    Content = "SEA: " .. WorldSea
+        .. "   |   LEVEL: " .. tostring(getPlayerLevel())
+        .. "   |   BELI: " .. tostring(getPlayerBeli())
+        .. "\nNODE_ID: " .. game.JobId:sub(1, 10) .. "..."
+        .. "\nHOTKEY: RightControl hoặc nút [>_] để ẩn / hiện Terminal"
 })
 
 local ServerSection = MainTab:AddSection("Kết nối máy chủ")
@@ -2383,7 +2553,7 @@ local function attachManagersToSettings()
         InterfaceManager:SetLibrary(Fluent)
 
         if InterfaceManager.Settings then
-            InterfaceManager.Settings.Theme = "Amethyst"
+            InterfaceManager.Settings.Theme = "Hacker"
             InterfaceManager.Settings.MenuKeybind = "RightControl"
             InterfaceManager.Settings.Acrylic = false
         end
@@ -2564,20 +2734,19 @@ RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
 
 -- Thông báo load thành công
 notify(
-    "HAOTOOL • Sẵn sàng",
-    "Biển " .. WorldSea
-        .. "  •  " .. #(WorldSea == 1 and QuestsSea1 or WorldSea == 2 and QuestsSea2 or QuestsSea3) .. " nhiệm vụ"
-        .. "  •  " .. #islandNames .. " đảo"
-        .. "\nGiao diện: " .. createdTabCount .. "/9 tab"
-        .. "\nRightControl hoặc nút H để ẩn / hiện giao diện"
-        .. (teleportReloadReady and "  •  Tự nạp khi đổi máy chủ: BẬT" or "  •  Trình thực thi không hỗ trợ tự nạp"),
+    ">_ HAOTOOL v" .. RequestedScriptVersion .. " // READY",
+    "SEA-" .. WorldSea
+        .. "  |  " .. #(WorldSea == 1 and QuestsSea1 or WorldSea == 2 and QuestsSea2 or QuestsSea3) .. " nhiệm vụ"
+        .. "  |  " .. #islandNames .. " đảo"
+        .. "\nModules: " .. createdTabCount .. "/9  |  Theme: Hacker Terminal"
+        .. "\nRightControl hoặc nút [>_] để ẩn / hiện Terminal"
+        .. (teleportReloadReady and "  |  Auto-Reload: ON" or "  |  Auto-Reload: OFF"),
     6
 )
 
 print("=====================================")
-print("⚡ HAOTOOL v" .. RequestedScriptVersion .. " — ĐÃ KHỞI ĐỘNG THÀNH CÔNG")
-print("🌊 Biển: " .. WorldSea)
-print("📌 RightControl hoặc nút H để ẩn / hiện giao diện")
+print(">_ HAOTOOL v" .. RequestedScriptVersion .. " // CYBER TERMINAL ONLINE")
+print("SEA: " .. WorldSea .. "  |  RightControl hoặc nút [>_] để ẩn / hiện")
 print("=====================================")
 
 end
