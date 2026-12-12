@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.1"
+local RequestedScriptVersion = "3.8.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.1 — FIX OVERLAPPING BACKPACK/SKILL BUTTONS & EXACT SEA 3 NPC ROUTING
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.2 — FIX DON SWAN STEP BEFORE KING RED HEAD (SEA 3 QUEST)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -5406,6 +5406,7 @@ local swanPatrolIdx = 1
 local lastSwanPatrolStepAt = 0
 local donSwanEngaged = false
 local donSwanKilledThisRun = false
+local kingRedHeadFailCount = 0
 local ripIndraEngaged = false
 
 -- Danh sách trái 1M–1.5M phổ thông có thể tự lấy từ kho để đưa Trevor (KHÔNG BAO GIỜ tự lấy trái hiếm/Mythical/Buddha/Portal!)
@@ -5864,27 +5865,36 @@ Sea3Quest.Step = function()
         return true
     end
 
-    -- Nếu ZQuestProgress("Check") == 0 -> ĐÃ hạ Don Swan từ trước, nhảy thẳng sang King Red Head đánh rip_indra!
-    if zCheck == 0 or tostring(zCheck) == "0" then
-        donSwanKilledThisRun = true
-    end
-
-    -- Bước 4B / 5: Đã mở phòng Don Swan -> thử gọi King Red Head (ZQuestProgress Begin); nếu chưa hạ Don Swan thì đánh Don Swan trước!
+    -- Bước 4B / 5: Chỉ sang gặp King Red Head sau khi THẬT SỰ đã hạ Don Swan (KHÔNG dùng zCheck == 0 vì zCheck == 0 là chưa xong rip_indra!)
     if donSwanKilledThisRun then
         -- Thử gọi vào đấu trường rip_indra qua King Red Head
         if (os.clock() - lastBeginAttemptAt) >= 4.0 then
             lastBeginAttemptAt = os.clock()
             setSea3Status("Mở Biển 3 (Bước 5/5): nói chuyện với King Red Head vào đấu trường rip_indra", "king_red_head")
             invokeSea3Remote("ZQuestProgress", "Begin")
-            task.wait(1.5)
-            if findBoss("rip_indra", true) then return true end
+            task.wait(1.8)
+            if findBoss("rip_indra", false) then
+                kingRedHeadFailCount = 0
+                return true
+            end
         end
         local krhPos = WorldResolver.FindExactNamedNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position)
         local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
         if travelSea3("King Red Head (hầm Colosseum)", krhCF) then
             invokeSea3Remote("ZQuestProgress", "Begin")
             lastStateCheckAt = -math.huge
-            task.wait(1.5)
+            task.wait(1.8)
+            if findBoss("rip_indra", false) then
+                kingRedHeadFailCount = 0
+                return true
+            end
+            kingRedHeadFailCount = kingRedHeadFailCount + 1
+            -- Nếu gọi King Red Head 3 lần mà vẫn chưa vào đấu trường rip_indra -> quay lại kiểm tra/đánh Don Swan!
+            if kingRedHeadFailCount >= 3 then
+                kingRedHeadFailCount = 0
+                donSwanKilledThisRun = false
+                setSea3Status("Chưa vào được đấu trường rip_indra → quay lại phòng đánh Don Swan!", "retry_donswan")
+            end
         end
         return true
     end
@@ -5895,47 +5905,47 @@ Sea3Quest.Step = function()
         donSwanEngaged = true
         setSea3Status("Mở Biển 3 (Bước 4/5): đang đánh boss Don Swan!", "fight_donswan")
         equipWeapon(_G.SelectWeapon)
-        engageTarget(donSwan, donSwan.Name, _G.SelectWeapon, true)
+        engageTarget(donSwan, donSwan.Name, _G.SelectWeapon)
         return true
     elseif donSwanEngaged then
         donSwanEngaged = false
         donSwanKilledThisRun = true
+        kingRedHeadFailCount = 0
         lastBeginAttemptAt = -math.huge
         setSea3Status("Đã hạ Don Swan! Chuyển sang gặp King Red Head đánh rip_indra...", "donswan_done")
         return true
     end
 
-    -- Kiểm tra nhanh xem đã đủ điều kiện gọi thẳng rip_indra chưa (trường hợp bạn đã hạ Don Swan từ trước!)
-    if (os.clock() - lastBeginAttemptAt) >= 8 then
+    -- Thử kiểm tra 1 lần mỗi 15s xem có thể vào thẳng rip_indra không (chỉ xác nhận khi rip_indra THẬT sự xuất hiện trong workspace.Enemies!)
+    if (os.clock() - lastBeginAttemptAt) >= 15 then
         lastBeginAttemptAt = os.clock()
-        local okBegin, resBegin = invokeSea3Remote("ZQuestProgress", "Begin")
-        task.wait(0.8)
-        if findBoss("rip_indra", true) then
-            donSwanKilledThisRun = true
-            return true
-        end
-        if okBegin and (resBegin == 1 or resBegin == true) then
+        invokeSea3Remote("ZQuestProgress", "Begin")
+        task.wait(1.0)
+        if findBoss("rip_indra", false) then
             donSwanKilledThisRun = true
             return true
         end
     end
 
-    -- Bay / dịch chuyển vào phòng Don Swan chờ boss
+    -- Bay / dịch chuyển vào phòng Don Swan qua cổng Mansion để đánh Boss Don Swan!
     clearFarmTarget()
     local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
     if not hrp or (hrp.Position - SEA3_POINTS.DonSwanRoom.Position).Magnitude > 180 then
         if (os.clock() - lastDonSwanEntranceAt) >= 4 then
             lastDonSwanEntranceAt = os.clock()
             invokeSea3Remote("requestEntrance", SEA3_POINTS.DonSwanEntrance)
-            task.wait(0.7)
+            task.wait(0.8)
         end
-        travelSea3("phòng Don Swan (Mansion)", SEA3_POINTS.DonSwanRoom, function()
-            return (not sea3CanContinue()) or (findBoss("Don Swan", false) ~= nil)
-        end)
+        hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp or (hrp.Position - SEA3_POINTS.DonSwanRoom.Position).Magnitude > 120 then
+            travelSea3("phòng Don Swan (Mansion)", SEA3_POINTS.DonSwanRoom, function()
+                return (not sea3CanContinue()) or (findBoss("Don Swan", false) ~= nil)
+            end)
+        end
     else
         holdWaitHover(SEA3_POINTS.DonSwanRoom.Position)
     end
-    setSea3Status("Mở Biển 3 (Bước 4/5): đang chờ boss Don Swan xuất hiện...", "wait_donswan")
+    setSea3Status("Mở Biển 3 (Bước 4/5): đang chờ boss Don Swan xuất hiện (có thể đổi server cho nhanh)...", "wait_donswan")
     task.wait(0.8)
     return true
 end
