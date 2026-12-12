@@ -816,16 +816,19 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
-        local wantsRaid = (_G.AutoFarmFragment and movementMode == "fragment")
+        local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
             or (_G.AutoRaid and (movementMode == nil or movementMode == "raid"))
-        local wantsCombat = (_G.AutoRaidFarm and movementMode == "raid")
+        local wantsCombat = (_G.AutoRaidFarm and (movementMode == "raid" or movementMode == nil))
             or (_G.AutoFarmFragment and movementMode == "fragment")
-        task.wait((wantsRaid and wantsCombat) and 0.05 or 0.8)
+        local activeNow = wantsStart or wantsCombat
+        task.wait((activeNow and wantsCombat) and 0.05 or 0.8)
 
-        if wantsRaid then
+        if activeNow then
             runFeature("Auto Raid", function()
                 if not isInRaid() then
-                    startSelectedRaid()
+                    if wantsStart then
+                        startSelectedRaid()
+                    end
                     return
                 end
 

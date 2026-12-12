@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.6.0"
+local RequestedScriptVersion = "3.6.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.6.0 — AUTO DARKBEARD & CURSED CAPTAIN (GHOUL BOSS) ON SPAWN
+    ⚡ HAOTOOL | BLOX FRUITS V3.6.1 — FIX FRUIT RAID (RAIDSUMMON2) VS LAW RAID MIXUP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -6793,16 +6793,64 @@ local function hasRaidChip()
     return containsChip(Player:FindFirstChild("Backpack")) or containsChip(Player.Character)
 end
 
-local function findRaidStartDetector()
-    for _, item in ipairs(workspace:GetDescendants()) do
-        if item:IsA("ClickDetector") then
-            local fullName = string.lower(item:GetFullName())
-            if string.find(fullName, "raidsummon", 1, true) then
-                return item
+local function findFruitRaidObjects()
+    local map = workspace:FindFirstChild("Map")
+    local raidSummon2 = nil
+    if map then
+        if WorldSea == 2 then
+            local ci = map:FindFirstChild("CircleIsland")
+            raidSummon2 = ci and ci:FindFirstChild("RaidSummon2")
+        elseif WorldSea == 3 then
+            local bc = map:FindFirstChild("Boat Castle")
+            raidSummon2 = bc and bc:FindFirstChild("RaidSummon2")
+        end
+    end
+    -- Fallback chỉ tìm đúng RaidSummon2 (Fruit Raid) — TUYỆT ĐỐI KHÔNG lấy RaidSummon (Law / Order Raid)!
+    if not raidSummon2 and map then
+        raidSummon2 = map:FindFirstChild("RaidSummon2", true)
+    end
+    if not raidSummon2 then
+        for _, item in ipairs(workspace:GetDescendants()) do
+            if item:IsA("ClickDetector") then
+                local fullName = string.lower(item:GetFullName())
+                if string.find(fullName, "raidsummon2", 1, true) then
+                    return item, nil
+                end
+            end
+        end
+        return nil, nil
+    end
+
+    local btnFolder = raidSummon2:FindFirstChild("Button")
+    local btnMain = btnFolder and (btnFolder:FindFirstChild("Main") or btnFolder)
+    local detector = (btnMain and btnMain:FindFirstChildWhichIsA("ClickDetector", true))
+        or raidSummon2:FindFirstChildWhichIsA("ClickDetector", true)
+
+    -- Tìm buồng xanh (Pod / Platform) bên trong RaidSummon2 để đứng sẵn bên trong khi bấm nút!
+    local podPart = nil
+    for _, obj in ipairs(raidSummon2:GetDescendants()) do
+        if obj:IsA("BasePart") and (not btnFolder or not obj:IsDescendantOf(btnFolder)) then
+            local low = string.lower(obj.Name)
+            if string.find(low, "circle", 1, true)
+                or string.find(low, "pad", 1, true)
+                or string.find(low, "platform", 1, true)
+                or string.find(low, "pod", 1, true)
+                or string.find(low, "floor", 1, true) then
+                podPart = obj
+                break
             end
         end
     end
-    return nil
+    if not podPart then
+        for _, obj in ipairs(raidSummon2:GetDescendants()) do
+            if obj:IsA("BasePart") and (not btnFolder or not obj:IsDescendantOf(btnFolder))
+                and obj.Size.X >= 4 and obj.Size.Z >= 4 and obj.Size.Y <= 4 then
+                podPart = obj
+                break
+            end
+        end
+    end
+    return detector, podPart
 end
 
 local function purchaseRaidChip()
@@ -6860,26 +6908,27 @@ function startSelectedRaid()
 
     if not purchaseRaidChip() then return false end
 
-    local detector = findRaidStartDetector()
-    -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải map rồi bấm nút!
+    local detector, podPart = findFruitRaidObjects()
+    -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải RaidSummon2!
     if not detector then
         local labCF = RAID_LAB_CFRAMES[WorldSea]
         if labCF then
             toTarget(labCF)
-            task.wait(0.6)
-            detector = findRaidStartDetector()
+            task.wait(0.65)
+            detector, podPart = findFruitRaidObjects()
         end
     end
 
     local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
     if detector and type(clickFn) == "function" then
-        -- Đứng gần khu vực nút / buồng đột kích để server kéo vào đảo 1
-        local btnPart = detector.Parent
-        if btnPart and btnPart:IsA("BasePart") then
+        -- Đứng vào buồng xanh RaidSummon2 (hoặc sát nút RaidSummon2) rồi mới bấm nút — tránh đứng nhầm bên Law Raid!
+        local standPart = podPart or (detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+        if standPart then
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - btnPart.Position).Magnitude > 35 then
-                toTarget(btnPart.CFrame * CFrame.new(0, 2, 0))
+            if hrp and (hrp.Position - standPart.Position).Magnitude > 14 then
+                toTarget(standPart.CFrame * CFrame.new(0, 3, 0))
+                task.wait(0.25)
             end
         end
         local ok = runFeature("Bắt đầu raid", function()
@@ -7082,7 +7131,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.6.0"
+    local currentVersion = RequestedScriptVersion or "3.6.1"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -8126,16 +8175,19 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
-        local wantsRaid = (_G.AutoFarmFragment and movementMode == "fragment")
+        local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
             or (_G.AutoRaid and (movementMode == nil or movementMode == "raid"))
-        local wantsCombat = (_G.AutoRaidFarm and movementMode == "raid")
+        local wantsCombat = (_G.AutoRaidFarm and (movementMode == "raid" or movementMode == nil))
             or (_G.AutoFarmFragment and movementMode == "fragment")
-        task.wait((wantsRaid and wantsCombat) and 0.05 or 0.8)
+        local activeNow = wantsStart or wantsCombat
+        task.wait((activeNow and wantsCombat) and 0.05 or 0.8)
 
-        if wantsRaid then
+        if activeNow then
             runFeature("Auto Raid", function()
                 if not isInRaid() then
-                    startSelectedRaid()
+                    if wantsStart then
+                        startSelectedRaid()
+                    end
                     return
                 end
 
