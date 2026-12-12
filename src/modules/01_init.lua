@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.7"
+local RequestedScriptVersion = "3.8.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.7 — FIX 1S FREEZE SPIKES & AFK OOM CRASH (REMOVE GETGC/GETDESCENDANTS SPAM)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.8 — LIVE IN-MENU FRUIT STOCK/BUY & AUTO-ZIOLES GACHA ROLL
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.7"
+local RequestedScriptVersion = "3.8.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.7 — FIX 1S FREEZE SPIKES & AFK OOM CRASH (REMOVE GETGC/GETDESCENDANTS SPAM)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.8 — LIVE IN-MENU FRUIT STOCK/BUY & AUTO-ZIOLES GACHA ROLL
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -7030,6 +7030,73 @@ end
         return math.max(0, nextGachaAllowedAt - os.clock())
     end
 
+    local function formatBeliAmount(num)
+        local n = math.floor(tonumber(num) or 0)
+        local s = tostring(n)
+        local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+        return out:gsub("^,", "")
+    end
+
+    local function tryInvokeGachaRemotes()
+        local okBuy, resBuy = safeCommF("Cousin", "Buy")
+        if okBuy and resBuy ~= nil and resBuy ~= false then
+            return true, resBuy, "CommF_/Cousin"
+        end
+        -- Quét thêm RemoteFunction Gacha mới trong ReplicatedStorage.Modules.Net (Update 27–30)
+        local modules = ReplicatedStorage:FindFirstChild("Modules")
+        local net = modules and modules:FindFirstChild("Net")
+        if net then
+            for _, obj in ipairs(net:GetChildren()) do
+                if obj:IsA("RemoteFunction") then
+                    local low = string.lower(obj.Name)
+                    if low:find("gacha", 1, true) or low:find("cousin", 1, true) then
+                        local okN, resN = pcall(function() return obj:InvokeServer("Buy") end)
+                        if okN and resN ~= nil and resN ~= false then
+                            return true, resN, obj.Name
+                        end
+                        local okN2, resN2 = pcall(function() return obj:InvokeServer() end)
+                        if okN2 and resN2 ~= nil and resN2 ~= false then
+                            return true, resN2, obj.Name
+                        end
+                    end
+                end
+            end
+        end
+        return okBuy, resBuy, "CommF_/Cousin"
+    end
+
+    local function triggerNearbyZiolesPrompt()
+        local npcs = workspace:FindFirstChild("NPCs")
+        local containers = npcs and {npcs, workspace} or {workspace}
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+        for _, container in ipairs(containers) do
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local low = string.lower(obj.Name)
+                    if low:find("zioles", 1, true) or low:find("gacha", 1, true) or low:find("cousin", 1, true) then
+                        local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if root and (root.Position - hrp.Position).Magnitude <= 45 then
+                            local pp = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if pp and type(fireproximityprompt) == "function" then
+                                pcall(function() fireproximityprompt(pp) end)
+                                return true
+                            end
+                            local cd = obj:FindFirstChildWhichIsA("ClickDetector", true)
+                            local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+                            if cd and type(clickFn) == "function" then
+                                pcall(function() clickFn(cd) end)
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
     FruitStorage.RollGacha = function(isManual)
         local now = os.clock()
         if not isManual and now < nextGachaAllowedAt then
@@ -7049,34 +7116,70 @@ end
         local beli = getPlayerBeli()
         local estCost = 25000 + math.max(0, level - 50) * 150
         if beli < estCost then
-            lastGachaStatus = string.format("Chưa đủ Beli (hiện có %d, cần khoảng %d Beli)", beli, estCost)
+            lastGachaStatus = string.format("Chưa đủ Beli (hiện có %s, cần khoảng %s Beli)", formatBeliAmount(beli), formatBeliAmount(estCost))
             if not isManual then nextGachaAllowedAt = now + 180 end
             if isManual then notify("🎰 Thiếu Beli", lastGachaStatus, 5) end
             return false, lastGachaStatus
         end
 
-        -- 3. Gọi thẳng Cousin/Buy (KHÔNG để Cousin/Check chặn mua vì Check có thể trả số 7200 ngay cả khi chưa quay!)
+        -- Tạm khóa Auto Cất Trái 4 giây để kịp đọc tên trái vừa quay ra
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4
+
+        -- 3. Thử quay từ xa trước (CommF_ Cousin/Buy + Modules.Net Gacha)
         local beforeFruits = snapshotOwnedFruitTools()
         local beforeBeli = beli
-        local okBuy, resBuy = safeCommF("Cousin", "Buy")
-        task.wait(0.7)
+        local _, resBuy = tryInvokeGachaRemotes()
+        task.wait(0.75)
 
         local newFruit = findNewFruitTool(beforeFruits)
         local afterBeli = getPlayerBeli()
         local beliSpent = afterBeli < beforeBeli
+
+        -- 4. Nếu server Update 30 yêu cầu đứng gần NPC Zioles và người dùng bấm quay thủ công -> tự bay tới Zioles rồi thử quay lại ngay!
+        if not (newFruit or beliSpent) and isManual then
+            local targetCF = findLiveGachaNpcCFrame() or findGachaFallbackCFrame()
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if targetCF and (not hrp or (hrp.Position - targetCF.Position).Magnitude > 90) then
+                notify("🎰 Đang tới Zioles", "Server chặn random từ xa → đang tự bay tới NPC Zioles để quay...", 4)
+                local arrived = manualTeleportTo(targetCF)
+                if arrived then
+                    task.wait(0.45)
+                    local liveCF = findLiveGachaNpcCFrame()
+                    if liveCF and (liveCF.Position - targetCF.Position).Magnitude > 20 then
+                        manualTeleportTo(liveCF)
+                        task.wait(0.35)
+                    end
+                    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4
+                    beforeFruits = snapshotOwnedFruitTools()
+                    beforeBeli = getPlayerBeli()
+                    _, resBuy = tryInvokeGachaRemotes()
+                    task.wait(0.75)
+                    newFruit = findNewFruitTool(beforeFruits)
+                    afterBeli = getPlayerBeli()
+                    beliSpent = afterBeli < beforeBeli
+                    if not (newFruit or beliSpent) then
+                        triggerNearbyZiolesPrompt()
+                    end
+                end
+            else
+                triggerNearbyZiolesPrompt()
+            end
+        end
 
         if newFruit or beliSpent then
             nextGachaAllowedAt = os.clock() + GACHA_COOLDOWN_SECONDS
             local fruitLabel = newFruit or "Trái mới trong Balo"
             lastGachaStatus = "Đã random: " .. fruitLabel .. " (hồi chiêu 2 giờ)"
             notify("🎉 Random Trái Thành Công!", "Nhận được: " .. fruitLabel .. "\nLần random kế tiếp sau 2 giờ.", 8)
+            RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
             if _G.AutoStoreFruit and FruitStorage.StoreNow then
                 task.delay(0.8, function() FruitStorage.StoreNow(false) end)
             end
             return true, lastGachaStatus
         end
 
-        -- 4. Không có trái mới xuất hiện: hỏi thêm Cousin/Check để đọc phản hồi thực từ server
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+        -- 5. Đọc phản hồi thực từ server (VD: còn hồi chiêu 2 giờ)
         local _, resChk = safeCommF("Cousin", "Check")
         local msg = nil
         if type(resBuy) == "string" and resBuy ~= "" then
@@ -7085,7 +7188,7 @@ end
             msg = resChk
         else
             msg = string.format(
-                "Chưa mua được trái (Server trả: Buy=%s, Check=%s). Nếu đứng xa NPC Zioles, bấm 'Bay tới NPC Zioles' rồi thử lại.",
+                "Chưa mua được trái (Buy=%s, Check=%s). Nếu đã ở cạnh Zioles, hãy bấm thoại trực tiếp với Zioles hoặc kiểm tra hồi chiêu 2 giờ.",
                 tostring(resBuy), tostring(resChk)
             )
         end
@@ -7097,6 +7200,142 @@ end
             notify("🎰 Kết quả Gacha", msg, 8)
         end
         return false, msg
+    end
+
+    -- ====== CỬA HÀNG TRÁI ÁC QUỶ TRỰC TIẾP TRONG MENU (XEM STOCK + MUA BELI + MỞ SHOP GAME) ======
+    local DEALER_POS_BY_SEA = {
+        [1] = Vector3.new(-655, 24, 1550),     -- Middle Town (Sea 1)
+        [2] = Vector3.new(-438, 75, 286),      -- Café (Sea 2)
+        [3] = Vector3.new(-290, 46, 5370),     -- Port Town (Sea 3)
+    }
+
+    FruitStorage.FetchStock = function()
+        local ok, catalog = safeCommF("GetFruits")
+        local onSale = {}
+        if ok and type(catalog) == "table" then
+            for _, entry in pairs(catalog) do
+                if type(entry) == "table" and entry.OnSale == true then
+                    local name = tostring(entry.Name or entry.name or "")
+                    local price = tonumber(entry.Price or entry.price) or 0
+                    if name ~= "" then
+                        table.insert(onSale, {Name = name, Price = price})
+                    end
+                end
+            end
+        end
+        table.sort(onSale, function(a, b)
+            if a.Price ~= b.Price then return a.Price < b.Price end
+            return a.Name < b.Name
+        end)
+
+        local labels, labelToName, lines = {}, {}, {}
+        for _, item in ipairs(onSale) do
+            local label = string.format("%s — %s Beli", item.Name, formatBeliAmount(item.Price))
+            table.insert(labels, label)
+            labelToName[label] = item.Name
+            table.insert(lines, "• " .. label)
+        end
+
+        local summary = #lines > 0
+            and ("Đang bán " .. #lines .. " trái bằng Beli:\n" .. table.concat(lines, "\n"))
+            or "Chưa lấy được danh sách Stock (hãy bấm 'Làm mới Stock cửa hàng')."
+        if #labels == 0 then
+            labels = {"(Chưa có trái đang bán — bấm Làm mới)"}
+        end
+        return {
+            Count = #onSale,
+            Summary = summary,
+            Labels = labels,
+            LabelToName = labelToName,
+            Items = onSale,
+        }
+    end
+
+    FruitStorage.BuyStockFruit = function(fruitName)
+        if type(fruitName) ~= "string" or fruitName == "" or fruitName:find("Chưa có trái", 1, true) then
+            notify("🛒 Cửa hàng trái", "Hãy bấm 'Làm mới Stock' rồi chọn 1 trái đang bán trước.", 4)
+            return false
+        end
+        local beforeBeli = getPlayerBeli()
+        local ok, res = safeCommF("PurchaseRawFruit", fruitName, false)
+        task.wait(0.55)
+        local afterBeli = getPlayerBeli()
+        if afterBeli < beforeBeli then
+            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
+            return true
+        end
+        local ok2, res2 = safeCommF("PurchaseRawFruit", fruitName)
+        task.wait(0.55)
+        afterBeli = getPlayerBeli()
+        if afterBeli < beforeBeli then
+            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
+            return true
+        end
+        local msg = (type(res) == "string" and res ~= "" and res)
+            or (type(res2) == "string" and res2 ~= "" and res2)
+            or "Không mua được (có thể hết stock, không đủ Beli hoặc đang giữ đúng trái đó)."
+        notify("🛒 Kết quả mua " .. fruitName, tostring(msg), 6)
+        return false
+    end
+
+    FruitStorage.OpenNativeShop = function()
+        local opened = false
+        local stock = FruitStorage.FetchStock()
+        pcall(function()
+            local pGui = Player:FindFirstChildOfClass("PlayerGui")
+            local mainGui = pGui and pGui:FindFirstChild("Main")
+            if mainGui then
+                local fsd = mainGui:FindFirstChild("FruitShopAndDealer")
+                if fsd then
+                    if fsd:IsA("GuiObject") then
+                        fsd.Visible = true
+                        opened = true
+                    end
+                    local innerShop = fsd:FindFirstChild("Shop")
+                    if innerShop and innerShop:IsA("GuiObject") then
+                        innerShop.Visible = true
+                        opened = true
+                    end
+                end
+            end
+            if not opened and pGui then
+                for _, name in ipairs({"FruitShopAndDealer", "FruitShop", "FruitStore", "FruitDealer"}) do
+                    local shop = pGui:FindFirstChild(name, true)
+                    if shop and shop:IsA("GuiObject") then
+                        shop.Visible = true
+                        opened = true
+                        break
+                    elseif shop and shop:IsA("ScreenGui") then
+                        shop.Enabled = true
+                        opened = true
+                        break
+                    end
+                end
+            end
+        end)
+        return opened, stock
+    end
+
+    FruitStorage.TeleportToDealer = function()
+        if _G.AutoFarmLevel then
+            _G.AutoFarmLevel = false
+            local opt = Fluent and Fluent.Options and Fluent.Options.AutoFarmLevel
+            if opt and opt.SetValue then pcall(function() opt:SetValue(false) end) end
+        end
+        notify("🛒 Blox Fruit Dealer", "Đang bay tới NPC bán Trái Ác Quỷ (Biển " .. WorldSea .. ")...", 3)
+        task.spawn(function()
+            local fallback = DEALER_POS_BY_SEA[WorldSea] or DEALER_POS_BY_SEA[1]
+            local livePos = WorldResolver.FindExactNamedNpcPos("Blox Fruit Dealer", fallback)
+            local arrived = manualTeleportTo(CFrame.new((livePos or fallback) + Vector3.new(0, 4, 4)))
+            if arrived then
+                task.wait(0.45)
+                local streamed = WorldResolver.FindExactNamedNpcPos("Blox Fruit Dealer", fallback)
+                if streamed and (streamed - (livePos or fallback)).Magnitude > 18 then
+                    manualTeleportTo(CFrame.new(streamed + Vector3.new(0, 4, 4)))
+                end
+            end
+            notify(arrived and "✅ Đã tới Blox Fruit Dealer" or "⚠️ Di chuyển bị gián đoạn", "Bạn có thể nói chuyện trực tiếp hoặc mua ngay trong menu.", 4)
+        end)
     end
 end)()
 
@@ -13112,35 +13351,82 @@ FruitActionSection:AddButton({
 })
 
 
-FruitActionSection:AddButton({
-    Title = "Mở cửa hàng trái",
-    Description = "Nạp dữ liệu và mở cửa hàng Trái nếu game đã tạo giao diện.",
+local FruitShopSection = FruitTab:AddSection("🛒 Cửa hàng Trái Ác Quỷ (Stock trực tiếp)")
+
+local selectedStockFruitName = ""
+local stockLabelToName = {}
+local fruitStockParagraph = FruitShopSection:AddParagraph({
+    Title = "Trái đang bán bằng Beli hiện tại",
+    Content = "Bấm 'Xem / Làm mới Stock cửa hàng' để tải danh sách trái đang mở bán.",
+})
+
+local stockFruitDropdown = FruitShopSection:AddDropdown("StockFruitDrop", {
+    Title = "Chọn trái đang bán để mua",
+    Values = {"(Bấm 'Xem / Làm mới Stock' trước)"},
+    Default = "(Bấm 'Xem / Làm mới Stock' trước)",
+    Callback = function(v)
+        selectedStockFruitName = stockLabelToName[v] or ""
+    end,
+})
+
+local function refreshFruitStockUI(tryOpenGameUi)
+    task.spawn(function()
+        local opened = false
+        local stock
+        if tryOpenGameUi and FruitStorage and FruitStorage.OpenNativeShop then
+            opened, stock = FruitStorage.OpenNativeShop()
+        elseif FruitStorage and FruitStorage.FetchStock then
+            stock = FruitStorage.FetchStock()
+        end
+        if stock then
+            stockLabelToName = stock.LabelToName or {}
+            if fruitStockParagraph and fruitStockParagraph.SetDesc then
+                pcall(function() fruitStockParagraph:SetDesc(stock.Summary) end)
+            end
+            if stockFruitDropdown and stockFruitDropdown.SetValues then
+                pcall(function() stockFruitDropdown:SetValues(stock.Labels) end)
+                if stockFruitDropdown.SetValue and stock.Labels[1] then
+                    pcall(function() stockFruitDropdown:SetValue(stock.Labels[1]) end)
+                    selectedStockFruitName = stockLabelToName[stock.Labels[1]] or ""
+                end
+            end
+            notify(
+                "🍎 Cửa hàng Trái (" .. tostring(stock.Count) .. " trái đang bán)",
+                opened and "Đã cập nhật Stock trực tiếp & mở bảng cửa hàng." or "Đã tải đầy đủ Stock đang bán vào Menu — bạn có thể chọn mua ngay bên dưới!",
+                5
+            )
+        end
+    end)
+end
+
+FruitShopSection:AddButton({
+    Title = "🔄 Xem / Làm mới Stock & Mở cửa hàng Trái",
+    Description = "Tải toàn bộ trái đang bán bằng Beli từ máy chủ vào Menu và mở cửa hàng game nếu hỗ trợ.",
+    Callback = function()
+        refreshFruitStockUI(true)
+    end,
+})
+
+FruitShopSection:AddButton({
+    Title = "🛒 Mua trái đang chọn bằng Beli",
+    Description = "Mua trực tiếp trái đang mở bán từ xa bằng Beli (lưu ý: sẽ thay thế trái đang ăn!).",
     Callback = function()
         task.spawn(function()
-            local opened = false
-            runFeature("Mở cửa hàng trái", function()
-                safeCommF("GetFruits")
-                local pGui = Player:FindFirstChild("PlayerGui")
-                if pGui then
-                    for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "FruitShopAndDealer", "ShopFrame"}) do
-                        local shop = pGui:FindFirstChild(name, true)
-                        if shop and shop:IsA("GuiObject") then
-                            shop.Visible = true
-                            opened = true
-                        elseif shop and shop:IsA("ScreenGui") then
-                            shop.Enabled = true
-                            opened = true
-                        end
-                    end
-                end
-            end)
-            if opened then
-                notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
-            else
-                notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
+            if FruitStorage and FruitStorage.BuyStockFruit then
+                FruitStorage.BuyStockFruit(selectedStockFruitName)
             end
         end)
-    end
+    end,
+})
+
+FruitShopSection:AddButton({
+    Title = "🧭 Bay tới NPC Blox Fruit Dealer",
+    Description = "Bay thẳng tới người bán Trái Ác Quỷ (Middle Town / Café / Port Town).",
+    Callback = function()
+        if FruitStorage and FruitStorage.TeleportToDealer then
+            FruitStorage.TeleportToDealer()
+        end
+    end,
 })
 
 end)

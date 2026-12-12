@@ -1562,35 +1562,82 @@ FruitActionSection:AddButton({
 })
 
 
-FruitActionSection:AddButton({
-    Title = "Mở cửa hàng trái",
-    Description = "Nạp dữ liệu và mở cửa hàng Trái nếu game đã tạo giao diện.",
+local FruitShopSection = FruitTab:AddSection("🛒 Cửa hàng Trái Ác Quỷ (Stock trực tiếp)")
+
+local selectedStockFruitName = ""
+local stockLabelToName = {}
+local fruitStockParagraph = FruitShopSection:AddParagraph({
+    Title = "Trái đang bán bằng Beli hiện tại",
+    Content = "Bấm 'Xem / Làm mới Stock cửa hàng' để tải danh sách trái đang mở bán.",
+})
+
+local stockFruitDropdown = FruitShopSection:AddDropdown("StockFruitDrop", {
+    Title = "Chọn trái đang bán để mua",
+    Values = {"(Bấm 'Xem / Làm mới Stock' trước)"},
+    Default = "(Bấm 'Xem / Làm mới Stock' trước)",
+    Callback = function(v)
+        selectedStockFruitName = stockLabelToName[v] or ""
+    end,
+})
+
+local function refreshFruitStockUI(tryOpenGameUi)
+    task.spawn(function()
+        local opened = false
+        local stock
+        if tryOpenGameUi and FruitStorage and FruitStorage.OpenNativeShop then
+            opened, stock = FruitStorage.OpenNativeShop()
+        elseif FruitStorage and FruitStorage.FetchStock then
+            stock = FruitStorage.FetchStock()
+        end
+        if stock then
+            stockLabelToName = stock.LabelToName or {}
+            if fruitStockParagraph and fruitStockParagraph.SetDesc then
+                pcall(function() fruitStockParagraph:SetDesc(stock.Summary) end)
+            end
+            if stockFruitDropdown and stockFruitDropdown.SetValues then
+                pcall(function() stockFruitDropdown:SetValues(stock.Labels) end)
+                if stockFruitDropdown.SetValue and stock.Labels[1] then
+                    pcall(function() stockFruitDropdown:SetValue(stock.Labels[1]) end)
+                    selectedStockFruitName = stockLabelToName[stock.Labels[1]] or ""
+                end
+            end
+            notify(
+                "🍎 Cửa hàng Trái (" .. tostring(stock.Count) .. " trái đang bán)",
+                opened and "Đã cập nhật Stock trực tiếp & mở bảng cửa hàng." or "Đã tải đầy đủ Stock đang bán vào Menu — bạn có thể chọn mua ngay bên dưới!",
+                5
+            )
+        end
+    end)
+end
+
+FruitShopSection:AddButton({
+    Title = "🔄 Xem / Làm mới Stock & Mở cửa hàng Trái",
+    Description = "Tải toàn bộ trái đang bán bằng Beli từ máy chủ vào Menu và mở cửa hàng game nếu hỗ trợ.",
+    Callback = function()
+        refreshFruitStockUI(true)
+    end,
+})
+
+FruitShopSection:AddButton({
+    Title = "🛒 Mua trái đang chọn bằng Beli",
+    Description = "Mua trực tiếp trái đang mở bán từ xa bằng Beli (lưu ý: sẽ thay thế trái đang ăn!).",
     Callback = function()
         task.spawn(function()
-            local opened = false
-            runFeature("Mở cửa hàng trái", function()
-                safeCommF("GetFruits")
-                local pGui = Player:FindFirstChild("PlayerGui")
-                if pGui then
-                    for _, name in ipairs({"FruitShop", "FruitStore", "FruitDealer", "FruitShopAndDealer", "ShopFrame"}) do
-                        local shop = pGui:FindFirstChild(name, true)
-                        if shop and shop:IsA("GuiObject") then
-                            shop.Visible = true
-                            opened = true
-                        elseif shop and shop:IsA("ScreenGui") then
-                            shop.Enabled = true
-                            opened = true
-                        end
-                    end
-                end
-            end)
-            if opened then
-                notify("🍎 Cửa hàng trái", "Đã mở giao diện cửa hàng trái quỷ.", 4)
-            else
-                notify("🍎 Cửa hàng trái", "Đã nạp dữ liệu cửa hàng từ máy chủ.", 5)
+            if FruitStorage and FruitStorage.BuyStockFruit then
+                FruitStorage.BuyStockFruit(selectedStockFruitName)
             end
         end)
-    end
+    end,
+})
+
+FruitShopSection:AddButton({
+    Title = "🧭 Bay tới NPC Blox Fruit Dealer",
+    Description = "Bay thẳng tới người bán Trái Ác Quỷ (Middle Town / Café / Port Town).",
+    Callback = function()
+        if FruitStorage and FruitStorage.TeleportToDealer then
+            FruitStorage.TeleportToDealer()
+        end
+    end,
 })
 
 end)
