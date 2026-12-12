@@ -594,6 +594,73 @@ local WorldResolver = {}
         return nil, false
     end
 
+    -- Tách các điểm spawn thật (_WorldOrigin.EnemySpawns) thành từng bãi quái riêng biệt (VD: Port Town có 2 bãi 4 con)
+    -- giúp tự chuyển qua bãi 2 ngay khi dọn xong bãi 1 thay vì đứng chờ hồi sinh!
+    function WorldResolver.GetMobSpawnClusters(mobName, isSubmerged, refPos)
+        local wantedNorm = normalizeMobName(mobName)
+        if wantedNorm == "" then return {} end
+        local rawSpawns = getLiveSpawnParts(wantedNorm)
+        if #rawSpawns == 0 then return {} end
+
+        local pool = {}
+        for _, pos in ipairs(rawSpawns) do
+            local withinIsland = (not refPos) or ((pos - refPos).Magnitude <= 1400)
+            if withinIsland then
+                table.insert(pool, pos)
+            end
+        end
+        if #pool == 0 then pool = rawSpawns end
+
+        -- Gom nhóm các điểm spawn trong bán kính 150 studs thành 1 tâm bãi (cluster)
+        local clusters = {}
+        local visited = {}
+        for i = 1, #pool do
+            if not visited[i] then
+                visited[i] = true
+                local sumX, sumY, sumZ, count = pool[i].X, pool[i].Y, pool[i].Z, 1
+                for j = i + 1, #pool do
+                    if not visited[j] and (pool[j] - pool[i]).Magnitude <= 150 then
+                        visited[j] = true
+                        sumX = sumX + pool[j].X
+                        sumY = sumY + pool[j].Y
+                        sumZ = sumZ + pool[j].Z
+                        count = count + 1
+                    end
+                end
+                local center = Vector3.new(sumX / count, sumY / count, sumZ / count)
+                table.insert(clusters, {Pos = center, Count = count})
+            end
+        end
+
+        -- Gộp 2 cụm nếu tâm quá gần nhau (< 120 studs) và sắp xếp ưu tiên cụm đông quái hơn
+        local merged = {}
+        for _, c in ipairs(clusters) do
+            local dup = false
+            for _, m in ipairs(merged) do
+                if (c.Pos - m.Pos).Magnitude < 120 then
+                    dup = true
+                    break
+                end
+            end
+            if not dup then
+                table.insert(merged, c)
+            end
+        end
+        table.sort(merged, function(a, b)
+            if a.Count ~= b.Count then return a.Count > b.Count end
+            if refPos then
+                return (a.Pos - refPos).Magnitude < (b.Pos - refPos).Magnitude
+            end
+            return false
+        end)
+
+        local result = {}
+        for _, m in ipairs(merged) do
+            table.insert(result, m.Pos)
+        end
+        return result
+    end
+
     local NPC_IGNORE_KEYWORDS = {
         "dealer", "shop", "boat", "sword", "fruit", "gacha", "zioles",
         "ability", "remove", "barista", "secret", "set home", "home point",

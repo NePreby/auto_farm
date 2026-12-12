@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.4"
+local RequestedScriptVersion = "3.8.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.4 — CLEAN 11-TAB MENU REORGANIZATION (EASY NAVIGATION)
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.5 — AUTO MULTI-CAMP MOB ROTATION (CLEAR ALL SPAWN CAMPS 2X FASTER)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -3631,6 +3631,73 @@ local WorldResolver = {}
             return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10), false
         end
         return nil, false
+    end
+
+    -- Tách các điểm spawn thật (_WorldOrigin.EnemySpawns) thành từng bãi quái riêng biệt (VD: Port Town có 2 bãi 4 con)
+    -- giúp tự chuyển qua bãi 2 ngay khi dọn xong bãi 1 thay vì đứng chờ hồi sinh!
+    function WorldResolver.GetMobSpawnClusters(mobName, isSubmerged, refPos)
+        local wantedNorm = normalizeMobName(mobName)
+        if wantedNorm == "" then return {} end
+        local rawSpawns = getLiveSpawnParts(wantedNorm)
+        if #rawSpawns == 0 then return {} end
+
+        local pool = {}
+        for _, pos in ipairs(rawSpawns) do
+            local withinIsland = (not refPos) or ((pos - refPos).Magnitude <= 1400)
+            if withinIsland then
+                table.insert(pool, pos)
+            end
+        end
+        if #pool == 0 then pool = rawSpawns end
+
+        -- Gom nhóm các điểm spawn trong bán kính 150 studs thành 1 tâm bãi (cluster)
+        local clusters = {}
+        local visited = {}
+        for i = 1, #pool do
+            if not visited[i] then
+                visited[i] = true
+                local sumX, sumY, sumZ, count = pool[i].X, pool[i].Y, pool[i].Z, 1
+                for j = i + 1, #pool do
+                    if not visited[j] and (pool[j] - pool[i]).Magnitude <= 150 then
+                        visited[j] = true
+                        sumX = sumX + pool[j].X
+                        sumY = sumY + pool[j].Y
+                        sumZ = sumZ + pool[j].Z
+                        count = count + 1
+                    end
+                end
+                local center = Vector3.new(sumX / count, sumY / count, sumZ / count)
+                table.insert(clusters, {Pos = center, Count = count})
+            end
+        end
+
+        -- Gộp 2 cụm nếu tâm quá gần nhau (< 120 studs) và sắp xếp ưu tiên cụm đông quái hơn
+        local merged = {}
+        for _, c in ipairs(clusters) do
+            local dup = false
+            for _, m in ipairs(merged) do
+                if (c.Pos - m.Pos).Magnitude < 120 then
+                    dup = true
+                    break
+                end
+            end
+            if not dup then
+                table.insert(merged, c)
+            end
+        end
+        table.sort(merged, function(a, b)
+            if a.Count ~= b.Count then return a.Count > b.Count end
+            if refPos then
+                return (a.Pos - refPos).Magnitude < (b.Pos - refPos).Magnitude
+            end
+            return false
+        end)
+
+        local result = {}
+        for _, m in ipairs(merged) do
+            table.insert(result, m.Pos)
+        end
+        return result
     end
 
     local NPC_IGNORE_KEYWORDS = {
@@ -8638,6 +8705,9 @@ end)
 -- ====== LOOP 1: Auto Farm Level ======
 local lastFarmSpotPos = nil
 local lastFarmSpotSig = nil
+local campRotateIdx = 1
+local lastCampSwitchAt = 0
+local campEmptySince = 0
 local activeBossQuestRef = nil
 local bossCooldownUntil = {}
 local bossMissingSince = 0
@@ -8863,7 +8933,7 @@ task.spawn(function()
                 elseif method == "Selected Mob" then
                     targetMob = findMob(_G.SelectedMob, false)
                 else
-                    targetMob = findMob(quest.MobName, false, liveMobPos)
+                    targetMob = findMob(quest.MobName, false, liveMobPos) or findMob(quest.MobName, false)
                 end
 
                 if not targetMob then
@@ -8871,7 +8941,7 @@ task.spawn(function()
                         clearFarmTarget()
                     end
                     if method == "Quest" then
-                        lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
+                        lastFarmStatus = "Đang kiểm tra bãi quái " .. tostring(quest.MobName) .. "..."
                         if ensureQuestArea(quest) then
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -8879,6 +8949,36 @@ task.spawn(function()
                             if not rootPart then return end
 
                             local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
+                            -- Nếu khu vực nhiệm vụ có TỪ 2 BÃI QUÁI TRỞ LÊN (VD: Port Town có 2 bãi 4 con) -> tự xoay sang bãi kế tiếp ngay khi dọn sạch bãi hiện tại!
+                            local campClusters = WorldResolver.GetMobSpawnClusters(quest.MobName, isSubmerged, liveNpcAnchor or quest.QuestNpc)
+                            if #campClusters >= 2 then
+                                local now = os.clock()
+                                if campEmptySince == 0 then campEmptySince = now end
+                                if (now - campEmptySince) >= 0.45 and (now - lastCampSwitchAt) >= 1.4 then
+                                    -- Chọn bãi kế tiếp cách vị trí hiện tại >= 95 studs (tránh quay lại đúng bãi vừa dọn xong)
+                                    local nextCampPos = nil
+                                    for step = 1, #campClusters do
+                                        local idx = ((campRotateIdx + step - 1) % #campClusters) + 1
+                                        local cand = campClusters[idx]
+                                        if Vector3.new(rootPart.Position.X - cand.X, 0, rootPart.Position.Z - cand.Z).Magnitude >= 95 then
+                                            campRotateIdx = idx
+                                            nextCampPos = cand
+                                            break
+                                        end
+                                    end
+                                    if nextCampPos then
+                                        lastCampSwitchAt = now
+                                        campEmptySince = 0
+                                        local safeCamp = WorldResolver.EnsureSafeAboveWater(nextCampPos, isSubmerged, waitLift)
+                                        lastFarmStatus = string.format("Chuyển sang bãi %d/%d (%s)...", campRotateIdx, #campClusters, tostring(quest.MobName))
+                                        toTarget(CFrame.new(safeCamp), function()
+                                            return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false) ~= nil)
+                                        end)
+                                        return
+                                    end
+                                end
+                            end
+
                             -- Kiểm tra cả khoảng cách ngang (<= 220) VÀ độ cao (<= 85) để phân biệt tầng NPC (Y=716) với tầng bãi quái (Y=295) trên Đảo Trời!
                             local atLiveFarmSpot = lastFarmSpotPos ~= nil
                                 and lastFarmSpotSig == currentSig
@@ -8886,6 +8986,7 @@ task.spawn(function()
                                 and math.abs(rootPart.Position.Y - lastFarmSpotPos.Y) <= 85
 
                             if atLiveFarmSpot then
+                                lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                                 local isSwimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
                                 if farmState ~= "waiting" or isSwimming then
                                     local curPos = rootPart.Position
@@ -8940,6 +9041,7 @@ task.spawn(function()
                     return
                 end
 
+                campEmptySince = 0
                 local targetRoot = targetMob:FindFirstChild("HumanoidRootPart")
                 if targetRoot and method == "Quest" then
                     -- Chỉ lưu vị trí bãi quái khi quái không bị rơi khỏi rìa Đảo Trời (vận tốc rơi Y ổn định & trên mặt biển)

@@ -47,6 +47,9 @@ end)
 -- ====== LOOP 1: Auto Farm Level ======
 local lastFarmSpotPos = nil
 local lastFarmSpotSig = nil
+local campRotateIdx = 1
+local lastCampSwitchAt = 0
+local campEmptySince = 0
 local activeBossQuestRef = nil
 local bossCooldownUntil = {}
 local bossMissingSince = 0
@@ -272,7 +275,7 @@ task.spawn(function()
                 elseif method == "Selected Mob" then
                     targetMob = findMob(_G.SelectedMob, false)
                 else
-                    targetMob = findMob(quest.MobName, false, liveMobPos)
+                    targetMob = findMob(quest.MobName, false, liveMobPos) or findMob(quest.MobName, false)
                 end
 
                 if not targetMob then
@@ -280,7 +283,7 @@ task.spawn(function()
                         clearFarmTarget()
                     end
                     if method == "Quest" then
-                        lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
+                        lastFarmStatus = "Đang kiểm tra bãi quái " .. tostring(quest.MobName) .. "..."
                         if ensureQuestArea(quest) then
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -288,6 +291,36 @@ task.spawn(function()
                             if not rootPart then return end
 
                             local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
+                            -- Nếu khu vực nhiệm vụ có TỪ 2 BÃI QUÁI TRỞ LÊN (VD: Port Town có 2 bãi 4 con) -> tự xoay sang bãi kế tiếp ngay khi dọn sạch bãi hiện tại!
+                            local campClusters = WorldResolver.GetMobSpawnClusters(quest.MobName, isSubmerged, liveNpcAnchor or quest.QuestNpc)
+                            if #campClusters >= 2 then
+                                local now = os.clock()
+                                if campEmptySince == 0 then campEmptySince = now end
+                                if (now - campEmptySince) >= 0.45 and (now - lastCampSwitchAt) >= 1.4 then
+                                    -- Chọn bãi kế tiếp cách vị trí hiện tại >= 95 studs (tránh quay lại đúng bãi vừa dọn xong)
+                                    local nextCampPos = nil
+                                    for step = 1, #campClusters do
+                                        local idx = ((campRotateIdx + step - 1) % #campClusters) + 1
+                                        local cand = campClusters[idx]
+                                        if Vector3.new(rootPart.Position.X - cand.X, 0, rootPart.Position.Z - cand.Z).Magnitude >= 95 then
+                                            campRotateIdx = idx
+                                            nextCampPos = cand
+                                            break
+                                        end
+                                    end
+                                    if nextCampPos then
+                                        lastCampSwitchAt = now
+                                        campEmptySince = 0
+                                        local safeCamp = WorldResolver.EnsureSafeAboveWater(nextCampPos, isSubmerged, waitLift)
+                                        lastFarmStatus = string.format("Chuyển sang bãi %d/%d (%s)...", campRotateIdx, #campClusters, tostring(quest.MobName))
+                                        toTarget(CFrame.new(safeCamp), function()
+                                            return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false) ~= nil)
+                                        end)
+                                        return
+                                    end
+                                end
+                            end
+
                             -- Kiểm tra cả khoảng cách ngang (<= 220) VÀ độ cao (<= 85) để phân biệt tầng NPC (Y=716) với tầng bãi quái (Y=295) trên Đảo Trời!
                             local atLiveFarmSpot = lastFarmSpotPos ~= nil
                                 and lastFarmSpotSig == currentSig
@@ -295,6 +328,7 @@ task.spawn(function()
                                 and math.abs(rootPart.Position.Y - lastFarmSpotPos.Y) <= 85
 
                             if atLiveFarmSpot then
+                                lastFarmStatus = "Đứng chờ quái " .. tostring(quest.MobName) .. " hồi sinh..."
                                 local isSwimming = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming
                                 if farmState ~= "waiting" or isSwimming then
                                     local curPos = rootPart.Position
@@ -349,6 +383,7 @@ task.spawn(function()
                     return
                 end
 
+                campEmptySince = 0
                 local targetRoot = targetMob:FindFirstChild("HumanoidRootPart")
                 if targetRoot and method == "Quest" then
                     -- Chỉ lưu vị trí bãi quái khi quái không bị rơi khỏi rìa Đảo Trời (vận tốc rơi Y ổn định & trên mặt biển)
@@ -429,39 +464,95 @@ task.spawn(function()
         end
     end
 end)
--- ====== LOOP 4: Auto Farm Sea Beast ======
+-- ====== LOOP 4: Auto Farm Quái Biển & Hải Tặc Biển (Sea Beast / Terrorshark / Shark / Piranha / Pirate Brigade) ======
 local lastSeaBeastWarning = 0
+local lastSeaBeastSkillHint = 0
 task.spawn(function()
+    local SEA_ENEMY_KEYWORDS = {
+        "terrorshark", "terror shark", "piranha", "shark", "fish crew",
+        "haunted crew", "piratebrigade", "pirate brigade", "pirategrandbrigade",
+        "ghost ship", "ghostship", "leviathan",
+    }
+    local function findSeaEventTarget()
+        local char = Player.Character
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position or nil
+
+        -- 1. Quét Sea Beast trong workspace.SeaBeasts & workspace
+        local sbFolder = workspace:FindFirstChild("SeaBeasts")
+        local sbSources = sbFolder and {sbFolder, workspace} or {workspace}
+        for _, container in ipairs(sbSources) do
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local lowerName = string.lower(obj.Name)
+                    if lowerName:find("seabeast", 1, true) or lowerName:find("sea beast", 1, true) then
+                        local hum = obj:FindFirstChildOfClass("Humanoid")
+                        local healthVal = obj:FindFirstChild("Health")
+                        local alive = (hum and hum.Health > 0) or (healthVal and healthVal:IsA("NumberValue") and healthVal.Value > 0)
+                        local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                        if alive and rootPart then
+                            return obj, rootPart, true
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2. Quét Terrorshark / Shark / Piranha / Hải tặc tàu biển trong workspace.Enemies & workspace.Boats
+        local bestMob, bestRoot, bestDist = nil, nil, math.huge
+        local enemiesF = workspace:FindFirstChild("Enemies")
+        local boatsF = workspace:FindFirstChild("Boats")
+        for _, container in ipairs({enemiesF, boatsF}) do
+            if container then
+                for _, obj in ipairs(container:GetChildren()) do
+                    if obj:IsA("Model") then
+                        local lowerName = string.lower(obj.Name)
+                        local matched = false
+                        for _, kw in ipairs(SEA_ENEMY_KEYWORDS) do
+                            if lowerName:find(kw, 1, true) then
+                                matched = true
+                                break
+                            end
+                        end
+                        if matched then
+                            local hum = obj:FindFirstChildOfClass("Humanoid")
+                            local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                            if hum and hum.Health > 0 and rootPart then
+                                local d = myPos and (rootPart.Position - myPos).Magnitude or 0
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestMob = obj
+                                    bestRoot = rootPart
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob, bestRoot, false
+    end
+
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.05)
+        task.wait(0.06)
 
         if _G.AutoFarmSeaBeast and modeCanMove("sea_beast") then
             runFeature("Auto Sea Beast", function()
                 if WorldSea == 1 then
                     if os.clock() - lastSeaBeastWarning >= 15 then
                         lastSeaBeastWarning = os.clock()
-                        notify("Quái biển", "Quái biển chỉ xuất hiện tại Biển 2 và Biển 3.", 5)
+                        notify("Quái biển", "Quái biển & Hải tặc biển chỉ xuất hiện tại Biển 2 và Biển 3.", 5)
                     end
                     return
                 end
-                local candidates = {}
-                for _, obj in ipairs(workspace:GetChildren()) do
-                    table.insert(candidates, obj)
-                    if obj:IsA("Folder") and string.find(string.lower(obj.Name), "sea", 1, true) then
-                        for _, child in ipairs(obj:GetChildren()) do table.insert(candidates, child) end
+                local target, targetRoot, isSeaBeast = findSeaEventTarget()
+                if target and targetRoot then
+                    if isSeaBeast and not _G.AutoSkill and (os.clock() - lastSeaBeastSkillHint) >= 20 then
+                        lastSeaBeastSkillHint = os.clock()
+                        notify("🐉 Gặp Sea Beast", "Sea Beast chỉ nhận sát thương từ Kỹ năng (Z/X/C/V) — hãy bật 'Tự dùng kỹ năng' trong tab Chiến đấu!", 6)
                     end
-                end
-
-                for _, obj in ipairs(candidates) do
-                    local humanoid = obj:FindFirstChildOfClass("Humanoid")
-                    local rootPart = obj:FindFirstChild("HumanoidRootPart")
-                    local lowerName = string.lower(obj.Name)
-                    if humanoid and humanoid.Health > 0 and rootPart
-                        and (string.find(lowerName, "sea beast", 1, true)
-                            or string.find(lowerName, "seabeast", 1, true)) then
-                        engageTarget(obj, obj.Name, _G.SelectWeapon, true)
-                        return
-                    end
+                    engageTarget(target, target.Name, _G.SelectWeapon, false)
+                    return
                 end
                 clearFarmTarget()
             end)
