@@ -277,7 +277,7 @@ function stopFarmMovement()
 end
 
 local function getFarmCFrame(targetRoot, humanoid)
-    local height = tonumber(_G.FarmHeight) or 5
+    local height = tonumber(_G.FarmHeight) or 15
     local distance = tonumber(_G.FarmDistance) or 0
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth

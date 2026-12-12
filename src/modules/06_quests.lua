@@ -389,6 +389,31 @@ local WorldResolver = {}
         return nil
     end
 
+    local function hasSolidGroundBelow(pos)
+        if typeof(pos) ~= "Vector3" then return false, nil end
+        local ok, isSolid, hitPos = pcall(function()
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {Player.Character}
+            params.IgnoreWater = false
+            local origin = Vector3.new(pos.X, pos.Y + 45, pos.Z)
+            local hit = Workspace:Raycast(origin, Vector3.new(0, -190, 0), params)
+            if not hit then return false, nil end
+            if hit.Material == Enum.Material.Water then return false, nil end
+            if hit.Instance then
+                local lname = string.lower(hit.Instance.Name)
+                if lname == "sea" or lname:find("water", 1, true) or lname:find("ocean", 1, true) then
+                    return false, nil
+                end
+            end
+            return true, hit.Position
+        end)
+        return ok and isSolid == true, hitPos
+    end
+
+    WorldResolver.HasSolidGroundBelow = hasSolidGroundBelow
+    WorldResolver.LastQuestNpcPos = nil
+
     local function extractSpawnPos(obj)
         if obj:IsA("BasePart") then return obj.Position end
         if obj:IsA("Model") then
@@ -396,6 +421,21 @@ local WorldResolver = {}
             if p then return p.Position end
         end
         return nil
+    end
+
+    local function spawnMatchesName(obj, wantedNorm)
+        local spNorm = normalizeMobName(obj.Name)
+        if spNorm == wantedNorm then return true, true end
+        if spNorm ~= "" and spNorm:find(wantedNorm, 1, true) then return true, false end
+        for _, attr in ipairs({"Enemy", "MobName", "Monster", "NpcName"}) do
+            local ok, v = pcall(function() return obj:GetAttribute(attr) end)
+            if ok and type(v) == "string" and v ~= "" then
+                local an = normalizeMobName(v)
+                if an == wantedNorm then return true, true end
+                if an:find(wantedNorm, 1, true) then return true, false end
+            end
+        end
+        return false, false
     end
 
     local function getLiveSpawnParts(wantedNorm)
@@ -407,93 +447,47 @@ local WorldResolver = {}
         local cached = spawnCacheByName[wantedNorm]
         if cached and #cached > 0 then return cached end
 
-        local results = {}
+        local exactResults, partialResults = {}, {}
         local origin = workspace:FindFirstChild("_WorldOrigin")
         local enemySpawns = origin and origin:FindFirstChild("EnemySpawns")
         if enemySpawns then
-            local children = enemySpawns:GetChildren()
-            for _, sp in ipairs(children) do
+            for _, sp in ipairs(enemySpawns:GetChildren()) do
                 local pos = extractSpawnPos(sp)
-                if pos and normalizeMobName(sp.Name) == wantedNorm then
-                    table.insert(results, pos)
+                if pos then
+                    local matched, isExact = spawnMatchesName(sp, wantedNorm)
+                    if matched then
+                        table.insert(isExact and exactResults or partialResults, pos)
+                    end
                 end
             end
-            if #results == 0 then
-                for _, sp in ipairs(children) do
-                    local pos = extractSpawnPos(sp)
-                    if pos then
-                        local spNorm = normalizeMobName(sp.Name)
-                        -- CHỈ khớp khi tên điểm spawn chứa ĐẦY ĐỦ tên quái nhiệm vụ (KHÔNG khớp ngược!)
-                        if spNorm ~= "" and spNorm:find(wantedNorm, 1, true) then
-                            table.insert(results, pos)
+            if #exactResults == 0 and #partialResults == 0 then
+                for _, sp in ipairs(enemySpawns:GetDescendants()) do
+                    if sp:IsA("BasePart") then
+                        local matched, isExact = spawnMatchesName(sp, wantedNorm)
+                        if matched then
+                            table.insert(isExact and exactResults or partialResults, sp.Position)
                         end
                     end
                 end
             end
-            -- Nếu EnemySpawns phân nhánh thư mục con (Update 30+), quét Descendants
-            if #results == 0 then
-                for _, sp in ipairs(enemySpawns:GetDescendants()) do
-                    if sp:IsA("BasePart") and normalizeMobName(sp.Name) == wantedNorm then
-                        table.insert(results, sp.Position)
-                    end
-                end
-            end
         end
-        -- KHÔNG lưu cache rỗng khi đảo chưa stream in!
+
+        local results = #exactResults > 0 and exactResults or partialResults
         if #results > 0 then
             spawnCacheByName[wantedNorm] = results
         end
         return results
     end
 
-    function WorldResolver.GetLiveMobAnchor(mobName, fallbackPos, isSubmerged, islandName)
+    function WorldResolver.GetLiveMobAnchor(mobName, fallbackPos, isSubmerged, islandName, npcRefPos)
         local wantedNorm = normalizeMobName(mobName)
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
+        local refPos = npcRefPos or WorldResolver.LastQuestNpcPos or myPos or fallbackPos
 
-        -- 1. Đọc trực tiếp từ _WorldOrigin.EnemySpawns (lọc trong bán kính hợp lệ quanh bãi nhiệm vụ để không bay ra ngoài rìa Đảo Trời!)
+        -- 1. Ưu tiên cao nhất: quái THẬT đang sống trong workspace.Enemies
         if wantedNorm ~= "" then
-            local rawSpawns = getLiveSpawnParts(wantedNorm)
-            local spawns = {}
-            if #rawSpawns > 0 then
-                if fallbackPos then
-                    for _, pos in ipairs(rawSpawns) do
-                        if (pos - fallbackPos).Magnitude <= 1600 then
-                            table.insert(spawns, pos)
-                        end
-                    end
-                end
-                if #spawns == 0 then spawns = rawSpawns end
-
-                if myPos then
-                    local nearest, nearestDist = nil, math.huge
-                    for _, pos in ipairs(spawns) do
-                        local d = (pos - myPos).Magnitude
-                        if d < nearestDist then
-                            nearestDist = d
-                            nearest = pos
-                        end
-                    end
-                    if nearest and nearestDist <= 1200 then
-                        return nearest
-                    end
-                end
-                local sum = Vector3.zero
-                for _, pos in ipairs(spawns) do sum = sum + pos end
-                local center = sum / #spawns
-                local bestPos, bestDist = spawns[1], math.huge
-                for _, pos in ipairs(spawns) do
-                    local d = (pos - center).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        bestPos = pos
-                    end
-                end
-                return bestPos
-            end
-
-            -- 2. Quái đang sống trong workspace.Enemies (KHÔNG đọc ReplicatedStorage vì model mẫu có tọa độ rác ngoài map!)
             local enemies = workspace:FindFirstChild("Enemies")
             if enemies then
                 local bestMobPos, bestMobDist = nil, math.huge
@@ -512,17 +506,60 @@ local WorldResolver = {}
                 end
                 if bestMobPos then return bestMobPos end
             end
+
+            -- 2. Đọc điểm spawn thật từ _WorldOrigin.EnemySpawns (ưu tiên điểm CÓ MẶT ĐẤT bên dưới & gần NPC nhiệm vụ)
+            local rawSpawns = getLiveSpawnParts(wantedNorm)
+            if #rawSpawns > 0 then
+                local solidSpawns = {}
+                for _, pos in ipairs(rawSpawns) do
+                    if isSubmerged or hasSolidGroundBelow(pos) then
+                        table.insert(solidSpawns, pos)
+                    end
+                end
+                local pool = #solidSpawns > 0 and solidSpawns or rawSpawns
+
+                -- Lọc ưu tiên cụm nằm gần NPC nhiệm vụ (trong 1200 studs) để không nhảy sang bãi khác
+                local nearRef = {}
+                if refPos then
+                    for _, pos in ipairs(pool) do
+                        if (pos - refPos).Magnitude <= 1200 then
+                            table.insert(nearRef, pos)
+                        end
+                    end
+                end
+                if #nearRef > 0 then pool = nearRef end
+
+                -- Chọn điểm spawn gần người chơi nhất trong cụm hợp lệ
+                if myPos then
+                    local nearest, nearestDist = nil, math.huge
+                    for _, pos in ipairs(pool) do
+                        local d = (pos - myPos).Magnitude
+                        if d < nearestDist then
+                            nearestDist = d
+                            nearest = pos
+                        end
+                    end
+                    if nearest then return nearest end
+                end
+                return pool[1]
+            end
         end
 
-        -- 3. Fallback trực tiếp về tọa độ bãi quái của nhiệm vụ (KHÔNG dùng Locations["Skylands"] vì Đảo Trời có 6 tầng đảo khác nhau!)
+        -- 3. Fallback: kiểm tra xem tọa độ cũ có còn nằm trên đất liền hay đã rơi ra khoảng không/biển sau Update 30!
         if fallbackPos then
-            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
-        end
-        if islandName then
-            local islandPos = WorldResolver.GetLiveIslandPos(islandName)
-            if islandPos then
-                return WorldResolver.EnsureSafeAboveWater(islandPos, isSubmerged, 20)
+            if isSubmerged or hasSolidGroundBelow(fallbackPos) then
+                return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
             end
+            -- Nếu tọa độ cũ nằm ngoài khoảng không (như Skylands/Desert bị đổi vị trí sau Update 30),
+            -- giữ gần khu vực NPC nhiệm vụ đang đứng thay vì bay tít ra ngoài khoảng không!
+            if refPos and (refPos - fallbackPos).Magnitude > 180 then
+                local okRef, groundRef = hasSolidGroundBelow(refPos)
+                if okRef and groundRef then
+                    return groundRef + Vector3.new(0, 12, 0)
+                end
+                return WorldResolver.EnsureSafeAboveWater(refPos, isSubmerged, 12)
+            end
+            return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10)
         end
         return nil
     end
@@ -638,6 +675,7 @@ local function startQuest(quest)
         npcPos = liveNpcAfter
         toTarget(CFrame.new(npcPos))
     end
+    WorldResolver.LastQuestNpcPos = npcPos
 
     local char = Player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")

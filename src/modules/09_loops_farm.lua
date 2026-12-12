@@ -68,7 +68,7 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
-                local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island) or quest.MobPosition
+                local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, WorldResolver.LastQuestNpcPos) or quest.MobPosition
 
                 local targetMob
                 if method == "Nearest" then
@@ -91,6 +91,7 @@ task.spawn(function()
                             local humanoid = char and char:FindFirstChildOfClass("Humanoid")
                             if not rootPart then return end
 
+                            local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
                             -- Kiểm tra cả khoảng cách ngang (<= 220) VÀ độ cao (<= 85) để phân biệt tầng NPC (Y=716) với tầng bãi quái (Y=295) trên Đảo Trời!
                             local atLiveFarmSpot = lastFarmSpotPos ~= nil
                                 and lastFarmSpotSig == currentSig
@@ -103,18 +104,18 @@ task.spawn(function()
                                     local curPos = rootPart.Position
                                     local holdY = curPos.Y
                                     if (not isSubmerged) and (isSwimming or holdY < 4) then
-                                        holdY = math.max(lastFarmSpotPos.Y + (_G.FarmHeight or 5), 16)
+                                        holdY = math.max(lastFarmSpotPos.Y + waitLift, 18)
                                     end
                                     holdWaitHover(Vector3.new(curPos.X, holdY, curPos.Z))
                                 end
                                 task.wait(0.15)
                             else
-                                -- Chưa tới bãi quái (vừa nhận quest từ NPC hoặc mới sang đảo) -> bay ĐÚNG 1 LẦN tới bãi quái rồi đứng im chờ!
+                                -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì dùng liveMobPos (đã kiểm tra mặt đất thật!)
                                 local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
-                                local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, math.max(6, tonumber(_G.FarmHeight) or 5))
+                                local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
                                 local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                 local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
-                                if horizDist > 120 or vertDist > 85 then
+                                if horizDist > 85 or vertDist > 65 then
                                     toTarget(CFrame.new(safeWaitPos))
                                     holdWaitHover(safeWaitPos)
                                 elseif farmState ~= "waiting" then
