@@ -575,12 +575,14 @@ local WorldResolver = {}
             end
         end
 
-        -- 3. Fallback: kiểm tra xem tọa độ cũ có còn nằm trên đất liền hay đã rơi ra khoảng không/biển/mây rìa sau Update 30!
+        -- 3. Fallback: chỉ kiểm tra mặt đất khi người chơi ĐÃ ở gần điểm đích (<= 450 studs, map đã stream);
+        -- nếu còn ở xa đảo khác (> 450 studs) thì tuyệt đối giữ nguyên fallbackPos để bay đúng tới đảo đích!
         if fallbackPos then
-            if isSubmerged or hasSolidGroundBelow(fallbackPos) then
+            local nearFallback = myPos and (myPos - fallbackPos).Magnitude <= 450
+            if isSubmerged or (not nearFallback) or hasSolidGroundBelow(fallbackPos) then
                 return WorldResolver.EnsureSafeAboveWater(fallbackPos, isSubmerged, 10), false
             end
-            if refPos and (refPos - fallbackPos).Magnitude > 180 then
+            if refPos and (refPos - fallbackPos).Magnitude > 180 and (refPos - fallbackPos).Magnitude <= 1200 then
                 local okRef, groundRef = hasSolidGroundBelow(refPos)
                 if okRef and groundRef then
                     return groundRef + Vector3.new(0, 12, 0), false

@@ -845,7 +845,7 @@ end
 
 -- ====== Tự động mở Sea 3 khi đạt cấp 1500 tại Biển 2 (Bartilo → Trevor/Don Swan → King Red Head/rip_indra → TravelZou) ======
 local Sea3Quest = {}
-do
+;(function()
 local lastSea3QuestStatus = "Chờ đạt cấp 1500 tại Biển 2"
 local lastStageNotified = ""
 local lastStateCheckAt = -math.huge
@@ -857,7 +857,11 @@ local lastBeginAttemptAt = -math.huge
 local lastTrevorAttemptAt = -math.huge
 local lastTrevorWarnAt = -math.huge
 local lastBartiloStartAt = -math.huge
+local lastBartiloAbandonAt = -math.huge
+local lastBartiloVisitAt = {}
 local lastDonSwanEntranceAt = -math.huge
+local swanPatrolIdx = 1
+local lastSwanPatrolStepAt = 0
 local donSwanEngaged = false
 local donSwanKilledThisRun = false
 local ripIndraEngaged = false
@@ -875,15 +879,24 @@ local ANY_1M_FRUIT_KEYWORDS = {
 }
 
 local SEA3_POINTS = {
-    Bartilo = CFrame.new(-460.0, 75.0, 300.0),
-    SwanPirates = CFrame.new(1065.367, 137.640, 1324.380),
+    Bartilo = CFrame.new(-456.289, 73.020, 299.895),
+    SwanPirates = CFrame.new(878.0, 122.0, 1235.0),
+    SwanPiratesRef = Vector3.new(638.438, 71.770, 918.283),
     Jeremy = CFrame.new(2173.0, 448.0, 853.0),
     ColosseumRoom = CFrame.new(-1836.0, 12.0, 1715.0),
     Trevor = CFrame.new(-288.0, 306.0, 597.0),
     DonSwanEntrance = Vector3.new(2284.912, 15.152, 905.483),
     DonSwanRoom = CFrame.new(2288.0, 20.0, 863.0),
     KingRedHead = CFrame.new(-1836.0, 12.0, 1715.0),
-    MrCaptain = CFrame.new(-1926.0, 15.0, 1738.0),
+    MrCaptain = CFrame.new(-2410.0, 75.0, -2800.0),
+}
+
+local SWAN_PIRATE_PATROL = {
+    Vector3.new(878.0, 122.0, 1235.0),
+    Vector3.new(985.0, 125.0, 1275.0),
+    Vector3.new(775.0, 122.0, 1135.0),
+    Vector3.new(1065.367, 137.640, 1324.380),
+    Vector3.new(638.438, 75.0, 918.283),
 }
 
 local function setSea3Status(message, stageKey)
@@ -922,6 +935,79 @@ local function travelSea3(label, targetCFrame, earlyStopCheck)
     clearFarmTarget()
     setSea3Status("Mở Biển 3: đang đến " .. label)
     return toTarget(targetCFrame, earlyStopCheck)
+end
+
+local function hasMatchingBartiloQuest(keywords)
+    if not hasClassicQuestGuiVisible() then return false end
+    local qText = getActiveQuestText()
+    if qText == "" then return true end
+    for _, kw in ipairs(keywords) do
+        if qText:find(kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function ensureBartiloQuestAccepted(questNum, keywords, label)
+    if hasMatchingBartiloQuest(keywords) then
+        return true
+    end
+
+    -- Nếu đang dính nhiệm vụ farm thường cũ (VD: Water Fighter / ForgottenQuest) -> hủy trước để nhận BartiloQuest!
+    if hasClassicQuestGuiVisible() and (os.clock() - lastBartiloAbandonAt) >= 4 then
+        lastBartiloAbandonAt = os.clock()
+        setSea3Status("Mở Biển 3: đang hủy nhiệm vụ cũ để nhận Bartilo (" .. label .. ")")
+        abandonQuest()
+        acceptedQuestSignature = nil
+        task.wait(0.35)
+    end
+
+    if hasMatchingBartiloQuest(keywords) then
+        return true
+    end
+
+    -- Tránh spam bay về Café liên tục nếu vừa gặp Bartilo trong 20 giây gần nhất
+    local lastVisit = lastBartiloVisitAt[questNum] or -math.huge
+    if (os.clock() - lastBartiloStartAt) < 3.5 then
+        return false
+    end
+    lastBartiloStartAt = os.clock()
+
+    -- 1. Thử nhận từ xa trước
+    invokeSea3Remote("BartiloQuestProgress", "Bartilo")
+    invokeSea3Remote("StartQuest", "BartiloQuest", questNum)
+    task.wait(0.45)
+    if hasMatchingBartiloQuest(keywords) then
+        return true
+    end
+
+    -- 2. Nếu server yêu cầu đứng gần NPC Bartilo trong Café -> bay thẳng tới Bartilo nhận nhiệm vụ!
+    if (os.clock() - lastVisit) >= 20 then
+        local bartPos = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+        local bartCF = bartPos and CFrame.new(bartPos) or SEA3_POINTS.Bartilo
+        if travelSea3("NPC Bartilo trong Café (nhận NV " .. label .. ")", bartCF) then
+            task.wait(0.35)
+            local liveBart = WorldResolver.FindLiveNpcPos("Bartilo", SEA3_POINTS.Bartilo.Position, false, "Café")
+            if liveBart and (liveBart - bartCF.Position).Magnitude > 18 then
+                toTarget(CFrame.new(liveBart))
+                task.wait(0.25)
+            end
+            for _ = 1, 2 do
+                if not sea3CanContinue() then return false end
+                invokeSea3Remote("BartiloQuestProgress", "Bartilo")
+                invokeSea3Remote("StartQuest", "BartiloQuest", questNum)
+                task.wait(0.45)
+                if hasMatchingBartiloQuest(keywords) then
+                    lastBartiloVisitAt[questNum] = os.clock()
+                    return true
+                end
+            end
+            lastBartiloVisitAt[questNum] = os.clock()
+            lastStateCheckAt = -math.huge
+        end
+    end
+    return hasMatchingBartiloQuest(keywords)
 end
 
 local function refreshSea3State(force)
@@ -999,7 +1085,8 @@ local function solveColosseumPlates()
 
     local map = Workspace:FindFirstChild("Map")
     local dressrosa = map and map:FindFirstChild("Dressrosa")
-    local plates = dressrosa and (dressrosa:FindFirstChild("QuestPlates") or dressrosa:FindFirstChild("BartiloPlates"))
+    local plates = (dressrosa and (dressrosa:FindFirstChild("QuestPlates") or dressrosa:FindFirstChild("BartiloPlates")))
+        or (map and map:FindFirstChild("QuestPlates", true))
     if plates then
         local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
         -- Thứ tự chuẩn 8 ký tự trên bàn Mansion: Y -> M -> ∞ -> C -> S -> M -> F -> N (Plate1..Plate8)
@@ -1077,7 +1164,7 @@ Sea3Quest.Step = function()
     end
 
     -- Nếu đang ở trong đấu trường và boss rip_indra đang có mặt -> đánh hạ rip_indra ngay lập tức!
-    local ripIndra = findBoss("rip_indra")
+    local ripIndra = findBoss("rip_indra", false)
     if ripIndra then
         ripIndraEngaged = true
         setSea3Status("Mở Biển 3 (Bước 5/5): đang đánh boss rip_indra!", "fight_indra")
@@ -1098,38 +1185,64 @@ Sea3Quest.Step = function()
     if bartiloStep ~= nil and bartiloStep < 3 then
         if bartiloStep == 0 then
             setSea3Status("Mở Biển 3 (Bước 1/5): nhiệm vụ Bartilo — đánh 50 Swan Pirates", "bartilo_swans")
-            if not hasClassicQuestGuiVisible() and (os.clock() - lastBartiloStartAt) >= 4 then
-                lastBartiloStartAt = os.clock()
-                invokeSea3Remote("StartQuest", "BartiloQuest", 1)
-                task.wait(0.35)
-            end
-            local anchor = WorldResolver.GetLiveMobAnchor("Swan Pirate", SEA3_POINTS.SwanPirates.Position, false, "Kingdom of Rose") or SEA3_POINTS.SwanPirates.Position
-            local swanMob = findMob("Swan Pirate", false, anchor)
+            ensureBartiloQuestAccepted(1, {"swan", "50", "bartilo", "thiên nga"}, "50 Swan Pirates")
+            if not sea3CanContinue() then return false end
+
+            local anchor, isLiveAnchor = WorldResolver.GetLiveMobAnchor(
+                "Swan Pirate",
+                SEA3_POINTS.SwanPirates.Position,
+                false,
+                "Kingdom of Rose",
+                SEA3_POINTS.SwanPiratesRef
+            )
+            anchor = anchor or SEA3_POINTS.SwanPirates.Position
+
+            local swanMob = findMob("Swan Pirate", false, anchor) or findMob("Swan Pirate", false)
             if swanMob then
+                swanPatrolIdx = 1
                 engageTarget(swanMob, swanMob.Name, _G.SelectWeapon)
             else
-                local safePos = WorldResolver.EnsureSafeAboveWater(anchor, false, 16)
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local destPos = anchor
+                if not isLiveAnchor or (hrp and (hrp.Position - anchor).Magnitude <= 65) then
+                    destPos = SWAN_PIRATE_PATROL[swanPatrolIdx] or SEA3_POINTS.SwanPirates.Position
+                    if hrp and (hrp.Position - destPos).Magnitude <= 50 and (os.clock() - lastSwanPatrolStepAt) >= 2.0 then
+                        lastSwanPatrolStepAt = os.clock()
+                        swanPatrolIdx = (swanPatrolIdx % #SWAN_PIRATE_PATROL) + 1
+                        destPos = SWAN_PIRATE_PATROL[swanPatrolIdx]
+                    end
+                end
+                local safePos = WorldResolver.EnsureSafeAboveWater(destPos, false, 16)
                 travelSea3("bãi Swan Pirate (Bartilo)", CFrame.new(safePos), function()
-                    return (not sea3CanContinue()) or (findMob("Swan Pirate", false, anchor) ~= nil)
+                    return (not sea3CanContinue()) or (findMob("Swan Pirate", false) ~= nil)
                 end)
+                task.wait(0.25)
             end
             return true
         elseif bartiloStep == 1 then
             setSea3Status("Mở Biển 3 (Bước 2/5): nhiệm vụ Bartilo — đánh boss Jeremy", "bartilo_jeremy")
-            local jeremy = findBoss("Jeremy")
+            ensureBartiloQuestAccepted(2, {"jeremy", "bartilo"}, "boss Jeremy")
+            if not sea3CanContinue() then return false end
+
+            local jeremy = findBoss("Jeremy", false)
             if jeremy then
                 equipWeapon(_G.SelectWeapon)
                 engageTarget(jeremy, jeremy.Name, _G.SelectWeapon, true)
             else
+                local jeremySpawned = findBoss("Jeremy", true) ~= nil
                 local jPos = WorldResolver.GetLiveBossPos("Jeremy", SEA3_POINTS.Jeremy.Position) or SEA3_POINTS.Jeremy.Position
                 local safeJ = WorldResolver.EnsureSafeAboveWater(jPos, false, 18)
                 local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if not hrp or (hrp.Position - safeJ).Magnitude > 45 then
-                    travelSea3("đồi boss Jeremy (Bartilo)", CFrame.new(safeJ))
+                if jeremySpawned or not hrp or (hrp.Position - safeJ).Magnitude > 45 then
+                    travelSea3("đồi boss Jeremy (Bartilo)", CFrame.new(safeJ), function()
+                        return (not sea3CanContinue()) or (findBoss("Jeremy", false) ~= nil)
+                    end)
                 else
+                    setSea3Status("Mở Biển 3 (Bước 2/5): đang chờ boss Jeremy hồi sinh...", "wait_jeremy")
                     holdWaitHover(safeJ)
                 end
-                task.wait(0.8)
+                task.wait(0.6)
             end
             return true
         elseif bartiloStep == 2 then
@@ -1185,7 +1298,7 @@ Sea3Quest.Step = function()
             setSea3Status("Mở Biển 3 (Bước 5/5): nói chuyện với King Red Head vào đấu trường rip_indra", "king_red_head")
             invokeSea3Remote("ZQuestProgress", "Begin")
             task.wait(1.0)
-            if findBoss("rip_indra") then return true end
+            if findBoss("rip_indra", true) then return true end
         end
         local krhPos = WorldResolver.FindLiveNpcPos("King Red Head", SEA3_POINTS.KingRedHead.Position, false, "Kingdom of Rose")
         local krhCF = krhPos and CFrame.new(krhPos) or SEA3_POINTS.KingRedHead
@@ -1202,7 +1315,7 @@ Sea3Quest.Step = function()
         lastBeginAttemptAt = os.clock()
         local okBegin, resBegin = invokeSea3Remote("ZQuestProgress", "Begin")
         task.wait(0.8)
-        if findBoss("rip_indra") then
+        if findBoss("rip_indra", true) then
             donSwanKilledThisRun = true
             return true
         end
@@ -1213,7 +1326,7 @@ Sea3Quest.Step = function()
     end
 
     -- Chưa hạ Don Swan -> vào phòng Don Swan và đánh hạ Don Swan!
-    local donSwan = findBoss("Don Swan")
+    local donSwan = findBoss("Don Swan", false)
     if donSwan then
         donSwanEngaged = true
         setSea3Status("Mở Biển 3 (Bước 4/5): đang đánh boss Don Swan!", "fight_donswan")
@@ -1237,7 +1350,9 @@ Sea3Quest.Step = function()
             invokeSea3Remote("requestEntrance", SEA3_POINTS.DonSwanEntrance)
             task.wait(0.7)
         end
-        travelSea3("phòng Don Swan (Mansion)", SEA3_POINTS.DonSwanRoom)
+        travelSea3("phòng Don Swan (Mansion)", SEA3_POINTS.DonSwanRoom, function()
+            return (not sea3CanContinue()) or (findBoss("Don Swan", false) ~= nil)
+        end)
     else
         holdWaitHover(SEA3_POINTS.DonSwanRoom.Position)
     end
@@ -1252,21 +1367,27 @@ end
 
 Sea3Quest.GetDiagnostic = function()
     local zCheck, bartiloStep, hasFlamingo = refreshSea3State(true)
-    local donSwanAlive = findBoss("Don Swan") ~= nil
-    local indraAlive = findBoss("rip_indra") ~= nil
+    local swanNearby = findMob("Swan Pirate", false) ~= nil
+    local jeremyAlive = findBoss("Jeremy", true) ~= nil
+    local donSwanAlive = findBoss("Don Swan", true) ~= nil
+    local indraAlive = findBoss("rip_indra", true) ~= nil
+    local questHud = hasClassicQuestGuiVisible() and "Đang nhận" or "Chưa nhận"
     return string.format(
-        "Sea %d | Cấp %d\nBartilo: %s/3 | Mở phòng Don Swan (Trevor): %s\nZQuestProgress(Check): %s | Don Swan: %s | rip_indra: %s\nTrạng thái: %s",
+        "Sea %d | Cấp %d | NV HUD: %s\nBartilo: %s/3 | Swan Pirate gần: %s | Jeremy: %s\nMở phòng Don Swan (Trevor): %s | Don Swan: %s\nZQuestProgress(Check): %s | rip_indra: %s\nTrạng thái: %s",
         WorldSea,
         getPlayerLevel(),
+        questHud,
         tostring(bartiloStep),
+        tostring(swanNearby),
+        tostring(jeremyAlive),
         tostring(hasFlamingo),
-        tostring(zCheck),
         tostring(donSwanAlive),
+        tostring(zCheck),
         tostring(indraAlive),
         tostring(lastSea3QuestStatus)
     )
 end
-end
+end)()
 -- ====== Tự động làm Saber Puzzle để mở khóa điều kiện Haki Quan Sát (tương thích StreamingEnabled + Update 30) ======
 local SaberQuest = {}
 do
