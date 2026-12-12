@@ -929,11 +929,23 @@ local FRUIT_IGNORE_KEYWORDS = {
     "island", "building", "house", "wall", "door", "colosseum", "arena",
 }
 
+local function hasVisibleFruitPart(obj, handle)
+    if handle and handle:IsA("BasePart") and handle.Transparency < 0.98 then
+        return true
+    end
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency < 0.98 then
+            return true
+        end
+    end
+    return false
+end
+
 local function isFruitObject(obj)
-    if not obj or not obj.Parent then return false end
+    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
     if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
-    -- Loại trừ NPC / nhân vật / quái có Humanoid
-    if obj:FindFirstChildOfClass("Humanoid") then return false end
+    -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
+    if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
 
     local lowerName = string.lower(obj.Name)
     for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
@@ -945,9 +957,10 @@ local function isFruitObject(obj)
     if not hasFruitName then return false end
 
     local handle = getFruitHandle(obj)
-    if not handle then return false end
+    if not handle or not handle:IsDescendantOf(workspace) then return false end
+    if not hasVisibleFruitPart(obj, handle) then return false end
 
-    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí ở Đấu trường La Mã / đảo!)
+    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí hoặc vỏ trái đã bị nhặt!)
     if obj:IsA("Tool") then
         return true
     end

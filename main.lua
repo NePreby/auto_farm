@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.5.4"
+local RequestedScriptVersion = "3.5.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.5.4 — FIX GHOST/DEAD CORPSE MOB & REMOVE PHYSICS STATE LOCK
+    ⚡ HAOTOOL | BLOX FRUITS V3.5.5 — FIX STALE/PHANTOM FRUIT ESP & INSTANT CLEANUP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -3625,11 +3625,23 @@ local FRUIT_IGNORE_KEYWORDS = {
     "island", "building", "house", "wall", "door", "colosseum", "arena",
 }
 
+local function hasVisibleFruitPart(obj, handle)
+    if handle and handle:IsA("BasePart") and handle.Transparency < 0.98 then
+        return true
+    end
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency < 0.98 then
+            return true
+        end
+    end
+    return false
+end
+
 local function isFruitObject(obj)
-    if not obj or not obj.Parent then return false end
+    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
     if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
-    -- Loại trừ NPC / nhân vật / quái có Humanoid
-    if obj:FindFirstChildOfClass("Humanoid") then return false end
+    -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
+    if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
 
     local lowerName = string.lower(obj.Name)
     for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
@@ -3641,9 +3653,10 @@ local function isFruitObject(obj)
     if not hasFruitName then return false end
 
     local handle = getFruitHandle(obj)
-    if not handle then return false end
+    if not handle or not handle:IsDescendantOf(workspace) then return false end
+    if not hasVisibleFruitPart(obj, handle) then return false end
 
-    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí ở Đấu trường La Mã / đảo!)
+    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí hoặc vỏ trái đã bị nhặt!)
     if obj:IsA("Tool") then
         return true
     end
@@ -7067,7 +7080,7 @@ GitUpdateModule.Check = function(isManual)
     end
 
     local remoteVersion = string.match(remoteSource, 'RequestedScriptVersion = "([^"]+)"') or "Mới"
-    local currentVersion = RequestedScriptVersion or "3.5.4"
+    local currentVersion = RequestedScriptVersion or "3.5.5"
 
     if isManual or remoteVersion ~= currentVersion then
         if type(writefile) == "function" then
@@ -7122,16 +7135,25 @@ local ESPFolder = Instance.new("Folder")
 ESPFolder.Name = "HAOTOOL_ESP"
 ESPFolder.Parent = playerGui or getSafeGuiContainer()
 
-local espRegistry = setmetatable({}, {__mode = "k"})
+-- Dùng strong table (không dùng __mode="k") để Lua GC không bao giờ làm rớt khóa trước khi kịp hủy BillboardGui/Highlight!
+local espRegistry = {}
 local espSerial = 0
 
 local function destroyESPEntry(target)
     local entry = espRegistry[target]
     if not entry then return end
-    if entry.Billboard then entry.Billboard:Destroy() end
-    if entry.Highlight then entry.Highlight:Destroy() end
+    if entry.Billboard and entry.Billboard.Parent then pcall(function() entry.Billboard:Destroy() end) end
+    if entry.Highlight and entry.Highlight.Parent then pcall(function() entry.Highlight:Destroy() end) end
     espRegistry[target] = nil
 end
+
+-- Xóa ESP ngay lập tức (0ms) khi trái hoặc đối tượng bị gỡ khỏi workspace
+trackConnection(workspace.ChildRemoved:Connect(function(child)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    if espRegistry[child] then
+        destroyESPEntry(child)
+    end
+end))
 
 function createESP(target, kind, color, baseText)
     if not target or not target.Parent then return nil end
@@ -7164,6 +7186,7 @@ function createESP(target, kind, color, baseText)
         label.Name = "Label"
         label.Size = UDim2.new(1, 0, 1, 0)
         label.BackgroundTransparency = 1
+        label.AutoLocalize = false
         label.TextStrokeTransparency = 0
         label.TextStrokeColor3 = Color3.new(0, 0, 0)
         label.Font = Enum.Font.GothamBold
@@ -7262,13 +7285,25 @@ end
 
 function pruneESP(seen)
     local targets = {}
+    local activeGuiSet = {}
     for target, entry in pairs(espRegistry) do
-        if not target.Parent or not entry.Adornee or not entry.Adornee.Parent
-            or not seen[target] then
+        local targetValid = target ~= nil and target.Parent ~= nil and target:IsDescendantOf(workspace)
+        local adorneeValid = entry.Adornee ~= nil and entry.Adornee.Parent ~= nil and entry.Adornee:IsDescendantOf(workspace)
+        if not targetValid or not adorneeValid or not seen[target] then
             table.insert(targets, target)
+        else
+            if entry.Billboard then activeGuiSet[entry.Billboard] = true end
+            if entry.Highlight then activeGuiSet[entry.Highlight] = true end
         end
     end
     for _, target in ipairs(targets) do destroyESPEntry(target) end
+
+    -- Dọn sạch mọi BillboardGui / Highlight mồ côi còn sót trong ESPFolder (không bao giờ lưu lại nhãn trái đã biến mất!)
+    for _, child in ipairs(ESPFolder:GetChildren()) do
+        if child:GetAttribute("HAOTOOL_KIND") ~= "island" and not activeGuiSet[child] then
+            pcall(function() child:Destroy() end)
+        end
+    end
 end
 end)()
 ------------------------------------------------------------
@@ -9471,11 +9506,11 @@ task.spawn(function()
                 end
             end
 
-            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (không cắt bởi maxDistance 2000m)
+            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (chỉ hiện trái thật còn tồn tại & chưa bị nhặt)
             if _G.FruitESP then
-                for _, fruit in ipairs(getSpawnedFruits(true)) do
+                for _, fruit in ipairs(getSpawnedFruits(false)) do
                     local handle = getFruitHandle(fruit)
-                    if handle then
+                    if handle and handle:IsDescendantOf(workspace) then
                         seen[fruit] = true
                         createESP(fruit, "fruit", _G.ESPFruitColor, "🍎 " .. fruit.Name)
                     end

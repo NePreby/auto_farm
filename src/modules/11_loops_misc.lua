@@ -202,11 +202,11 @@ task.spawn(function()
                 end
             end
 
-            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (không cắt bởi maxDistance 2000m)
+            -- Fruit ESP luôn hiển thị TOÀN BẢN ĐỒ (chỉ hiện trái thật còn tồn tại & chưa bị nhặt)
             if _G.FruitESP then
-                for _, fruit in ipairs(getSpawnedFruits(true)) do
+                for _, fruit in ipairs(getSpawnedFruits(false)) do
                     local handle = getFruitHandle(fruit)
-                    if handle then
+                    if handle and handle:IsDescendantOf(workspace) then
                         seen[fruit] = true
                         createESP(fruit, "fruit", _G.ESPFruitColor, "🍎 " .. fruit.Name)
                     end
