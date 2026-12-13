@@ -337,6 +337,7 @@ elseif WorldSea == 2 then
         {Name="Nerd (Kiểm tra phụ kiện — Café)",               Island="Café",        Position=Vector3.new(-379, 75, 254), SearchNames={"Nerd"}},
         {Name="Sword Dealer (Kingdom of Rose)",                Island="Kingdom of Rose", Position=Vector3.new(-400, 75, 300), SearchNames={"Sword Dealer"}},
         {Name="Ability Teacher (Kingdom of Rose)",             Island="Kingdom of Rose", Position=Vector3.new(-380, 75, 310), SearchNames={"Ability Teacher"}},
+        {Name="Mad Scientist (Electric V1 — Hot & Cold)",      Island="Hot and Cold", Position=Vector3.new(-5700, 28, -4900), SearchNames={"Mad Scientist"}},
     }
 elseif WorldSea == 3 then
     ImportantNPCs = {
@@ -351,5 +352,6 @@ elseif WorldSea == 3 then
         {Name="Plokster (Đổi Chỉ Số — Castle on the Sea)",     Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Plokster"}},
         {Name="Barista Cousin (Màu Haki)",                     Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Barista Cousin", "Aura Editor"}},
         {Name="Advanced Weapon Dealer (Port Town)",            Island="Port Town",   Position=Vector3.new(-310, 46, 5380), SearchNames={"Advanced Weapon Dealer"}},
+        {Name="Mad Scientist (Electric V1 — Castle on the Sea)", Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Mad Scientist"}},
     }
 end

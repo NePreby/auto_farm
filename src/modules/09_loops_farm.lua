@@ -40,6 +40,12 @@ task.spawn(function()
             end)
         elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
+        elseif _G.AutoElectricV1Quest and modeCanMove("electric_v1") then
+            runFeature("NV Electric V1", function()
+                if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step then
+                    RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step()
+                end
+            end)
         end
     end
 end)

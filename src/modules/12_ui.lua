@@ -2239,6 +2239,40 @@ SaberQuestSection:AddButton({
     end,
 })
 
+local ElectricV1Section = UITabs.RaceQuest:AddSection("⚡ Nhiệm vụ & Mua Electric V1 (Update 30)")
+
+ElectricV1Section:AddToggle("AutoElectricV1QuestToggle", {
+    Title = "⚡ Tự động làm NV & mua Electric V1 (500k Beli)",
+    Description = "Tự thử mua nhanh BuyElectro; nếu chưa mở khóa sẽ về Biển 1 (Skylands) gặp Mad Scientist, săn mây bão xám lấy Lightning Bolt, nộp và mua Electric V1.",
+    Default = _G.AutoElectricV1Quest,
+    Callback = function(v)
+        _G.AutoElectricV1Quest = v
+        stopFarmMovement()
+        if v then
+            if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart then
+                RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart()
+            end
+            notify(
+                "⚡ NV Electric V1 (Update 30)",
+                "Đã bắt đầu! Tự kiểm tra BuyElectro -> về Biển 1 Skylands săn mây bão lấy Lightning Bolt -> nộp Mad Scientist & mua 500k Beli.",
+                6
+            )
+        else
+            local st = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or "Đã tắt"
+            notify("⚡ NV Electric V1", "Đã dừng: " .. st, 4)
+        end
+    end,
+})
+
+ElectricV1Section:AddButton({
+    Title = "Xem tiến độ NV Electric V1",
+    Description = "Hiển thị bước hiện tại (mua nhanh / chuyển Biển 1 / săn mây bão / nộp Mad Scientist).",
+    Callback = function()
+        local st = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or "Chưa khởi chạy"
+        notify("⚡ Tiến độ Electric V1", st, 7)
+    end,
+})
+
 local CombatShopSection = CombatTab:AddSection("Cửa hàng phong cách cận chiến")
 
 CombatShopSection:AddDropdown("FightingStyleShopDrop", {
@@ -2945,6 +2979,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoObsV2Toggle = "AutoObsV2",
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
+        AutoElectricV1QuestToggle = "AutoElectricV1Quest",
         AutoSea2QuestToggle = "AutoSea2Quest",
         AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",

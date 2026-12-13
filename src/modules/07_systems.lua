@@ -1910,6 +1910,547 @@ SaberQuest.PrepareStart = function()
 end
 end
 
+-- ====== Tự động làm nhiệm vụ & mua Electric V1 (Update 30 — Skylands / Mad Scientist / Lightning Bolt) ======
+;(function()
+local ElectricV1Quest = {}
+local lastElecStatus = "Chờ bật Tự động NV Electric V1"
+local lastElecStageNotified = ""
+local elecRemoteProbed = false
+local talkedToScientist = false
+local lightningTurnedIn = false
+local lastTravelSea1At = -math.huge
+local lastCloudScanAt = 0
+local cachedCloudTarget = nil
+local cachedCloudPos = nil
+local cachedCloudKind = nil
+local patrolIndex = 1
+local lastPatrolSwitchAt = 0
+local lastBeliWarnAt = -math.huge
+local scientistAnchorIndex = 1
+
+-- Tọa độ tuần tra các tầng mây & gốc đá của Đảo Trời (Lower Skylands — Update 30)
+local SCIENTIST_ANCHORS = {
+    Vector3.new(-5389, 24, -2148),  -- Gốc đảo thấp Skylands (khu đá & cây sau bến tàu)
+    Vector3.new(-4839, 720, -2620), -- Tầng đảo thấp Skylands (rework U30)
+}
+
+local SKYLANDS_CLOUD_PATROL = {
+    Vector3.new(-4860, 735, -2610), -- Trung tâm tầng thấp Skylands
+    Vector3.new(-5080, 760, -2420), -- Cánh Tây Skylands
+    Vector3.new(-4620, 770, -2460), -- Cánh Đông Skylands
+    Vector3.new(-4820, 815, -2180), -- Tầng mây phía Bắc
+    Vector3.new(-4721, 865, -1950), -- Cầu mây lên Upper Skylands tầng 1
+    Vector3.new(-5190, 680, -2790), -- Rìa mây Tây Nam
+    Vector3.new(-5360, 120, -2180), -- Quanh gốc đá dưới biển (Mad Scientist)
+}
+
+local function setElecStatus(msg, stageKey)
+    lastElecStatus = tostring(msg or "Đang xử lý NV Electric V1")
+    if stageKey and stageKey ~= lastElecStageNotified then
+        lastElecStageNotified = stageKey
+        notify("⚡ NV Electric V1", lastElecStatus, 5)
+    end
+end
+
+local function hasElectricV1()
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, cont in ipairs({char, bp}) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    if low == "electro" or low == "electric" then
+                        return true, item
+                    end
+                end
+            end
+        end
+    end
+    return false, nil
+end
+
+local function findLightningBoltTool()
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, cont in ipairs({char, bp}) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    local tip = string.lower(tostring(item.ToolTip or ""))
+                    if tip ~= "blox fruit" and not item:FindFirstChild("EatRemote") then
+                        if string.find(low, "lightning", 1, true)
+                            or string.find(low, "bolt", 1, true)
+                            or string.find(low, "tia sét", 1, true)
+                            or string.find(low, "thunder", 1, true) then
+                            if low ~= "electric" and low ~= "electro" and low ~= "electric claw" then
+                                return item
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function tryBuyElectroRemote()
+    local ok = false
+    runFeature("Mua Electric V1", function()
+        safeCommF("BuyElectro")
+        task.wait(0.45)
+        if not hasElectricV1() then
+            safeCommF("BuyElectro", true)
+            task.wait(0.2)
+            safeCommF("BuyElectro")
+            task.wait(0.45)
+        end
+        if not hasElectricV1() then
+            safeCommF("BuyElectro", "1")
+            task.wait(0.15)
+            safeCommF("BuyElectro", "2")
+            task.wait(0.45)
+        end
+        ok = hasElectricV1()
+    end)
+    return ok
+end
+
+local function getObjectPos(obj)
+    if not obj or not obj.Parent then return nil end
+    if obj:IsA("BasePart") then return obj.Position end
+    if obj:IsA("Model") then
+        local hrp = obj:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp:IsA("BasePart") then return hrp.Position end
+        local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+        if p then return p.Position end
+    end
+    return nil
+end
+
+local function findMadScientistNpc()
+    local candidates = {"Mad Scientist", "Electric Teacher", "Electro Teacher"}
+    local npcs = workspace:FindFirstChild("NPCs")
+    if npcs then
+        for _, child in ipairs(npcs:GetChildren()) do
+            local low = string.lower(child.Name)
+            for _, wanted in ipairs(candidates) do
+                if string.find(low, string.lower(wanted), 1, true) then
+                    local pos = getObjectPos(child)
+                    if pos then return child, pos end
+                end
+            end
+        end
+    end
+    if WorldResolver and WorldResolver.FindExactNamedNpcPos then
+        local exactPos = WorldResolver.FindExactNamedNpcPos(candidates, SCIENTIST_ANCHORS[1], 4000)
+        if exactPos then return nil, exactPos end
+    end
+    return nil, nil
+end
+
+local function clickDialogueOption1()
+    pcall(function()
+        local pGui = Player:FindFirstChild("PlayerGui")
+        local mainGui = pGui and pGui:FindFirstChild("Main")
+        local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+        if not dlg or not dlg.Visible then return end
+        local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
+        if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
+            local gc = getconnections or (getgenv and getgenv().getconnections)
+            if type(gc) == "function" then
+                for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+                    local sig = opt1[sigName]
+                    if sig then
+                        for _, conn in ipairs(gc(sig)) do
+                            if conn and type(conn.Fire) == "function" then
+                                pcall(function() conn:Fire() end)
+                            end
+                        end
+                    end
+                end
+            end
+            if type(firesignal) == "function" then
+                pcall(function() firesignal(opt1.MouseButton1Click) end)
+                pcall(function() firesignal(opt1.Activated) end)
+            end
+        end
+    end)
+end
+
+local function interactTarget(obj)
+    if not obj or not obj.Parent then return end
+    local firePrompt = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+    local fireClick = (type(fireclickdetector) == "function" and fireclickdetector)
+        or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+    local fireTouch = (type(firetouchinterest) == "function" and firetouchinterest)
+        or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    local prompt = obj:IsA("ProximityPrompt") and obj or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt and firePrompt then
+        pcall(function() firePrompt(prompt) end)
+    end
+    local cd = obj:IsA("ClickDetector") and obj or obj:FindFirstChildWhichIsA("ClickDetector", true)
+    if cd and fireClick then
+        pcall(function() fireClick(cd) end)
+    end
+    if hrp and fireTouch then
+        local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+        if part and part:FindFirstChildOfClass("TouchTransmitter") then
+            pcall(function()
+                fireTouch(hrp, part, 0)
+                task.wait(0.05)
+                fireTouch(hrp, part, 1)
+            end)
+        end
+    end
+    task.wait(0.25)
+    clickDialogueOption1()
+    task.wait(0.2)
+    clickDialogueOption1()
+end
+
+local function findDroppedLightningBolt()
+    local skyCenter = Vector3.new(-4950, 720, -2500)
+    for _, obj in ipairs(workspace:GetChildren()) do
+        local low = string.lower(obj.Name)
+        if (string.find(low, "lightning", 1, true) or string.find(low, "bolt", 1, true))
+            and not string.find(low, "fruit", 1, true) then
+            local pos = getObjectPos(obj)
+            if pos and (pos - skyCenter).Magnitude <= 3500 then
+                return obj, pos
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function isDarkStormCloudPart(part)
+    if not part or not part:IsA("BasePart") then return false end
+    if part.Transparency >= 0.95 then return false end
+    local c = part.Color
+    -- Mây bình thường ở Skylands màu trắng sáng (> 0.78); mây bão nhấp nháy màu xám tối / xanh xám (< 0.62)
+    local isDarkGray = (c.R < 0.62 and c.G < 0.62 and c.B < 0.68)
+        and (math.abs(c.R - c.G) < 0.16)
+    return isDarkGray
+end
+
+local function hasLightningEffect(inst)
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Sparkles") or d:IsA("PointLight") or d:IsA("Trail") then
+            return true
+        end
+        if d:IsA("Sound") then
+            local low = string.lower(d.Name)
+            if string.find(low, "thunder", 1, true) or string.find(low, "lightning", 1, true) or string.find(low, "zap", 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function findStormCloudTarget()
+    local now = os.clock()
+    if cachedCloudTarget and cachedCloudTarget.Parent and (now - lastCloudScanAt) < 0.8 then
+        local p = getObjectPos(cachedCloudTarget)
+        if p then return cachedCloudTarget, p, cachedCloudKind end
+    end
+    lastCloudScanAt = now
+    cachedCloudTarget, cachedCloudPos, cachedCloudKind = nil, nil, nil
+
+    local skyCenter = Vector3.new(-4900, 720, -2450)
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local refPos = hrp and hrp.Position or skyCenter
+
+    -- 1. Kiểm tra workspace.Enemies quanh Skylands (nếu đám mây bão được game tạo dạng mục tiêu có Humanoid)
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local low = string.lower(mob.Name)
+            if string.find(low, "cloud", 1, true) or string.find(low, "storm", 1, true)
+                or string.find(low, "lightning", 1, true) or string.find(low, "thunder", 1, true) then
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                local pos = getObjectPos(mob)
+                if pos and (not hum or hum.Health > 0) and (pos - skyCenter).Magnitude <= 3500 then
+                    cachedCloudTarget, cachedCloudPos, cachedCloudKind = mob, pos, "enemy"
+                    return mob, pos, "enemy"
+                end
+            end
+        end
+    end
+
+    -- 2. Quét trong Map (ưu tiên thư mục Skylands / Sky) & _WorldOrigin / Effects để tìm mây bão tối màu hoặc có chớp điện
+    local scanRoots = {}
+    local map = workspace:FindFirstChild("Map")
+    if map then
+        for _, child in ipairs(map:GetChildren()) do
+            local low = string.lower(child.Name)
+            if string.find(low, "sky", 1, true) or string.find(low, "cloud", 1, true) or string.find(low, "storm", 1, true) then
+                table.insert(scanRoots, child)
+            end
+        end
+    end
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    if origin then table.insert(scanRoots, origin) end
+    local effects = workspace:FindFirstChild("Effects")
+    if effects then table.insert(scanRoots, effects) end
+
+    local bestObj, bestPos, bestKind, bestScore = nil, nil, nil, math.huge
+    for _, root in ipairs(scanRoots) do
+        for _, desc in ipairs(root:GetDescendants()) do
+            if desc:IsA("BasePart") or desc:IsA("Model") then
+                local low = string.lower(desc.Name)
+                local isNamedStorm = string.find(low, "storm", 1, true)
+                    or string.find(low, "thunder", 1, true)
+                    or string.find(low, "lightning", 1, true)
+                    or string.find(low, "darkcloud", 1, true)
+                    or string.find(low, "dark_cloud", 1, true)
+                    or string.find(low, "electriccloud", 1, true)
+                    or string.find(low, "bolt", 1, true)
+                local isCloud = string.find(low, "cloud", 1, true)
+                if isNamedStorm or isCloud then
+                    local pos = getObjectPos(desc)
+                    if pos and pos.Y >= 50 and pos.Y <= 2200 and (pos - skyCenter).Magnitude <= 3000 then
+                        local part = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                        local hasPrompt = desc:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
+                            or desc:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
+                            or (part and part:FindFirstChildOfClass("TouchTransmitter") ~= nil)
+                        local hasHum = desc:FindFirstChildOfClass("Humanoid") ~= nil
+                        local darkColor = part and isDarkStormCloudPart(part)
+                        local hasFx = (isNamedStorm or darkColor or hasPrompt) and hasLightningEffect(desc)
+
+                        if isNamedStorm or hasPrompt or hasHum or darkColor or hasFx then
+                            local kind = hasHum and "enemy" or (hasPrompt and "interactive" or "breakable")
+                            local bonus = (isNamedStorm and -1500 or 0) + (hasFx and -800 or 0) + (hasPrompt and -600 or 0) + (darkColor and -400 or 0)
+                            local score = (pos - refPos).Magnitude + bonus
+                            if score < bestScore then
+                                bestScore = score
+                                bestObj, bestPos, bestKind = desc, pos, kind
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    cachedCloudTarget, cachedCloudPos, cachedCloudKind = bestObj, bestPos, bestKind
+    return bestObj, bestPos, bestKind
+end
+
+local function finishElectricV1Quest()
+    _G.AutoElectricV1Quest = false
+    clearFarmTarget()
+    stopFarmMovement()
+    setElecStatus("Hoàn thành: đã sở hữu & trang bị Electric V1!", "done")
+end
+
+ElectricV1Quest.Step = function()
+    if not _G.AutoElectricV1Quest or not modeCanMove("electric_v1") then return end
+
+    -- Bước 0: Đã có Electric V1 -> hoàn thành ngay
+    if hasElectricV1() then
+        finishElectricV1Quest()
+        return
+    end
+
+    -- Bước 1: Thử mua thẳng qua remote 1 lần (nếu tài khoản đã mở khóa trước Update 30 -> nhận luôn ở mọi Biển!)
+    if not elecRemoteProbed then
+        elecRemoteProbed = true
+        if getPlayerBeli() >= 500000 then
+            setElecStatus("Bước 1/4: Kiểm tra mua nhanh Electric V1 (500.000 Beli)...")
+            if tryBuyElectroRemote() then
+                finishElectricV1Quest()
+                return
+            end
+        end
+    end
+
+    -- Bước 2: Nếu đang ở Biển 2 / Biển 3 -> tự động chuyển về Biển 1 (Skylands) làm NV Lightning Bolt
+    if WorldSea ~= 1 then
+        setElecStatus("Bước 2/4: Đang chuyển về Biển 1 (Skylands) để làm NV Lightning Bolt với Mad Scientist...", "travel_sea1")
+        if (os.clock() - lastTravelSea1At) >= 6 then
+            lastTravelSea1At = os.clock()
+            saveTeleportState()
+            safeCommF("TravelMain")
+        end
+        return
+    end
+
+    -- Bước 3: Kiểm tra xem đã cầm Lightning Bolt chưa -> mang nộp cho Mad Scientist & mua Electric V1
+    local boltTool = findLightningBoltTool()
+    if boltTool then
+        setElecStatus("Bước 3/4: Đã có Lightning Bolt! Đang bay về nộp cho Mad Scientist...", "hand_in_bolt")
+        local npc, npcPos = findMadScientistNpc()
+        local targetPos = npcPos or SCIENTIST_ANCHORS[scientistAnchorIndex]
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
+            toTarget(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
+            return
+        end
+        if not npc then
+            scientistAnchorIndex = (scientistAnchorIndex % #SCIENTIST_ANCHORS) + 1
+            task.wait(0.4)
+            return
+        end
+        stopFarmMovement()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and boltTool.Parent ~= char then
+            pcall(function() hum:EquipTool(boltTool) end)
+            task.wait(0.25)
+        end
+        interactTarget(npc)
+        task.wait(0.5)
+        if not findLightningBoltTool() then
+            lightningTurnedIn = true
+            setElecStatus("Đã nộp Lightning Bolt cho Mad Scientist! Đang mua Electric V1...", "turned_in")
+        end
+        if getPlayerBeli() >= 500000 and tryBuyElectroRemote() then
+            finishElectricV1Quest()
+        end
+        return
+    end
+
+    -- Bước 3B: Nếu đã nộp xong Lightning Bolt -> mua Electric V1 (500.000 Beli)
+    if lightningTurnedIn then
+        local beli = getPlayerBeli()
+        if beli < 500000 then
+            local msg = "Đã xong NV Lightning Bolt! Cần 500.000 Beli để mua Electric V1 (hiện có " .. tostring(beli) .. " Beli)."
+            setElecStatus(msg, "need_beli")
+            if (os.clock() - lastBeliWarnAt) >= 15 then
+                lastBeliWarnAt = os.clock()
+                notify("⚡ NV Electric V1 — Thiếu Beli", msg, 7)
+            end
+            stopFarmMovement()
+            return
+        end
+        setElecStatus("Bước 4/4: Đang mua Electric V1 (500.000 Beli) tại Mad Scientist...", "buy_final")
+        local npc, npcPos = findMadScientistNpc()
+        if npcPos then
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - npcPos).Magnitude > 14 then
+                toTarget(CFrame.new(npcPos + Vector3.new(0, 3, 0)))
+                return
+            end
+            if npc then interactTarget(npc) end
+        end
+        if tryBuyElectroRemote() then
+            finishElectricV1Quest()
+        end
+        return
+    end
+
+    -- Bước 2B: Gặp Mad Scientist tại Lower Skylands trước để nhận yêu cầu Lightning Bolt
+    if not talkedToScientist then
+        setElecStatus("Bước 2/4: Đang tìm & nói chuyện với Mad Scientist (Skylands)...", "talk_scientist")
+        local npc, npcPos = findMadScientistNpc()
+        local targetPos = npcPos or SCIENTIST_ANCHORS[scientistAnchorIndex]
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
+            toTarget(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
+            return
+        end
+        if not npc then
+            scientistAnchorIndex = (scientistAnchorIndex % #SCIENTIST_ANCHORS) + 1
+            task.wait(0.4)
+            return
+        end
+        stopFarmMovement()
+        interactTarget(npc)
+        task.wait(0.4)
+        -- Thử luôn BuyElectro ngay cạnh NPC (phòng trường hợp đã nộp Lightning Bolt trước đó)
+        if getPlayerBeli() >= 500000 and tryBuyElectroRemote() then
+            finishElectricV1Quest()
+            return
+        end
+        talkedToScientist = true
+        setElecStatus("Bước 3/4: Đang tìm đám mây bão xám chớp điện trên Skylands để lấy Lightning Bolt...", "hunt_cloud")
+        return
+    end
+
+    -- Bước 3A: Kiểm tra xem Lightning Bolt có rơi gần đó không -> bay tới nhặt ngay!
+    local droppedObj, droppedPos = findDroppedLightningBolt()
+    if droppedObj and droppedPos then
+        setElecStatus("Bước 3/4: Phát hiện Lightning Bolt — đang bay tới nhặt!", "pickup_bolt")
+        toTarget(CFrame.new(droppedPos + Vector3.new(0, 2, 0)))
+        interactTarget(droppedObj)
+        return
+    end
+
+    -- Bước 3B: Quét & phá đám mây bão xám chớp điện tại Skylands
+    local cloudObj, cloudPos, cloudKind = findStormCloudTarget()
+    if cloudObj and cloudPos then
+        setElecStatus("Bước 3/4: Đã thấy đám mây bão (" .. tostring(cloudObj.Name) .. ") — đang tấn công phá mây!", "break_cloud")
+        if cloudKind == "enemy" then
+            engageTarget(cloudObj, cloudObj.Name, _G.SelectWeapon, _G.AutoSkill)
+        else
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - cloudPos).Magnitude > 10 then
+                toTarget(CFrame.new(cloudPos + Vector3.new(0, 3, 0)))
+            else
+                holdWaitHover(cloudPos + Vector3.new(0, 2, 0))
+            end
+            equipWeapon(_G.SelectWeapon)
+            interactTarget(cloudObj)
+            attack()
+            if _G.AutoSkill then useSkills(false) end
+        end
+        return
+    end
+
+    -- Bước 3C: Tuần tra 7 điểm tầng mây Lower Skylands để tải mây bão qua StreamingEnabled
+    local now = os.clock()
+    local wp = SKYLANDS_CLOUD_PATROL[patrolIndex] or SKYLANDS_CLOUD_PATROL[1]
+    setElecStatus("Bước 3/4: Đang tuần tra tầng mây Skylands tìm mây bão (" .. patrolIndex .. "/" .. #SKYLANDS_CLOUD_PATROL .. ")...")
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and (hrp.Position - wp).Magnitude > 35 then
+        toTarget(CFrame.new(wp), function()
+            return (not _G.AutoElectricV1Quest)
+                or (findLightningBoltTool() ~= nil)
+                or (findStormCloudTarget() ~= nil)
+        end)
+        lastPatrolSwitchAt = os.clock()
+    elseif (now - lastPatrolSwitchAt) >= 1.6 then
+        patrolIndex = (patrolIndex % #SKYLANDS_CLOUD_PATROL) + 1
+        lastPatrolSwitchAt = now
+    else
+        holdWaitHover(wp)
+    end
+end
+
+ElectricV1Quest.GetStatus = function()
+    return lastElecStatus
+end
+
+ElectricV1Quest.PrepareStart = function()
+    lastElecStageNotified = ""
+    elecRemoteProbed = false
+    talkedToScientist = false
+    lightningTurnedIn = false
+    lastTravelSea1At = -math.huge
+    lastCloudScanAt = 0
+    cachedCloudTarget, cachedCloudPos, cachedCloudKind = nil, nil, nil
+    patrolIndex = 1
+    scientistAnchorIndex = 1
+    setElecStatus("Đang khởi động quy trình NV & mua Electric V1 (Update 30)...")
+end
+
+RuntimeEnv.HAOTOOL_ELECTRIC_V1 = ElectricV1Quest
+end)()
+
 -- ====== Tự cất trái: bỏ qua trái trùng và giữ trái trùng trên tay ======
 local FruitStorage = {}
 do
@@ -4206,6 +4747,9 @@ do
         elseif mode == "saber" then
             statusTitle = "⚔️ Đang làm NV lấy Saber"
             detail = SaberQuest and SaberQuest.GetStatus and SaberQuest.GetStatus() or ""
+        elseif mode == "electric_v1" then
+            statusTitle = "⚡ Đang làm NV Electric V1"
+            detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
         elseif mode == "obs" then
             statusTitle = "👁️ Đang luyện Haki Quan Sát"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
