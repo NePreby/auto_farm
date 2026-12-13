@@ -1107,7 +1107,16 @@ FarmResourceSection:AddToggle("AutoFarmFragment", {
     Title = "Tự động kiếm Mảnh qua đột kích",
     Description = "Mua chip, bắt đầu đột kích và đánh quái để nhận Mảnh.",
     Default = _G.AutoFarmFragment,
-    Callback = function(v) _G.AutoFarmFragment = v end,
+    Callback = function(v)
+        _G.AutoFarmFragment = v
+        if v then
+            if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                RuntimeEnv.HAOTOOL_RESET_RAID_FN()
+            end
+        else
+            stopFarmMovement()
+        end
+    end,
 })
 
 FarmResourceSection:AddToggle("AutoFarmChest", {
@@ -1359,19 +1368,32 @@ local RaidMainSection = RaidTab:AddSection("Đột kích & thức tỉnh")
 
 RaidMainSection:AddToggle("AutoRaidToggle", {
     Title = "Tự động bắt đầu đột kích",
-    Description = "Tự động bắt đầu đột kích với chip được chọn",
+    Description = "Tự động mua chip (ưu tiên trái rẻ không hồi chiêu 2h), bước vào buồng và bấm nút bắt đầu đột kích",
     Default = _G.AutoRaid,
-    Callback = function(v) _G.AutoRaid = v end,
+    Callback = function(v)
+        _G.AutoRaid = v
+        if v then
+            if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                RuntimeEnv.HAOTOOL_RESET_RAID_FN()
+            end
+        elseif not _G.AutoRaidFarm and not _G.AutoFarmFragment then
+            stopFarmMovement()
+        end
+    end,
 })
 
 RaidMainSection:AddToggle("AutoRaidFarmToggle", {
     Title = "Tự động đánh trong đột kích",
-    Description = "Tự động đánh quái bên trong khu đột kích",
+    Description = "Tự động đánh quái và chuyển đảo 1 → 5 bên trong khu đột kích",
     Default = _G.AutoRaidFarm,
     Callback = function(v)
         _G.AutoRaidFarm = v
-        if not v and not _G.AutoFarmLevel and not _G.AutoFarmMastery
-            and not _G.AutoFarmBoss and not _G.AutoFarmSeaBeast then
+        if v then
+            if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                RuntimeEnv.HAOTOOL_RESET_RAID_FN()
+            end
+        elseif not _G.AutoFarmLevel and not _G.AutoFarmMastery
+            and not _G.AutoFarmBoss and not _G.AutoFarmSeaBeast and not _G.AutoRaid then
             stopFarmMovement()
         end
     end,
@@ -1410,13 +1432,20 @@ RaidMainSection:AddToggle("AutoAwakeningToggle", {
 
 RaidMainSection:AddButton({
     Title = "🔄 Bắt đầu đột kích ngay",
-    Description = "Bắt đầu đột kích với chip đã chọn",
+    Description = "Mua chip, vào buồng xanh và kích hoạt đột kích ngay với chip đã chọn",
     Callback = function()
         if WorldSea == 1 then
             notify("Đột kích", "Đột kích chỉ mở tại Biển 2 hoặc Biển 3.", 4)
-        elseif startSelectedRaid() then
-            notify("⚡ Đột kích", "Đã gửi thao tác bắt đầu đột kích " .. _G.RaidChip .. ".", 3)
+            return
         end
+        task.spawn(function()
+            if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                RuntimeEnv.HAOTOOL_RESET_RAID_FN()
+            end
+            if startSelectedRaid(true) then
+                notify("⚡ Đột kích", "Đã kích hoạt đột kích " .. tostring(_G.RaidChip) .. "!", 3)
+            end
+        end)
     end
 })
 
@@ -1428,10 +1457,15 @@ LawRaidSection:AddToggle("AutoLawRaidToggle", {
     Default = _G.AutoLawRaid,
     Callback = function(v)
         _G.AutoLawRaid = v
-        if not v then
+        if v then
+            if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                RuntimeEnv.HAOTOOL_RESET_RAID_FN()
+            end
+            if WorldSea ~= 2 then
+                notify("⚡ Raid Law", "Raid Law chỉ mở tại Biển 2 (Hot & Cold Lab).", 4)
+            end
+        else
             stopFarmMovement()
-        elseif WorldSea ~= 2 then
-            notify("⚡ Raid Law", "Raid Law chỉ mở tại Biển 2 (Hot & Cold Lab).", 4)
         end
     end,
 })

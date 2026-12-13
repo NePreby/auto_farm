@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.0"
+local RequestedScriptVersion = "3.9.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.0 — SAFE UNTOUCHABLE COMBAT HEIGHT (24 STUDS MOB / 32+ STUDS BOSS)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.1 — FIX MULTI-RUN RAID (ISINRAID / CHEAP FRUIT / POD / PRIORITY)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

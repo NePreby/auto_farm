@@ -2953,14 +2953,14 @@ local function prepareCheapestFruitForRaid()
     -- 1. Ưu tiên dùng trái rẻ nhất đang có sẵn trên người / balo
     local heldTool, heldTier = findCheapestHeldFruit(maxPrice)
     if heldTool and heldTier then
-        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 12
-        return heldTool, heldTier
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 18
+        return heldTool, heldTier, false
     end
 
     -- 2. Rút trái rẻ tiền nhất trong túi đồ (getInventory / getInventoryFruits) theo thứ tự giá tăng dần
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
     local commF = remotes and remotes:FindFirstChild("CommF_")
-    if not commF or not commF:IsA("RemoteFunction") then return nil, nil end
+    if not commF or not commF:IsA("RemoteFunction") then return nil, nil, false end
 
     local bestInvName, bestTier = nil, nil
     local function scanInventoryTable(tbl)
@@ -2971,6 +2971,10 @@ local function prepareCheapestFruitForRaid()
             if type(entry) == "table" then
                 eName = entry.Name or entry.name or entry.FruitName
                 if entry.Type and entry.Type ~= "Blox Fruit" then
+                    isFruitEntry = false
+                end
+                local cnt = tonumber(entry.Count)
+                if cnt and cnt <= 0 then
                     isFruitEntry = false
                 end
             elseif type(entry) == "string" then
@@ -2996,47 +3000,208 @@ local function prepareCheapestFruitForRaid()
     end
 
     if bestInvName and bestTier then
-        -- Tạm dừng Auto Store Fruit 12 giây để trái vừa rút không bị cất ngược lại kho trước khi đổi Chip Raid!
-        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 12
+        -- Tạm dừng Auto Store Fruit 18 giây để trái vừa rút không bị cất ngược lại kho trước khi đổi Chip Raid!
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 18
         pcall(function() commF:InvokeServer("LoadFruit", bestInvName) end)
-        task.wait(0.55)
+        task.wait(0.6)
         local loadedTool, loadedTier = findCheapestHeldFruit(maxPrice)
+        if not loadedTool then
+            local shortName = bestInvName:gsub("%-.*$", "")
+            if shortName ~= bestInvName and shortName ~= "" then
+                pcall(function() commF:InvokeServer("LoadFruit", shortName) end)
+                task.wait(0.55)
+                loadedTool, loadedTier = findCheapestHeldFruit(maxPrice)
+            end
+        end
         if loadedTool then
-            return loadedTool, loadedTier or bestTier
+            return loadedTool, loadedTier or bestTier, true
         end
     end
 
+    return nil, nil, false
+end
+
+local function isGuiActuallyVisible(guiObj)
+    if not guiObj then return false end
+    local curr = guiObj
+    while curr and curr ~= Player and curr.ClassName ~= "PlayerGui" do
+        if curr:IsA("LayerCollector") then
+            if not curr.Enabled then return false end
+        elseif curr:IsA("GuiObject") then
+            if not curr.Visible then return false end
+        end
+        curr = curr.Parent
+    end
+    return true
+end
+
+local function extractRaidTimerText(obj)
+    if not obj then return "" end
+    if (obj:IsA("TextLabel") or obj:IsA("TextBox") or obj:IsA("TextButton"))
+        and type(obj.Text) == "string" and string.find(obj.Text, "%d+:%d+") then
+        return obj.Text
+    end
+    for _, desc in ipairs(obj:GetDescendants()) do
+        if (desc:IsA("TextLabel") or desc:IsA("TextBox")) and isGuiActuallyVisible(desc)
+            and type(desc.Text) == "string" and string.find(desc.Text, "%d+:%d+") then
+            return desc.Text
+        end
+    end
+    return ""
+end
+
+local function getLocationPartPos(loc)
+    if not loc then return nil end
+    if loc:IsA("BasePart") then return loc.Position, loc.CFrame end
+    if loc:IsA("Model") then
+        local p = loc.PrimaryPart or loc:FindFirstChildWhichIsA("BasePart", true)
+        if p then return p.Position, p.CFrame end
+    end
     return nil, nil
 end
 
-function isInRaid()
-    local mainGui = Player:FindFirstChild("PlayerGui")
-        and Player.PlayerGui:FindFirstChild("Main")
-    local raidTimer = mainGui and mainGui:FindFirstChild("RaidTimer", true)
-    if raidTimer and raidTimer.Visible then return true end
-
-    local origin = workspace:FindFirstChild("_WorldOrigin")
-    local locations = origin and origin:FindFirstChild("Locations")
-    if locations then
-        for index = 1, 5 do
-            if locations:FindFirstChild("Island " .. index) then return true end
+local function isInAwakeningRoom()
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    local npcs = workspace:FindFirstChild("NPCs")
+    local entity = npcs and npcs:FindFirstChild("Mysterious Entity")
+    if entity then
+        local ePos = getLocationPartPos(entity)
+        if ePos and (hrp.Position - ePos).Magnitude <= 260 then
+            return true
         end
     end
     return false
 end
 
+function isInRaid()
+    -- Nếu vừa xong Đảo 5 và bị dịch chuyển sang Phòng Thức Tỉnh -> KHÔNG còn trong khu Đột kích!
+    if isInAwakeningRoom() then return false end
+
+    -- 1. Kiểm tra đồng hồ RaidTimer phải THỰC SỰ hiển thị trên màn hình & còn thời gian (> 00:00)
+    local pGui = Player:FindFirstChild("PlayerGui")
+    local mainGui = pGui and pGui:FindFirstChild("Main")
+    local raidTimer = mainGui and mainGui:FindFirstChild("RaidTimer", true)
+    if raidTimer and isGuiActuallyVisible(raidTimer) then
+        local txt = extractRaidTimerText(raidTimer)
+        local mins, secs = txt:match("(%d+):(%d+)")
+        if mins and secs and ((tonumber(mins) or 0) * 60 + (tonumber(secs) or 0)) > 0 then
+            return true
+        end
+    end
+
+    -- 2. Kiểm tra vị trí vật lý gần các đảo Raid (Island 1..5):
+    -- CHỈ tính đang ở trong Raid khi nhân vật thực sự đứng gần đảo Raid (≤ 2200 studs) và KHÔNG đứng ở Phòng Lab / bản đồ chính!
+    -- Tránh lỗi nghiêm trọng: Island 1..5 tồn đọng trong _WorldOrigin.Locations sau lượt 1 (hoặc do người khác đang Raid) làm script tưởng đang trong Raid mãi mãi!
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+
+    local labCF = RAID_LAB_CFRAMES[WorldSea]
+    if labCF and (hrp.Position - labCF.Position).Magnitude <= 1200 then
+        return false
+    end
+
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    if locations then
+        for index = 1, 5 do
+            local pos = getLocationPartPos(locations:FindFirstChild("Island " .. index))
+            if pos and (hrp.Position - pos).Magnitude <= 2200 then
+                return true
+            end
+        end
+    end
+    return false
+end
+RuntimeEnv.HAOTOOL_IS_IN_RAID_FN = isInRaid
+
 function getNextRaidIslandCFrame()
     local origin = workspace:FindFirstChild("_WorldOrigin")
     local locations = origin and origin:FindFirstChild("Locations")
     if not locations then return nil end
-    -- Duyệt từ Đảo 5 về Đảo 1 để luôn bay tới đảo đột kích cao nhất đã mở khóa
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local playerPos = hrp and hrp.Position
+    -- Duyệt từ Đảo 5 về Đảo 1 nhưng chỉ lấy các đảo thuộc cụm Raid của mình (≤ 4500 studs) để tránh bay nhầm sang cụm Raid của người chơi khác!
     for index = 5, 1, -1 do
-        local isl = locations:FindFirstChild("Island " .. index)
-        if isl then
-            if isl:IsA("BasePart") then return isl.CFrame end
-            if isl:IsA("Model") then
-                local p = isl.PrimaryPart or isl:FindFirstChildWhichIsA("BasePart", true)
-                if p then return p.CFrame end
+        local pos, cf = getLocationPartPos(locations:FindFirstChild("Island " .. index))
+        if pos and cf and (not playerPos or (playerPos - pos).Magnitude <= 4500) then
+            return cf
+        end
+    end
+    return nil
+end
+
+local function findRaidMob()
+    local enemies = workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local playerPos = hrp and hrp.Position
+    if not playerPos then return nil end
+
+    -- Thu thập vị trí cụm đảo Raid của mình (≤ 4500 studs) để lọc CHỈ quái trong Raid, KHÔNG bao giờ khóa nhầm quái ở bản đồ chính!
+    local raidIslandPositions = {}
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    if locations then
+        for index = 1, 5 do
+            local pos = getLocationPartPos(locations:FindFirstChild("Island " .. index))
+            if pos and (playerPos - pos).Magnitude <= 4500 then
+                table.insert(raidIslandPositions, pos)
+            end
+        end
+    end
+
+    local ghostTable = RuntimeEnv.HAOTOOL_GHOST_MOBS
+    local now = os.clock()
+    local bestMob, bestDist = nil, math.huge
+    for _, mob in ipairs(enemies:GetChildren()) do
+        local ghostUntil = ghostTable and ghostTable[mob]
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+        if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and mobRoot then
+            local head = mob:FindFirstChild("Head")
+            local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+            local okState, st = pcall(function() return hum:GetState() end)
+            local corpseBroken = (okState and st == Enum.HumanoidStateType.Dead)
+                or (head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (head.Position - mobRoot.Position).Magnitude >= 16))
+                or (torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
+            if not corpseBroken then
+                local distPlayer = (mobRoot.Position - playerPos).Magnitude
+                local inRaidZone = distPlayer <= 1500
+                if not inRaidZone and #raidIslandPositions > 0 then
+                    for _, islPos in ipairs(raidIslandPositions) do
+                        if (mobRoot.Position - islPos).Magnitude <= 900 then
+                            inRaidZone = true
+                            break
+                        end
+                    end
+                end
+                if inRaidZone and distPlayer < bestDist then
+                    bestDist = distPlayer
+                    bestMob = mob
+                end
+            end
+        end
+    end
+    return bestMob
+end
+RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN = findRaidMob
+
+local function findRaidChipTool()
+    for _, container in ipairs({Player.Character, Player:FindFirstChild("Backpack")}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    -- Fruit Raid dùng "Special Microchip" (phân biệt rõ với "Microchip" của Law Raid!)
+                    if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
+                        return item
+                    end
+                end
             end
         end
     end
@@ -3044,37 +3209,37 @@ function getNextRaidIslandCFrame()
 end
 
 local function hasRaidChip()
-    local function containsChip(container)
-        if not container then return false end
-        for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("Tool") then
-                local low = string.lower(item.Name)
-                -- Fruit Raid dùng "Special Microchip" (phân biệt rõ với "Microchip" của Law Raid!)
-                if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
-                    return true
+    return findRaidChipTool() ~= nil
+end
+
+local function findLawMicrochipTool()
+    for _, container in ipairs({Player.Character, Player:FindFirstChild("Backpack")}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    if string.find(low, "microchip", 1, true) and not string.find(low, "special", 1, true) then
+                        return item
+                    end
                 end
             end
         end
-        return false
     end
-    return containsChip(Player:FindFirstChild("Backpack")) or containsChip(Player.Character)
+    return nil
 end
 
 local function hasLawMicrochip()
-    local function containsLawChip(container)
-        if not container then return false end
-        for _, item in ipairs(container:GetChildren()) do
-            if item:IsA("Tool") then
-                local low = string.lower(item.Name)
-                if string.find(low, "microchip", 1, true) and not string.find(low, "special", 1, true) then
-                    return true
-                end
-            end
-        end
-        return false
-    end
-    return containsLawChip(Player:FindFirstChild("Backpack")) or containsLawChip(Player.Character)
+    return findLawMicrochipTool() ~= nil
 end
+
+local function getClickDetectorFn()
+    if type(fireclickdetector) == "function" then return fireclickdetector end
+    if getgenv and type(getgenv().fireclickdetector) == "function" then return getgenv().fireclickdetector end
+    if type(_G.fireclickdetector) == "function" then return _G.fireclickdetector end
+    return nil
+end
+
+local raidPodIndex = 0
 
 local function findFruitRaidObjects()
     local map = workspace:FindFirstChild("Map")
@@ -3097,133 +3262,239 @@ local function findFruitRaidObjects()
             if item:IsA("ClickDetector") then
                 local fullName = string.lower(item:GetFullName())
                 if string.find(fullName, "raidsummon2", 1, true) then
-                    return item, nil
+                    local bp = item.Parent and item.Parent:IsA("BasePart") and item.Parent or nil
+                    return item, {}, bp
                 end
             end
         end
-        return nil, nil
+        return nil, {}, nil
     end
 
     local btnFolder = raidSummon2:FindFirstChild("Button")
     local btnMain = btnFolder and (btnFolder:FindFirstChild("Main") or btnFolder)
     local detector = (btnMain and btnMain:FindFirstChildWhichIsA("ClickDetector", true))
         or raidSummon2:FindFirstChildWhichIsA("ClickDetector", true)
+    local btnPart = (detector and detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+        or (btnMain and btnMain:IsA("BasePart") and btnMain)
+        or (btnMain and btnMain:FindFirstChildWhichIsA("BasePart", true))
 
-    -- Tìm buồng xanh (Pod / Platform) bên trong RaidSummon2 để đứng sẵn bên trong khi bấm nút!
-    local podPart = nil
-    for _, obj in ipairs(raidSummon2:GetDescendants()) do
-        if obj:IsA("BasePart") and (not btnFolder or not obj:IsDescendantOf(btnFolder)) then
-            local low = string.lower(obj.Name)
-            if string.find(low, "circle", 1, true)
-                or string.find(low, "pad", 1, true)
-                or string.find(low, "platform", 1, true)
-                or string.find(low, "pod", 1, true)
-                or string.find(low, "floor", 1, true) then
-                podPart = obj
-                break
-            end
-        end
-    end
-    if not podPart then
+    -- Thu thập các sàn buồng kính (Pod floor) thuộc RaidSummon2 (nằm ngang tầm nút bấm, loại trừ nóc trần)
+    local podParts = {}
+    local refY = btnPart and btnPart.Position.Y or nil
+    local function collectPods(namedOnly)
         for _, obj in ipairs(raidSummon2:GetDescendants()) do
-            if obj:IsA("BasePart") and (not btnFolder or not obj:IsDescendantOf(btnFolder))
-                and obj.Size.X >= 4 and obj.Size.Z >= 4 and obj.Size.Y <= 4 then
-                podPart = obj
-                break
+            if obj:IsA("BasePart") and (not btnFolder or not obj:IsDescendantOf(btnFolder)) then
+                local yOk = (not refY) or (obj.Position.Y <= refY + 3.5 and obj.Position.Y >= refY - 14)
+                local sizeOk = obj.Size.X >= 3 and obj.Size.Z >= 3 and obj.Size.Y <= 5
+                if yOk and sizeOk then
+                    local low = string.lower(obj.Name)
+                    local isNamed = string.find(low, "circle", 1, true)
+                        or string.find(low, "pad", 1, true)
+                        or string.find(low, "platform", 1, true)
+                        or string.find(low, "pod", 1, true)
+                        or string.find(low, "floor", 1, true)
+                        or string.find(low, "entrance", 1, true)
+                    if (not namedOnly) or isNamed then
+                        local dup = false
+                        for _, existing in ipairs(podParts) do
+                            if (existing.Position - obj.Position).Magnitude < 3.5 then
+                                dup = true
+                                break
+                            end
+                        end
+                        if not dup then
+                            table.insert(podParts, obj)
+                        end
+                    end
+                end
             end
         end
     end
-    return detector, podPart
+    collectPods(true)
+    if #podParts == 0 then collectPods(false) end
+
+    if btnPart and #podParts > 1 then
+        table.sort(podParts, function(a, b)
+            return (a.Position - btnPart.Position).Magnitude < (b.Position - btnPart.Position).Magnitude
+        end)
+    end
+    return detector, podParts, btnPart
 end
 
-local function purchaseRaidChip()
+local function purchaseRaidChip(manualTrigger)
     if hasRaidChip() then return true end
 
     local usedTier = nil
+    local cheapTool = nil
+    local loadedFromInv = false
     if _G.UseCheapFruitForRaid then
-        local cheapTool, cheapTier = prepareCheapestFruitForRaid()
-        if cheapTool and cheapTier then
-            usedTier = cheapTier
-        end
+        cheapTool, usedTier, loadedFromInv = prepareCheapestFruitForRaid()
     end
 
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    -- QUAN TRỌNG: Trong Blox Fruits, đổi trái vật lý lấy Chip Raid (bỏ qua hồi chiêu 2h Beli) yêu cầu CẦM TRÁI TRÊN TAY trước khi gọi RaidsNpc!
+    if cheapTool and cheapTool.Parent and hum and hum.Health > 0 then
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 18
+        pcall(function() hum:EquipTool(cheapTool) end)
+        task.wait(0.25)
+    end
+
+    local serverMsg = nil
     local ok = runFeature("Mua chip raid", function()
         safeCommF("RaidsNpc", "Check")
-        safeCommF("RaidsNpc", "Select", _G.RaidChip)
+        local _, res = safeCommF("RaidsNpc", "Select", _G.RaidChip)
+        if type(res) == "string" and res ~= "" then
+            serverMsg = res
+        end
     end)
-    if ok then task.wait(0.85) end
+    if ok then task.wait(0.75) end
+
+    -- Fallback: nếu server kiểm tra trái trong Backpack thay vì trên tay, bỏ cầm rồi gọi lại 1 lần nữa
+    if not hasRaidChip() and cheapTool and cheapTool.Parent == char and hum then
+        pcall(function() hum:UnequipTools() end)
+        task.wait(0.2)
+        runFeature("Mua chip raid (lần 2)", function()
+            local _, res2 = safeCommF("RaidsNpc", "Select", _G.RaidChip)
+            if type(res2) == "string" and res2 ~= "" then
+                serverMsg = res2
+            end
+        end)
+        task.wait(0.6)
+    end
 
     if hasRaidChip() then
-        if usedTier then
-            notify("⚡ Đột kích (Trái rẻ)", "Đã ưu tiên đổi " .. usedTier.Label .. " lấy Chip " .. tostring(_G.RaidChip) .. " (không hồi chiêu 2h).", 5)
+        -- Nếu còn trái vật lý chưa tiêu thụ trên tay (trường hợp mua bằng 100k Beli), bỏ cầm & mở khóa AutoStoreFruit ngay
+        if hum and cheapTool and cheapTool.Parent == char then
+            pcall(function() hum:UnequipTools() end)
+        end
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+        if usedTier and (not cheapTool or not cheapTool.Parent) then
+            notify("⚡ Đột kích (Trái rẻ)", "Đã đổi " .. usedTier.Label .. " lấy Chip " .. tostring(_G.RaidChip) .. " (không hồi chiêu 2h).", 5)
         else
             notify("⚡ Đột kích (Beli)", "Đã mua Chip " .. tostring(_G.RaidChip) .. " bằng 100.000 Beli.", 4)
         end
         return true
     end
 
+    -- Nếu không mua được mà lúc nãy vừa rút trái từ kho -> cất trả lại an toàn ngay (tránh mất trái nếu bị đánh chết!)
+    if loadedFromInv and cheapTool and cheapTool.Parent then
+        if hum and cheapTool.Parent == char then
+            pcall(function() hum:UnequipTools() end)
+        end
+    end
+    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+
     -- Không mua được (hết trái rẻ trong giới hạn giá và 100k Beli đang hồi 2h)
-    if os.clock() - lastRaidCapabilityWarning >= 15 then
+    local capK = math.floor((math.min(tonumber(_G.RaidMaxFruitPrice) or 600000, 960000)) / 1000)
+    local reasonText = (serverMsg and ("Game báo: " .. serverMsg .. " | ") or "")
+        .. "Không còn trái rẻ ≤ " .. capK .. "k trong túi/balo và lượt mua bằng 100k Beli đang hồi 2 giờ."
+    RuntimeEnv.HAOTOOL_RAID_STATUS = "Chờ chip: hết trái ≤ " .. capK .. "k / hồi 2h Beli"
+    if manualTrigger or (os.clock() - lastRaidCapabilityWarning >= 15) then
         lastRaidCapabilityWarning = os.clock()
-        local capK = math.floor((math.min(tonumber(_G.RaidMaxFruitPrice) or 600000, 960000)) / 1000)
-        notify(
-            "⚠️ Chưa mua được Chip Raid",
-            "Không có trái rẻ ≤ " .. capK .. "k Beli trong túi/balo và lượt mua bằng 100k Beli có thể đang hồi 2 giờ.",
-            6
-        )
+        notify("⚠️ Chưa mua được Chip Raid", reasonText, 6)
     end
     return false
 end
 
-function startSelectedRaid()
+function startSelectedRaid(manualTrigger)
     local now = os.clock()
-    if isInRaid() then return false end
+    if isInRaid() then
+        if manualTrigger then
+            notify("⚡ Đột kích", "Nhân vật đang ở bên trong khu Đột kích rồi!", 4)
+        end
+        return false
+    end
     local level = getPlayerLevel()
     if WorldSea == 1 or level < 1100 then
-        if now - lastRaidCapabilityWarning >= 15 then
+        if manualTrigger or (now - lastRaidCapabilityWarning >= 15) then
             lastRaidCapabilityWarning = now
             notify("Đột kích chưa mở khóa", "Cần đạt cấp 1100 và ở Biển 2 hoặc Biển 3 để tự mua chip.", 6)
         end
         return false
     end
-    if now - lastRaidStartAttempt < 8 then return false end
+    if not manualTrigger and (now - lastRaidStartAttempt < 6) then return false end
     lastRaidStartAttempt = now
 
-    if not purchaseRaidChip() then return false end
+    if not purchaseRaidChip(manualTrigger) then return false end
 
-    local detector, podPart = findFruitRaidObjects()
+    local detector, podParts, btnPart = findFruitRaidObjects()
     -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải RaidSummon2!
     if not detector then
         local labCF = RAID_LAB_CFRAMES[WorldSea]
         if labCF then
+            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Phòng Lab Đột kích..."
             toTarget(labCF)
-            task.wait(0.65)
-            detector, podPart = findFruitRaidObjects()
+            task.wait(0.8)
+            detector, podParts, btnPart = findFruitRaidObjects()
         end
     end
 
-    local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+    local clickFn = getClickDetectorFn()
     if detector and type(clickFn) == "function" then
-        -- Đứng vào buồng xanh RaidSummon2 (hoặc sát nút RaidSummon2) rồi mới bấm nút — tránh đứng nhầm bên Law Raid!
-        local standPart = podPart or (detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+        -- Chọn luân phiên buồng kính xanh (Pod 1..4) thuộc RaidSummon2 để đứng hẳn BÊN TRONG buồng rồi mới bấm nút!
+        local standPart = nil
+        if podParts and #podParts > 0 then
+            raidPodIndex = (raidPodIndex % #podParts) + 1
+            standPart = podParts[raidPodIndex]
+        else
+            standPart = btnPart or (detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+        end
+
         if standPart then
+            local standPos = Vector3.new(
+                standPart.Position.X,
+                standPart.Position.Y + (standPart.Size.Y * 0.5) + 2.8,
+                standPart.Position.Z
+            )
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - standPart.Position).Magnitude > 14 then
-                toTarget(standPart.CFrame * CFrame.new(0, 3, 0))
-                task.wait(0.25)
+            if hrp and (hrp.Position - standPos).Magnitude > 3.5 then
+                RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang di chuyển vào buồng Raid..."
+                toTarget(CFrame.new(standPos))
+                task.wait(0.15)
             end
+            -- Tắt lực bay lơ lửng để chân nhân vật đặt chắc chắn trên sàn buồng kính Raid!
+            stopFarmMovement()
+            char = Player.Character
+            hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                hrp.CFrame = CFrame.new(standPos)
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+            task.wait(0.2)
         end
+
+        -- Cầm Special Microchip trên tay trước khi bấm nút xanh RaidSummon2
+        local chipTool = findRaidChipTool()
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if chipTool and hum and chipTool.Parent ~= char then
+            pcall(function() hum:EquipTool(chipTool) end)
+            task.wait(0.25)
+        end
+
+        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bấm nút kích hoạt Raid " .. tostring(_G.RaidChip or "") .. "..."
         local ok = runFeature("Bắt đầu raid", function()
             clickFn(detector)
         end)
-        if ok then task.wait(2) end
+        if ok then
+            -- Chờ tối đa 3.5s để game dịch chuyển vào Đảo 1 (tránh gửi lệnh lặp quá sớm)
+            for _ = 1, 14 do
+                task.wait(0.25)
+                if isInRaid() or not hasRaidChip() then
+                    RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã vào Đột kích " .. tostring(_G.RaidChip or "")
+                    return true
+                end
+            end
+        end
         return ok
     end
 
-    if now - lastRaidCapabilityWarning >= 15 then
+    if manualTrigger or (now - lastRaidCapabilityWarning >= 15) then
         lastRaidCapabilityWarning = now
-        notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
+        notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm RaidSummon2 hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
     end
     return false
 end
@@ -3343,16 +3614,23 @@ function stepLawRaid(manualTrigger)
         detector = findLawRaidDetector()
     end
 
-    local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
+    local clickFn = getClickDetectorFn()
     if detector and type(clickFn) == "function" then
         local btnPart = detector.Parent
         if btnPart and btnPart:IsA("BasePart") then
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - btnPart.Position).Magnitude > 20 then
+            if hrp and (hrp.Position - btnPart.Position).Magnitude > 14 then
                 toTarget(btnPart.CFrame * CFrame.new(0, 2, 0))
                 task.wait(0.2)
             end
+        end
+        local lawChip = findLawMicrochipTool()
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if lawChip and hum and lawChip.Parent ~= char then
+            pcall(function() hum:EquipTool(lawChip) end)
+            task.wait(0.2)
         end
         local ok = runFeature("Triệu hồi Order (Law Raid)", function()
             clickFn(detector)
@@ -3372,6 +3650,14 @@ function stepLawRaid(manualTrigger)
         notify("⚡ Raid Law", "Đã có Law Microchip nhưng chưa tìm thấy nút bấm RaidSummon; hãy đứng tại phòng Lab Hot & Cold.", 6)
     end
     return false
+end
+
+RuntimeEnv.HAOTOOL_RESET_RAID_FN = function()
+    lastRaidStartAttempt = 0
+    lastRaidCapabilityWarning = 0
+    lastLawStartAttempt = 0
+    lastLawWarnAt = 0
+    raidPodIndex = 0
 end
 end)()
 

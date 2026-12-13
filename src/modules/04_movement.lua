@@ -155,15 +155,18 @@ local function getActiveMovementMode()
     if _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then return "sea2" end
     if _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then return "sea3" end
     if _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then return "saber" end
+    if _G.AutoFarmFragment then return "fragment" end
+    if _G.AutoLawRaid and WorldSea == 2 then return "law_raid" end
+    if _G.AutoRaid or (_G.AutoRaidFarm and type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN()) then
+        return "raid"
+    end
     if _G.AutoFarmObs then return "obs" end
     if _G.AutoFarmLevel then return "level" end
     if _G.AutoFarmBoss then return "boss" end
     if _G.AutoFarmMastery then return "mastery" end
     if _G.AutoFarmSeaBeast then return "sea_beast" end
     if _G.AutoFarmBone then return "bone" end
-    if _G.AutoFarmFragment then return "fragment" end
-    if _G.AutoLawRaid and WorldSea == 2 then return "law_raid" end
-    if _G.AutoRaid or _G.AutoRaidFarm then return "raid" end
+    if _G.AutoRaidFarm then return "raid" end
     if _G.AutoFarmChest then return "chest" end
     return nil
 end

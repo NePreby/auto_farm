@@ -30,9 +30,71 @@
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
+    local pirateRaidActiveUntil = 0
+    local pirateCastleArrivedAt = 0
+    local lastPirateMobSeenAt = 0
     local lastEliteQuestAt = 0
+    local lastEliteAbandonAt = 0
     local lastCursedShipEntranceAt = 0
     local torchDropNotified = false
+
+    local function checkPirateRaidAnnouncementText(rawText)
+        if WorldSea ~= 3 or type(rawText) ~= "string" or #rawText < 6 then return end
+        local low = string.lower(rawText)
+        local isStart = (low:find("pirates have been spotted", 1, true) ~= nil)
+            or (low:find("approaching the castle", 1, true) ~= nil)
+            or (low:find("pirate raid", 1, true) ~= nil and not low:find("defeat", 1, true))
+            or ((low:find("hải tặc", 1, true) or low:find("cướp biển", 1, true))
+                and (low:find("lâu đài", 1, true) or low:find("castle", 1, true) or low:find("tiến tới", 1, true) or low:find("tấn công", 1, true)))
+        if isStart then
+            pirateRaidActiveUntil = os.clock() + 300
+            lastPirateMobSeenAt = os.clock()
+            pirateCastleArrivedAt = 0
+            if _G.EventNotifier then
+                notify("🏴‍☠️ Pirate Raid bắt đầu!", "Hải tặc đang tấn công Castle on the Sea! Đang tự bay về dọn đợt...", 6)
+            end
+            return
+        end
+        local isEnd = (low:find("good job", 1, true) ~= nil and low:find("castle", 1, true) ~= nil)
+            or (low:find("pirates have been defeated", 1, true) ~= nil)
+            or (low:find("đã bị đánh bại", 1, true) ~= nil and (low:find("hải tặc", 1, true) or low:find("lâu đài", 1, true)))
+        if isEnd and pirateRaidActiveUntil > os.clock() then
+            pirateRaidActiveUntil = os.clock() + 6
+        end
+    end
+
+    -- Lắng nghe thông báo Pirate Raid từ mọi đảo tại Sea 3 (khắc phục StreamingEnabled không thấy quái ở xa!)
+    task.spawn(function()
+        task.wait(1)
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            local notifGui = pg and pg:FindFirstChild("Notifications")
+            if notifGui then
+                trackConnection(notifGui.DescendantAdded:Connect(function(desc)
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if desc:IsA("TextLabel") then
+                        task.defer(function()
+                            if desc and desc.Parent then
+                                checkPirateRaidAnnouncementText(desc.Text)
+                            end
+                        end)
+                    end
+                end))
+            end
+        end)
+        pcall(function()
+            local tcs = game:GetService("TextChatService")
+            if tcs and tcs.MessageReceived then
+                trackConnection(tcs.MessageReceived:Connect(function(msg)
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if msg and msg.Text then
+                        checkPirateRaidAnnouncementText(msg.Text)
+                    end
+                end))
+            end
+        end)
+    end)
 
     local function isAliveMob(mob)
         if not mob or not mob.Parent then return false end
@@ -297,21 +359,39 @@
 
     local function findPirateRaidMob()
         if WorldSea ~= 3 then return nil end
+        local best, bestDist = nil, 1350
         local enemies = workspace:FindFirstChild("Enemies")
-        if not enemies then return nil end
-        local best, bestDist = nil, 950
-        for _, mob in ipairs(enemies:GetChildren()) do
-            if isAliveMob(mob) then
-                local root = mob:FindFirstChild("HumanoidRootPart")
-                local d = (root.Position - CASTLE_SEA_POS).Magnitude
-                if d <= bestDist then
-                    -- Lọc đúng khu vực Castle on the Sea (tránh nhầm quái đảo khác)
-                    bestDist = d
-                    best = mob
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local d = (root.Position - CASTLE_SEA_POS).Magnitude
+                    if d <= bestDist then
+                        bestDist = d
+                        best = mob
+                    end
                 end
             end
         end
-        return best
+        if best then
+            lastPirateMobSeenAt = os.clock()
+            return best
+        end
+        -- Quét cả ReplicatedStorage để bắt Pirate Raid ngay cả khi đang farm ở đảo khác (StreamingEnabled)!
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") then
+                local root = obj:FindFirstChild("HumanoidRootPart")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    local d = (root.Position - CASTLE_SEA_POS).Magnitude
+                    if d <= 1350 then
+                        lastPirateMobSeenAt = os.clock()
+                        return obj
+                    end
+                end
+            end
+        end
+        return nil
     end
 
     local function findEliteBoss()
@@ -328,10 +408,18 @@
                 end
             end
         end
-        for _, eName in ipairs(ELITE_NAMES) do
-            local rep = ReplicatedStorage:FindFirstChild(eName)
-            if rep and rep:FindFirstChild("HumanoidRootPart") then
-                return rep
+        -- Quét toàn bộ ReplicatedStorage theo mobNameMatches (hỗ trợ hậu tố "Diablo [Lv. 1750]" / "Deandre [Lv. 1750]" / "Urban [Lv. 1750]")
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") then
+                local root = obj:FindFirstChild("HumanoidRootPart")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    for _, eName in ipairs(ELITE_NAMES) do
+                        if mobNameMatches(obj.Name, eName) then
+                            return obj
+                        end
+                    end
+                end
             end
         end
         return nil
@@ -443,7 +531,7 @@
         end
 
         activePirateMob = findPirateRaidMob()
-        if activePirateMob then
+        if activePirateMob or (WorldSea == 3 and os.clock() < pirateRaidActiveUntil) then
             table.insert(activeList, "🏴‍☠️ Pirate Raid (Castle on the Sea)")
             notifyOnce("PirateRaid", "Sự kiện: Pirate Raid", "Đợt tấn công Castle on the Sea đang diễn ra!")
         end
@@ -488,7 +576,8 @@
         if _G.AutoEventBoss and activeEventBoss and activeEventBoss.Parent then
             return "event_boss"
         end
-        if _G.AutoPirateRaid and WorldSea == 3 and activePirateMob and activePirateMob.Parent then
+        if _G.AutoPirateRaid and WorldSea == 3
+            and ((activePirateMob and activePirateMob.Parent) or os.clock() < pirateRaidActiveUntil) then
             return "pirate_raid"
         end
         if _G.AutoEliteHunter and WorldSea == 3 and activeEliteBoss and activeEliteBoss.Parent then
@@ -582,15 +671,54 @@
                     local mob = findPirateRaidMob()
                     activePirateMob = mob
                     if mob then
-                        engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                        pirateCastleArrivedAt = 0
+                        if mob.Parent == ReplicatedStorage then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            if root then
+                                toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
+                                    local live = findPirateRaidMob()
+                                    return (not _G.AutoPirateRaid) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                                end)
+                            end
+                        else
+                            engageTarget(mob, mob.Name, _G.SelectWeapon, false)
+                        end
                     else
-                        toTarget(CFrame.new(CASTLE_SEA_POS))
+                        local char = Player.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        local waitPos = CASTLE_SEA_POS + Vector3.new(0, 22, 0)
+                        if not hrp or (hrp.Position - waitPos).Magnitude > 140 then
+                            pirateCastleArrivedAt = 0
+                            toTarget(CFrame.new(waitPos), function()
+                                return (not _G.AutoPirateRaid) or (findPirateRaidMob() ~= nil)
+                            end)
+                        else
+                            if pirateCastleArrivedAt == 0 then
+                                pirateCastleArrivedAt = os.clock()
+                            end
+                            holdWaitHover(waitPos)
+                            -- Đã đứng tại sân lâu đài >= 25s không thấy đợt quái nào nữa -> kết thúc Pirate Raid, trả lại Auto Farm!
+                            if (os.clock() - pirateCastleArrivedAt) >= 25 and (os.clock() - lastPirateMobSeenAt) >= 25 then
+                                pirateRaidActiveUntil = 0
+                                pirateCastleArrivedAt = 0
+                                clearFarmTarget()
+                            end
+                        end
                     end
                 end)
             elseif mode == "elite_hunter" then
                 runFeature("Auto Elite Hunter", function()
                     local now = os.clock()
-                    if not hasActiveQuest() and now - lastEliteQuestAt >= 8 then
+                    local qText = hasClassicQuestGuiVisible() and getActiveQuestText() or ""
+                    local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
+                        or qText:find("urban", 1, true) or qText:find("elite", 1, true) or qText:find("tinh anh", 1, true))
+                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 6 then
+                        lastEliteAbandonAt = now
+                        abandonQuest()
+                        acceptedQuestSignature = nil
+                        task.wait(0.35)
+                    end
+                    if not hasEliteQ and now - lastEliteQuestAt >= 6 then
                         lastEliteQuestAt = now
                         safeCommF("EliteHunter")
                     end
@@ -599,9 +727,14 @@
                     if not elite then return end
                     if elite.Parent == ReplicatedStorage then
                         local root = elite:FindFirstChild("HumanoidRootPart")
-                        if root then toTarget(root.CFrame + Vector3.new(0, 12, 0)) end
+                        if root then
+                            toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
+                                local live = findEliteBoss()
+                                return (not _G.AutoEliteHunter) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                            end)
+                        end
                     else
-                        engageTarget(elite, elite.Name, _G.SelectWeapon, true)
+                        engageTarget(elite, elite.Name, _G.SelectWeapon, false)
                     end
                 end)
             elseif mode == "cake_prince" then

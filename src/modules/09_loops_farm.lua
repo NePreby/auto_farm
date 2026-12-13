@@ -1056,6 +1056,7 @@ task.spawn(function()
 end)
 -- ====== LOOP 8: Auto Raid / Farm Fragment ======
 task.spawn(function()
+    local wasInRaid = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
         local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
@@ -1063,20 +1064,44 @@ task.spawn(function()
         local wantsCombat = (_G.AutoRaidFarm and (movementMode == "raid" or movementMode == nil))
             or (_G.AutoFarmFragment and movementMode == "fragment")
         local activeNow = wantsStart or wantsCombat
-        task.wait((activeNow and wantsCombat) and 0.05 or 0.8)
+        task.wait((activeNow and wantsCombat) and 0.05 or 0.5)
 
         if activeNow then
             runFeature("Auto Raid", function()
-                if not isInRaid() then
-                    RuntimeEnv.HAOTOOL_RAID_STATUS = wantsStart and ("Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")) or "Đang chờ Raid bắt đầu..."
-                    if wantsStart then
-                        startSelectedRaid()
+                local inRaidNow = isInRaid()
+                if wasInRaid and not inRaidNow then
+                    -- Vừa kết thúc lượt Đột kích trước (xong Đảo 5 hoặc hồi sinh về đảo chính): dọn sạch trạng thái bay/khóa mục tiêu để bắt đầu lượt mới mượt mà!
+                    wasInRaid = false
+                    clearFarmTarget()
+                    stopFarmMovement()
+                    RuntimeEnv.HAOTOOL_RAID_STATUS = "Hoàn thành Đột kích — đang chuẩn bị lượt kế tiếp..."
+                    if _G.AutoAwakening then
+                        pcall(function()
+                            safeCommF("Awakener", "Check")
+                            safeCommF("Awakener", "Awaken")
+                        end)
+                    end
+                    task.wait(2.2)
+                    if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+                        RuntimeEnv.HAOTOOL_RESET_RAID_FN()
                     end
                     return
                 end
 
+                if not inRaidNow then
+                    if wantsStart then
+                        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")
+                        startSelectedRaid(false)
+                    else
+                        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chờ Raid bắt đầu..."
+                    end
+                    return
+                end
+
+                wasInRaid = true
                 if wantsCombat then
-                    local targetMob = findMob("", true)
+                    local targetMob = (type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN())
+                        or nil
                     if targetMob then
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang đánh " .. tostring(targetMob.Name)
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
@@ -1090,7 +1115,8 @@ task.spawn(function()
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
                             if not hrp or (hrp.Position - safeRaidPos).Magnitude > 55 then
                                 toTarget(CFrame.new(safeRaidPos), function()
-                                    return (not isInRaid()) or (findMob("", true) ~= nil)
+                                    local mobFound = type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN() ~= nil
+                                    return (not isInRaid()) or mobFound
                                 end)
                             else
                                 holdWaitHover(safeRaidPos)
@@ -1099,6 +1125,8 @@ task.spawn(function()
                     end
                 end
             end)
+        else
+            wasInRaid = false
         end
     end
 end)
