@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.1"
+local RequestedScriptVersion = "3.9.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.1 — FIX MULTI-RUN RAID (ISINRAID / CHEAP FRUIT / POD / PRIORITY)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.2 — FIX DOUBLE RAID CHIP DURING MAP LOAD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -7898,6 +7898,8 @@ local function getClickDetectorFn()
 end
 
 local raidPodIndex = 0
+local raidStartBusy = false
+local raidLaunchingUntil = 0
 
 local function findFruitRaidObjects()
     local map = workspace:FindFirstChild("Map")
@@ -8058,11 +8060,25 @@ end
 function startSelectedRaid(manualTrigger)
     local now = os.clock()
     if isInRaid() then
+        raidLaunchingUntil = 0
         if manualTrigger then
             notify("⚡ Đột kích", "Nhân vật đang ở bên trong khu Đột kích rồi!", 4)
         end
         return false
     end
+
+    -- Chống mua trùng Chip lần 2 khi Chip vừa bị tiêu thụ & game đang tải bản đồ Đột kích (thường mất 5–15 giây)!
+    if raidStartBusy then
+        if manualTrigger then
+            notify("⚡ Đột kích", "Đang xử lý vào Đột kích, vui lòng chờ giây lát...", 3)
+        end
+        return false
+    end
+    if not manualTrigger and now < raidLaunchingUntil then
+        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang tải bản đồ Đột kích — chờ dịch chuyển (" .. math.ceil(raidLaunchingUntil - now) .. "s)..."
+        return false
+    end
+
     local level = getPlayerLevel()
     if WorldSea == 1 or level < 1100 then
         if manualTrigger or (now - lastRaidCapabilityWarning >= 15) then
@@ -8071,90 +8087,123 @@ function startSelectedRaid(manualTrigger)
         end
         return false
     end
-    if not manualTrigger and (now - lastRaidStartAttempt < 6) then return false end
+    if not manualTrigger and (now - lastRaidStartAttempt < 8) then return false end
+
+    raidStartBusy = true
     lastRaidStartAttempt = now
+    local resultOk = false
 
-    if not purchaseRaidChip(manualTrigger) then return false end
+    local okCall, err = pcall(function()
+        if not purchaseRaidChip(manualTrigger) then return end
 
-    local detector, podParts, btnPart = findFruitRaidObjects()
-    -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải RaidSummon2!
-    if not detector then
-        local labCF = RAID_LAB_CFRAMES[WorldSea]
-        if labCF then
-            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Phòng Lab Đột kích..."
-            toTarget(labCF)
-            task.wait(0.8)
-            detector, podParts, btnPart = findFruitRaidObjects()
-        end
-    end
-
-    local clickFn = getClickDetectorFn()
-    if detector and type(clickFn) == "function" then
-        -- Chọn luân phiên buồng kính xanh (Pod 1..4) thuộc RaidSummon2 để đứng hẳn BÊN TRONG buồng rồi mới bấm nút!
-        local standPart = nil
-        if podParts and #podParts > 0 then
-            raidPodIndex = (raidPodIndex % #podParts) + 1
-            standPart = podParts[raidPodIndex]
-        else
-            standPart = btnPart or (detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+        local detector, podParts, btnPart = findFruitRaidObjects()
+        -- Nếu phòng Raid chưa tải do StreamingEnabled -> tự bay tới Phòng Lab Đột Kích để tải RaidSummon2!
+        if not detector then
+            local labCF = RAID_LAB_CFRAMES[WorldSea]
+            if labCF then
+                RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Phòng Lab Đột kích..."
+                toTarget(labCF)
+                task.wait(0.8)
+                detector, podParts, btnPart = findFruitRaidObjects()
+            end
         end
 
-        if standPart then
-            local standPos = Vector3.new(
-                standPart.Position.X,
-                standPart.Position.Y + (standPart.Size.Y * 0.5) + 2.8,
-                standPart.Position.Z
-            )
+        local clickFn = getClickDetectorFn()
+        if detector and type(clickFn) == "function" then
+            -- Chọn luân phiên buồng kính xanh (Pod 1..4) thuộc RaidSummon2 để đứng hẳn BÊN TRONG buồng rồi mới bấm nút!
+            local standPart = nil
+            if podParts and #podParts > 0 then
+                raidPodIndex = (raidPodIndex % #podParts) + 1
+                standPart = podParts[raidPodIndex]
+            else
+                standPart = btnPart or (detector.Parent and detector.Parent:IsA("BasePart") and detector.Parent)
+            end
+
+            if standPart then
+                local standPos = Vector3.new(
+                    standPart.Position.X,
+                    standPart.Position.Y + (standPart.Size.Y * 0.5) + 2.8,
+                    standPart.Position.Z
+                )
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - standPos).Magnitude > 3.5 then
+                    RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang di chuyển vào buồng Raid..."
+                    toTarget(CFrame.new(standPos))
+                    task.wait(0.15)
+                end
+                -- Tắt lực bay lơ lửng để chân nhân vật đặt chắc chắn trên sàn buồng kính Raid!
+                stopFarmMovement()
+                char = Player.Character
+                hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    hrp.CFrame = CFrame.new(standPos)
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    hrp.AssemblyAngularVelocity = Vector3.zero
+                end
+                task.wait(0.2)
+            end
+
+            -- Cầm Special Microchip trên tay trước khi bấm nút xanh RaidSummon2
+            local chipTool = findRaidChipTool()
+            local hadChipBeforeClick = chipTool ~= nil
             local char = Player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - standPos).Magnitude > 3.5 then
-                RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang di chuyển vào buồng Raid..."
-                toTarget(CFrame.new(standPos))
-                task.wait(0.15)
-            end
-            -- Tắt lực bay lơ lửng để chân nhân vật đặt chắc chắn trên sàn buồng kính Raid!
-            stopFarmMovement()
-            char = Player.Character
-            hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                hrp.CFrame = CFrame.new(standPos)
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-            end
-            task.wait(0.2)
-        end
-
-        -- Cầm Special Microchip trên tay trước khi bấm nút xanh RaidSummon2
-        local chipTool = findRaidChipTool()
-        local char = Player.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if chipTool and hum and chipTool.Parent ~= char then
-            pcall(function() hum:EquipTool(chipTool) end)
-            task.wait(0.25)
-        end
-
-        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bấm nút kích hoạt Raid " .. tostring(_G.RaidChip or "") .. "..."
-        local ok = runFeature("Bắt đầu raid", function()
-            clickFn(detector)
-        end)
-        if ok then
-            -- Chờ tối đa 3.5s để game dịch chuyển vào Đảo 1 (tránh gửi lệnh lặp quá sớm)
-            for _ = 1, 14 do
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if chipTool and hum and chipTool.Parent ~= char then
+                pcall(function() hum:EquipTool(chipTool) end)
                 task.wait(0.25)
-                if isInRaid() or not hasRaidChip() then
-                    RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã vào Đột kích " .. tostring(_G.RaidChip or "")
-                    return true
+            end
+
+            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bấm nút kích hoạt Raid " .. tostring(_G.RaidChip or "") .. "..."
+            local ok = runFeature("Bắt đầu raid", function()
+                clickFn(detector)
+            end)
+            if ok then
+                -- Sau khi bấm nút, chờ tối đa 20 giây để game tiêu thụ chip -> tải bản đồ -> dịch chuyển vào Đảo 1!
+                -- TUYỆT ĐỐI KHÔNG mua thêm chip mới trong lúc chip vừa bị tiêu thụ & bản đồ đang tải!
+                local clickAt = os.clock()
+                local chipConsumed = false
+                for _ = 1, 80 do
+                    task.wait(0.25)
+                    if isInRaid() then
+                        raidLaunchingUntil = 0
+                        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã vào Đột kích " .. tostring(_G.RaidChip or "")
+                        resultOk = true
+                        return
+                    end
+                    if hadChipBeforeClick and not chipConsumed and not hasRaidChip() then
+                        chipConsumed = true
+                        raidLaunchingUntil = os.clock() + 22
+                        RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã nạp Chip — đang tải bản đồ Đột kích..."
+                    end
+                    if not manualTrigger and not _G.AutoRaid and not _G.AutoFarmFragment then
+                        break
+                    end
+                    -- Nếu sau 4 giây kể từ lúc bấm nút mà chip vẫn nguyên vẹn chưa bị nạp -> thoát sớm để thử buồng khác
+                    if not chipConsumed and (os.clock() - clickAt) >= 4.0 and hasRaidChip() then
+                        break
+                    end
+                end
+                if chipConsumed then
+                    raidLaunchingUntil = math.max(raidLaunchingUntil, os.clock() + 10)
+                    resultOk = true
                 end
             end
+            return
         end
-        return ok
-    end
 
-    if manualTrigger or (now - lastRaidCapabilityWarning >= 15) then
-        lastRaidCapabilityWarning = now
-        notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm RaidSummon2 hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
+        if manualTrigger or (os.clock() - lastRaidCapabilityWarning >= 15) then
+            lastRaidCapabilityWarning = os.clock()
+            notify("Đột kích cần thao tác", "Đã có chip nhưng không tìm thấy nút bấm RaidSummon2 hoặc trình thực thi không hỗ trợ click; hãy đứng trong buồng Raid và bấm nút xanh.", 6)
+        end
+    end)
+
+    lastRaidStartAttempt = os.clock()
+    raidStartBusy = false
+    if not okCall then
+        warn("[HAOTOOL] Lỗi startSelectedRaid: " .. tostring(err))
     end
-    return false
+    return resultOk
 end
 
 -- ====== AUTO RAID LAW (ORDER BOSS — SEA 2 HOT & COLD — 1.000 FRAGMENTS/LƯỢT) ======
@@ -8316,6 +8365,7 @@ RuntimeEnv.HAOTOOL_RESET_RAID_FN = function()
     lastLawStartAttempt = 0
     lastLawWarnAt = 0
     raidPodIndex = 0
+    raidLaunchingUntil = 0
 end
 end)()
 
