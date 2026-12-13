@@ -3,7 +3,7 @@ local restoreMovementStats, buildSystemDiagnostic
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.3)
+        local spent = false
         if _G.AutoStats then
             runFeature("Auto Stats", function()
                 local data = getPlayerData()
@@ -12,17 +12,20 @@ task.spawn(function()
                     local statName = _G.StatToUpgrade == "Blox Fruit"
                         and "Demon Fruit" or _G.StatToUpgrade
                     safeCommF("AddPoint", statName, math.min(pointsObj.Value, 3))
+                    spent = true
                 end
             end)
         end
+        task.wait(spent and 0.3 or 1.2)
     end
 end)
 
 -- ====== LOOP 11: Auto Farm Chest (ưu tiên ChestModels + chạm tức thì, không quét GetDescendants gây lag) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.35)
-        if _G.AutoFarmChest and modeCanMove("chest") then
+        local activeChest = _G.AutoFarmChest and modeCanMove("chest")
+        task.wait(activeChest and 0.35 or 0.9)
+        if activeChest then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
                 local char = Player.Character
@@ -154,11 +157,23 @@ trackConnection(Player.Idled:Connect(function()
     end
 end))
 
--- ====== LOOP 16: ESP Update Loop ======
+-- ====== LOOP 16: ESP Update Loop (ngủ hoàn toàn khi tắt tất cả ESP để 0% CPU) ======
 task.spawn(function()
+    local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(1.5)
-        runFeature("ESP", function()
+        local anyEsp = _G.ESPPlayer or _G.ESPMob or _G.ESPBoss or _G.FruitESP
+            or _G.ESPChest or _G.ESPFlower or _G.ESPIsland
+        if not anyEsp then
+            if espWasActive then
+                espWasActive = false
+                pcall(function() pruneESP({}) end)
+                if #islandParts > 0 then clearIslandESP() end
+            end
+            task.wait(2.5)
+        else
+            espWasActive = true
+            task.wait(1.5)
+            runFeature("ESP", function()
             local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if not rootPart then return end
             local seen = {}
@@ -249,7 +264,8 @@ task.spawn(function()
             pruneESP(seen)
             if _G.ESPIsland and #islandParts == 0 then setIslandESP(true) end
             if not _G.ESPIsland and #islandParts > 0 then clearIslandESP() end
-        end)
+            end)
+        end
     end
 end)
 -- ====== LOOP 17: Auto Dodge ======
@@ -266,9 +282,9 @@ end
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.15)
-        if _G.AutoDodge and getActiveMovementMode() == nil
-            and os.clock() - lastDodgeTime >= 0.8 then
+        local activeDodge = _G.AutoDodge and getActiveMovementMode() == nil
+        task.wait(activeDodge and 0.15 or 0.8)
+        if activeDodge and os.clock() - lastDodgeTime >= 0.8 then
             runFeature("Auto Dodge", function()
                 local char = Player.Character
                 local humanoid = char and char:FindFirstChildOfClass("Humanoid")

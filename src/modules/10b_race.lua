@@ -574,11 +574,13 @@
         return nil
     end
 
-    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4
+    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4 (ngủ 0.75s khi tắt tất cả công tắc Tộc)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.15)
-            local mode = getActiveMovementMode()
+            local anyRaceToggle = _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoRaceV2 or _G.AutoRaceV3
+            local mode = anyRaceToggle and getActiveMovementMode() or nil
+            local isRaceMode = mode == "race_mirage" or mode == "race_trial" or mode == "race_v2" or mode == "race_v3"
+            task.wait(isRaceMode and 0.12 or 0.75)
             if mode == "race_mirage" then
                 runFeature("Auto Mirage Gear", stepMirageGear)
             elseif mode == "race_trial" then

@@ -47,7 +47,7 @@ function setNoclip(state)
                 local char = Player.Character
                 if not char then return end
                 local now = os.clock()
-                if char ~= noclipCachedChar or (now - noclipLastScan) >= 1.0 then
+                if char ~= noclipCachedChar or (now - noclipLastScan) >= 4.0 then
                     refreshNoclipParts(char)
                 end
                 for i = 1, #noclipCachedParts do
@@ -138,38 +138,71 @@ end
 local EventModule = {}
 local RaceModule = {}
 
--- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm.
-local function getActiveMovementMode()
+-- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm (có cache 80ms giảm 10x CPU quét đa vòng).
+local function getActiveMovementMode(forceRefresh)
     if manualMovementActive or os.clock() < manualMovementPauseUntil then return "manual" end
+    local now = os.clock()
+    if not forceRefresh and RuntimeEnv._modeCacheAt and (now - RuntimeEnv._modeCacheAt) < 0.08 then
+        return RuntimeEnv._modeCacheVal
+    end
+
+    local resolved = nil
+    local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+    -- Đang ở BÊN TRONG khu Đột kích -> ưu tiên hoàn thành Đột kích trước, KHÔNG để Auto Nhặt Trái / Sự kiện kéo văng khỏi Raid!
+    if inRaidNow and _G.AutoFarmFragment then
+        resolved = "fragment"
+    elseif inRaidNow and _G.AutoRaidFarm then
+        resolved = "raid"
     -- Trái đang tồn tại được nhặt trước, sau đó tự trả quyền di chuyển cho sự kiện / nâng tộc / farm.
-    if _G.AutoCollectFruit and activeFruitTarget and activeFruitTarget.Parent then return "fruit" end
-    if _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then return "factory" end
-    if EventModule.GetPriorityMode then
-        local eventMode = EventModule.GetPriorityMode()
-        if eventMode then return eventMode end
+    elseif _G.AutoCollectFruit and activeFruitTarget and activeFruitTarget.Parent then
+        resolved = "fruit"
+    elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
+        resolved = "factory"
+    else
+        local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
+        if eventMode then
+            resolved = eventMode
+        else
+            local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
+            if raceMode then
+                resolved = raceMode
+            elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
+                resolved = "sea2"
+            elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
+                resolved = "sea3"
+            elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
+                resolved = "saber"
+            elseif _G.AutoElectricV1Quest then
+                resolved = "electric_v1"
+            elseif _G.AutoFarmFragment then
+                resolved = "fragment"
+            elseif _G.AutoLawRaid and WorldSea == 2 then
+                resolved = "law_raid"
+            elseif _G.AutoRaid then
+                resolved = "raid"
+            elseif _G.AutoFarmObs then
+                resolved = "obs"
+            elseif _G.AutoFarmLevel then
+                resolved = "level"
+            elseif _G.AutoFarmBoss then
+                resolved = "boss"
+            elseif _G.AutoFarmMastery then
+                resolved = "mastery"
+            elseif _G.AutoFarmSeaBeast then
+                resolved = "sea_beast"
+            elseif _G.AutoFarmBone then
+                resolved = "bone"
+            elseif _G.AutoRaidFarm then
+                resolved = "raid"
+            elseif _G.AutoFarmChest then
+                resolved = "chest"
+            end
+        end
     end
-    if RaceModule.GetPriorityMode then
-        local raceMode = RaceModule.GetPriorityMode()
-        if raceMode then return raceMode end
-    end
-    if _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then return "sea2" end
-    if _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then return "sea3" end
-    if _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then return "saber" end
-    if _G.AutoElectricV1Quest then return "electric_v1" end
-    if _G.AutoFarmFragment then return "fragment" end
-    if _G.AutoLawRaid and WorldSea == 2 then return "law_raid" end
-    if _G.AutoRaid or (_G.AutoRaidFarm and type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN()) then
-        return "raid"
-    end
-    if _G.AutoFarmObs then return "obs" end
-    if _G.AutoFarmLevel then return "level" end
-    if _G.AutoFarmBoss then return "boss" end
-    if _G.AutoFarmMastery then return "mastery" end
-    if _G.AutoFarmSeaBeast then return "sea_beast" end
-    if _G.AutoFarmBone then return "bone" end
-    if _G.AutoRaidFarm then return "raid" end
-    if _G.AutoFarmChest then return "chest" end
-    return nil
+
+    RuntimeEnv._modeCacheVal = resolved
+    RuntimeEnv._modeCacheAt = now
+    return resolved
 end
 
 local function modeCanMove(mode)

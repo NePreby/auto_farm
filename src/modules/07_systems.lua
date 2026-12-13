@@ -4621,7 +4621,9 @@ do
 
     Perf.ApplyFPSCap = function(capVal)
         local fps = tonumber(capVal) or 60
-        local capFn = (getgenv and getgenv().setfpscap) or _G.setfpscap
+        local capFn = (type(setfpscap) == "function" and setfpscap)
+            or (getgenv and type(getgenv().setfpscap) == "function" and getgenv().setfpscap)
+            or (type(_G.setfpscap) == "function" and _G.setfpscap)
         if type(capFn) == "function" then
             pcall(function()
                 capFn(fps <= 0 and 999 or fps)

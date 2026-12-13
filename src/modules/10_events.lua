@@ -589,23 +589,37 @@
         return nil
     end
 
-    -- Vòng quét sự kiện định kỳ (4s/lần, rất nhẹ)
+    -- Vòng quét sự kiện định kỳ (6s/lần; bỏ qua hoàn toàn khi tắt cả thông báo lẫn mọi auto sự kiện!)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            runFeature("Quét sự kiện", function()
-                EventModule.Scan(false)
-            end)
-            task.wait(4)
+            local anyEventNeeded = _G.EventNotifier or _G.AutoDarkbeard or _G.AutoCursedCaptain
+                or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince
+            if anyEventNeeded then
+                runFeature("Quét sự kiện", function()
+                    EventModule.Scan(false)
+                end)
+                task.wait(6)
+            else
+                task.wait(4)
+            end
         end
     end)
 
-    -- Vòng thực thi Auto Sự Kiện
+    -- Vòng thực thi Auto Sự Kiện (ngủ 0.65s khi không có sự kiện đang chạy)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.12)
-            local mode = getActiveMovementMode()
-
-            if mode == "event_darkbeard" then
+            local anyEventToggle = _G.AutoDarkbeard or _G.AutoCursedCaptain
+                or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince
+            local mode = anyEventToggle and getActiveMovementMode() or nil
+            local isEventMode = mode == "event_darkbeard" or mode == "event_cursed_captain"
+                or mode == "event_awakened_boss" or mode == "event_magnet" or mode == "event_holiday"
+                or mode == "event_boss" or mode == "pirate_raid" or mode == "elite_hunter" or mode == "cake_prince"
+            task.wait(isEventMode and 0.08 or 0.65)
+            if not isEventMode then
+                -- Tiết kiệm CPU khi không ở chế độ sự kiện
+            elseif mode == "event_darkbeard" then
                 runFeature("Auto Râu Đen (Darkbeard)", function()
                     local boss = findDarkbeardBoss()
                     activeDarkbeard = boss

@@ -453,32 +453,44 @@ local activeBringName = nil
 local lastBringRunAt = 0
 RuntimeEnv.HAOTOOL_GHOST_MOBS = setmetatable({}, {__mode = "k"})
 
+local bossEntityCache = setmetatable({}, {__mode = "k"})
+local lastDismissPromptAt = 0
+
 local function isBossEntity(mob)
     if not mob or not mob.Parent then return false end
+    local cached = bossEntityCache[mob]
+    if cached ~= nil then return cached end
     local name = tostring(mob.Name or "")
+    local result = false
     if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then
-        return true
-    end
-    local low = string.lower(name)
-    if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
-        or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
-        or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
-        return true
-    end
-    local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
-    if type(bossTable) == "table" then
-        for _, entry in ipairs(bossTable) do
-            local bLow = string.lower(tostring(entry.Name or ""))
-            if bLow ~= "" and (low == bLow or low:find(bLow, 1, true)) then
-                return true
+        result = true
+    else
+        local low = string.lower(name)
+        if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
+            or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
+            or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
+            result = true
+        else
+            local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
+            if type(bossTable) == "table" then
+                for _, entry in ipairs(bossTable) do
+                    local bLow = string.lower(tostring(entry.Name or ""))
+                    if bLow ~= "" and (low == bLow or low:find(bLow, 1, true)) then
+                        result = true
+                        break
+                    end
+                end
+            end
+            if not result then
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                if hum and hum.MaxHealth >= 15000 then
+                    result = true
+                end
             end
         end
     end
-    local hum = mob:FindFirstChildOfClass("Humanoid")
-    if hum and hum.MaxHealth >= 15000 then
-        return true
-    end
-    return false
+    bossEntityCache[mob] = result
+    return result
 end
 
 local function isValidAliveMob(mob)
@@ -558,7 +570,10 @@ function attack()
 
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     armSilentAttack(humanoid)
-    dismissFruitPromptDialog()
+    if now - lastDismissPromptAt >= 0.45 then
+        lastDismissPromptAt = now
+        dismissFruitPromptDialog()
+    end
     local tool = char:FindFirstChildOfClass("Tool")
     -- TUYỆT ĐỐI không kích hoạt trái vật lý (tránh bật bảng "Bạn muốn làm gì với Trái Blox này?" gây treo/ăn nhầm!)
     if tool and isPhysicalFruitTool(tool) then
@@ -893,7 +908,8 @@ end
 local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
     local now = os.clock()
-    if not force and (now - lastBringRunAt) < 0.04 then return end
+    -- 10 lần/giây đủ giữ quái dính chặt & giảm 60% tải ghi CFrame vật lý trên điện thoại!
+    if not force and (now - lastBringRunAt) < 0.10 then return end
     lastBringRunAt = now
     pcall(function()
         local enemies = workspace:FindFirstChild("Enemies")
@@ -922,7 +938,7 @@ local function bringMobsNear(targetName, centerCFrame, force)
                     local distToPlayer = (rootPart.Position - playerPos).Magnitude
                     if distToAnchor <= radius or distToPlayer <= radius or mob == activeFarmTarget then
                         freezeMob(mob)
-                        if distToAnchor > 1.5 then
+                        if distToAnchor > 2.5 then
                             rootPart.CFrame = centerCFrame
                             rootPart.AssemblyLinearVelocity = Vector3.zero
                             rootPart.AssemblyAngularVelocity = Vector3.zero
@@ -997,9 +1013,9 @@ task.spawn(function()
                 end
                 attack()
             end
-            task.wait(_G.SafetyMode and 0.055 or 0.04)
+            task.wait(_G.SafetyMode and 0.06 or 0.045)
         else
-            task.wait(0.15)
+            task.wait(0.35)
         end
     end
 end)

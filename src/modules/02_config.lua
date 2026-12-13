@@ -268,7 +268,8 @@ end)()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.25)
+        -- Lưu định kỳ mỗi 2.0s thay vì 0.25s để giảm 8 lần tải JSONEncode & rác RAM GC (Player.OnTeleport vẫn lưu tức thì)
+        task.wait(2.0)
         saveTeleportState()
     end
 end)

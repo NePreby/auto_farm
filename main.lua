@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.4"
+local RequestedScriptVersion = "3.9.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.4 — FIX SUBMERGED ISLAND FLIGHT LOOP & VIETNAMESE QUEST HUD
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.5 — LOW-LAG ENGINE (ADAPTIVE SLEEP, O(1) CACHE, ZERO AUTO CONFLICTS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -946,7 +946,8 @@ end)()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.25)
+        -- Lưu định kỳ mỗi 2.0s thay vì 0.25s để giảm 8 lần tải JSONEncode & rác RAM GC (Player.OnTeleport vẫn lưu tức thì)
+        task.wait(2.0)
         saveTeleportState()
     end
 end)
@@ -1359,7 +1360,7 @@ function setNoclip(state)
                 local char = Player.Character
                 if not char then return end
                 local now = os.clock()
-                if char ~= noclipCachedChar or (now - noclipLastScan) >= 1.0 then
+                if char ~= noclipCachedChar or (now - noclipLastScan) >= 4.0 then
                     refreshNoclipParts(char)
                 end
                 for i = 1, #noclipCachedParts do
@@ -1450,38 +1451,71 @@ end
 local EventModule = {}
 local RaceModule = {}
 
--- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm.
-local function getActiveMovementMode()
+-- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm (có cache 80ms giảm 10x CPU quét đa vòng).
+local function getActiveMovementMode(forceRefresh)
     if manualMovementActive or os.clock() < manualMovementPauseUntil then return "manual" end
+    local now = os.clock()
+    if not forceRefresh and RuntimeEnv._modeCacheAt and (now - RuntimeEnv._modeCacheAt) < 0.08 then
+        return RuntimeEnv._modeCacheVal
+    end
+
+    local resolved = nil
+    local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+    -- Đang ở BÊN TRONG khu Đột kích -> ưu tiên hoàn thành Đột kích trước, KHÔNG để Auto Nhặt Trái / Sự kiện kéo văng khỏi Raid!
+    if inRaidNow and _G.AutoFarmFragment then
+        resolved = "fragment"
+    elseif inRaidNow and _G.AutoRaidFarm then
+        resolved = "raid"
     -- Trái đang tồn tại được nhặt trước, sau đó tự trả quyền di chuyển cho sự kiện / nâng tộc / farm.
-    if _G.AutoCollectFruit and activeFruitTarget and activeFruitTarget.Parent then return "fruit" end
-    if _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then return "factory" end
-    if EventModule.GetPriorityMode then
-        local eventMode = EventModule.GetPriorityMode()
-        if eventMode then return eventMode end
+    elseif _G.AutoCollectFruit and activeFruitTarget and activeFruitTarget.Parent then
+        resolved = "fruit"
+    elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
+        resolved = "factory"
+    else
+        local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
+        if eventMode then
+            resolved = eventMode
+        else
+            local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
+            if raceMode then
+                resolved = raceMode
+            elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
+                resolved = "sea2"
+            elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
+                resolved = "sea3"
+            elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
+                resolved = "saber"
+            elseif _G.AutoElectricV1Quest then
+                resolved = "electric_v1"
+            elseif _G.AutoFarmFragment then
+                resolved = "fragment"
+            elseif _G.AutoLawRaid and WorldSea == 2 then
+                resolved = "law_raid"
+            elseif _G.AutoRaid then
+                resolved = "raid"
+            elseif _G.AutoFarmObs then
+                resolved = "obs"
+            elseif _G.AutoFarmLevel then
+                resolved = "level"
+            elseif _G.AutoFarmBoss then
+                resolved = "boss"
+            elseif _G.AutoFarmMastery then
+                resolved = "mastery"
+            elseif _G.AutoFarmSeaBeast then
+                resolved = "sea_beast"
+            elseif _G.AutoFarmBone then
+                resolved = "bone"
+            elseif _G.AutoRaidFarm then
+                resolved = "raid"
+            elseif _G.AutoFarmChest then
+                resolved = "chest"
+            end
+        end
     end
-    if RaceModule.GetPriorityMode then
-        local raceMode = RaceModule.GetPriorityMode()
-        if raceMode then return raceMode end
-    end
-    if _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then return "sea2" end
-    if _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then return "sea3" end
-    if _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then return "saber" end
-    if _G.AutoElectricV1Quest then return "electric_v1" end
-    if _G.AutoFarmFragment then return "fragment" end
-    if _G.AutoLawRaid and WorldSea == 2 then return "law_raid" end
-    if _G.AutoRaid or (_G.AutoRaidFarm and type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN()) then
-        return "raid"
-    end
-    if _G.AutoFarmObs then return "obs" end
-    if _G.AutoFarmLevel then return "level" end
-    if _G.AutoFarmBoss then return "boss" end
-    if _G.AutoFarmMastery then return "mastery" end
-    if _G.AutoFarmSeaBeast then return "sea_beast" end
-    if _G.AutoFarmBone then return "bone" end
-    if _G.AutoRaidFarm then return "raid" end
-    if _G.AutoFarmChest then return "chest" end
-    return nil
+
+    RuntimeEnv._modeCacheVal = resolved
+    RuntimeEnv._modeCacheAt = now
+    return resolved
 end
 
 local function modeCanMove(mode)
@@ -2561,32 +2595,44 @@ local activeBringName = nil
 local lastBringRunAt = 0
 RuntimeEnv.HAOTOOL_GHOST_MOBS = setmetatable({}, {__mode = "k"})
 
+local bossEntityCache = setmetatable({}, {__mode = "k"})
+local lastDismissPromptAt = 0
+
 local function isBossEntity(mob)
     if not mob or not mob.Parent then return false end
+    local cached = bossEntityCache[mob]
+    if cached ~= nil then return cached end
     local name = tostring(mob.Name or "")
+    local result = false
     if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then
-        return true
-    end
-    local low = string.lower(name)
-    if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
-        or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
-        or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
-        return true
-    end
-    local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
-    if type(bossTable) == "table" then
-        for _, entry in ipairs(bossTable) do
-            local bLow = string.lower(tostring(entry.Name or ""))
-            if bLow ~= "" and (low == bLow or low:find(bLow, 1, true)) then
-                return true
+        result = true
+    else
+        local low = string.lower(name)
+        if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
+            or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
+            or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
+            result = true
+        else
+            local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
+            if type(bossTable) == "table" then
+                for _, entry in ipairs(bossTable) do
+                    local bLow = string.lower(tostring(entry.Name or ""))
+                    if bLow ~= "" and (low == bLow or low:find(bLow, 1, true)) then
+                        result = true
+                        break
+                    end
+                end
+            end
+            if not result then
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                if hum and hum.MaxHealth >= 15000 then
+                    result = true
+                end
             end
         end
     end
-    local hum = mob:FindFirstChildOfClass("Humanoid")
-    if hum and hum.MaxHealth >= 15000 then
-        return true
-    end
-    return false
+    bossEntityCache[mob] = result
+    return result
 end
 
 local function isValidAliveMob(mob)
@@ -2666,7 +2712,10 @@ function attack()
 
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     armSilentAttack(humanoid)
-    dismissFruitPromptDialog()
+    if now - lastDismissPromptAt >= 0.45 then
+        lastDismissPromptAt = now
+        dismissFruitPromptDialog()
+    end
     local tool = char:FindFirstChildOfClass("Tool")
     -- TUYỆT ĐỐI không kích hoạt trái vật lý (tránh bật bảng "Bạn muốn làm gì với Trái Blox này?" gây treo/ăn nhầm!)
     if tool and isPhysicalFruitTool(tool) then
@@ -3001,7 +3050,8 @@ end
 local function bringMobsNear(targetName, centerCFrame, force)
     if not _G.BringMob then return end
     local now = os.clock()
-    if not force and (now - lastBringRunAt) < 0.04 then return end
+    -- 10 lần/giây đủ giữ quái dính chặt & giảm 60% tải ghi CFrame vật lý trên điện thoại!
+    if not force and (now - lastBringRunAt) < 0.10 then return end
     lastBringRunAt = now
     pcall(function()
         local enemies = workspace:FindFirstChild("Enemies")
@@ -3030,7 +3080,7 @@ local function bringMobsNear(targetName, centerCFrame, force)
                     local distToPlayer = (rootPart.Position - playerPos).Magnitude
                     if distToAnchor <= radius or distToPlayer <= radius or mob == activeFarmTarget then
                         freezeMob(mob)
-                        if distToAnchor > 1.5 then
+                        if distToAnchor > 2.5 then
                             rootPart.CFrame = centerCFrame
                             rootPart.AssemblyLinearVelocity = Vector3.zero
                             rootPart.AssemblyAngularVelocity = Vector3.zero
@@ -3105,9 +3155,9 @@ task.spawn(function()
                 end
                 attack()
             end
-            task.wait(_G.SafetyMode and 0.055 or 0.04)
+            task.wait(_G.SafetyMode and 0.06 or 0.045)
         else
-            task.wait(0.15)
+            task.wait(0.35)
         end
     end
 end)
@@ -9372,7 +9422,9 @@ do
 
     Perf.ApplyFPSCap = function(capVal)
         local fps = tonumber(capVal) or 60
-        local capFn = (getgenv and getgenv().setfpscap) or _G.setfpscap
+        local capFn = (type(setfpscap) == "function" and setfpscap)
+            or (getgenv and type(getgenv().setfpscap) == "function" and getgenv().setfpscap)
+            or (type(_G.setfpscap) == "function" and _G.setfpscap)
         if type(capFn) == "function" then
             pcall(function()
                 capFn(fps <= 0 and 999 or fps)
@@ -9935,8 +9987,11 @@ local ObsTrainer = {}
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.2)
-        if _G.AutoSea2Quest and modeCanMove("sea2") then
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest
+        task.wait(anyQuestOn and 0.2 or 0.8)
+        if not anyQuestOn then
+            -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
+        elseif _G.AutoSea2Quest and modeCanMove("sea2") then
             runFeature("Nhiệm vụ qua Biển 2", function()
                 if WorldSea ~= 1 then
                     _G.AutoSea2Quest = false
@@ -10022,9 +10077,10 @@ end
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.05)
+        local activeLevel = _G.AutoFarmLevel and modeCanMove("level")
+        task.wait(activeLevel and 0.05 or 0.6)
 
-        if _G.AutoFarmLevel and modeCanMove("level") then
+        if activeLevel then
             runFeature("Auto Farm Level", function()
                 local level = getPlayerLevel()
                 if Sea2Quest.ShouldRun(level) then
@@ -10372,9 +10428,10 @@ end)
 -- ====== LOOP 2: Auto Farm Mastery ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.03)
+        local activeMastery = _G.AutoFarmMastery and modeCanMove("mastery")
+        task.wait(activeMastery and 0.05 or 0.7)
 
-        if _G.AutoFarmMastery and modeCanMove("mastery") then
+        if activeMastery then
             runFeature("Auto Farm Mastery", function()
                 local targetMob = findMob("", true)
                 if targetMob then
@@ -10389,9 +10446,10 @@ end)
 -- ====== LOOP 3: Auto Farm Boss ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.03)
+        local activeBoss = _G.AutoFarmBoss and modeCanMove("boss")
+        task.wait(activeBoss and 0.06 or 0.7)
 
-        if _G.AutoFarmBoss and modeCanMove("boss") then
+        if activeBoss then
             runFeature("Auto Farm Boss", function()
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
@@ -10490,9 +10548,10 @@ task.spawn(function()
     end
 
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.06)
+        local activeSB = _G.AutoFarmSeaBeast and modeCanMove("sea_beast")
+        task.wait(activeSB and 0.08 or 0.7)
 
-        if _G.AutoFarmSeaBeast and modeCanMove("sea_beast") then
+        if activeSB then
             runFeature("Auto Sea Beast", function()
                 if WorldSea == 1 then
                     if os.clock() - lastSeaBeastWarning >= 15 then
@@ -10519,8 +10578,9 @@ end)
 -- ====== LOOP 6: Auto Farm Factory Sea 2 ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.05)
-        if _G.AutoFactory and modeCanMove("factory") then
+        local activeFactory = _G.AutoFactory and modeCanMove("factory")
+        task.wait(activeFactory and 0.08 or 0.8)
+        if activeFactory then
             runFeature("Auto Factory", function()
                 if WorldSea ~= 2 then
                     notify("Auto Factory", "Chỉ hoạt động tại Biển 2 (Kingdom of Rose).", 4)
@@ -10534,15 +10594,15 @@ task.spawn(function()
     end
 end)
 
--- Hoàn nguyên mục tiêu cũ khi đổi giữa hai chế độ farm; KHÔNG hủy chuyến bay thủ công hoặc chuyến bay vừa khởi động.
+-- Chống xung đột giữa các Auto: hủy sạch chuyến bay / khóa mục tiêu cũ ngay lập tức khi đổi chế độ (kể cả đang bay `moving`!).
 local supervisedMovementMode = nil
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         task.wait(0.15)
-        local mode = getActiveMovementMode()
+        local mode = getActiveMovementMode(true)
         if mode ~= supervisedMovementMode then
             if supervisedMovementMode ~= nil and mode ~= "manual"
-                and (farmState == "attacking" or farmState == "waiting" or activeFarmTarget) then
+                and (farmState == "attacking" or farmState == "waiting" or farmState == "moving" or activeFarmTarget) then
                 stopFarmMovement()
             end
             supervisedMovementMode = mode
@@ -10551,10 +10611,10 @@ task.spawn(function()
         end
     end
 end)
--- ====== LOOP 0: Tự động cập nhật WorldSea khi chuyển vùng / load map ======
+-- ====== LOOP 0: Tự động cập nhật WorldSea khi chuyển vùng / load map (15s/lần, tránh quét thừa mỗi giây) ======
 task.spawn(function()
+    task.wait(3)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(1)
         local detectedSea = detectWorldSea()
         if detectedSea and detectedSea ~= WorldSea then
             WorldSea = detectedSea
@@ -10565,6 +10625,7 @@ task.spawn(function()
                 end
             end)
         end
+        task.wait(15)
     end
 end)
 
@@ -10593,7 +10654,7 @@ end)
 -- ====== LOOP 5: Duy trì Haki / Observation ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.75)
+        task.wait(1.8)
         if _G.AutoHaki or _G.AutoKen or _G.AutoObsV2 then
             checkHaki()
         end
@@ -10738,13 +10799,14 @@ do
 
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.15)
+            local activeObs = _G.AutoFarmObs and modeCanMove("obs")
+            task.wait(activeObs and 0.15 or 0.8)
             if not _G.AutoFarmObs then
                 if obsPhase ~= "approach" then
                     obsPhase = "approach"
                     rechargeAnchor = nil
                 end
-            elseif modeCanMove("obs") then
+            elseif activeObs then
                 runFeature("Luyện Haki Quan Sát", function()
                     local char = Player.Character
                     local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -10895,8 +10957,9 @@ local lastBoneWarning = 0
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.08)
-        if _G.AutoFarmBone and modeCanMove("bone") then
+        local activeBone = _G.AutoFarmBone and modeCanMove("bone")
+        task.wait(activeBone and 0.08 or 0.7)
+        if activeBone then
             runFeature("Auto Farm Bone", function()
                 if WorldSea ~= 3 then
                     if os.clock() - lastBoneWarning >= 12 then
@@ -10941,10 +11004,11 @@ local announcedFruits = setmetatable({}, {__mode = "k"})
 local fruitFailCounts = setmetatable({}, {__mode = "k"})
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.5)
+        local fruitActive = _G.AutoFruitFinder or _G.AutoCollectFruit
+        task.wait(fruitActive and 0.55 or 1.5)
 
         if not _G.AutoCollectFruit then activeFruitTarget = nil end
-        if _G.AutoFruitFinder or _G.AutoCollectFruit then
+        if fruitActive then
             runFeature("Theo dõi trái", function()
                 local fruits = getSpawnedFruits(false)
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -11706,23 +11770,37 @@ end)()
         return nil
     end
 
-    -- Vòng quét sự kiện định kỳ (4s/lần, rất nhẹ)
+    -- Vòng quét sự kiện định kỳ (6s/lần; bỏ qua hoàn toàn khi tắt cả thông báo lẫn mọi auto sự kiện!)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            runFeature("Quét sự kiện", function()
-                EventModule.Scan(false)
-            end)
-            task.wait(4)
+            local anyEventNeeded = _G.EventNotifier or _G.AutoDarkbeard or _G.AutoCursedCaptain
+                or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince
+            if anyEventNeeded then
+                runFeature("Quét sự kiện", function()
+                    EventModule.Scan(false)
+                end)
+                task.wait(6)
+            else
+                task.wait(4)
+            end
         end
     end)
 
-    -- Vòng thực thi Auto Sự Kiện
+    -- Vòng thực thi Auto Sự Kiện (ngủ 0.65s khi không có sự kiện đang chạy)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.12)
-            local mode = getActiveMovementMode()
-
-            if mode == "event_darkbeard" then
+            local anyEventToggle = _G.AutoDarkbeard or _G.AutoCursedCaptain
+                or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince
+            local mode = anyEventToggle and getActiveMovementMode() or nil
+            local isEventMode = mode == "event_darkbeard" or mode == "event_cursed_captain"
+                or mode == "event_awakened_boss" or mode == "event_magnet" or mode == "event_holiday"
+                or mode == "event_boss" or mode == "pirate_raid" or mode == "elite_hunter" or mode == "cake_prince"
+            task.wait(isEventMode and 0.08 or 0.65)
+            if not isEventMode then
+                -- Tiết kiệm CPU khi không ở chế độ sự kiện
+            elseif mode == "event_darkbeard" then
                 runFeature("Auto Râu Đen (Darkbeard)", function()
                     local boss = findDarkbeardBoss()
                     activeDarkbeard = boss
@@ -12444,11 +12522,13 @@ end)()
         return nil
     end
 
-    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4
+    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4 (ngủ 0.75s khi tắt tất cả công tắc Tộc)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.15)
-            local mode = getActiveMovementMode()
+            local anyRaceToggle = _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoRaceV2 or _G.AutoRaceV3
+            local mode = anyRaceToggle and getActiveMovementMode() or nil
+            local isRaceMode = mode == "race_mirage" or mode == "race_trial" or mode == "race_v2" or mode == "race_v3"
+            task.wait(isRaceMode and 0.12 or 0.75)
             if mode == "race_mirage" then
                 runFeature("Auto Mirage Gear", stepMirageGear)
             elseif mode == "race_trial" then
@@ -12478,7 +12558,7 @@ local restoreMovementStats, buildSystemDiagnostic
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.3)
+        local spent = false
         if _G.AutoStats then
             runFeature("Auto Stats", function()
                 local data = getPlayerData()
@@ -12487,17 +12567,20 @@ task.spawn(function()
                     local statName = _G.StatToUpgrade == "Blox Fruit"
                         and "Demon Fruit" or _G.StatToUpgrade
                     safeCommF("AddPoint", statName, math.min(pointsObj.Value, 3))
+                    spent = true
                 end
             end)
         end
+        task.wait(spent and 0.3 or 1.2)
     end
 end)
 
 -- ====== LOOP 11: Auto Farm Chest (ưu tiên ChestModels + chạm tức thì, không quét GetDescendants gây lag) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.35)
-        if _G.AutoFarmChest and modeCanMove("chest") then
+        local activeChest = _G.AutoFarmChest and modeCanMove("chest")
+        task.wait(activeChest and 0.35 or 0.9)
+        if activeChest then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
                 local char = Player.Character
@@ -12629,11 +12712,23 @@ trackConnection(Player.Idled:Connect(function()
     end
 end))
 
--- ====== LOOP 16: ESP Update Loop ======
+-- ====== LOOP 16: ESP Update Loop (ngủ hoàn toàn khi tắt tất cả ESP để 0% CPU) ======
 task.spawn(function()
+    local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(1.5)
-        runFeature("ESP", function()
+        local anyEsp = _G.ESPPlayer or _G.ESPMob or _G.ESPBoss or _G.FruitESP
+            or _G.ESPChest or _G.ESPFlower or _G.ESPIsland
+        if not anyEsp then
+            if espWasActive then
+                espWasActive = false
+                pcall(function() pruneESP({}) end)
+                if #islandParts > 0 then clearIslandESP() end
+            end
+            task.wait(2.5)
+        else
+            espWasActive = true
+            task.wait(1.5)
+            runFeature("ESP", function()
             local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if not rootPart then return end
             local seen = {}
@@ -12724,7 +12819,8 @@ task.spawn(function()
             pruneESP(seen)
             if _G.ESPIsland and #islandParts == 0 then setIslandESP(true) end
             if not _G.ESPIsland and #islandParts > 0 then clearIslandESP() end
-        end)
+            end)
+        end
     end
 end)
 -- ====== LOOP 17: Auto Dodge ======
@@ -12741,9 +12837,9 @@ end
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.15)
-        if _G.AutoDodge and getActiveMovementMode() == nil
-            and os.clock() - lastDodgeTime >= 0.8 then
+        local activeDodge = _G.AutoDodge and getActiveMovementMode() == nil
+        task.wait(activeDodge and 0.15 or 0.8)
+        if activeDodge and os.clock() - lastDodgeTime >= 0.8 then
             runFeature("Auto Dodge", function()
                 local char = Player.Character
                 local humanoid = char and char:FindFirstChildOfClass("Humanoid")
