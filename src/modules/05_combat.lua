@@ -849,10 +849,10 @@ local function freezeMob(mob)
     rootPart.AssemblyAngularVelocity = Vector3.zero
 
     -- Chỉ ghi lại Size khi thực sự khác (tránh dựng lại vật lý broadphase mỗi frame gây lag)
-    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 5)
-    local hitboxLimit = _G.SafetyMode and 18 or 60
+    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 24)
+    local hitboxLimit = _G.SafetyMode and 22 or 60
     local hitboxSize = math.clamp(tonumber(_G.HitboxSize) or 14, 4, hitboxLimit)
-    local verticalSize = math.clamp(farmHeight * 2.5 + 20, hitboxSize, 90)
+    local verticalSize = math.clamp(farmHeight * 2.5 + 24, hitboxSize, 100)
     local desiredSize = Vector3.new(hitboxSize, verticalSize, hitboxSize)
     if rootPart.Size ~= desiredSize then
         rootPart.Size = desiredSize

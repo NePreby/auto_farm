@@ -956,10 +956,10 @@ FarmCoreSection:AddDropdown("SelectedMobDrop", {
 local FarmPositionSection = UITabs.Combat:AddSection("⚙️ Tốc độ đánh, Gom quái & Kỹ năng")
 
 FarmPositionSection:AddSlider("FarmHeightSlider", {
-    Title = "Độ cao so với quái",
-    Description = "Số âm đứng thấp hơn, số dương đứng cao hơn.",
-    Min = -20,
-    Max = 30,
+    Title = "Độ cao so với quái (Boss tự +8)",
+    Description = "Mặc định 24 studs (quái không đánh tới, mình đánh trúng 100%). Khi gặp Boss hệ thống tự nâng lên ≥ 32 studs để né đòn Boss.",
+    Min = 10,
+    Max = 45,
     Default = _G.FarmHeight,
     Rounding = 0,
     Callback = function(v) _G.FarmHeight = v end,

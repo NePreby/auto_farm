@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.9"
+local RequestedScriptVersion = "3.9.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.9 — FIX LV 2400 CANDYQUEST1 & SUBMERGED ISLAND REMOTE (FULL 3-SEA QUEST AUDIT)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.0 — SAFE UNTOUCHABLE COMBAT HEIGHT (24 STUDS MOB / 32+ STUDS BOSS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -715,7 +715,7 @@ setDefault("FarmMethod", "Quest")
 setDefault("SelectedMob", "")
 setDefault("BringMob", true)
 setDefault("BringRadius", 420)
-setDefault("FarmHeight", 15)
+setDefault("FarmHeight", 24)
 setDefault("FarmDistance", 0)
 setDefault("HoldFarmPosition", true)
 setDefault("FreezeTarget", true)
@@ -1589,9 +1589,28 @@ function stopFarmMovement()
     removeFlightBV()
 end
 
-local function getFarmCFrame(targetRoot, humanoid)
-    local height = tonumber(_G.FarmHeight) or 15
+local function isBossHoverTarget(targetModel, targetHum)
+    if not targetModel then return false end
+    local name = tostring(targetModel.Name or "")
+    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then return true end
+    if targetHum and targetHum.MaxHealth >= 15000 then return true end
+    local low = string.lower(name)
+    if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
+        or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
+        or low:find("hydra leader", 1, true) or low:find("cake queen", 1, true) or low:find("dough king", 1, true)
+        or low:find("cake prince", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true) then
+        return true
+    end
+    return false
+end
+
+local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
+    local height = tonumber(_G.FarmHeight) or 24
     local distance = tonumber(_G.FarmDistance) or 0
+    -- Quái thường đứng cao ~24 studs (ngoài tầm vung tay quái, vẫn trong tầm đánh Net);
+    -- Boss tự nâng thêm +8 studs (tối thiểu 32, tối đa 42 studs) để né hẳn chiêu cận chiến Boss mà mình vẫn đánh trúng 100%!
+    local isBoss = isBossHoverTarget(targetModel, targetHumanoid)
+    local effectiveHeight = isBoss and math.clamp(math.max(height + 8, 32), 26, 42) or height
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth
         if hpRatio < 0.25 then
@@ -1600,13 +1619,13 @@ local function getFarmCFrame(targetRoot, humanoid)
             safeEvadingLowHP = false
         end
         if safeEvadingLowHP then
-            return CFrame.new(targetRoot.Position + Vector3.new(0, math.max(height + 55, 70), 0))
+            return CFrame.new(targetRoot.Position + Vector3.new(0, math.max(effectiveHeight + 50, 75), 0))
         end
     else
         safeEvadingLowHP = false
     end
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
-    local hoverPos = targetRoot.Position + Vector3.new(0, height, distance)
+    local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)
     return CFrame.new(hoverPos)
 end
 
@@ -1702,7 +1721,7 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
         end
 
         local clampedDt = math.clamp(dt or 0.016, 0.001, 0.08)
-        local goalCFrame = getFarmCFrame(targetRoot, humanoid)
+        local goalCFrame = getFarmCFrame(targetRoot, humanoid, activeFarmTarget, targetHumanoid)
         local offset = goalCFrame.Position - rootPart.Position
         local dist = offset.Magnitude
 
@@ -1713,8 +1732,8 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             local nextPos = rootPart.Position + offset.Unit * step
             rootPart.CFrame = CFrame.new(nextPos)
         else
-            -- Lơ lửng chính xác ngay trên đỉnh quái (không đi quá, không rung lắc)
-            local alpha = 1 - math.exp(-18 * clampedDt)
+            -- Lơ lửng chính xác ngay trên đỉnh quái/Boss (bám nhanh khi Boss nhảy lên, không để Boss chạm tới!)
+            local alpha = 1 - math.exp(-26 * clampedDt)
             rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
         end
 
@@ -2857,10 +2876,10 @@ local function freezeMob(mob)
     rootPart.AssemblyAngularVelocity = Vector3.zero
 
     -- Chỉ ghi lại Size khi thực sự khác (tránh dựng lại vật lý broadphase mỗi frame gây lag)
-    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 5)
-    local hitboxLimit = _G.SafetyMode and 18 or 60
+    local farmHeight = math.abs(tonumber(_G.FarmHeight) or 24)
+    local hitboxLimit = _G.SafetyMode and 22 or 60
     local hitboxSize = math.clamp(tonumber(_G.HitboxSize) or 14, 4, hitboxLimit)
-    local verticalSize = math.clamp(farmHeight * 2.5 + 20, hitboxSize, 90)
+    local verticalSize = math.clamp(farmHeight * 2.5 + 24, hitboxSize, 100)
     local desiredSize = Vector3.new(hitboxSize, verticalSize, hitboxSize)
     if rootPart.Size ~= desiredSize then
         rootPart.Size = desiredSize
@@ -12759,10 +12778,10 @@ FarmCoreSection:AddDropdown("SelectedMobDrop", {
 local FarmPositionSection = UITabs.Combat:AddSection("⚙️ Tốc độ đánh, Gom quái & Kỹ năng")
 
 FarmPositionSection:AddSlider("FarmHeightSlider", {
-    Title = "Độ cao so với quái",
-    Description = "Số âm đứng thấp hơn, số dương đứng cao hơn.",
-    Min = -20,
-    Max = 30,
+    Title = "Độ cao so với quái (Boss tự +8)",
+    Description = "Mặc định 24 studs (quái không đánh tới, mình đánh trúng 100%). Khi gặp Boss hệ thống tự nâng lên ≥ 32 studs để né đòn Boss.",
+    Min = 10,
+    Max = 45,
     Default = _G.FarmHeight,
     Rounding = 0,
     Callback = function(v) _G.FarmHeight = v end,

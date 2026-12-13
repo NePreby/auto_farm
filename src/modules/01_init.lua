@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.9"
+local RequestedScriptVersion = "3.9.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.9 — FIX LV 2400 CANDYQUEST1 & SUBMERGED ISLAND REMOTE (FULL 3-SEA QUEST AUDIT)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.0 — SAFE UNTOUCHABLE COMBAT HEIGHT (24 STUDS MOB / 32+ STUDS BOSS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
