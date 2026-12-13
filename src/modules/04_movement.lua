@@ -460,6 +460,17 @@ local currentTweenTargetPos = nil
 local CURSED_SHIP_OUTSIDE_POS = Vector3.new(-6508.558, 89.035, -132.839)
 local CURSED_SHIP_INSIDE_DOOR_POS = Vector3.new(923.213, 126.976, 32852.832)
 local cursedShipTransitioning = false
+local SUBMARINE_TIKI_POS = Vector3.new(-16269.704, 25.229, 1373.660)
+local submergedTransitioning = false
+
+local function getSubmarineSpeakRemote()
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    return (net and net:FindFirstChild("RF/SubmarineWorkerSpeak"))
+        or (remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak"))
+        or (net and net:FindFirstChild("SubmarineWorkerSpeak"))
+end
 
 local function isInsideCursedShipPos(pos)
     return WorldSea == 2 and pos ~= nil and pos.Z > 25000
@@ -563,6 +574,61 @@ function toTarget(targetCFrame, earlyStopCheck)
         end
     end
 
+    -- Xử lý tự động 2 chiều XUỐNG / LÊN Đảo Ngầm (Submerged Island — Biển 3, Y ≈ -2000):
+    -- Tuyệt đối KHÔNG bay xuyên mặt biển xuống Y=-2000 (chết trong đáy biển) và KHÔNG bay xuyên trần hang lên mặt biển!
+    if WorldSea == 3 and not submergedTransitioning then
+        local meSubmerged = rootPart.Position.Y < -1000
+        local targetSubmerged = targetPos.Y < -1000
+        if (not meSubmerged) and targetSubmerged then
+            submergedTransitioning = true
+            local arrivedSub = true
+            if (rootPart.Position - SUBMARINE_TIKI_POS).Magnitude > 50 then
+                arrivedSub = toTarget(CFrame.new(SUBMARINE_TIKI_POS), earlyStopCheck)
+            end
+            if arrivedSub then
+                task.wait(0.35)
+                local subRem = getSubmarineSpeakRemote()
+                if subRem then
+                    pcall(function() subRem:InvokeServer("TravelToSubmergedIsland") end)
+                end
+                local t0 = os.clock()
+                while os.clock() - t0 < 7.0 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if r and r.Position.Y < -1000 then break end
+                    task.wait(0.2)
+                end
+            end
+            submergedTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart or rootPart.Position.Y >= -1000 then return false end
+        elseif meSubmerged and (not targetSubmerged) then
+            submergedTransitioning = true
+            local subRem = getSubmarineSpeakRemote()
+            if subRem then
+                pcall(function() subRem:InvokeServer("TravelToTikiOutpost") end)
+            end
+            local t0 = os.clock()
+            while os.clock() - t0 < 2.2 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and r.Position.Y > -500 then break end
+                task.wait(0.15)
+            end
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if rootPart and rootPart.Position.Y <= -500 then
+                safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                task.wait(0.8)
+            end
+            submergedTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+        end
+    end
+
     local distance = (rootPart.Position - targetPos).Magnitude
 
     if distance <= 4 then
@@ -663,15 +729,23 @@ function toTarget(targetCFrame, earlyStopCheck)
     local arrived = true
 
     if horizDist >= LONG_TRAVEL_DISTANCE then
-        local cruiseY = math.max(
-            MIN_SAFE_CRUISE_Y,
-            startPos.Y + SAFE_CRUISE_CLEARANCE,
-            targetPos.Y + SAFE_CRUISE_CLEARANCE
-        )
+        local isUndergroundTravel = (startPos.Y < -500 and targetPos.Y < -500)
+        local cruiseY
+        if isUndergroundTravel then
+            -- Bay nội bộ bên trong Đảo Ngầm (Submerged Island, Y ≈ -2150..-1950):
+            -- TUYỆT ĐỐI KHÔNG nâng lên MIN_SAFE_CRUISE_Y (+140 trên mặt biển) gây văng lên mặt nước / chết lặp vô hạn!
+            cruiseY = math.min(-1750, math.max(startPos.Y + 35, targetPos.Y + 35))
+        else
+            cruiseY = math.max(
+                MIN_SAFE_CRUISE_Y,
+                startPos.Y + SAFE_CRUISE_CLEARANCE,
+                targetPos.Y + SAFE_CRUISE_CLEARANCE
+            )
+        end
         local estTime = math.max(25, (horizDist / speed) * 2.5 + 10)
-        -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại
+        -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại (hoặc nâng nhẹ 35 studs trong hang Đảo Ngầm)
         arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 8, 12)
-        -- 2. Lướt ngang mượt qua biển tới đúng trên đầu điểm đích
+        -- 2. Lướt ngang mượt tới đúng trên đầu điểm đích
         if arrived and not earlyStopped then
             arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 10, estTime)
         end

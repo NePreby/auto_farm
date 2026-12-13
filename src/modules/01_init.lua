@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.3"
+local RequestedScriptVersion = "3.9.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.3 — AUTO ELECTRIC V1 QUEST (UPDATE 30 SKYLANDS LIGHTNING BOLT)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.4 — FIX SUBMERGED ISLAND FLIGHT LOOP & VIETNAMESE QUEST HUD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

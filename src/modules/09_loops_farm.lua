@@ -136,8 +136,24 @@ task.spawn(function()
                             local expectedNormalSig = questSignature(normalQuest)
                             local mobNorm = normalizeMobName(normalQuest.MobName)
                             local charR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                            local nearQuestIsland = charR and ((charR.Position - normalQuest.QuestNpc).Magnitude <= 900 or (charR.Position - normalQuest.MobPosition).Magnitude <= 900)
-                            if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland then
+                            local nearQuestIsland = charR and (
+                                (normalQuest.Travel == "Submerged" and charR.Position.Y < -1000)
+                                or (charR.Position - normalQuest.QuestNpc).Magnitude <= 900
+                                or (charR.Position - normalQuest.MobPosition).Magnitude <= 900
+                            )
+                            -- Nếu HUD đang hiển thị Tiếng Việt (VD: "Đánh bại 8 Tín đồ vĩ đạis (0/8)") không chứa tên tiếng Anh của quái khác -> giữ nguyên quest hiện tại, KHÔNG hủy nhầm!
+                            local matchesOtherEnglishQuest = false
+                            if qText ~= "" and not (mobNorm ~= "" and qText:find(mobNorm, 1, true)) then
+                                local qTbl = WorldSea == 1 and QuestsSea1 or (WorldSea == 2 and QuestsSea2 or QuestsSea3)
+                                for _, otherQ in ipairs(qTbl) do
+                                    local otherNorm = normalizeMobName(otherQ.MobName)
+                                    if otherNorm ~= "" and otherNorm ~= mobNorm and qText:find(otherNorm, 1, true) then
+                                        matchesOtherEnglishQuest = true
+                                        break
+                                    end
+                                end
+                            end
+                            if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland or (not matchesOtherEnglishQuest) then
                                 acceptedQuestSignature = expectedNormalSig
                                 QuestTracker.OnAccepted(normalQuest)
                             end
@@ -271,6 +287,14 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
+                if isSubmerged and method == "Quest" then
+                    local charCheck = Player.Character
+                    local hrpCheck = charCheck and charCheck:FindFirstChild("HumanoidRootPart")
+                    if hrpCheck and hrpCheck.Position.Y > -1000 then
+                        lastFarmStatus = "Đang dùng tàu ngầm xuống Submerged Island..."
+                        if not ensureQuestArea(quest) then return end
+                    end
+                end
                 local liveNpcAnchor = WorldResolver.LastQuestNpcPos or WorldResolver.GetCompassQuestTargetPos(quest.QuestNpc.Y)
                 local liveMobPos, isLiveVerified = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, liveNpcAnchor)
                 liveMobPos = liveMobPos or quest.MobPosition

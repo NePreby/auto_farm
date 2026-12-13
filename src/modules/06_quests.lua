@@ -324,12 +324,16 @@ local function ensureQuestArea(quest)
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart then return false end
 
-    if quest.Travel == "Submerged" and rootPart.Position.Y > -1000 then
+    if quest.Travel == "Submerged" then
+        if rootPart.Position.Y <= -1000 then
+            return true
+        end
         if tick() - lastSubmergedTravel < 8 then return false end
         lastSubmergedTravel = tick()
 
-        toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
-        task.wait(1)
+        local arrivedTiki = toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
+        if not arrivedTiki then return false end
+        task.wait(0.45)
 
         local modules = ReplicatedStorage:FindFirstChild("Modules")
         local net = modules and modules:FindFirstChild("Net")
@@ -341,7 +345,18 @@ local function ensureQuestArea(quest)
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
             end)
-            task.wait(5)
+            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; nếu chưa xuống được thì trả về false (không bay ngang ra biển!)
+            local deadline = os.clock() + 7.5
+            while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and r.Position.Y <= -1000 then
+                    task.wait(0.4)
+                    return true
+                end
+                task.wait(0.25)
+            end
+            return false
         else
             warn("[HAOTOOL] Không tìm thấy remote đi Submerged Island.")
             return false

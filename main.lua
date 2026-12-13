@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.3"
+local RequestedScriptVersion = "3.9.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.3 — AUTO ELECTRIC V1 QUEST (UPDATE 30 SKYLANDS LIGHTNING BOLT)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.4 — FIX SUBMERGED ISLAND FLIGHT LOOP & VIETNAMESE QUEST HUD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1772,6 +1772,17 @@ local currentTweenTargetPos = nil
 local CURSED_SHIP_OUTSIDE_POS = Vector3.new(-6508.558, 89.035, -132.839)
 local CURSED_SHIP_INSIDE_DOOR_POS = Vector3.new(923.213, 126.976, 32852.832)
 local cursedShipTransitioning = false
+local SUBMARINE_TIKI_POS = Vector3.new(-16269.704, 25.229, 1373.660)
+local submergedTransitioning = false
+
+local function getSubmarineSpeakRemote()
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    return (net and net:FindFirstChild("RF/SubmarineWorkerSpeak"))
+        or (remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak"))
+        or (net and net:FindFirstChild("SubmarineWorkerSpeak"))
+end
 
 local function isInsideCursedShipPos(pos)
     return WorldSea == 2 and pos ~= nil and pos.Z > 25000
@@ -1875,6 +1886,61 @@ function toTarget(targetCFrame, earlyStopCheck)
         end
     end
 
+    -- Xử lý tự động 2 chiều XUỐNG / LÊN Đảo Ngầm (Submerged Island — Biển 3, Y ≈ -2000):
+    -- Tuyệt đối KHÔNG bay xuyên mặt biển xuống Y=-2000 (chết trong đáy biển) và KHÔNG bay xuyên trần hang lên mặt biển!
+    if WorldSea == 3 and not submergedTransitioning then
+        local meSubmerged = rootPart.Position.Y < -1000
+        local targetSubmerged = targetPos.Y < -1000
+        if (not meSubmerged) and targetSubmerged then
+            submergedTransitioning = true
+            local arrivedSub = true
+            if (rootPart.Position - SUBMARINE_TIKI_POS).Magnitude > 50 then
+                arrivedSub = toTarget(CFrame.new(SUBMARINE_TIKI_POS), earlyStopCheck)
+            end
+            if arrivedSub then
+                task.wait(0.35)
+                local subRem = getSubmarineSpeakRemote()
+                if subRem then
+                    pcall(function() subRem:InvokeServer("TravelToSubmergedIsland") end)
+                end
+                local t0 = os.clock()
+                while os.clock() - t0 < 7.0 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if r and r.Position.Y < -1000 then break end
+                    task.wait(0.2)
+                end
+            end
+            submergedTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart or rootPart.Position.Y >= -1000 then return false end
+        elseif meSubmerged and (not targetSubmerged) then
+            submergedTransitioning = true
+            local subRem = getSubmarineSpeakRemote()
+            if subRem then
+                pcall(function() subRem:InvokeServer("TravelToTikiOutpost") end)
+            end
+            local t0 = os.clock()
+            while os.clock() - t0 < 2.2 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and r.Position.Y > -500 then break end
+                task.wait(0.15)
+            end
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if rootPart and rootPart.Position.Y <= -500 then
+                safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                task.wait(0.8)
+            end
+            submergedTransitioning = false
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+        end
+    end
+
     local distance = (rootPart.Position - targetPos).Magnitude
 
     if distance <= 4 then
@@ -1975,15 +2041,23 @@ function toTarget(targetCFrame, earlyStopCheck)
     local arrived = true
 
     if horizDist >= LONG_TRAVEL_DISTANCE then
-        local cruiseY = math.max(
-            MIN_SAFE_CRUISE_Y,
-            startPos.Y + SAFE_CRUISE_CLEARANCE,
-            targetPos.Y + SAFE_CRUISE_CLEARANCE
-        )
+        local isUndergroundTravel = (startPos.Y < -500 and targetPos.Y < -500)
+        local cruiseY
+        if isUndergroundTravel then
+            -- Bay nội bộ bên trong Đảo Ngầm (Submerged Island, Y ≈ -2150..-1950):
+            -- TUYỆT ĐỐI KHÔNG nâng lên MIN_SAFE_CRUISE_Y (+140 trên mặt biển) gây văng lên mặt nước / chết lặp vô hạn!
+            cruiseY = math.min(-1750, math.max(startPos.Y + 35, targetPos.Y + 35))
+        else
+            cruiseY = math.max(
+                MIN_SAFE_CRUISE_Y,
+                startPos.Y + SAFE_CRUISE_CLEARANCE,
+                targetPos.Y + SAFE_CRUISE_CLEARANCE
+            )
+        end
         local estTime = math.max(25, (horizDist / speed) * 2.5 + 10)
-        -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại
+        -- 1. Nâng độ cao an toàn khỏi mặt nước/chướng ngại (hoặc nâng nhẹ 35 studs trong hang Đảo Ngầm)
         arrived = flyStepTo(Vector3.new(startPos.X, cruiseY, startPos.Z), 8, 12)
-        -- 2. Lướt ngang mượt qua biển tới đúng trên đầu điểm đích
+        -- 2. Lướt ngang mượt tới đúng trên đầu điểm đích
         if arrived and not earlyStopped then
             arrived = flyStepTo(Vector3.new(targetPos.X, cruiseY, targetPos.Z), 10, estTime)
         end
@@ -3364,12 +3438,16 @@ local function ensureQuestArea(quest)
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart then return false end
 
-    if quest.Travel == "Submerged" and rootPart.Position.Y > -1000 then
+    if quest.Travel == "Submerged" then
+        if rootPart.Position.Y <= -1000 then
+            return true
+        end
         if tick() - lastSubmergedTravel < 8 then return false end
         lastSubmergedTravel = tick()
 
-        toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
-        task.wait(1)
+        local arrivedTiki = toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
+        if not arrivedTiki then return false end
+        task.wait(0.45)
 
         local modules = ReplicatedStorage:FindFirstChild("Modules")
         local net = modules and modules:FindFirstChild("Net")
@@ -3381,7 +3459,18 @@ local function ensureQuestArea(quest)
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
             end)
-            task.wait(5)
+            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; nếu chưa xuống được thì trả về false (không bay ngang ra biển!)
+            local deadline = os.clock() + 7.5
+            while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and r.Position.Y <= -1000 then
+                    task.wait(0.4)
+                    return true
+                end
+                task.wait(0.25)
+            end
+            return false
         else
             warn("[HAOTOOL] Không tìm thấy remote đi Submerged Island.")
             return false
@@ -9973,8 +10062,24 @@ task.spawn(function()
                             local expectedNormalSig = questSignature(normalQuest)
                             local mobNorm = normalizeMobName(normalQuest.MobName)
                             local charR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                            local nearQuestIsland = charR and ((charR.Position - normalQuest.QuestNpc).Magnitude <= 900 or (charR.Position - normalQuest.MobPosition).Magnitude <= 900)
-                            if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland then
+                            local nearQuestIsland = charR and (
+                                (normalQuest.Travel == "Submerged" and charR.Position.Y < -1000)
+                                or (charR.Position - normalQuest.QuestNpc).Magnitude <= 900
+                                or (charR.Position - normalQuest.MobPosition).Magnitude <= 900
+                            )
+                            -- Nếu HUD đang hiển thị Tiếng Việt (VD: "Đánh bại 8 Tín đồ vĩ đạis (0/8)") không chứa tên tiếng Anh của quái khác -> giữ nguyên quest hiện tại, KHÔNG hủy nhầm!
+                            local matchesOtherEnglishQuest = false
+                            if qText ~= "" and not (mobNorm ~= "" and qText:find(mobNorm, 1, true)) then
+                                local qTbl = WorldSea == 1 and QuestsSea1 or (WorldSea == 2 and QuestsSea2 or QuestsSea3)
+                                for _, otherQ in ipairs(qTbl) do
+                                    local otherNorm = normalizeMobName(otherQ.MobName)
+                                    if otherNorm ~= "" and otherNorm ~= mobNorm and qText:find(otherNorm, 1, true) then
+                                        matchesOtherEnglishQuest = true
+                                        break
+                                    end
+                                end
+                            end
+                            if (mobNorm ~= "" and qText:find(mobNorm, 1, true)) or nearQuestIsland or (not matchesOtherEnglishQuest) then
                                 acceptedQuestSignature = expectedNormalSig
                                 QuestTracker.OnAccepted(normalQuest)
                             end
@@ -10108,6 +10213,14 @@ task.spawn(function()
                 end
 
                 local isSubmerged = quest.Travel == "Submerged"
+                if isSubmerged and method == "Quest" then
+                    local charCheck = Player.Character
+                    local hrpCheck = charCheck and charCheck:FindFirstChild("HumanoidRootPart")
+                    if hrpCheck and hrpCheck.Position.Y > -1000 then
+                        lastFarmStatus = "Đang dùng tàu ngầm xuống Submerged Island..."
+                        if not ensureQuestArea(quest) then return end
+                    end
+                end
                 local liveNpcAnchor = WorldResolver.LastQuestNpcPos or WorldResolver.GetCompassQuestTargetPos(quest.QuestNpc.Y)
                 local liveMobPos, isLiveVerified = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSubmerged, quest.Island, liveNpcAnchor)
                 liveMobPos = liveMobPos or quest.MobPosition
