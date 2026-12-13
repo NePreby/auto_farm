@@ -331,8 +331,12 @@ local function ensureQuestArea(quest)
         toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
         task.wait(1)
 
+        local modules = ReplicatedStorage:FindFirstChild("Modules")
+        local net = modules and modules:FindFirstChild("Net")
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local submarineRemote = remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak")
+        local submarineRemote = (net and net:FindFirstChild("RF/SubmarineWorkerSpeak"))
+            or (remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak"))
+            or (net and net:FindFirstChild("SubmarineWorkerSpeak"))
         if submarineRemote then
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
@@ -983,6 +987,16 @@ local function startQuest(quest)
                 if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
                     return true
                 end
+            end
+        end
+        -- Dự phòng tự động hậu tố "1" (VD: CandyQuest <-> CandyQuest1) nếu server đổi mã nhiệm vụ
+        local qNameStr = tostring(quest.QuestName or "")
+        local toggledName = qNameStr:sub(-1) == "1" and qNameStr:sub(1, -2) or (qNameStr .. "1")
+        if toggledName ~= "" and toggledName ~= qNameStr then
+            safeCommF("StartQuest", toggledName, quest.QuestNumber)
+            task.wait(0.4)
+            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                return true
             end
         end
         return false

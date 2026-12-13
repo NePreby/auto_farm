@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.8.8"
+local RequestedScriptVersion = "3.8.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.8.8 — LIVE IN-MENU FRUIT STOCK/BUY & AUTO-ZIOLES GACHA ROLL
+    ⚡ HAOTOOL | BLOX FRUITS V3.8.9 — FIX LV 2400 CANDYQUEST1 & SUBMERGED ISLAND REMOTE (FULL 3-SEA QUEST AUDIT)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1132,8 +1132,8 @@ local QuestsSea3 = {
     {MinLevel=2325, MaxLevel=2349, QuestName="ChocQuest1", QuestNumber=2, MobName="Chocolate Bar Battler", QuestNpc=Vector3.new(233.228,29.876,-12201.233), MobPosition=Vector3.new(721.716,82.420,-12596.176)},
     {MinLevel=2350, MaxLevel=2374, QuestName="ChocQuest2", QuestNumber=1, MobName="Sweet Thief", QuestNpc=Vector3.new(150.507,30.694,-12774.503), MobPosition=Vector3.new(128.246,82.420,-12860.881)},
     {MinLevel=2375, MaxLevel=2399, QuestName="ChocQuest2", QuestNumber=2, MobName="Candy Rebel", QuestNpc=Vector3.new(150.507,30.694,-12774.503), MobPosition=Vector3.new(128.246,82.420,-12860.881)},
-    {MinLevel=2400, MaxLevel=2424, QuestName="CandyQuest", QuestNumber=1, MobName="Candy Pirate", QuestNpc=Vector3.new(-1150.040,20.379,-14446.335), MobPosition=Vector3.new(-1310.500,26.017,-14562.404)},
-    {MinLevel=2425, MaxLevel=2449, QuestName="CandyQuest", QuestNumber=2, MobName="Snow Demon", QuestNpc=Vector3.new(-1150.040,20.379,-14446.335), MobPosition=Vector3.new(-887.181,82.420,-14525.981)},
+    {MinLevel=2400, MaxLevel=2424, QuestName="CandyQuest1", QuestNumber=1, MobName="Candy Pirate", QuestNpc=Vector3.new(-1150.040,20.379,-14446.335), MobPosition=Vector3.new(-1310.500,26.017,-14562.404), AltQuestNames={"CandyQuest"}},
+    {MinLevel=2425, MaxLevel=2449, QuestName="CandyQuest1", QuestNumber=2, MobName="Snow Demon", QuestNpc=Vector3.new(-1150.040,20.379,-14446.335), MobPosition=Vector3.new(-887.181,82.420,-14525.981), AltQuestNames={"CandyQuest"}},
     {MinLevel=2450, MaxLevel=2474, QuestName="TikiQuest1", QuestNumber=1, MobName="Isle Outlaw", QuestNpc=Vector3.new(-16547.746,61.135,-173.414), MobPosition=Vector3.new(-16448.922,116.139,-277.707)},
     {MinLevel=2475, MaxLevel=2499, QuestName="TikiQuest1", QuestNumber=2, MobName="Island Boy", QuestNpc=Vector3.new(-16547.746,61.135,-173.414), MobPosition=Vector3.new(-16901.262,84.068,-192.889)},
     {MinLevel=2500, MaxLevel=2524, QuestName="TikiQuest2", QuestNumber=1, MobName="Sun-kissed Warrior", QuestNpc=Vector3.new(-16539.078,55.686,1051.574), MobPosition=Vector3.new(-16321.292,92.102,1111.195)},
@@ -3345,8 +3345,12 @@ local function ensureQuestArea(quest)
         toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
         task.wait(1)
 
+        local modules = ReplicatedStorage:FindFirstChild("Modules")
+        local net = modules and modules:FindFirstChild("Net")
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local submarineRemote = remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak")
+        local submarineRemote = (net and net:FindFirstChild("RF/SubmarineWorkerSpeak"))
+            or (remotes and remotes:FindFirstChild("RF/SubmarineWorkerSpeak"))
+            or (net and net:FindFirstChild("SubmarineWorkerSpeak"))
         if submarineRemote then
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
@@ -3997,6 +4001,16 @@ local function startQuest(quest)
                 if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
                     return true
                 end
+            end
+        end
+        -- Dự phòng tự động hậu tố "1" (VD: CandyQuest <-> CandyQuest1) nếu server đổi mã nhiệm vụ
+        local qNameStr = tostring(quest.QuestName or "")
+        local toggledName = qNameStr:sub(-1) == "1" and qNameStr:sub(1, -2) or (qNameStr .. "1")
+        if toggledName ~= "" and toggledName ~= qNameStr then
+            safeCommF("StartQuest", toggledName, quest.QuestNumber)
+            task.wait(0.4)
+            if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
+                return true
             end
         end
         return false
