@@ -2441,9 +2441,21 @@ RaceUpgradeSection:AddToggle("AutoRaceTrialToggle", {
 
 RaceUpgradeSection:AddToggle("AutoRaceV3SkillToggle", {
     Title = "Tự động bật kỹ năng Tộc V3 / Awakening V4",
-    Description = "Tự kích hoạt buff Tộc (CommE + phím T) liên tục khi hồi chiêu.",
+    Description = "Tự kích hoạt buff Tộc V3 (CommE + T) và tự biến hình V4 (Awakening + Y) khi đầy thanh năng lượng.",
     Default = _G.AutoRaceV3Skill,
     Callback = function(v) _G.AutoRaceV3Skill = v end,
+})
+
+RaceUpgradeSection:AddButton({
+    Title = "🔎 Kiểm tra chi tiết cấp Tộc (V1–V4) & Điều kiện",
+    Description = "Kiểm tra bậc Tộc hiện tại, Full Moon, Mirage Island, Mirror Fractal và số Beli.",
+    Callback = function()
+        task.spawn(function()
+            if RaceModule.CheckFullStatus then
+                notify("🧬 Kiểm tra Nâng Tộc V1–V4", RaceModule.CheckFullStatus(), 9)
+            end
+        end)
+    end,
 })
 
 RaceUpgradeSection:AddButton({
