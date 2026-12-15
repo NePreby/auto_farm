@@ -3325,6 +3325,7 @@ end
                             Name = displayName,
                             Price = price,
                             Tag = tagPrefix or "",
+                            IsMirage = (tagPrefix ~= nil and tagPrefix ~= ""),
                         })
                     end
                 end
@@ -3428,18 +3429,19 @@ end
             return a.Name < b.Name
         end)
 
-        local labels, labelToName, lines = {}, {}, {}
+        local labels, labelToName, labelToEntry, lines = {}, {}, {}, {}
         for _, item in ipairs(onSale) do
             local priceText = item.Price > 0 and (formatBeliAmount(item.Price) .. " Beli") or "Đang bán"
             local label = string.format("%s%s — %s", item.Tag, item.Name, priceText)
             table.insert(labels, label)
             labelToName[label] = item.Key
+            labelToEntry[label] = item
             table.insert(lines, "• " .. label)
         end
 
         local summary
         if #lines > 0 then
-            summary = "Đang bán " .. #lines .. " trái bằng Beli:\n" .. table.concat(lines, "\n")
+            summary = "Đang bán " .. #lines .. " trái bằng Beli (trái [Mirage] chỉ mua được khi server có Đảo Mirage):\n" .. table.concat(lines, "\n")
         elseif totalCatalog > 0 then
             summary = "Server trả về " .. totalCatalog .. " trái nhưng không thấy cờ OnSale (mẫu: " .. tostring(sampleDebug) .. ")."
         else
@@ -3453,34 +3455,51 @@ end
             Summary = summary,
             Labels = labels,
             LabelToName = labelToName,
+            LabelToEntry = labelToEntry,
             Items = onSale,
         }
     end
 
-    FruitStorage.BuyStockFruit = function(fruitName)
-        if type(fruitName) ~= "string" or fruitName == "" or fruitName:find("Chưa có trái", 1, true) then
-            notify("🛒 Cửa hàng trái", "Hãy bấm 'Làm mới Stock' rồi chọn 1 trái đang bán trước.", 4)
+    FruitStorage.BuyStockFruit = function(fruitOrEntry)
+        local fruitKey, displayName, isMirage = nil, nil, false
+        if type(fruitOrEntry) == "table" then
+            fruitKey = fruitOrEntry.Key
+            displayName = fruitOrEntry.Name or fruitOrEntry.Key
+            isMirage = fruitOrEntry.IsMirage == true
+        elseif type(fruitOrEntry) == "string" then
+            fruitKey = fruitOrEntry
+            displayName = fruitOrEntry
+        end
+
+        if type(fruitKey) ~= "string" or fruitKey == "" or fruitKey:find("Chưa có trái", 1, true) then
+            notify("🛒 Cửa hàng trái", "Hãy bấm 'Xem / Làm mới Stock' rồi chọn đúng 1 trái đang bán trước.", 4)
             return false
         end
+
+        if isMirage then
+            local map = workspace:FindFirstChild("Map")
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            local locs = origin and origin:FindFirstChild("Locations")
+            local hasMirage = (map and (map:FindFirstChild("MysticIsland") or map:FindFirstChild("Mirage Island")))
+                or (locs and (locs:FindFirstChild("Mirage Island") or locs:FindFirstChild("MysticIsland")))
+            if not hasMirage then
+                notify("⚠️ Chưa có Đảo Mirage", "Trái [Mirage] " .. tostring(displayName) .. " chỉ mua được khi server đang có Đảo Mirage (Advanced Fruit Dealer)!", 7)
+                return false
+            end
+        end
+
         local beforeBeli = getPlayerBeli()
-        local ok, res = safeCommF("PurchaseRawFruit", fruitName, false)
-        task.wait(0.55)
+        local ok, res = safeCommF("PurchaseRawFruit", fruitKey, isMirage)
+        task.wait(0.6)
         local afterBeli = getPlayerBeli()
         if afterBeli < beforeBeli then
-            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
+            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. tostring(displayName) .. " (" .. fruitKey .. ") (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
             return true
         end
-        local ok2, res2 = safeCommF("PurchaseRawFruit", fruitName)
-        task.wait(0.55)
-        afterBeli = getPlayerBeli()
-        if afterBeli < beforeBeli then
-            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
-            return true
-        end
+
         local msg = (type(res) == "string" and res ~= "" and res)
-            or (type(res2) == "string" and res2 ~= "" and res2)
-            or "Không mua được (có thể hết stock, không đủ Beli hoặc đang giữ đúng trái đó)."
-        notify("🛒 Kết quả mua " .. fruitName, tostring(msg), 6)
+            or ("Không mua được " .. tostring(displayName) .. " (" .. tostring(res) .. ") — có thể hết stock, không đủ Beli, đang ăn đúng trái đó hoặc server yêu cầu đứng cạnh Dealer.")
+        notify("🛒 Kết quả mua " .. tostring(displayName), tostring(msg), 7)
         return false
     end
 

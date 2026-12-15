@@ -1601,8 +1601,10 @@ FruitActionSection:AddButton({
 
 local FruitShopSection = FruitTab:AddSection("🛒 Cửa hàng Trái Ác Quỷ (Stock trực tiếp)")
 
-local selectedStockFruitName = ""
-local stockLabelToName = {}
+local selectedStockFruitLabel = ""
+local stockLabelToEntry = {}
+local pendingStockBuyLabel = nil
+local pendingStockBuyUntil = 0
 local fruitStockParagraph = FruitShopSection:AddParagraph({
     Title = "Trái đang bán bằng Beli hiện tại",
     Content = "Bấm 'Xem / Làm mới Stock cửa hàng' để tải danh sách trái đang mở bán.",
@@ -1613,7 +1615,10 @@ local stockFruitDropdown = FruitShopSection:AddDropdown("StockFruitDrop", {
     Values = {"(Bấm 'Xem / Làm mới Stock' trước)"},
     Default = "(Bấm 'Xem / Làm mới Stock' trước)",
     Callback = function(v)
-        selectedStockFruitName = stockLabelToName[v] or ""
+        if type(v) == "string" and stockLabelToEntry[v] then
+            selectedStockFruitLabel = v
+            pendingStockBuyLabel = nil
+        end
     end,
 })
 
@@ -1627,15 +1632,22 @@ local function refreshFruitStockUI(tryOpenGameUi, silent)
             stock = FruitStorage.FetchStock()
         end
         if stock then
-            stockLabelToName = stock.LabelToName or {}
+            stockLabelToEntry = stock.LabelToEntry or {}
             if fruitStockParagraph and fruitStockParagraph.SetDesc then
                 pcall(function() fruitStockParagraph:SetDesc(stock.Summary) end)
             end
             if stockFruitDropdown and stockFruitDropdown.SetValues then
+                local prevLabel = (type(stockFruitDropdown.Value) == "string" and stockFruitDropdown.Value) or selectedStockFruitLabel
                 pcall(function() stockFruitDropdown:SetValues(stock.Labels) end)
-                if stockFruitDropdown.SetValue and stock.Labels[1] then
-                    pcall(function() stockFruitDropdown:SetValue(stock.Labels[1]) end)
-                    selectedStockFruitName = stockLabelToName[stock.Labels[1]] or ""
+                -- Giữ nguyên trái người dùng đang chọn nếu vẫn còn trong Stock (KHÔNG reset ngầm về Rocket gây mua nhầm!)
+                local nextLabel = (prevLabel and stockLabelToEntry[prevLabel]) and prevLabel or stock.Labels[1]
+                if stockFruitDropdown.SetValue and nextLabel then
+                    pcall(function() stockFruitDropdown:SetValue(nextLabel) end)
+                    -- Ép gọi Display() vì Fluent SetValue() không tự cập nhật chữ hiển thị trên nút Dropdown!
+                    if stockFruitDropdown.Display then
+                        pcall(function() stockFruitDropdown:Display() end)
+                    end
+                    selectedStockFruitLabel = stockLabelToEntry[nextLabel] and nextLabel or ""
                 end
             end
             if not silent then
@@ -1673,12 +1685,31 @@ FruitShopSection:AddButton({
 })
 
 FruitShopSection:AddButton({
-    Title = "🛒 Mua trái đang chọn bằng Beli",
-    Description = "Mua trực tiếp trái đang mở bán từ xa bằng Beli (lưu ý: sẽ thay thế trái đang ăn!).",
+    Title = "🛒 Mua trái đang chọn bằng Beli (bấm 2 lần xác nhận)",
+    Description = "Bấm lần 1 để kiểm tra đúng tên & giá trái, bấm lần 2 trong 8 giây để xác nhận mua (tránh mua nhầm thay trái đang ăn!).",
     Callback = function()
+        local liveLabel = (stockFruitDropdown and type(stockFruitDropdown.Value) == "string" and stockFruitDropdown.Value) or selectedStockFruitLabel
+        local entry = liveLabel and stockLabelToEntry[liveLabel] or nil
+        if not entry then
+            notify("🛒 Cửa hàng trái", "Hãy bấm 'Xem / Làm mới Stock' rồi chọn đúng 1 trái đang bán trong danh sách trước.", 5)
+            return
+        end
+        local now = os.clock()
+        if pendingStockBuyLabel ~= liveLabel or now > pendingStockBuyUntil then
+            pendingStockBuyLabel = liveLabel
+            pendingStockBuyUntil = now + 8
+            notify(
+                "⚠️ Xác nhận mua Trái",
+                "Bạn đang chọn: " .. liveLabel .. "\nBấm lại nút 'Mua trái đang chọn' trong 8 giây để xác nhận (sẽ thay thế trái đang ăn)!",
+                8
+            )
+            return
+        end
+        pendingStockBuyLabel = nil
+        pendingStockBuyUntil = 0
         task.spawn(function()
             if FruitStorage and FruitStorage.BuyStockFruit then
-                FruitStorage.BuyStockFruit(selectedStockFruitName)
+                FruitStorage.BuyStockFruit(entry)
             end
         end)
     end,

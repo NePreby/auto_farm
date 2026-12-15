@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.0.0"
+local RequestedScriptVersion = "4.0.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.0.0 — FIX FRUIT SHOP STOCK PARSER & REMOTE/AUTO ZIOLES GACHA
+    ⚡ HAOTOOL | BLOX FRUITS V4.0.1 — FIX FRUIT SHOP WRONG-FRUIT BUY (DROPDOWN SYNC, MIRAGE FLAG, 2-TAP CONFIRM)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -8162,6 +8162,7 @@ end
                             Name = displayName,
                             Price = price,
                             Tag = tagPrefix or "",
+                            IsMirage = (tagPrefix ~= nil and tagPrefix ~= ""),
                         })
                     end
                 end
@@ -8265,18 +8266,19 @@ end
             return a.Name < b.Name
         end)
 
-        local labels, labelToName, lines = {}, {}, {}
+        local labels, labelToName, labelToEntry, lines = {}, {}, {}, {}
         for _, item in ipairs(onSale) do
             local priceText = item.Price > 0 and (formatBeliAmount(item.Price) .. " Beli") or "Đang bán"
             local label = string.format("%s%s — %s", item.Tag, item.Name, priceText)
             table.insert(labels, label)
             labelToName[label] = item.Key
+            labelToEntry[label] = item
             table.insert(lines, "• " .. label)
         end
 
         local summary
         if #lines > 0 then
-            summary = "Đang bán " .. #lines .. " trái bằng Beli:\n" .. table.concat(lines, "\n")
+            summary = "Đang bán " .. #lines .. " trái bằng Beli (trái [Mirage] chỉ mua được khi server có Đảo Mirage):\n" .. table.concat(lines, "\n")
         elseif totalCatalog > 0 then
             summary = "Server trả về " .. totalCatalog .. " trái nhưng không thấy cờ OnSale (mẫu: " .. tostring(sampleDebug) .. ")."
         else
@@ -8290,34 +8292,51 @@ end
             Summary = summary,
             Labels = labels,
             LabelToName = labelToName,
+            LabelToEntry = labelToEntry,
             Items = onSale,
         }
     end
 
-    FruitStorage.BuyStockFruit = function(fruitName)
-        if type(fruitName) ~= "string" or fruitName == "" or fruitName:find("Chưa có trái", 1, true) then
-            notify("🛒 Cửa hàng trái", "Hãy bấm 'Làm mới Stock' rồi chọn 1 trái đang bán trước.", 4)
+    FruitStorage.BuyStockFruit = function(fruitOrEntry)
+        local fruitKey, displayName, isMirage = nil, nil, false
+        if type(fruitOrEntry) == "table" then
+            fruitKey = fruitOrEntry.Key
+            displayName = fruitOrEntry.Name or fruitOrEntry.Key
+            isMirage = fruitOrEntry.IsMirage == true
+        elseif type(fruitOrEntry) == "string" then
+            fruitKey = fruitOrEntry
+            displayName = fruitOrEntry
+        end
+
+        if type(fruitKey) ~= "string" or fruitKey == "" or fruitKey:find("Chưa có trái", 1, true) then
+            notify("🛒 Cửa hàng trái", "Hãy bấm 'Xem / Làm mới Stock' rồi chọn đúng 1 trái đang bán trước.", 4)
             return false
         end
+
+        if isMirage then
+            local map = workspace:FindFirstChild("Map")
+            local origin = workspace:FindFirstChild("_WorldOrigin")
+            local locs = origin and origin:FindFirstChild("Locations")
+            local hasMirage = (map and (map:FindFirstChild("MysticIsland") or map:FindFirstChild("Mirage Island")))
+                or (locs and (locs:FindFirstChild("Mirage Island") or locs:FindFirstChild("MysticIsland")))
+            if not hasMirage then
+                notify("⚠️ Chưa có Đảo Mirage", "Trái [Mirage] " .. tostring(displayName) .. " chỉ mua được khi server đang có Đảo Mirage (Advanced Fruit Dealer)!", 7)
+                return false
+            end
+        end
+
         local beforeBeli = getPlayerBeli()
-        local ok, res = safeCommF("PurchaseRawFruit", fruitName, false)
-        task.wait(0.55)
+        local ok, res = safeCommF("PurchaseRawFruit", fruitKey, isMirage)
+        task.wait(0.6)
         local afterBeli = getPlayerBeli()
         if afterBeli < beforeBeli then
-            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
+            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. tostring(displayName) .. " (" .. fruitKey .. ") (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
             return true
         end
-        local ok2, res2 = safeCommF("PurchaseRawFruit", fruitName)
-        task.wait(0.55)
-        afterBeli = getPlayerBeli()
-        if afterBeli < beforeBeli then
-            notify("✅ Mua Trái Thành Công!", "Đã mua & trang bị " .. fruitName .. " (-" .. formatBeliAmount(beforeBeli - afterBeli) .. " Beli).", 7)
-            return true
-        end
+
         local msg = (type(res) == "string" and res ~= "" and res)
-            or (type(res2) == "string" and res2 ~= "" and res2)
-            or "Không mua được (có thể hết stock, không đủ Beli hoặc đang giữ đúng trái đó)."
-        notify("🛒 Kết quả mua " .. fruitName, tostring(msg), 6)
+            or ("Không mua được " .. tostring(displayName) .. " (" .. tostring(res) .. ") — có thể hết stock, không đủ Beli, đang ăn đúng trái đó hoặc server yêu cầu đứng cạnh Dealer.")
+        notify("🛒 Kết quả mua " .. tostring(displayName), tostring(msg), 7)
         return false
     end
 
@@ -15446,8 +15465,10 @@ FruitActionSection:AddButton({
 
 local FruitShopSection = FruitTab:AddSection("🛒 Cửa hàng Trái Ác Quỷ (Stock trực tiếp)")
 
-local selectedStockFruitName = ""
-local stockLabelToName = {}
+local selectedStockFruitLabel = ""
+local stockLabelToEntry = {}
+local pendingStockBuyLabel = nil
+local pendingStockBuyUntil = 0
 local fruitStockParagraph = FruitShopSection:AddParagraph({
     Title = "Trái đang bán bằng Beli hiện tại",
     Content = "Bấm 'Xem / Làm mới Stock cửa hàng' để tải danh sách trái đang mở bán.",
@@ -15458,7 +15479,10 @@ local stockFruitDropdown = FruitShopSection:AddDropdown("StockFruitDrop", {
     Values = {"(Bấm 'Xem / Làm mới Stock' trước)"},
     Default = "(Bấm 'Xem / Làm mới Stock' trước)",
     Callback = function(v)
-        selectedStockFruitName = stockLabelToName[v] or ""
+        if type(v) == "string" and stockLabelToEntry[v] then
+            selectedStockFruitLabel = v
+            pendingStockBuyLabel = nil
+        end
     end,
 })
 
@@ -15472,15 +15496,22 @@ local function refreshFruitStockUI(tryOpenGameUi, silent)
             stock = FruitStorage.FetchStock()
         end
         if stock then
-            stockLabelToName = stock.LabelToName or {}
+            stockLabelToEntry = stock.LabelToEntry or {}
             if fruitStockParagraph and fruitStockParagraph.SetDesc then
                 pcall(function() fruitStockParagraph:SetDesc(stock.Summary) end)
             end
             if stockFruitDropdown and stockFruitDropdown.SetValues then
+                local prevLabel = (type(stockFruitDropdown.Value) == "string" and stockFruitDropdown.Value) or selectedStockFruitLabel
                 pcall(function() stockFruitDropdown:SetValues(stock.Labels) end)
-                if stockFruitDropdown.SetValue and stock.Labels[1] then
-                    pcall(function() stockFruitDropdown:SetValue(stock.Labels[1]) end)
-                    selectedStockFruitName = stockLabelToName[stock.Labels[1]] or ""
+                -- Giữ nguyên trái người dùng đang chọn nếu vẫn còn trong Stock (KHÔNG reset ngầm về Rocket gây mua nhầm!)
+                local nextLabel = (prevLabel and stockLabelToEntry[prevLabel]) and prevLabel or stock.Labels[1]
+                if stockFruitDropdown.SetValue and nextLabel then
+                    pcall(function() stockFruitDropdown:SetValue(nextLabel) end)
+                    -- Ép gọi Display() vì Fluent SetValue() không tự cập nhật chữ hiển thị trên nút Dropdown!
+                    if stockFruitDropdown.Display then
+                        pcall(function() stockFruitDropdown:Display() end)
+                    end
+                    selectedStockFruitLabel = stockLabelToEntry[nextLabel] and nextLabel or ""
                 end
             end
             if not silent then
@@ -15518,12 +15549,31 @@ FruitShopSection:AddButton({
 })
 
 FruitShopSection:AddButton({
-    Title = "🛒 Mua trái đang chọn bằng Beli",
-    Description = "Mua trực tiếp trái đang mở bán từ xa bằng Beli (lưu ý: sẽ thay thế trái đang ăn!).",
+    Title = "🛒 Mua trái đang chọn bằng Beli (bấm 2 lần xác nhận)",
+    Description = "Bấm lần 1 để kiểm tra đúng tên & giá trái, bấm lần 2 trong 8 giây để xác nhận mua (tránh mua nhầm thay trái đang ăn!).",
     Callback = function()
+        local liveLabel = (stockFruitDropdown and type(stockFruitDropdown.Value) == "string" and stockFruitDropdown.Value) or selectedStockFruitLabel
+        local entry = liveLabel and stockLabelToEntry[liveLabel] or nil
+        if not entry then
+            notify("🛒 Cửa hàng trái", "Hãy bấm 'Xem / Làm mới Stock' rồi chọn đúng 1 trái đang bán trong danh sách trước.", 5)
+            return
+        end
+        local now = os.clock()
+        if pendingStockBuyLabel ~= liveLabel or now > pendingStockBuyUntil then
+            pendingStockBuyLabel = liveLabel
+            pendingStockBuyUntil = now + 8
+            notify(
+                "⚠️ Xác nhận mua Trái",
+                "Bạn đang chọn: " .. liveLabel .. "\nBấm lại nút 'Mua trái đang chọn' trong 8 giây để xác nhận (sẽ thay thế trái đang ăn)!",
+                8
+            )
+            return
+        end
+        pendingStockBuyLabel = nil
+        pendingStockBuyUntil = 0
         task.spawn(function()
             if FruitStorage and FruitStorage.BuyStockFruit then
-                FruitStorage.BuyStockFruit(selectedStockFruitName)
+                FruitStorage.BuyStockFruit(entry)
             end
         end)
     end,
