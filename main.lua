@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.8"
+local RequestedScriptVersion = "3.9.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.8 — COMPLETE RACE V1-V4 UPGRADE FIX (ALCHEMIST, AROWE, CYBORG, MIRAGE BLUE GEAR, TRIAL V4)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.9 — FIX RAID ISLAND 1-5 PROGRESSION (MULTI-INSTANCE LOCATIONS + RAIDMAP + SEQUENTIAL)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -8573,6 +8573,42 @@ local function isInAwakeningRoom()
     return false
 end
 
+-- Thu thập ĐÚNG cụm Đảo Raid 1..5 gần nhân vật nhất từ CẢ _WorldOrigin.Locations lẫn Map.RaidMap.
+-- Khắc phục hoàn toàn lỗi FindFirstChild("Island N") lấy nhầm marker của Raid cũ / người chơi khác cách > 5000 studs!
+local function collectMyRaidIslands(playerPos, maxDist)
+    local byIdx = {}
+    local bestDistByIdx = {}
+    local limit = maxDist or 5500
+
+    local function scanContainer(container)
+        if not container then return end
+        for _, child in ipairs(container:GetChildren()) do
+            local idxStr = tostring(child.Name):match("^Island%s*(%d+)$")
+            local idx = idxStr and tonumber(idxStr)
+            if idx and idx >= 1 and idx <= 5 then
+                local pos, cf = getLocationPartPos(child)
+                if pos and cf then
+                    local d = playerPos and (playerPos - pos).Magnitude or 0
+                    if d <= limit and (not bestDistByIdx[idx] or d < bestDistByIdx[idx]) then
+                        bestDistByIdx[idx] = d
+                        byIdx[idx] = {Index = idx, Pos = pos, CFrame = cf, Dist = d}
+                    end
+                end
+            end
+        end
+    end
+
+    local origin = workspace:FindFirstChild("_WorldOrigin")
+    scanContainer(origin and origin:FindFirstChild("Locations"))
+    local map = workspace:FindFirstChild("Map")
+    scanContainer(map and map:FindFirstChild("RaidMap"))
+
+    return byIdx
+end
+
+local lastVisitedRaidIslandIdx = 0
+local lastRaidSweepIdx = 0
+
 function isInRaid()
     -- Nếu vừa xong Đảo 5 và bị dịch chuyển sang Phòng Thức Tỉnh -> KHÔNG còn trong khu Đột kích!
     if isInAwakeningRoom() then return false end
@@ -8589,9 +8625,8 @@ function isInRaid()
         end
     end
 
-    -- 2. Kiểm tra vị trí vật lý gần các đảo Raid (Island 1..5):
-    -- CHỈ tính đang ở trong Raid khi nhân vật thực sự đứng gần đảo Raid (≤ 2200 studs) và KHÔNG đứng ở Phòng Lab / bản đồ chính!
-    -- Tránh lỗi nghiêm trọng: Island 1..5 tồn đọng trong _WorldOrigin.Locations sau lượt 1 (hoặc do người khác đang Raid) làm script tưởng đang trong Raid mãi mãi!
+    -- 2. Kiểm tra vị trí vật lý gần các đảo Raid của CHÍNH MÌNH (Island 1..5 trong Locations hoặc Map.RaidMap):
+    -- Loại trừ khu vực Phòng Lab / bản đồ chính (≤ 1200 studs quanh Raid Lab).
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
@@ -8601,35 +8636,75 @@ function isInRaid()
         return false
     end
 
-    local origin = workspace:FindFirstChild("_WorldOrigin")
-    local locations = origin and origin:FindFirstChild("Locations")
-    if locations then
-        for index = 1, 5 do
-            local pos = getLocationPartPos(locations:FindFirstChild("Island " .. index))
-            if pos and (hrp.Position - pos).Magnitude <= 2200 then
-                return true
-            end
+    local myIslands = collectMyRaidIslands(hrp.Position, 2600)
+    for idx = 1, 5 do
+        if myIslands[idx] then
+            return true
         end
     end
     return false
 end
 RuntimeEnv.HAOTOOL_IS_IN_RAID_FN = isInRaid
 
-function getNextRaidIslandCFrame()
-    local origin = workspace:FindFirstChild("_WorldOrigin")
-    local locations = origin and origin:FindFirstChild("Locations")
-    if not locations then return nil end
+function getNextRaidIslandCFrame(emptySeconds)
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local playerPos = hrp and hrp.Position
-    -- Duyệt từ Đảo 5 về Đảo 1 nhưng chỉ lấy các đảo thuộc cụm Raid của mình (≤ 4500 studs) để tránh bay nhầm sang cụm Raid của người chơi khác!
-    for index = 5, 1, -1 do
-        local pos, cf = getLocationPartPos(locations:FindFirstChild("Island " .. index))
-        if pos and cf and (not playerPos or (playerPos - pos).Magnitude <= 4500) then
-            return cf
+    if not playerPos then return nil, nil end
+
+    -- Quét toàn bộ Island 1..5 thuộc cụm Raid của mình (tới 6500 studs vì 5 đảo nối tiếp dài ~5000–6000 studs!)
+    local myIslands = collectMyRaidIslands(playerPos, 6500)
+    if not next(myIslands) then return nil, nil end
+
+    -- Xác định đảo hiện tại nhân vật đang đứng gần nhất (≤ 450 studs)
+    local curIdx, curDist = nil, math.huge
+    local highestIdx = 0
+    for idx = 1, 5 do
+        local info = myIslands[idx]
+        if info then
+            if idx > highestIdx then highestIdx = idx end
+            if info.Dist < curDist then
+                curDist = info.Dist
+                curIdx = idx
+            end
         end
     end
-    return nil
+    local onIslandIdx = (curIdx and curDist <= 450) and curIdx or nil
+    if onIslandIdx and onIslandIdx > lastVisitedRaidIslandIdx then
+        lastVisitedRaidIslandIdx = onIslandIdx
+    end
+
+    local baseIdx = onIslandIdx or lastVisitedRaidIslandIdx
+
+    -- Chờ nhẹ 1.2s trên đảo hiện tại (tránh vừa đáp xuống Đảo 1/2/3/4 đã bay đi trước khi đợt quái kịp xuất hiện!)
+    if onIslandIdx and (tonumber(emptySeconds) or 0) < 1.2 then
+        return myIslands[onIslandIdx].CFrame, onIslandIdx
+    end
+
+    -- 1. Ưu tiên đi tuần tự sang Đảo kế tiếp (baseIdx + 1 → 5):
+    -- Nếu 5 đảo cùng tồn tại sẵn: đi đúng thứ tự 1 → 2 → 3 → 4 → 5 (không nhảy cóc sang Đảo 5 trống!).
+    -- Nếu đảo mở dần từng cái: khi xong Đảo 1 thì Đảo 2 vừa spawn cũng chính là baseIdx + 1!
+    for nextIdx = math.max(1, baseIdx + 1), 5 do
+        if myIslands[nextIdx] then
+            return myIslands[nextIdx].CFrame, nextIdx
+        end
+    end
+
+    -- 2. Nếu đã đứng ở đảo cao nhất hiện có (hoặc chưa tới đảo nào):
+    -- Nếu trống quái quá 5s và còn đảo khác trong cụm (phòng trường hợp sót 1 quái ở đảo trước) -> đảo vòng kiểm tra lại!
+    if (tonumber(emptySeconds) or 0) >= 5.0 then
+        for step = 1, 5 do
+            lastRaidSweepIdx = (lastRaidSweepIdx % 5) + 1
+            if myIslands[lastRaidSweepIdx] and lastRaidSweepIdx ~= onIslandIdx then
+                return myIslands[lastRaidSweepIdx].CFrame, lastRaidSweepIdx
+            end
+        end
+    end
+
+    if highestIdx > 0 and myIslands[highestIdx] then
+        return myIslands[highestIdx].CFrame, highestIdx
+    end
+    return nil, nil
 end
 
 local function findRaidMob()
@@ -8640,16 +8715,12 @@ local function findRaidMob()
     local playerPos = hrp and hrp.Position
     if not playerPos then return nil end
 
-    -- Thu thập vị trí cụm đảo Raid của mình (≤ 4500 studs) để lọc CHỈ quái trong Raid, KHÔNG bao giờ khóa nhầm quái ở bản đồ chính!
+    -- Thu thập vị trí cụm đảo Raid của chính mình (≤ 6500 studs) để lọc CHỈ quái trong Raid, KHÔNG bao giờ khóa nhầm quái ở bản đồ chính!
+    local myIslands = collectMyRaidIslands(playerPos, 6500)
     local raidIslandPositions = {}
-    local origin = workspace:FindFirstChild("_WorldOrigin")
-    local locations = origin and origin:FindFirstChild("Locations")
-    if locations then
-        for index = 1, 5 do
-            local pos = getLocationPartPos(locations:FindFirstChild("Island " .. index))
-            if pos and (playerPos - pos).Magnitude <= 4500 then
-                table.insert(raidIslandPositions, pos)
-            end
+    for idx = 1, 5 do
+        if myIslands[idx] then
+            table.insert(raidIslandPositions, myIslands[idx].Pos)
         end
     end
 
@@ -8672,7 +8743,7 @@ local function findRaidMob()
                 local inRaidZone = distPlayer <= 1500
                 if not inRaidZone and #raidIslandPositions > 0 then
                     for _, islPos in ipairs(raidIslandPositions) do
-                        if (mobRoot.Position - islPos).Magnitude <= 900 then
+                        if (mobRoot.Position - islPos).Magnitude <= 950 then
                             inRaidZone = true
                             break
                         end
@@ -9206,6 +9277,8 @@ RuntimeEnv.HAOTOOL_RESET_RAID_FN = function()
     lastLawWarnAt = 0
     raidPodIndex = 0
     raidLaunchingUntil = 0
+    lastVisitedRaidIslandIdx = 0
+    lastRaidSweepIdx = 0
 end
 end)()
 
@@ -11241,6 +11314,7 @@ end)
 -- ====== LOOP 8: Auto Raid / Farm Fragment ======
 task.spawn(function()
     local wasInRaid = false
+    local raidEmptySince = 0
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
         local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
@@ -11256,6 +11330,7 @@ task.spawn(function()
                 if wasInRaid and not inRaidNow then
                     -- Vừa kết thúc lượt Đột kích trước (xong Đảo 5 hoặc hồi sinh về đảo chính): dọn sạch trạng thái bay/khóa mục tiêu để bắt đầu lượt mới mượt mà!
                     wasInRaid = false
+                    raidEmptySince = 0
                     clearFarmTarget()
                     stopFarmMovement()
                     RuntimeEnv.HAOTOOL_RAID_STATUS = "Hoàn thành Đột kích — đang chuẩn bị lượt kế tiếp..."
@@ -11273,6 +11348,7 @@ task.spawn(function()
                 end
 
                 if not inRaidNow then
+                    raidEmptySince = 0
                     if wantsStart then
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")
                         startSelectedRaid(false)
@@ -11287,14 +11363,21 @@ task.spawn(function()
                     local targetMob = (type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN())
                         or nil
                     if targetMob then
+                        raidEmptySince = 0
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang đánh " .. tostring(targetMob.Name)
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
                     else
                         clearFarmTarget()
-                        local nextIslandCF = getNextRaidIslandCFrame and getNextRaidIslandCFrame()
+                        local now = os.clock()
+                        if raidEmptySince == 0 then raidEmptySince = now end
+                        local emptySec = now - raidEmptySince
+                        local nextIslandCF, nextIdx = nil, nil
+                        if getNextRaidIslandCFrame then
+                            nextIslandCF, nextIdx = getNextRaidIslandCFrame(emptySec)
+                        end
                         if nextIslandCF then
-                            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới đảo kế tiếp trong Raid"
-                            local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 45, 0)
+                            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Đảo " .. tostring(nextIdx or "?") .. " trong Raid..."
+                            local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 48, 0)
                             local char = Player.Character
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
                             if not hrp or (hrp.Position - safeRaidPos).Magnitude > 55 then
@@ -11302,6 +11385,7 @@ task.spawn(function()
                                     local mobFound = type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN() ~= nil
                                     return (not isInRaid()) or mobFound
                                 end)
+                                raidEmptySince = os.clock()
                             else
                                 holdWaitHover(safeRaidPos)
                             end
@@ -11311,6 +11395,7 @@ task.spawn(function()
             end)
         else
             wasInRaid = false
+            raidEmptySince = 0
         end
     end
 end)

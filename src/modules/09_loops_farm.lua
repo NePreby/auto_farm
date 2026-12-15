@@ -1107,6 +1107,7 @@ end)
 -- ====== LOOP 8: Auto Raid / Farm Fragment ======
 task.spawn(function()
     local wasInRaid = false
+    local raidEmptySince = 0
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
         local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
@@ -1122,6 +1123,7 @@ task.spawn(function()
                 if wasInRaid and not inRaidNow then
                     -- Vừa kết thúc lượt Đột kích trước (xong Đảo 5 hoặc hồi sinh về đảo chính): dọn sạch trạng thái bay/khóa mục tiêu để bắt đầu lượt mới mượt mà!
                     wasInRaid = false
+                    raidEmptySince = 0
                     clearFarmTarget()
                     stopFarmMovement()
                     RuntimeEnv.HAOTOOL_RAID_STATUS = "Hoàn thành Đột kích — đang chuẩn bị lượt kế tiếp..."
@@ -1139,6 +1141,7 @@ task.spawn(function()
                 end
 
                 if not inRaidNow then
+                    raidEmptySince = 0
                     if wantsStart then
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")
                         startSelectedRaid(false)
@@ -1153,14 +1156,21 @@ task.spawn(function()
                     local targetMob = (type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN())
                         or nil
                     if targetMob then
+                        raidEmptySince = 0
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang đánh " .. tostring(targetMob.Name)
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
                     else
                         clearFarmTarget()
-                        local nextIslandCF = getNextRaidIslandCFrame and getNextRaidIslandCFrame()
+                        local now = os.clock()
+                        if raidEmptySince == 0 then raidEmptySince = now end
+                        local emptySec = now - raidEmptySince
+                        local nextIslandCF, nextIdx = nil, nil
+                        if getNextRaidIslandCFrame then
+                            nextIslandCF, nextIdx = getNextRaidIslandCFrame(emptySec)
+                        end
                         if nextIslandCF then
-                            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới đảo kế tiếp trong Raid"
-                            local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 45, 0)
+                            RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Đảo " .. tostring(nextIdx or "?") .. " trong Raid..."
+                            local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 48, 0)
                             local char = Player.Character
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
                             if not hrp or (hrp.Position - safeRaidPos).Magnitude > 55 then
@@ -1168,6 +1178,7 @@ task.spawn(function()
                                     local mobFound = type(RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN) == "function" and RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN() ~= nil
                                     return (not isInRaid()) or mobFound
                                 end)
+                                raidEmptySince = os.clock()
                             else
                                 holdWaitHover(safeRaidPos)
                             end
@@ -1177,6 +1188,7 @@ task.spawn(function()
             end)
         else
             wasInRaid = false
+            raidEmptySince = 0
         end
     end
 end)
