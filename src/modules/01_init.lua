@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.9"
+local RequestedScriptVersion = "4.0.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.9 — FIX RAID ISLAND 1-5 PROGRESSION (MULTI-INSTANCE LOCATIONS + RAIDMAP + SEQUENTIAL)
+    ⚡ HAOTOOL | BLOX FRUITS V4.0.0 — FIX FRUIT SHOP STOCK PARSER & REMOTE/AUTO ZIOLES GACHA
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

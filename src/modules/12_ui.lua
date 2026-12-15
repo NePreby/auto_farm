@@ -1617,7 +1617,7 @@ local stockFruitDropdown = FruitShopSection:AddDropdown("StockFruitDrop", {
     end,
 })
 
-local function refreshFruitStockUI(tryOpenGameUi)
+local function refreshFruitStockUI(tryOpenGameUi, silent)
     task.spawn(function()
         local opened = false
         local stock
@@ -1638,20 +1638,37 @@ local function refreshFruitStockUI(tryOpenGameUi)
                     selectedStockFruitName = stockLabelToName[stock.Labels[1]] or ""
                 end
             end
-            notify(
-                "🍎 Cửa hàng Trái (" .. tostring(stock.Count) .. " trái đang bán)",
-                opened and "Đã cập nhật Stock trực tiếp & mở bảng cửa hàng." or "Đã tải đầy đủ Stock đang bán vào Menu — bạn có thể chọn mua ngay bên dưới!",
-                5
-            )
+            if not silent then
+                notify(
+                    "🍎 Cửa hàng Trái (" .. tostring(stock.Count) .. " trái đang bán)",
+                    stock.Count > 0 and stock.Summary or (opened and "Đã mở bảng cửa hàng game." or stock.Summary),
+                    8
+                )
+            end
         end
     end)
 end
 
+-- Tự tải trước danh sách Stock cửa hàng 1 lần sau khi mở Menu (3s) để xem được ngay mà không cần bấm
+task.delay(3, function()
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+        refreshFruitStockUI(false, true)
+    end
+end)
+
 FruitShopSection:AddButton({
-    Title = "🔄 Xem / Làm mới Stock & Mở cửa hàng Trái",
-    Description = "Tải toàn bộ trái đang bán bằng Beli từ máy chủ vào Menu và mở cửa hàng game nếu hỗ trợ.",
+    Title = "🔄 Xem / Làm mới Stock Trái đang bán",
+    Description = "Tải toàn bộ trái đang bán bằng Beli (Thường + Mirage) hiển thị trực tiếp ngay trong Menu.",
     Callback = function()
-        refreshFruitStockUI(true)
+        refreshFruitStockUI(false, false)
+    end,
+})
+
+FruitShopSection:AddButton({
+    Title = "🏪 Mở bảng Cửa hàng Trái của game",
+    Description = "Gọi giao diện Fruit Shop gốc của game (nếu bản Update 30 chặn mở từ xa, hãy dùng danh sách Stock ở trên hoặc bay tới Dealer).",
+    Callback = function()
+        refreshFruitStockUI(true, false)
     end,
 })
 
