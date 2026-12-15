@@ -321,12 +321,15 @@ local function isBossHoverTarget(targetModel, targetHum)
     if not targetModel then return false end
     local name = tostring(targetModel.Name or "")
     if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then return true end
-    if targetHum and targetHum.MaxHealth >= 15000 then return true end
+    -- Quái thường Sea 3 (Lv 2000–2725 như Grand Devotee) có ~16.000–30.000 HP; chỉ tính Boss theo HP khi >= 65.000 HP!
+    if targetHum and targetHum.MaxHealth >= 65000 then return true end
     local low = string.lower(name)
     if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
         or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
-        or low:find("hydra leader", 1, true) or low:find("cake queen", 1, true) or low:find("dough king", 1, true)
-        or low:find("cake prince", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true) then
+        or low:find("hydra leader", 1, true) or low:find("island empress", 1, true) or low:find("cake queen", 1, true)
+        or low:find("dough king", 1, true) or low:find("cake prince", 1, true) or low:find("soul reaper", 1, true)
+        or low:find("tyrant", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true)
+        or low:find("diablo", 1, true) or low:find("deandre", 1, true) or low:find("urban", 1, true) then
         return true
     end
     return false

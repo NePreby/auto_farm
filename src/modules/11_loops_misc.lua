@@ -72,12 +72,13 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không spam) ======
+-- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không chạy xen khi đang Raid) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(3)
+        task.wait(_G.AutoGachaFruit and 3 or 5)
         if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha then
-            if FruitStorage.GetNextGachaWait() <= 0 then
+            local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+            if (not inRaidNow) and FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
                     FruitStorage.RollGacha(false)
                 end)

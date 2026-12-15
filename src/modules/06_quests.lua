@@ -1122,13 +1122,18 @@ local function isFruitObject(obj)
     if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
     -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
     if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
+    -- Loại trừ hoàn toàn các vật trang trí nằm trong workspace.Map
+    local mapFolder = workspace:FindFirstChild("Map")
+    if mapFolder and obj:IsDescendantOf(mapFolder) then return false end
 
     local lowerName = string.lower(obj.Name)
     for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
         if lowerName:find(bad, 1, true) then return false end
     end
 
-    local hasFruitName = string.find(lowerName, "fruit", 1, true) ~= nil
+    local hasEatRemote = obj:FindFirstChild("EatRemote") ~= nil
+    local hasFruitName = hasEatRemote
+        or string.find(lowerName, "fruit", 1, true) ~= nil
         or string.find(lowerName, "trái", 1, true) ~= nil
     if not hasFruitName then return false end
 
@@ -1136,11 +1141,21 @@ local function isFruitObject(obj)
     if not handle or not handle:IsDescendantOf(workspace) then return false end
     if not hasVisibleFruitPart(obj, handle) then return false end
 
-    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí hoặc vỏ trái đã bị nhặt!)
-    if obj:IsA("Tool") then
+    -- Tool rơi trực tiếp trong workspace (hoặc có EatRemote) là trái thật
+    if obj:IsA("Tool") or hasEatRemote then
         return true
     end
-    return obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+    -- Model trái spawn tự nhiên của Blox Fruits (VD: Model tên "Fruit " chứa Handle/Fruit + TouchTransmitter/ProximityPrompt)
+    if obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+        or obj:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil then
+        return true
+    end
+    -- Hỗ trợ StreamingEnabled: Model spawn trực tiếp dưới workspace mang tên "Fruit " / "*Fruit" có Handle thật
+    local trimmed = lowerName:gsub("^%s+", ""):gsub("%s+$", "")
+    if (trimmed == "fruit" or trimmed:sub(-5) == "fruit") and obj:FindFirstChild("Handle") then
+        return true
+    end
+    return false
 end
 
 local ignoredFruits = setmetatable({}, {__mode = "k"})
@@ -1195,23 +1210,35 @@ local function touchFruit(fruit)
         end
     end
 
-    for _ = 1, 3 do
+    local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+        or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
+    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
+    local pp = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+    for attempt = 1, 3 do
         if not fruit.Parent or not getFruitHandle(fruit) then return true end
-        rootPart.CFrame = handle.CFrame
+        local lift = attempt == 2 and 1.2 or 0
+        rootPart.CFrame = handle.CFrame * CFrame.new(0, lift, 0)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
-        if type(firetouchinterest) == "function" then
+        if pp and pp.Parent and type(promptFn) == "function" then
+            pcall(function() promptFn(pp) end)
+        end
+        if type(touchFn) == "function" then
             runFeature("Nhặt trái", function()
                 for _, part in ipairs(touchParts) do
                     if part and part.Parent then
-                        firetouchinterest(rootPart, part, 0)
+                        touchFn(rootPart, part, 0)
                         task.wait(0.05)
-                        firetouchinterest(rootPart, part, 1)
+                        touchFn(rootPart, part, 1)
                     end
                 end
             end)
         end
-        task.wait(0.15)
+        task.wait(0.16)
     end
     return not fruit.Parent or getFruitHandle(fruit) == nil
 end
@@ -1334,24 +1361,28 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         return toTarget(targetCFrame)
     end
 
-    local underwater, surfaceY = characterIsUnderwater(rootPart, humanoid, fruit)
-    local fruitIsAboveWater = surfaceY and handle.Position.Y > surfaceY + 2
-    if underwater and fruitIsAboveWater then
-        report("Đang nổi thẳng lên mặt nước trước khi tới " .. fruit.Name)
-        local surfacePoint = CFrame.new(rootPart.Position.X, surfaceY + 12, rootPart.Position.Z)
-        if not travel(surfacePoint) then return false end
-        task.wait(0.15)
-        if not fruitTravelIsActive(fruit, manual) then return false end
+    -- Nếu đang ở trong Đảo Ngầm (Submerged Island, Y < -1000) -> KHÔNG bơi thẳng lên xuyên trần hang!
+    -- Để toTarget() tự thoát Đảo Ngầm an toàn qua TravelToTikiOutpost / cổng Castle on the Sea rồi bay tới trái.
+    if rootPart.Position.Y >= -1000 then
+        local underwater, surfaceY = characterIsUnderwater(rootPart, humanoid, fruit)
+        local fruitIsAboveWater = surfaceY and handle.Position.Y > surfaceY + 2
+        if underwater and fruitIsAboveWater then
+            report("Đang nổi thẳng lên mặt nước trước khi tới " .. fruit.Name)
+            local surfacePoint = CFrame.new(rootPart.Position.X, surfaceY + 12, rootPart.Position.Z)
+            if not travel(surfacePoint) then return false end
+            task.wait(0.15)
+            if not fruitTravelIsActive(fruit, manual) then return false end
 
-        rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if not rootPart then return false end
-        local shorePoint = findNearestShoreCFrame(rootPart.Position, surfaceY)
-        if shorePoint then
-            report("Đang lên bờ trước khi tới " .. fruit.Name)
-            if not travel(shorePoint) then return false end
-            task.wait(0.12)
-        else
-            report("Đã lên mặt nước; không tìm thấy bờ gần nên tiếp tục trên mặt nước")
+            rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+            local shorePoint = findNearestShoreCFrame(rootPart.Position, surfaceY)
+            if shorePoint then
+                report("Đang lên bờ trước khi tới " .. fruit.Name)
+                if not travel(shorePoint) then return false end
+                task.wait(0.12)
+            else
+                report("Đã lên mặt nước; không tìm thấy bờ gần nên tiếp tục trên mặt nước")
+            end
         end
     end
 

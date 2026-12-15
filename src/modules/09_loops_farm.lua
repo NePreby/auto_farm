@@ -1050,7 +1050,10 @@ task.spawn(function()
 
                 if _G.AutoCollectFruit then
                     local fruit = findNearestFruit()
-                    activeFruitTarget = fruit
+                    if activeFruitTarget ~= fruit then
+                        activeFruitTarget = fruit
+                        RuntimeEnv._modeCacheAt = 0
+                    end
                     local handle = getFruitHandle(fruit)
                     if fruit and handle and modeCanMove("fruit") then
                         lastFruitStatus = "Đang nhặt " .. fruit.Name
@@ -1064,6 +1067,7 @@ task.spawn(function()
                         end
                         if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
+                            RuntimeEnv._modeCacheAt = 0
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
                             notify("🍎 Đã nhặt trái", fruit.Name, 5)
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
@@ -1083,13 +1087,17 @@ task.spawn(function()
                             if fails >= 3 then
                                 ignoredFruits[fruit] = true
                                 activeFruitTarget = nil
+                                RuntimeEnv._modeCacheAt = 0
                                 lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruit.Name
                             else
                                 lastFruitStatus = "Đang thử nhặt lại " .. fruit.Name .. " (" .. fails .. "/3)"
                             end
                         end
                     elseif not fruit then
-                        activeFruitTarget = nil
+                        if activeFruitTarget ~= nil then
+                            activeFruitTarget = nil
+                            RuntimeEnv._modeCacheAt = 0
+                        end
                     end
                 end
             end)

@@ -1500,8 +1500,9 @@ FruitAutoSection:AddToggle("AutoCollectFruitToggle", {
     Description = "Nếu đang dưới biển: nổi lên, ghé bờ rồi mới bay tới Trái; sau đó quay lại luyện cấp",
     Default = _G.AutoCollectFruit,
     Callback = function(v)
-        local wasFruitMode = getActiveMovementMode() == "fruit"
+        local wasFruitMode = getActiveMovementMode(true) == "fruit"
         _G.AutoCollectFruit = v
+        RuntimeEnv._modeCacheAt = 0
         if not v then
             activeFruitTarget = nil
             if wasFruitMode then stopFarmMovement() end
@@ -1580,16 +1581,18 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Quét trái trên toàn bản đồ",
-    Description = "Quét các Trái thật đang nằm trên bản đồ",
+    Description = "Quét các Trái thật đang nằm trên bản đồ (hiển thị khoảng cách & tọa độ)",
     Callback = function()
         local fruits = getSpawnedFruits(true)
         if #fruits == 0 then
             notify("🔍 Quét xong", "Không tìm thấy trái nào trên map", 3)
             return
         end
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         for index, fruit in ipairs(fruits) do
             local handle = getFruitHandle(fruit)
-            notify("🍎 Trái #" .. index, fruit.Name .. " tại " .. tostring(handle and handle.Position), 5)
+            local distStr = (hrp and handle) and (" [" .. math.floor((handle.Position - hrp.Position).Magnitude) .. "m]") or ""
+            notify("🍎 Trái #" .. index, fruit.Name .. distStr .. " tại " .. tostring(handle and handle.Position), 5)
         end
         notify("🔍 Quét xong", "Tìm thấy " .. #fruits .. " trái!", 3)
     end

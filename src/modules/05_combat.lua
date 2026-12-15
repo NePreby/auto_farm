@@ -483,7 +483,9 @@ local function isBossEntity(mob)
             end
             if not result then
                 local hum = mob:FindFirstChildOfClass("Humanoid")
-                if hum and hum.MaxHealth >= 15000 then
+                -- Quái thường Sea 3 (Lv 2000–2725, VD: Grand Devotee ~28.765 HP) KHÔNG phải Boss!
+                -- Chỉ nhận diện Boss theo MaxHealth khi >= 65.000 HP để BringMob & FreezeMob hoạt động đầy đủ trên Đảo Ngầm!
+                if hum and hum.MaxHealth >= 65000 then
                     result = true
                 end
             end

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "3.9.5"
+local RequestedScriptVersion = "3.9.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V3.9.5 — LOW-LAG ENGINE (ADAPTIVE SLEEP, O(1) CACHE, ZERO AUTO CONFLICTS)
+    ⚡ HAOTOOL | BLOX FRUITS V3.9.7 — FIX FRUIT FINDER, SUBMERGED FRUIT COLLECT & ZIOLES GACHA
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1634,12 +1634,15 @@ local function isBossHoverTarget(targetModel, targetHum)
     if not targetModel then return false end
     local name = tostring(targetModel.Name or "")
     if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then return true end
-    if targetHum and targetHum.MaxHealth >= 15000 then return true end
+    -- Quái thường Sea 3 (Lv 2000–2725 như Grand Devotee) có ~16.000–30.000 HP; chỉ tính Boss theo HP khi >= 65.000 HP!
+    if targetHum and targetHum.MaxHealth >= 65000 then return true end
     local low = string.lower(name)
     if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
         or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
-        or low:find("hydra leader", 1, true) or low:find("cake queen", 1, true) or low:find("dough king", 1, true)
-        or low:find("cake prince", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true) then
+        or low:find("hydra leader", 1, true) or low:find("island empress", 1, true) or low:find("cake queen", 1, true)
+        or low:find("dough king", 1, true) or low:find("cake prince", 1, true) or low:find("soul reaper", 1, true)
+        or low:find("tyrant", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true)
+        or low:find("diablo", 1, true) or low:find("deandre", 1, true) or low:find("urban", 1, true) then
         return true
     end
     return false
@@ -2625,7 +2628,9 @@ local function isBossEntity(mob)
             end
             if not result then
                 local hum = mob:FindFirstChildOfClass("Humanoid")
-                if hum and hum.MaxHealth >= 15000 then
+                -- Quái thường Sea 3 (Lv 2000–2725, VD: Grand Devotee ~28.765 HP) KHÔNG phải Boss!
+                -- Chỉ nhận diện Boss theo MaxHealth khi >= 65.000 HP để BringMob & FreezeMob hoạt động đầy đủ trên Đảo Ngầm!
+                if hum and hum.MaxHealth >= 65000 then
                     result = true
                 end
             end
@@ -4286,13 +4291,18 @@ local function isFruitObject(obj)
     if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
     -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
     if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
+    -- Loại trừ hoàn toàn các vật trang trí nằm trong workspace.Map
+    local mapFolder = workspace:FindFirstChild("Map")
+    if mapFolder and obj:IsDescendantOf(mapFolder) then return false end
 
     local lowerName = string.lower(obj.Name)
     for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
         if lowerName:find(bad, 1, true) then return false end
     end
 
-    local hasFruitName = string.find(lowerName, "fruit", 1, true) ~= nil
+    local hasEatRemote = obj:FindFirstChild("EatRemote") ~= nil
+    local hasFruitName = hasEatRemote
+        or string.find(lowerName, "fruit", 1, true) ~= nil
         or string.find(lowerName, "trái", 1, true) ~= nil
     if not hasFruitName then return false end
 
@@ -4300,11 +4310,21 @@ local function isFruitObject(obj)
     if not handle or not handle:IsDescendantOf(workspace) then return false end
     if not hasVisibleFruitPart(obj, handle) then return false end
 
-    -- Tool rơi trực tiếp trong workspace là trái thật; còn Model BẮT BUỘC phải có TouchTransmitter (tránh nhầm vật trang trí hoặc vỏ trái đã bị nhặt!)
-    if obj:IsA("Tool") then
+    -- Tool rơi trực tiếp trong workspace (hoặc có EatRemote) là trái thật
+    if obj:IsA("Tool") or hasEatRemote then
         return true
     end
-    return obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+    -- Model trái spawn tự nhiên của Blox Fruits (VD: Model tên "Fruit " chứa Handle/Fruit + TouchTransmitter/ProximityPrompt)
+    if obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+        or obj:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil then
+        return true
+    end
+    -- Hỗ trợ StreamingEnabled: Model spawn trực tiếp dưới workspace mang tên "Fruit " / "*Fruit" có Handle thật
+    local trimmed = lowerName:gsub("^%s+", ""):gsub("%s+$", "")
+    if (trimmed == "fruit" or trimmed:sub(-5) == "fruit") and obj:FindFirstChild("Handle") then
+        return true
+    end
+    return false
 end
 
 local ignoredFruits = setmetatable({}, {__mode = "k"})
@@ -4359,23 +4379,35 @@ local function touchFruit(fruit)
         end
     end
 
-    for _ = 1, 3 do
+    local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+        or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
+    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
+    local pp = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+    for attempt = 1, 3 do
         if not fruit.Parent or not getFruitHandle(fruit) then return true end
-        rootPart.CFrame = handle.CFrame
+        local lift = attempt == 2 and 1.2 or 0
+        rootPart.CFrame = handle.CFrame * CFrame.new(0, lift, 0)
         rootPart.AssemblyLinearVelocity = Vector3.zero
         rootPart.AssemblyAngularVelocity = Vector3.zero
-        if type(firetouchinterest) == "function" then
+        if pp and pp.Parent and type(promptFn) == "function" then
+            pcall(function() promptFn(pp) end)
+        end
+        if type(touchFn) == "function" then
             runFeature("Nhặt trái", function()
                 for _, part in ipairs(touchParts) do
                     if part and part.Parent then
-                        firetouchinterest(rootPart, part, 0)
+                        touchFn(rootPart, part, 0)
                         task.wait(0.05)
-                        firetouchinterest(rootPart, part, 1)
+                        touchFn(rootPart, part, 1)
                     end
                 end
             end)
         end
-        task.wait(0.15)
+        task.wait(0.16)
     end
     return not fruit.Parent or getFruitHandle(fruit) == nil
 end
@@ -4498,24 +4530,28 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         return toTarget(targetCFrame)
     end
 
-    local underwater, surfaceY = characterIsUnderwater(rootPart, humanoid, fruit)
-    local fruitIsAboveWater = surfaceY and handle.Position.Y > surfaceY + 2
-    if underwater and fruitIsAboveWater then
-        report("Đang nổi thẳng lên mặt nước trước khi tới " .. fruit.Name)
-        local surfacePoint = CFrame.new(rootPart.Position.X, surfaceY + 12, rootPart.Position.Z)
-        if not travel(surfacePoint) then return false end
-        task.wait(0.15)
-        if not fruitTravelIsActive(fruit, manual) then return false end
+    -- Nếu đang ở trong Đảo Ngầm (Submerged Island, Y < -1000) -> KHÔNG bơi thẳng lên xuyên trần hang!
+    -- Để toTarget() tự thoát Đảo Ngầm an toàn qua TravelToTikiOutpost / cổng Castle on the Sea rồi bay tới trái.
+    if rootPart.Position.Y >= -1000 then
+        local underwater, surfaceY = characterIsUnderwater(rootPart, humanoid, fruit)
+        local fruitIsAboveWater = surfaceY and handle.Position.Y > surfaceY + 2
+        if underwater and fruitIsAboveWater then
+            report("Đang nổi thẳng lên mặt nước trước khi tới " .. fruit.Name)
+            local surfacePoint = CFrame.new(rootPart.Position.X, surfaceY + 12, rootPart.Position.Z)
+            if not travel(surfacePoint) then return false end
+            task.wait(0.15)
+            if not fruitTravelIsActive(fruit, manual) then return false end
 
-        rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if not rootPart then return false end
-        local shorePoint = findNearestShoreCFrame(rootPart.Position, surfaceY)
-        if shorePoint then
-            report("Đang lên bờ trước khi tới " .. fruit.Name)
-            if not travel(shorePoint) then return false end
-            task.wait(0.12)
-        else
-            report("Đã lên mặt nước; không tìm thấy bờ gần nên tiếp tục trên mặt nước")
+            rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+            local shorePoint = findNearestShoreCFrame(rootPart.Position, surfaceY)
+            if shorePoint then
+                report("Đang lên bờ trước khi tới " .. fruit.Name)
+                if not travel(shorePoint) then return false end
+                task.wait(0.12)
+            else
+                report("Đã lên mặt nước; không tìm thấy bờ gần nên tiếp tục trên mặt nước")
+            end
         end
     end
 
@@ -7629,6 +7665,19 @@ end
         [3] = Vector3.new(-12550, 340, -7476),  -- Mansion (Sea 3)
     }
 
+    local function isGachaNpcModel(obj)
+        if not obj or not obj:IsA("Model") then return false end
+        local low = string.lower(obj.Name)
+        -- TUYỆT ĐỐI loại trừ "Barista Cousin" (NPC đổi màu Haki tại Castle on the Sea) & Dealer thường!
+        if low:find("barista", 1, true) or low:find("aura", 1, true) or low:find("color", 1, true) or low:find("haki", 1, true) then
+            return false
+        end
+        return low:find("zioles", 1, true) ~= nil
+            or low:find("gacha", 1, true) ~= nil
+            or low == "blox fruit cousin"
+            or low == "cousin"
+    end
+
     local function findLiveGachaNpcCFrame()
         -- Ưu tiên tìm thẳng "Shady Zioles" / "Blox Fruit Gacha" / "Zioles" (Update 30)
         local directShady = workspace:FindFirstChild("Shady Zioles")
@@ -7645,13 +7694,10 @@ end
         for _, container in ipairs(containers) do
             if container then
                 for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") then
-                        local low = string.lower(obj.Name)
-                        if low:find("zioles", 1, true) or low:find("gacha", 1, true) or low:find("cousin", 1, true) then
-                            local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-                            if root then
-                                return root.CFrame + Vector3.new(0, 5, 4)
-                            end
+                    if isGachaNpcModel(obj) then
+                        local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if root then
+                            return root.CFrame + Vector3.new(0, 5, 4)
                         end
                     end
                 end
@@ -7693,7 +7739,10 @@ end
                 if item:IsA("Tool") then
                     local low = string.lower(item.Name)
                     local tip = string.lower(tostring(item.ToolTip or ""))
-                    if low:find("fruit", 1, true) or tip:find("fruit", 1, true) then
+                    if item:FindFirstChild("EatRemote") ~= nil
+                        or low:find("fruit", 1, true)
+                        or low:find("trái", 1, true)
+                        or tip:find("fruit", 1, true) then
                         counts[item.Name] = (counts[item.Name] or 0) + 1
                     end
                 end
@@ -7757,9 +7806,36 @@ end
         return out:gsub("^,", "")
     end
 
+    local function parseGachaCooldownSeconds(raw)
+        if type(raw) ~= "string" or raw == "" then return nil end
+        local low = string.lower(raw)
+        local looksCooldown = low:find("wait", 1, true) or low:find("come back", 1, true)
+            or low:find("cooldown", 1, true) or low:find("recent", 1, true)
+            or low:find("hồi", 1, true) or low:find("chờ", 1, true)
+            or low:find("hour", 1, true) or low:find("minute", 1, true)
+            or low:find("giờ", 1, true) or low:find("phút", 1, true)
+        if not looksCooldown then return nil end
+
+        local h1, m1, s1 = low:match("(%d+):(%d+):(%d+)")
+        if h1 and m1 and s1 then
+            local total = (tonumber(h1) or 0) * 3600 + (tonumber(m1) or 0) * 60 + (tonumber(s1) or 0)
+            if total > 0 then return total end
+        end
+        local hrs = tonumber(low:match("(%d+)%s*h") or low:match("(%d+)%s*giờ")) or 0
+        local mins = tonumber(low:match("(%d+)%s*m") or low:match("(%d+)%s*phút")) or 0
+        local secs = tonumber(low:match("(%d+)%s*s") or low:match("(%d+)%s*giây")) or 0
+        local total = hrs * 3600 + mins * 60 + secs
+        if total > 0 then return total end
+        return 600
+    end
+
+    local function isMeaningfulGachaResponse(res)
+        return res ~= nil and res ~= false and res ~= 0 and res ~= "0" and res ~= ""
+    end
+
     local function tryInvokeGachaRemotes()
         local okBuy, resBuy = safeCommF("Cousin", "Buy")
-        if okBuy and resBuy ~= nil and resBuy ~= false then
+        if okBuy and isMeaningfulGachaResponse(resBuy) then
             return true, resBuy, "CommF_/Cousin"
         end
         -- Quét thêm RemoteFunction Gacha mới trong ReplicatedStorage.Modules.Net (Update 27–30)
@@ -7769,13 +7845,13 @@ end
             for _, obj in ipairs(net:GetChildren()) do
                 if obj:IsA("RemoteFunction") then
                     local low = string.lower(obj.Name)
-                    if low:find("gacha", 1, true) or low:find("cousin", 1, true) then
+                    if low:find("gacha", 1, true) or low:find("cousin", 1, true) or low:find("rollfruit", 1, true) then
                         local okN, resN = pcall(function() return obj:InvokeServer("Buy") end)
-                        if okN and resN ~= nil and resN ~= false then
+                        if okN and isMeaningfulGachaResponse(resN) then
                             return true, resN, obj.Name
                         end
                         local okN2, resN2 = pcall(function() return obj:InvokeServer() end)
-                        if okN2 and resN2 ~= nil and resN2 ~= false then
+                        if okN2 and isMeaningfulGachaResponse(resN2) then
                             return true, resN2, obj.Name
                         end
                     end
@@ -7785,30 +7861,73 @@ end
         return okBuy, resBuy, "CommF_/Cousin"
     end
 
+    local function clickZiolesDialogueConfirm()
+        pcall(function()
+            local pg = Player:FindFirstChild("PlayerGui")
+            local mainGui = pg and pg:FindFirstChild("Main")
+            local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+            if not dlg or not dlg.Visible then return end
+            local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
+            if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                if type(gc) == "function" then
+                    for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+                        local sig = opt1[sigName]
+                        if sig then
+                            for _, conn in ipairs(gc(sig)) do
+                                if conn and type(conn.Fire) == "function" then
+                                    pcall(function() conn:Fire() end)
+                                end
+                            end
+                        end
+                    end
+                end
+                if type(firesignal) == "function" then
+                    pcall(function() firesignal(opt1.MouseButton1Click) end)
+                    pcall(function() firesignal(opt1.Activated) end)
+                end
+            end
+        end)
+    end
+
     local function triggerNearbyZiolesPrompt()
         local npcs = workspace:FindFirstChild("NPCs")
         local containers = npcs and {npcs, workspace} or {workspace}
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
+
+        local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+            or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+            or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
+        local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+            or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+            or (type(_G.fireclickdetector) == "function" and _G.fireclickdetector)
+
         for _, container in ipairs(containers) do
             for _, obj in ipairs(container:GetChildren()) do
-                if obj:IsA("Model") then
-                    local low = string.lower(obj.Name)
-                    if low:find("zioles", 1, true) or low:find("gacha", 1, true) or low:find("cousin", 1, true) then
-                        local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-                        if root and (root.Position - hrp.Position).Magnitude <= 45 then
-                            local pp = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if pp and type(fireproximityprompt) == "function" then
-                                pcall(function() fireproximityprompt(pp) end)
-                                return true
-                            end
+                if isGachaNpcModel(obj) then
+                    local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    if root and (root.Position - hrp.Position).Magnitude <= 45 then
+                        local triggered = false
+                        local pp = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if pp and type(promptFn) == "function" then
+                            pcall(function() promptFn(pp) end)
+                            triggered = true
+                        end
+                        if not triggered then
                             local cd = obj:FindFirstChildWhichIsA("ClickDetector", true)
-                            local clickFn = (getgenv and getgenv().fireclickdetector) or _G.fireclickdetector
                             if cd and type(clickFn) == "function" then
                                 pcall(function() clickFn(cd) end)
-                                return true
+                                triggered = true
                             end
+                        end
+                        if triggered then
+                            task.wait(0.35)
+                            clickZiolesDialogueConfirm()
+                            task.wait(0.35)
+                            clickZiolesDialogueConfirm()
+                            return true
                         end
                     end
                 end
@@ -7842,8 +7961,20 @@ end
             return false, lastGachaStatus
         end
 
-        -- Tạm khóa Auto Cất Trái 4 giây để kịp đọc tên trái vừa quay ra
-        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4
+        -- 2B. Kiểm tra nhanh hồi chiêu 2 giờ từ server trước khi tốn công bay sang Zioles
+        local _, preCheck = safeCommF("Cousin", "Check")
+        local preCooldown = parseGachaCooldownSeconds(preCheck)
+        if preCooldown then
+            nextGachaAllowedAt = os.clock() + preCooldown + 5
+            lastGachaStatus = "Đang hồi chiêu Gacha (" .. tostring(preCheck) .. ")"
+            if isManual then
+                notify("⏳ Đang hồi chiêu Gacha", "Còn khoảng " .. formatDuration(preCooldown) .. "\n(" .. tostring(preCheck) .. ")", 7)
+            end
+            return false, lastGachaStatus
+        end
+
+        -- Tạm khóa Auto Cất Trái 5 giây để kịp đọc tên trái vừa quay ra
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 5
 
         -- 3. Thử quay từ xa trước (CommF_ Cousin/Buy + Modules.Net Gacha)
         local beforeFruits = snapshotOwnedFruitTools()
@@ -7855,7 +7986,19 @@ end
         local afterBeli = getPlayerBeli()
         local beliSpent = afterBeli < beforeBeli
 
-        -- 4. Nếu server Update 30 yêu cầu đứng gần NPC Zioles và người dùng bấm quay thủ công -> tự bay tới Zioles rồi thử quay lại ngay!
+        -- Nếu server trả về thông báo hồi chiêu ngay sau lệnh Buy -> dừng luôn, KHÔNG bay tới Zioles vô ích!
+        local buyCooldown = (not newFruit and not beliSpent) and parseGachaCooldownSeconds(resBuy) or nil
+        if buyCooldown then
+            RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+            nextGachaAllowedAt = os.clock() + buyCooldown + 5
+            lastGachaStatus = "Đang hồi chiêu Gacha (" .. tostring(resBuy) .. ")"
+            if isManual then
+                notify("⏳ Đang hồi chiêu Gacha", "Còn khoảng " .. formatDuration(buyCooldown) .. "\n(" .. tostring(resBuy) .. ")", 7)
+            end
+            return false, lastGachaStatus
+        end
+
+        -- 4. Nếu server Update 30 yêu cầu đứng gần NPC Zioles và người dùng bấm quay thủ công -> tự bay tới Zioles (loại trừ Barista Cousin!) rồi quay & bấm thoại tự động!
         if not (newFruit or beliSpent) and isManual then
             local targetCF = findLiveGachaNpcCFrame() or findGachaFallbackCFrame()
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -7869,7 +8012,7 @@ end
                         manualTeleportTo(liveCF)
                         task.wait(0.35)
                     end
-                    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4
+                    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 5
                     beforeFruits = snapshotOwnedFruitTools()
                     beforeBeli = getPlayerBeli()
                     _, resBuy = tryInvokeGachaRemotes()
@@ -7878,11 +8021,21 @@ end
                     afterBeli = getPlayerBeli()
                     beliSpent = afterBeli < beforeBeli
                     if not (newFruit or beliSpent) then
-                        triggerNearbyZiolesPrompt()
+                        if triggerNearbyZiolesPrompt() then
+                            task.wait(0.8)
+                            newFruit = findNewFruitTool(beforeFruits)
+                            afterBeli = getPlayerBeli()
+                            beliSpent = afterBeli < beforeBeli
+                        end
                     end
                 end
             else
-                triggerNearbyZiolesPrompt()
+                if triggerNearbyZiolesPrompt() then
+                    task.wait(0.8)
+                    newFruit = findNewFruitTool(beforeFruits)
+                    afterBeli = getPlayerBeli()
+                    beliSpent = afterBeli < beforeBeli
+                end
             end
         end
 
@@ -7899,7 +8052,7 @@ end
         end
 
         RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
-        -- 5. Đọc phản hồi thực từ server (VD: còn hồi chiêu 2 giờ)
+        -- 5. Đọc phản hồi thực từ server & phân tích thời gian hồi chiêu thật (nếu có)
         local _, resChk = safeCommF("Cousin", "Check")
         local msg = nil
         if type(resBuy) == "string" and resBuy ~= "" then
@@ -7913,7 +8066,10 @@ end
             )
         end
         lastGachaStatus = msg
-        if not isManual then
+        local postCooldown = parseGachaCooldownSeconds(msg)
+        if postCooldown then
+            nextGachaAllowedAt = os.clock() + postCooldown + 5
+        elseif not isManual then
             nextGachaAllowedAt = os.clock() + 300
         end
         if isManual then
@@ -11028,7 +11184,10 @@ task.spawn(function()
 
                 if _G.AutoCollectFruit then
                     local fruit = findNearestFruit()
-                    activeFruitTarget = fruit
+                    if activeFruitTarget ~= fruit then
+                        activeFruitTarget = fruit
+                        RuntimeEnv._modeCacheAt = 0
+                    end
                     local handle = getFruitHandle(fruit)
                     if fruit and handle and modeCanMove("fruit") then
                         lastFruitStatus = "Đang nhặt " .. fruit.Name
@@ -11042,6 +11201,7 @@ task.spawn(function()
                         end
                         if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
+                            RuntimeEnv._modeCacheAt = 0
                             lastFruitStatus = "Đã nhặt " .. fruit.Name
                             notify("🍎 Đã nhặt trái", fruit.Name, 5)
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
@@ -11061,13 +11221,17 @@ task.spawn(function()
                             if fails >= 3 then
                                 ignoredFruits[fruit] = true
                                 activeFruitTarget = nil
+                                RuntimeEnv._modeCacheAt = 0
                                 lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruit.Name
                             else
                                 lastFruitStatus = "Đang thử nhặt lại " .. fruit.Name .. " (" .. fails .. "/3)"
                             end
                         end
                     elseif not fruit then
-                        activeFruitTarget = nil
+                        if activeFruitTarget ~= nil then
+                            activeFruitTarget = nil
+                            RuntimeEnv._modeCacheAt = 0
+                        end
                     end
                 end
             end)
@@ -12627,12 +12791,13 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không spam) ======
+-- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không chạy xen khi đang Raid) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(3)
+        task.wait(_G.AutoGachaFruit and 3 or 5)
         if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha then
-            if FruitStorage.GetNextGachaWait() <= 0 then
+            local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+            if (not inRaidNow) and FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
                     FruitStorage.RollGacha(false)
                 end)
@@ -14452,8 +14617,9 @@ FruitAutoSection:AddToggle("AutoCollectFruitToggle", {
     Description = "Nếu đang dưới biển: nổi lên, ghé bờ rồi mới bay tới Trái; sau đó quay lại luyện cấp",
     Default = _G.AutoCollectFruit,
     Callback = function(v)
-        local wasFruitMode = getActiveMovementMode() == "fruit"
+        local wasFruitMode = getActiveMovementMode(true) == "fruit"
         _G.AutoCollectFruit = v
+        RuntimeEnv._modeCacheAt = 0
         if not v then
             activeFruitTarget = nil
             if wasFruitMode then stopFarmMovement() end
@@ -14532,16 +14698,18 @@ FruitActionSection:AddButton({
 
 FruitActionSection:AddButton({
     Title = "Quét trái trên toàn bản đồ",
-    Description = "Quét các Trái thật đang nằm trên bản đồ",
+    Description = "Quét các Trái thật đang nằm trên bản đồ (hiển thị khoảng cách & tọa độ)",
     Callback = function()
         local fruits = getSpawnedFruits(true)
         if #fruits == 0 then
             notify("🔍 Quét xong", "Không tìm thấy trái nào trên map", 3)
             return
         end
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         for index, fruit in ipairs(fruits) do
             local handle = getFruitHandle(fruit)
-            notify("🍎 Trái #" .. index, fruit.Name .. " tại " .. tostring(handle and handle.Position), 5)
+            local distStr = (hrp and handle) and (" [" .. math.floor((handle.Position - hrp.Position).Magnitude) .. "m]") or ""
+            notify("🍎 Trái #" .. index, fruit.Name .. distStr .. " tại " .. tostring(handle and handle.Position), 5)
         end
         notify("🔍 Quét xong", "Tìm thấy " .. #fruits .. " trái!", 3)
     end
