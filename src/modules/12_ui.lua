@@ -1058,9 +1058,9 @@ do
 
     FruitMasterySection:AddSlider("FruitMasteryHpPctSlider", {
         Title = "🩸 Ngưỡng máu tử chuyển sang Trái kết liễu (%)",
-        Description = "Mặc định 25% — khi quái tụt xuống dưới mức % máu này sẽ ngưng đánh thường Melee/Kiếm và đổi Trái tung chiêu kết liễu ngay.",
+        Description = "Tự đo sát thương 1 đòn Melee/Kiếm để không bao giờ đánh lố giết mất quái; kéo lên 100% để dùng thẳng chiêu Trái từ đầu (rất tiện cho Portal/trái yếu).",
         Min = 10,
-        Max = 60,
+        Max = 100,
         Default = _G.FruitMasteryHpPct,
         Rounding = 0,
         Callback = function(v) _G.FruitMasteryHpPct = v end,

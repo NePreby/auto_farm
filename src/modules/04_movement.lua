@@ -301,6 +301,8 @@ end
 
 function clearFarmTarget()
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -372,10 +374,15 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     else
         safeEvadingLowHP = false
     end
-    -- Khi đang kết liễu bằng chiêu Trái Ác Quỷ: đứng hơi lệch góc trên-trước & xoay mặt thẳng vào cụm quái để mọi chiêu Z/X/C/V/F đánh trúng tâm!
+    -- Khi đang kết liễu bằng chiêu Trái Ác Quỷ:
+    -- Trái cận chiến/lướt (Portal Z, Dark, Rubber, Leopard, Kitsune...) hạ thấp xuống ngang tầm quái để lướt xuyên cụm quái trúng 100%!
     if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
-        local aimHeight = math.clamp(effectiveHeight, 14, 22)
-        local aimDist = math.max(6, math.min(distance > 0 and distance or 7, 14))
+        if RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE == true then
+            local castPos = targetRoot.Position + Vector3.new(0, 2.8, 6.2)
+            return CFrame.lookAt(castPos, targetRoot.Position)
+        end
+        local aimHeight = math.clamp(effectiveHeight, 12, 18)
+        local aimDist = math.max(6, math.min(distance > 0 and distance or 7, 12))
         local hoverPos = targetRoot.Position + Vector3.new(0, aimHeight, aimDist)
         return CFrame.lookAt(hoverPos, targetRoot.Position)
     end
@@ -473,6 +480,22 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             or not rootPart or not humanoid then
             clearFarmTarget()
             return
+        end
+
+        -- Trong 0.38s lúc tung chiêu Trái (đặc biệt chiêu lướt như Portal Z): thả tự do trục X/Z để chiêu lướt xuyên qua cụm quái gây đủ sát thương!
+        if RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING == true then
+            local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+            if bv and bv:IsA("BodyVelocity") then
+                bv.MaxForce = Vector3.new(0, 900000000, 0)
+                bv.Velocity = Vector3.zero
+            end
+            return
+        else
+            local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
+            if bv and bv:IsA("BodyVelocity") and bv.MaxForce.X < 10000000 then
+                bv.MaxForce = Vector3.new(900000000, 900000000, 900000000)
+                bv.Velocity = Vector3.zero
+            end
         end
 
         local clampedDt = math.clamp(dt or 0.016, 0.001, 0.08)

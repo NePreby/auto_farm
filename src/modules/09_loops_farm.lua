@@ -514,13 +514,42 @@ do
     local fruitStatusText = "Chờ bật Farm Thông Thạo Trái (Đánh rút máu -> Kết liễu bằng chiêu Trái)"
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS = fruitStatusText
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
 
     local fmCampIdx = 1
     local fmCampEmptySince = 0
     local fmLastCampSwitchAt = 0
     local lastNoFruitWarnAt = 0
     local lastSkillCastAt = 0
+    local lastPrepStrikeAt = 0
     local skillNextReadyAt = {}
+    local learnedSkillMinMas = {}
+    local lastTrackedMob = nil
+    local lastTrackedHp = 0
+    local estPrepHitDmg = 0
+
+    local PORTAL_MIN_MAS = { Z = 1, X = 50, F = 100, C = 200, V = 300 }
+    local CLOSE_RANGE_FRUIT_KWS = {
+        "portal", "cổng", "door", "dark", "bóng tối", "rubber", "cao su",
+        "blade", "chop", "spin", "diamond", "buddha", "phật",
+        "leopard", "báo", "yeti", "t-rex", "kitsune", "tiger",
+    }
+
+    local function isPortalFruitName(name)
+        local low = string.lower(tostring(name or ""))
+        return low:find("portal", 1, true) ~= nil
+            or low:find("cổng", 1, true) ~= nil
+            or low:find("door", 1, true) ~= nil
+    end
+
+    local function isCloseRangeFruitName(name)
+        local low = string.lower(tostring(name or ""))
+        for _, kw in ipairs(CLOSE_RANGE_FRUIT_KWS) do
+            if low:find(kw, 1, true) then return true end
+        end
+        return false
+    end
 
     local function setFruitMasteryStatus(msg)
         fruitStatusText = tostring(msg or "")
@@ -540,7 +569,63 @@ do
         return tool, equipped, tostring(tool.Name or "Blox Fruit"), mas
     end
 
-    local function inspectSkillSlotGui(fruitName, keyLetter)
+    local function extractRequiredMasteryFromSlot(slot)
+        if not slot then return nil end
+        for _, desc in ipairs(slot:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local txt = tostring(desc.Text or "")
+                local low = string.lower(txt)
+                if low:find("mastery", 1, true) or low:find("thông thạo", 1, true) or low:find("mas", 1, true) then
+                    local num = tonumber(txt:match("(%d+)"))
+                    if num then return num end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function scanNotificationForLockedMastery(fruitName, keyLetter)
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        if not pgui then return end
+        local notifFolder = pgui:FindFirstChild("Notifications")
+        if not notifFolder then return end
+        for _, desc in ipairs(notifFolder:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = tostring(desc.Text or "")
+                local low = string.lower(txt)
+                if low:find("chưa được mở khóa", 1, true)
+                    or low:find("not unlocked", 1, true)
+                    or low:find("yêu cầu điểm thông thạo", 1, true)
+                    or low:find("requires mastery", 1, true) then
+                    local req = tonumber(txt:match("(%d+)"))
+                    if req and req > 1 then
+                        learnedSkillMinMas[fruitName .. ":" .. keyLetter] = req
+                        return
+                    end
+                end
+            end
+        end
+    end
+
+    local function inspectSkillSlotGui(fruitName, keyLetter, currentMastery)
+        local mas = tonumber(currentMastery) or 0
+
+        -- Portal: KHÔNG bấm C (World Warp dịch chuyển mất bãi), X (tàng hình không dứt điểm) hay F (dịch chuyển); chỉ tập trung Z (Mas 1) & V (Mas 300)!
+        if isPortalFruitName(fruitName) then
+            if keyLetter == "C" or keyLetter == "X" or keyLetter == "F" then
+                return false, nil
+            end
+            local pReq = PORTAL_MIN_MAS[keyLetter]
+            if pReq and mas < pReq then
+                return false, nil
+            end
+        end
+
+        local learnedReq = learnedSkillMinMas[fruitName .. ":" .. keyLetter]
+        if learnedReq and mas < learnedReq then
+            return false, nil
+        end
+
         local pgui = Player:FindFirstChildOfClass("PlayerGui")
         local mainG = pgui and pgui:FindFirstChild("Main")
         local skillsG = mainG and mainG:FindFirstChild("Skills")
@@ -550,11 +635,9 @@ do
         if not container then
             local lowName = string.lower(fruitName)
             for _, ch in ipairs(skillsG:GetChildren()) do
-                if string.lower(ch.Name) == lowName or ch:FindFirstChild(keyLetter) then
-                    if ch:FindFirstChild(keyLetter) then
-                        container = ch
-                        if string.lower(ch.Name) == lowName then break end
-                    end
+                if string.lower(ch.Name) == lowName then
+                    container = ch
+                    break
                 end
             end
         end
@@ -564,7 +647,13 @@ do
         if not slot then return false, nil end
         if slot:IsA("GuiObject") and not slot.Visible then return false, nil end
 
-        -- Kiểm tra ô khóa Mastery (nếu chưa đủ thông thạo mở chiêu)
+        -- Đọc chính xác mốc "Thông Thạo. 50 / 200 / 300" từ slot chiêu để KHÔNG BAO GIỜ bấm chiêu chưa mở khóa!
+        local slotReqMas = extractRequiredMasteryFromSlot(slot)
+        if slotReqMas and mas < slotReqMas then
+            learnedSkillMinMas[fruitName .. ":" .. keyLetter] = slotReqMas
+            return false, nil
+        end
+
         local titleObj = slot:FindFirstChild("Title")
         if titleObj and titleObj:IsA("TextLabel") and titleObj.TextTransparency and titleObj.TextTransparency > 0.45 then
             return false, nil
@@ -574,7 +663,6 @@ do
             return false, nil
         end
 
-        -- Kiểm tra thanh Cooldown đang chạy
         local cdBar = slot:FindFirstChild("Cooldown")
         if cdBar and cdBar:IsA("GuiObject") and cdBar.Visible then
             local scaleX = cdBar.Size and cdBar.Size.X and cdBar.Size.X.Scale or 0
@@ -587,30 +675,38 @@ do
         return true, btn
     end
 
-    local function aimAndCastFruitSkill(keyDef, fruitName, aimPos)
+    local function aimAndCastFruitSkill(keyDef, fruitName, fruitMas, aimPos)
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
 
-        local ready, guiBtn = inspectSkillSlotGui(fruitName, keyDef.Key)
+        local ready, guiBtn = inspectSkillSlotGui(fruitName, keyDef.Key, fruitMas)
         if not ready then return false end
 
-        -- Xoay nhân vật + hướng Camera nhìn thẳng xuống tâm cụm quái để trúng chuẩn trên cả PC lẫn Mobile (Delta X)
-        pcall(function()
+        local isCloseFruit = isCloseRangeFruitName(fruitName)
+        local castPos = isCloseFruit
+            and (aimPos + Vector3.new(0, 2.8, 6.2))
+            or (aimPos + Vector3.new(0, 12, 7.5))
+
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = isCloseFruit
+
+        local castOk = pcall(function()
+            -- Đưa nhân vật vào đúng góc xuất chiêu & xoay thẳng vào tâm cụm quái
+            hrp.CFrame = CFrame.lookAt(castPos, aimPos)
+            hrp.AssemblyLinearVelocity = Vector3.zero
             local cam = Workspace.CurrentCamera
             if cam then
-                local camPos = hrp.Position + Vector3.new(0, 6, 10)
-                cam.CFrame = CFrame.lookAt(camPos, aimPos)
+                cam.CFrame = CFrame.lookAt(castPos + Vector3.new(0, 3, 6), aimPos)
             end
-            hrp.CFrame = CFrame.lookAt(hrp.Position, aimPos)
-        end)
+            task.wait(0.05)
 
-        -- Gửi phím Z/X/C/V/F + kích hoạt nút chiêu Mobile nếu có
-        pcall(function()
+            -- Mở khóa trục X/Z trong lúc tung chiêu lướt (Portal Z, Dark, Kitsune...) để nhân vật lướt xuyên cụm quái gây đủ sát thương!
+            if isCloseFruit then
+                RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = true
+            end
+
             VirtualInputManager:SendKeyEvent(true, keyDef.Code, false, game)
-        end)
-        if guiBtn then
-            pcall(function()
+            if guiBtn then
                 local gc = getconnections or (getgenv and getgenv().getconnections)
                 local fireSig = getgenv and getgenv().firesignal
                 if type(gc) == "function" then
@@ -626,16 +722,11 @@ do
                     pcall(fireSig, guiBtn.MouseButton1Down)
                     pcall(fireSig, guiBtn.Activated)
                 end
-            end)
-        end
+            end
 
-        task.wait(0.16)
-
-        pcall(function()
+            task.wait(0.18)
             VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
-        end)
-        if guiBtn then
-            pcall(function()
+            if guiBtn then
                 local gc = getconnections or (getgenv and getgenv().getconnections)
                 local fireSig = getgenv and getgenv().firesignal
                 if type(gc) == "function" and guiBtn.MouseButton1Up then
@@ -645,21 +736,31 @@ do
                 elseif type(fireSig) == "function" and guiBtn.MouseButton1Up then
                     pcall(fireSig, guiBtn.MouseButton1Up)
                 end
-            end)
-        end
+            end
 
-        skillNextReadyAt[keyDef.Key] = os.clock() + 1.15
+            if isCloseFruit then
+                task.wait(0.24)
+            end
+        end)
+
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
+
+        scanNotificationForLockedMastery(fruitName, keyDef.Key)
+        skillNextReadyAt[keyDef.Key] = os.clock() + (isPortalFruitName(fruitName) and 1.8 or 1.1)
         lastSkillCastAt = os.clock()
-        return true
+        return castOk
     end
 
     local function analyzeMobCluster(primaryMob)
         local pHum = primaryMob:FindFirstChildOfClass("Humanoid")
         local pRoot = primaryMob:FindFirstChild("HumanoidRootPart")
         if not pHum or not pRoot or pHum.Health <= 0 then
-            return 100, Vector3.zero, 0
+            return 100, math.huge, 1, Vector3.zero, 0
         end
-        local minPct = (pHum.Health / math.max(1, pHum.MaxHealth)) * 100
+        local minHp = pHum.Health
+        local maxHpRef = math.max(1, pHum.MaxHealth)
+        local minPct = (minHp / maxHpRef) * 100
         local sumPos = pRoot.Position
         local count = 1
         local pNorm = normalizeMobName(primaryMob.Name)
@@ -673,6 +774,7 @@ do
                         if normalizeMobName(mob.Name) == pNorm then
                             local pct = (h.Health / math.max(1, h.MaxHealth)) * 100
                             if pct < minPct then minPct = pct end
+                            if h.Health < minHp then minHp = h.Health end
                             sumPos = sumPos + r.Position
                             count = count + 1
                         end
@@ -680,7 +782,7 @@ do
                 end
             end
         end
-        return minPct, (sumPos / count), count
+        return minPct, minHp, maxHpRef, (sumPos / count), count
     end
 
     local BONE_MOB_SET = {
@@ -825,12 +927,31 @@ do
             return false
         end
 
-        local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 60)
-        local minHpPct, stackCenter, stackCount = analyzeMobCluster(targetMob)
+        local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 100)
+        local minHpPct, minHp, maxHpRef, stackCenter, stackCount = analyzeMobCluster(targetMob)
         local tag = tagPrefix or ""
 
-        if minHpPct > thresholdPct then
+        -- Tự động đo sát thương thực tế của 1 đòn Melee/Kiếm để KHÔNG BAO GIỜ đánh lố giết chết quái bằng Melee!
+        local pHum = targetMob:FindFirstChildOfClass("Humanoid")
+        if pHum and pHum.Health > 0 then
+            if lastTrackedMob == targetMob and (not RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING) and pHum.Health < lastTrackedHp then
+                local dmg = lastTrackedHp - pHum.Health
+                if dmg > 100 and dmg < maxHpRef then
+                    estPrepHitDmg = estPrepHitDmg > 0 and math.max(estPrepHitDmg * 0.6 + dmg * 0.4, dmg) or dmg
+                end
+            end
+            lastTrackedMob = targetMob
+            lastTrackedHp = pHum.Health
+        end
+
+        local lethalNextHit = (estPrepHitDmg > 0 and minHp <= (estPrepHitDmg * 1.15))
+        local oneShotTooStrong = (estPrepHitDmg > 0 and estPrepHitDmg >= (maxHpRef * 0.92))
+        local shouldFinishNow = (thresholdPct >= 95) or (minHpPct <= thresholdPct) or lethalNextHit or oneShotTooStrong
+
+        if not shouldFinishNow then
             RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+            RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+            RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
             setFruitMasteryStatus(string.format(
                 "🍎 %s (Mas %d) • %s⚔️ Rút máu %d quái (%d%% > %d%%) bằng %s",
                 fruitName, fruitMas, tag, stackCount, math.ceil(minHpPct), thresholdPct, tostring(prepWeapon or "Melee")
@@ -838,7 +959,7 @@ do
             return false
         end
 
-        -- Ngưỡng máu tử -> khóa đánh thường Melee/Sword, chuyển Trái xoay hướng & tung chiêu kết liễu!
+        -- Ngưỡng máu tử (hoặc thêm 1 đòn Melee sẽ chết quái) -> khóa Melee/Sword, chuyển Trái xoay hướng & tung chiêu kết liễu!
         RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = true
         checkHaki()
         holdFarmTarget(targetMob)
@@ -856,10 +977,10 @@ do
 
         local now = os.clock()
         local castKey = nil
-        if (now - lastSkillCastAt) >= 0.24 then
+        if (now - lastSkillCastAt) >= 0.28 then
             for _, kDef in ipairs(KEY_DEFS) do
                 if _G[kDef.Flag] == true and now >= (skillNextReadyAt[kDef.Key] or 0) then
-                    if aimAndCastFruitSkill(kDef, fruitName, stackCenter) then
+                    if aimAndCastFruitSkill(kDef, fruitName, fruitMas, stackCenter) then
                         castKey = kDef.Key
                         break
                     end
@@ -867,15 +988,18 @@ do
             end
         end
 
+        local reasonNote = oneShotTooStrong and " [Melee 1-hit → dùng thẳng Trái]"
+            or (lethalNextHit and minHpPct > thresholdPct and " [Chặn lố đòn Melee]" or "")
+
         setFruitMasteryStatus(string.format(
-            "🍎 %s (Mas %d) • %s✨ Kết liễu %d quái (%d%% ≤ %d%%) bằng Trái%s",
+            "🍎 %s (Mas %d) • %s✨ Kết liễu %d quái (%d%%)%s%s",
             fruitName,
             fruitMas,
             tag,
             stackCount,
             math.ceil(minHpPct),
-            thresholdPct,
-            castKey and (" [Chiêu " .. castKey .. "]") or " [Đang xoay chiêu]"
+            reasonNote,
+            castKey and (" [Chiêu " .. castKey .. "]") or " [Đang hồi chiêu]"
         ))
         return true
     end
@@ -884,11 +1008,13 @@ do
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeFM = _G.AutoFarmFruitMastery and modeCanMove("fruit_mastery")
-            task.wait(activeFM and 0.04 or 0.6)
+            task.wait(activeFM and 0.05 or 0.6)
 
             if not activeFM then
                 if (not _G.FruitFinisherUniversal) and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
                     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+                    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+                    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
                 end
             else
                 runFeature("Auto Farm Fruit Mastery", function()
@@ -912,7 +1038,13 @@ do
                     local prepWeapon = _G.FruitMasteryPrepWeapon or "Melee"
                     local finishedHandled = tryExecuteFruitFinish(targetMob, prepWeapon, tagPrefix)
                     if not finishedHandled then
-                        engageTarget(targetMob, targetMob.Name, prepWeapon, false, true)
+                        -- Pha 1 rút máu có kiểm soát: mỗi 0.24s đánh đúng 1 đòn Melee/Kiếm để tự đo sát thương & không bao giờ đánh lố giết chết quái!
+                        holdFarmTarget(targetMob)
+                        local now = os.clock()
+                        if (now - lastPrepStrikeAt) >= 0.24 then
+                            lastPrepStrikeAt = now
+                            engageTarget(targetMob, targetMob.Name, prepWeapon, false, true)
+                        end
                     end
                 end)
             end

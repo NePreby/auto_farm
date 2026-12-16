@@ -1052,6 +1052,12 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
             if RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP(target, weaponType or _G.SelectWeapon) then
                 return true
             end
+            -- Khi đang ở Pha 1 rút máu của chế độ kết liễu Trái: giới hạn 1 đòn/0.22s để không đánh lố giết chết quái bằng Melee/Kiếm!
+            local nowHit = os.clock()
+            if (nowHit - (RuntimeEnv._lastFruitPrepHitAt or 0)) < 0.22 then
+                return true
+            end
+            RuntimeEnv._lastFruitPrepHitAt = nowHit
         end
     end
 
@@ -1075,7 +1081,9 @@ task.spawn(function()
                 if _G.BringMob and bringAnchorCFrame then
                     bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame, false)
                 end
-                -- Khi đang kết liễu bằng Trái Ác Quỷ: khóa hoàn toàn đánh thường Melee/Sword để không cướp mạng kết liễu!
+                -- Khi đang bật Farm Level Trái / Kết liễu Trái toàn cục:
+                -- Tuyệt đối KHÔNG spam M1 nền bằng Melee/Sword (tránh 2 đòn chồng nhau giết chết quái trước khi kịp đổi Trái)!
+                local fruitComboActive = (_G.AutoFarmFruitMastery == true) or (_G.FruitFinisherUniversal == true)
                 if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
                     if _G.FruitMasteryAllowM1 then
                         local ch = Player.Character
@@ -1084,7 +1092,7 @@ task.spawn(function()
                             attack()
                         end
                     end
-                else
+                elseif not fruitComboActive then
                     attack()
                 end
             end
