@@ -183,6 +183,8 @@ local function getActiveMovementMode(forceRefresh)
                     resolved = "saber"
                 elseif _G.AutoFightingStyleQuest then
                     resolved = "fighting_style"
+                elseif _G.AutoSwordQuest then
+                    resolved = "sword_quest"
                 elseif _G.AutoElectricV1Quest then
                     resolved = "electric_v1"
                 elseif _G.AutoFarmFragment then

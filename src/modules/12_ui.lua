@@ -2536,6 +2536,102 @@ SaberQuestSection:AddButton({
     end,
 })
 
+do
+    local SwordQuestSection = UITabs.RaceQuest:AddSection("⚔️ AUTO NHIỆM VỤ LẤY KIẾM & SONG KIẾM (CDK, YAMA, TUSHITA, TTK, RENGOKU)")
+    local swController = RuntimeEnv.HAOTOOL_SWORD_QUESTS
+    local swLabels = (swController and swController.GetOptionLabels and swController.GetOptionLabels()) or {
+        "⚔️ Song Kiếm CDK Trọn Gói (Yama + Tushita + 350 Mas + 6 Ải)",
+    }
+
+    local swStatusParagraph = SwordQuestSection:AddParagraph({
+        Title = "📌 TIẾN ĐỘ SỞ HỮU KIẾM & SONG KIẾM (TRỰC TIẾP)",
+        Content = (swController and swController.GetLiveSummaryText and swController.GetLiveSummaryText())
+            or "Chọn Kiếm / Song Kiếm bên dưới và bật Auto để tự động làm nhiệm vụ, cày Mastery 300/350 và săn Boss mở khóa!",
+    })
+
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(1.8)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and swStatusParagraph and swStatusParagraph.SetDesc
+                and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
+                pcall(function()
+                    swStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText())
+                end)
+            end
+        end
+    end)
+
+    SwordQuestSection:AddDropdown("SelectedSwordAutoDrop", {
+        Title = "🎯 Chọn Kiếm / Song Kiếm muốn tự động lấy",
+        Description = "Hỗ trợ Song Kiếm CDK (trọn gói A-Z: Yama -> Tushita -> 350 Mas -> 6 Ải -> Boss cuối), Tam Kiếm TTK, Yama, Tushita, Rengoku, Saber, Twin Hooks, Canvander, Buddy Sword, Spikey/Dragon Trident, Pole V1.",
+        Values = swLabels,
+        Default = (swController and swController.GetOptionLabel and swController.GetOptionLabel(_G.SelectedSwordAuto)) or swLabels[1],
+        Callback = function(v)
+            if swController and swController.GetOptionId then
+                _G.SelectedSwordAuto = swController.GetOptionId(v)
+            else
+                _G.SelectedSwordAuto = v
+            end
+        end,
+    })
+
+    local syncingSwToggle = false
+    local autoSwToggle = SwordQuestSection:AddToggle("AutoSwordQuestToggle", {
+        Title = "⚔️ Tự động làm nhiệm vụ lấy Kiếm / Song Kiếm đã chọn",
+        Description = "Tự chuyển Biển 1/2/3, tự cày đủ 300/350 Mastery, tự săn Elite/Boss/Dealer, tự chạy 5 Đuốc Tushita & 6 Ải Song Kiếm CDK (gồm cả 2 chiều không gian + Boss Cursed Skeleton)!",
+        Default = _G.AutoSwordQuest,
+        Callback = function(v)
+            _G.AutoSwordQuest = v
+            RuntimeEnv._modeCacheAt = 0
+            if syncingSwToggle then return end
+            stopFarmMovement()
+            if v then
+                if RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.PrepareStart then
+                    RuntimeEnv.HAOTOOL_SWORD_QUESTS.PrepareStart()
+                end
+                local lbl = (swController and swController.GetOptionLabel and swController.GetOptionLabel(_G.SelectedSwordAuto)) or tostring(_G.SelectedSwordAuto)
+                notify("⚔️ Đã bật Auto NV Kiếm / Song Kiếm", "Mục tiêu: " .. lbl, 6)
+            else
+                local st = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus()) or "Đã dừng"
+                notify("⚔️ Auto NV Kiếm / Song Kiếm", "Đã tắt: " .. st, 4)
+            end
+        end,
+    })
+
+    if swController then
+        swController._onUiSync = function()
+            syncingSwToggle = true
+            pcall(function()
+                if autoSwToggle and autoSwToggle.SetValue then
+                    autoSwToggle:SetValue(_G.AutoSwordQuest == true)
+                end
+            end)
+            syncingSwToggle = false
+        end
+    end
+
+    SwordQuestSection:AddToggle("AutoSwordHopBossToggle", {
+        Title = "🔄 Tự đổi server khi thiếu Boss / Dealer (Elite, rip_indra, Cake Queen, LSD)",
+        Description = "Bật để tự động đổi server khi Boss/Elite/Legendary Sword Dealer chưa xuất hiện; tắt sẽ đứng chờ tại đảo.",
+        Default = _G.AutoSwordHopBoss,
+        Callback = function(v)
+            _G.AutoSwordHopBoss = v
+        end,
+    })
+
+    SwordQuestSection:AddButton({
+        Title = "📊 Xem chi tiết tiến độ Kiếm, Song Kiếm CDK & Mastery",
+        Description = "Kiểm tra ngay kho kiếm hiện có (CDK, Yama, Tushita, TTK, Rengoku, Saber) và bước nhiệm vụ hiện tại.",
+        Callback = function()
+            task.spawn(function()
+                local txt = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText()) or "Chưa khởi tạo"
+                notify("⚔️ Tiến độ Kiếm & Song Kiếm", txt, 9)
+            end)
+        end,
+    })
+end
+
 local FightingStyleQuestSection = UITabs.RaceQuest:AddSection("🥊 AUTO NHIỆM VỤ LẤY TOÀN BỘ VÕ V1 & V2 (Trọn Gói)")
 
 local fsController = RuntimeEnv.HAOTOOL_FIGHTING_STYLES
@@ -3743,6 +3839,9 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFightingStyleQuestToggle = "AutoFightingStyleQuest",
         SelectedFightingStyleAutoDrop = "SelectedFightingStyleAuto",
         AutoFSHopBossToggle = "AutoFSHopBoss",
+        AutoSwordQuestToggle = "AutoSwordQuest",
+        SelectedSwordAutoDrop = "SelectedSwordAuto",
+        AutoSwordHopBossToggle = "AutoSwordHopBoss",
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
         AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",

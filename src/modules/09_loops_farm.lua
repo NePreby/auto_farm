@@ -12,8 +12,9 @@ task.spawn(function()
         local secret3000Active = _G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap
             or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive())
         local fsActive = _G.AutoFightingStyleQuest == true
-        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or secret3000Active
-        task.wait(fsActive and 0.06 or (anyQuestOn and 0.2 or 0.8))
+        local swordActive = _G.AutoSwordQuest == true
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or swordActive or secret3000Active
+        task.wait((fsActive or swordActive) and 0.06 or (anyQuestOn and 0.2 or 0.8))
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
         elseif _G.AutoSea2Quest and modeCanMove("sea2") then
@@ -52,6 +53,15 @@ task.spawn(function()
                     RuntimeEnv.HAOTOOL_FIGHTING_STYLES.Step()
                     if RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus then
                         lastFarmStatus = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()
+                    end
+                end
+            end)
+        elseif _G.AutoSwordQuest and modeCanMove("sword_quest") then
+            runFeature("Auto Nhiệm Vụ Kiếm / Song Kiếm", function()
+                if RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.Step then
+                    RuntimeEnv.HAOTOOL_SWORD_QUESTS.Step()
+                    if RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus then
+                        lastFarmStatus = RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus()
                     end
                 end
             end)

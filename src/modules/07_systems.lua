@@ -13014,6 +13014,9 @@ do
         elseif mode == "fighting_style" then
             statusTitle = "🥊 Đang làm NV lấy Võ V1/V2"
             detail = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()) or ""
+        elseif mode == "sword_quest" then
+            statusTitle = "⚔️ Đang làm NV lấy Kiếm / Song Kiếm"
+            detail = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus()) or ""
         elseif mode == "electric_v1" then
             statusTitle = "⚡ Đang làm NV Electric V1"
             detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
