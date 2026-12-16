@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.3.0"
+local RequestedScriptVersion = "4.4.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.3.0 — LIVE LV 3000 QUEST HUD + HOW-TO + CAVE/GROUND & PROMPT FIXES
+    ⚡ HAOTOOL | BLOX FRUITS V4.4.0 — NOOPBF 3-GROUP LV 3000 ROUTE + JANUS :00/:30 UTC + 10 BOSS RITUALS
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -769,6 +769,7 @@ setDefault("AutoElectricV1Quest", false)
 setDefault("AutoSecret3000", false)
 setDefault("AutoSecret3000Patrol", true)
 setDefault("AutoSecret3000Hop", false)
+setDefault("Secret3000Strategy", "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)")
 setDefault("SelectedSecretIsland", "Auto (Tuần tra toàn bộ 13 đảo)")
 setDefault("Secret3000ESP", false)
 setDefault("AutoSea2Quest", false)
@@ -841,7 +842,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000Patrol", "AutoSecret3000Hop", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -7997,27 +7998,35 @@ end
 RuntimeEnv.HAOTOOL_ELECTRIC_V1 = ElectricV1Quest
 end)()
 
--- ====== AUTO NV LEVEL 3000 (40 BÍ MẬT BIỂN 1 — UPDATE 30.1.7: TUẦN TRA 13 ĐẢO + BOSS THỨC TỈNH + RADAR ESP) ======
+-- ====== AUTO NV LEVEL 3000 (40 BÍ MẬT BIỂN 1 — UPDATE 30.1.7: LỘ TRÌNH 3 NHÓM NOOPBF + JANUS :00/:30 UTC + 10 BOSS THỨC TỈNH) ======
 ;(function()
 local Secret3000 = {}
 local lastSecretStatus = "Chờ bật Auto NV Level 3000 (Biển 1)"
 local interactedCooldowns = setmetatable({}, {__mode = "k"})
 local AUTO_PATROL_LABEL = "Auto (Tuần tra toàn bộ 13 đảo)"
 
+local STRATEGY_OPTIONS = {
+    "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)",
+    "Nhóm 2: Chỉ chạy NV Làm Ngay (Đảo Khỉ -> Water 7)",
+    "Nhóm 1: Săn 10 Boss Thức Tỉnh & Canh Janus (:00 / :30)",
+    "Nhóm 3: Trực Sự Kiện Đảo (Chữ Đỏ / Ban Đêm / Bản Đồ)",
+}
+
 local SECRET_ISLANDS = {
     {
         Id = "MiddleTown",
         LocationName = "Middle Town",
-        Name = "01. Middle Town (Trung tâm & The Finale)",
+        Name = "01. Middle Town (Trung tâm • Janus & Finale)",
         Pos = Vector3.new(-655, 36, 1550),
         SubPoints = {
             Vector3.new(-655, 42, 1550),
             Vector3.new(-688, 22, 1588),
             Vector3.new(-790, 28, 1615),
+            Vector3.new(-615, 22, 1640),
         },
-        NpcNames = {"Secrets Master", "Secret Master", "Janus"},
-        BossKeywords = {"middle town"},
-        Guide = "• Secrets Master (tầng 2 nhà trung tâm): chọn 'Which boss stirs next?' (30 phút cuối giờ) để xem Boss Thức Tỉnh sắp mở.\n• Bí mật 1 (Tester Room / Early Access): Phá kính trên xe hỏng cạnh Experienced Captain -> chờ Janus (xuất hiện 1 lần/ngày/server trong 30p) -> lấy Rear Door Key cạnh Aura Editor tại Robotmega -> mở cửa sau xem máy tính -> về Janus.\n• Bí mật 2 (Lookout Duty): Gặp Experienced Captain chọn mục 2 ('Keep lookout') -> nhớ màu cờ 4 đợt tàu chạy qua và trả lời đúng.\n• Bí mật 3 (Hidden Treasure) & Bí mật 40 (The Finale): Sau khi đủ 39 bí mật kia, mở cổng dịch chuyển trung tâm Middle Town và bấm chọn đúng thứ tự 13 đảo (Starter -> Jungle -> Pirate -> Desert -> Frozen -> Marine Fortress -> Lower Sky -> Prison -> Colosseum -> Magma -> Underwater -> Upper Sky -> Fountain) không dịch chuyển để chốt Max 3000!",
+        NpcNames = {"Secrets Master", "Secret Master", "Janus", "Experienced Captain"},
+        BossKeywords = {"middle town", "janus", "jenus", "lookout"},
+        Guide = "• [NHÓM 1 - ƯU TIÊN MỞ MÀN]:\n  1) Đếm tàu (Lookout Duty): Nói chuyện Experienced Captain TRƯỚC TIÊN để mở đếm giờ 8 tiếng (khi đủ 8h quay lại xem màu cờ 4 đợt tàu).\n  2) Canh Janus (:00 hoặc :30 giờ UTC, 1 lần/ngày, dễ ra 18h tối - 7h sáng VN): Vào gara cửa kính cạnh Captain gặp Janus -> qua nhà Robotmega cạnh Aura Editor lấy Rear Door Key -> ra cửa sau mở xem máy tính -> trả Janus.\n  3) Secrets Master (tầng 2): Vào phút :30 hỏi vị trí Boss Thức Tỉnh sắp mở ở phút :00.\n• [NHÓM 3 - BẢN ĐỒ KHO BÁU]: Dùng Võ đánh các cây quanh đảo cho rớt Bản Đồ -> lụm 5 điểm: (1) Gốc cây đá hướng Đảo Khỉ -> (2) Xe gỗ bên trái nhà (nhìn từ tháp nước ra cổng) -> (3) Gốc cây trước xe gỗ -> (4) Thác/đài phun nước -> (5) Sát nhà bên phải đối diện Blox Fruit Dealer -> về đối diện Captain.\n• [BÍ MẬT 40 - THE FINALE]: Đủ 39 bí mật -> tới cổng dịch chuyển trung tâm click đúng thứ tự 13 đảo nhận 5 cấp cuối!",
     },
     {
         Id = "Jungle",
@@ -8030,8 +8039,8 @@ local SECRET_ISLANDS = {
             Vector3.new(-1243, 45, -493),
         },
         NpcNames = {"Adventurer"},
-        BossKeywords = {"gorilla", "jungle"},
-        Guide = "• Bí mật 1 (Zipline Repair): Sửa hệ thống cáp trượt nối 2 đảo Khỉ.\n• Bí mật 2 (The Thieving Monkey): Tìm cây có 5 dấu chân khỉ quanh gốc rồi đánh vào cây.\n• Bí mật 3 (Awakened Gorilla King): Kích hoạt & hạ Gorilla King Thức Tỉnh (xoay vòng theo giờ).",
+        BossKeywords = {"gorilla", "jungle", "banana"},
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Móc cáp (Zipline): Nhặt cái móc bên dưới -> lên bệ gỗ trên cây -> ném móc nối về đảo chính.\n• [NHÓM 2 - LÀM NGAY 2] Khỉ trộm kính: Tìm cây có dấu chân khỉ dưới gốc (gần chỗ Saber), dùng Võ M1 đấm gốc cây rung cho khỉ rớt xuống đòi kính trả ông già.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Gorilla King: Rung/đánh cây chuối có buồng chuối gần đó tới khi hiện cutscene gọi Boss!",
     },
     {
         Id = "PirateVillage",
@@ -8043,14 +8052,14 @@ local SECRET_ISLANDS = {
             Vector3.new(-1201, 25, 3858),
             Vector3.new(-1146, 75, 4220),
         },
-        NpcNames = {"Pirate Adventurer"},
-        BossKeywords = {"chef", "tavern", "pirate village"},
-        Guide = "• Bí mật 1 (Windmill Maintenance): Chém đứt 5 dây giữ cánh quạt cối xay gió giữa làng.\n• Bí mật 2 (Tavern Brawl): Khi chat báo 'The wind is breezing through tavern', dọn 3 Tavern Pirates trong quán rượu và nhặt đồ.\n• Bí mật 3 (Chef's Kiss): Điền nguyên liệu nồi trên ban công tầng cao & hạ Awakened Chef rồi báo Pirate Adventurer.",
+        NpcNames = {"Pirate Adventurer", "Tavern Owner"},
+        BossKeywords = {"chef", "tavern", "pirate village", "cauldron"},
+        Guide = "• [NHÓM 2 - LÀM NGAY] Cối xay gió: Cầm Kiếm chém đứt hết 5 sợi dây buộc quanh cối xay gió cho quay lại.\n• [NHÓM 3 - CHỜ SỰ KIỆN] Nhà dưới Đầu bếp / Quán rượu: Đứng trên đảo đợi mở cửa -> vào dọn sạch bầy quái bên trong.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Chef: Lên ban công kích hoạt vạc nấu (cần nguyên liệu lông Yeti từ Đảo Băng) gọi Boss & trả Pirate Adventurer.",
     },
     {
         Id = "Desert",
         LocationName = "Desert",
-        Name = "04. Desert (Sa Mạc — 3 Sao)",
+        Name = "04. Desert (Sa Mạc — 3 Sao Làm Ngay)",
         Pos = Vector3.new(944, 28, 4373),
         SubPoints = {
             Vector3.new(895, 22, 4392),
@@ -8058,27 +8067,27 @@ local SECRET_ISLANDS = {
             Vector3.new(1480, 24, 4380),
         },
         NpcNames = {"Desert Merchant", "Hasan", "Desert Adventurer"},
-        BossKeywords = {"desert", "hasan", "skeleton"},
-        Guide = "• Bí mật 1 (Save Hasan): Rơi xuống ô cát lún cạnh Kim Tự Tháp -> dọn 4 Desert Skeletons -> nói chuyện Hasan -> báo Desert Merchant.\n• Bí mật 2 (Clean the Runes): Đánh sạch cát ở vòng tròn 8 bia đá cạnh Kim Tự Tháp cho phát sáng xanh -> báo Desert Merchant.\n• Bí mật 3 (Prickly Harvest): Nhận từ Desert Merchant -> phá 10 cây xương rồng thu Cactus Petals -> trả cho Desert Merchant.",
+        BossKeywords = {"desert", "hasan", "skeleton", "cactus"},
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] 8 Bia đá: Dùng đánh thường (Melee M1) gõ sạch cát bám trên 8 bia đá gần Kim Tự Tháp cho bệ đá trôi lên -> trả Desert Merchant.\n• [NHÓM 2 - LÀM NGAY 2] Giải cứu rãnh nhỏ / Hầm Hasan: Xuống rãnh cát gần Kim Tự Tháp dọn Skeletons & giải cứu -> trả nhiệm vụ.\n• [NHÓM 2 - LÀM NGAY 3] 10 Xương rồng nở hoa: Làm xong 2 NV trên hoặc đợi ~10p mùa xương rồng đơm hoa -> thu hoạch đủ 10 cây trả Desert Merchant.",
     },
     {
         Id = "FrozenVillage",
         LocationName = "Frozen Village",
-        Name = "05. Frozen Village (Làng Tuyết — 3 Sao)",
+        Name = "05. Frozen Village (Đảo Tuyết — 3 Sao)",
         Pos = Vector3.new(1389, 95, -1298),
         SubPoints = {
+            Vector3.new(1347, 38, -1325),
             Vector3.new(1389, 95, -1298),
-            Vector3.new(1347, 42, -1325),
             Vector3.new(1202, 145, -1550),
         },
         NpcNames = {"Villager", "Ability Teacher"},
         BossKeywords = {"yeti", "frozen", "snowfall"},
-        Guide = "• Bí mật 1 (Breaking The Ice): Vào hang sau phá tảng băng lớn giải thoát Ability Teacher rồi nói chuyện.\n• Bí mật 2 (Build A Snowman): Khi trời đổ tuyết, lăn & xếp 3 quả cầu tuyết thành người tuyết rồi báo Villager.\n• Bí mật 3 (Frozen Defense): Bật Haki đập 3 khối băng xanh bị nguyền & hạ Awakened Yeti.",
+        Guide = "• [NHÓM 2 - LÀM NGAY] Cứu Thầy Haki: Vào hang dưới chân đảo, dùng M1 phá tảng băng nhốt Ability Teacher rồi nói chuyện.\n• [NHÓM 3 - CHỜ TUYẾT RƠI] Đắp Người Tuyết: Ở trên đảo đợi hiệu ứng tuyết rơi -> tìm các nhúm tuyết nhô lên dưới đất, lăn 3 cục ghép thành người tuyết báo Villager.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Yeti: Đi quanh đảo phá hủy các viên ngọc/khối băng xanh để triệu hồi Yeti.",
     },
     {
         Id = "MarineFortress",
         LocationName = "Marine Fortress",
-        Name = "06. Marine Fortress (Pháo Đài Hải Quân — 3 Sao)",
+        Name = "06. Marine Fortress (Tổng Bộ Hải Quân — 3 Sao)",
         Pos = Vector3.new(-5036, 36, 4317),
         SubPoints = {
             Vector3.new(-4920, 65, 4325),
@@ -8087,12 +8096,12 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"Parlus", "Marine"},
         BossKeywords = {"vice admiral", "marine fortress", "invasion", "parlus"},
-        Guide = "• Bí mật 1 (Fortress Flagpole): Nói chuyện Parlus trên tháp canh, lấy dây gần quầy và giữ vòng bến tàu để kéo cờ.\n• Bí mật 2 (Battle Plans): Khi tàu địch xuất hiện, chọn thoại Parlus và dùng pháo bờ bắn chìm tàu.\n• Bí mật 3 (The Tyrant Awakens): Phá phần trên pháo đài & hạ Awakened Vice Admiral.",
+        Guide = "• [NHÓM 2 - LÀM NGAY] Kéo cờ: Từ chỗ boss đi ra nhìn lên bên trái gặp Parlus nhận NV -> ra bãi quái bên trái nhặt dây căng cờ -> kéo cờ lên (lách bom dưới đất).\n• [NHÓM 3 - CHỜ SỰ KIỆN] Bảo vệ Tổng Bộ: Hop server gặp Parlus hoặc chờ chữ đỏ trên đảo -> dùng 2 khẩu pháo bắn tàu địch.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Vice Admiral: Lên pháo trên đảo bắn vỡ pháo đài của boss để triệu hồi.",
     },
     {
         Id = "Prison",
         LocationName = "Prison",
-        Name = "07. Prison (Nhà Tù Impel — 3 Sao)",
+        Name = "07. Prison (Nhà Tù — 3 Sao)",
         Pos = Vector3.new(5308, 28, 475),
         SubPoints = {
             Vector3.new(5308, 28, 475),
@@ -8101,26 +8110,26 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"Jail Keeper"},
         BossKeywords = {"warden", "prison", "escaped"},
-        Guide = "• Bí mật 1 (Prison Break): Chặn & hạ 3 tù nhân vượt ngục (tường ngoài, bãi cỏ đào hầm, bờ biển đóng bè).\n• Bí mật 2 (Warden's Vault): Gạt các cần màu theo đúng thứ tự màu cổng (Đỏ -> Xanh dương -> Xanh lá -> Xanh dương).\n• Bí mật 3 (Awakened Warden): Kích hoạt cơ chế chìa khóa & hạ Awakened Warden.",
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Bắt 3 tù nhân vượt ngục: (1) Đóng bè bờ biển, (2) Phá tường bên trong, (3) Đào hầm bãi cỏ kế bên -> báo Jail Keeper.\n• [NHÓM 2 - LÀM NGAY 2] Ghế điện Giám Ngục: Qua khu phòng chích điện lấy Chìa Khóa -> đem lên trên mở chuỗi tương tác -> kích hoạt Cái Ghế gọi Boss Giám Ngục trồi lên & hạ gục.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Cần gạt trung tâm Nhà Tù: Gạt theo màu đèn Đỏ -> Xanh dương -> Xanh lá -> Xanh dương.",
     },
     {
         Id = "Colosseum",
         LocationName = "Colosseum",
-        Name = "08. Colosseum (Đấu Trường La Mã — 3 Sao)",
+        Name = "08. Colosseum (Đấu Trường — 3 Sao)",
         Pos = Vector3.new(-1580, 28, -2986),
         SubPoints = {
-            Vector3.new(-1580, 28, -2986),
             Vector3.new(-1485, 65, -3010),
             Vector3.new(-1425, 22, -3100),
+            Vector3.new(-1580, 28, -2986),
         },
         NpcNames = {"Colosseum Emperor", "Colosseum Quest Giver"},
         BossKeywords = {"colosseum", "gladiator", "emperor"},
-        Guide = "• Bí mật 1 (King's Apprentice): Nói chuyện Colosseum Emperor trên ban công cao & dọn 3 đợt đấu sĩ.\n• Bí mật 2 (Legendary Creator Statues): Đánh 4 bức tượng phía trước bằng đúng 4 loại vũ khí (Cận chiến, Kiếm, Súng, Trái).\n• Bí mật 3 (Crowd Favorite): Thắng trận solo với nhà vô địch đấu trường.",
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Colosseum Emperor: Nói chuyện NPC trên cao -> xuống dọn sạch 3 bãi/đợt quái -> trả NV.\n• [NHÓM 2 - LÀM NGAY 2] Bức tượng ngoài cổng: Tượng cầm hệ vũ khí nào thì cầm đúng thể loại đó (Kiếm/Súng/Võ/Trái) đánh thường hoặc tung chiêu cho tượng vào dáng.\n• [NHÓM 3 - CHỜ SỰ KIỆN] Điểm đánh dấu dưới cột: Khi có thông báo trên đảo, xuống chân đảo tìm dấu trên giữa cây cột -> lấy Súng bắn vào và hoàn thành mini-game.",
     },
     {
         Id = "MagmaVillage",
         LocationName = "Magma Village",
-        Name = "09. Magma Village (Làng Dung Nham — 3 Sao)",
+        Name = "09. Magma Village (Đảo Núi Lửa — 3 Sao)",
         Pos = Vector3.new(-5313, 28, 8515),
         SubPoints = {
             Vector3.new(-5241, 24, 8504),
@@ -8129,41 +8138,12 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"The Mayor"},
         BossKeywords = {"magma", "volcano", "slime"},
-        Guide = "• Bí mật 1 (Evil Slimes): Dọn đám Evil Slimes / Mini Lava Elementals ở hồ dung nham gần bến tàu.\n• Bí mật 2 (Magma Ore Extraction): Khai thác quặng lõi trong các hầm mỏ núi lửa.\n• Bí mật 3 (Awakened Magma General): Phá các miệng phun dung nham & hạ Awakened Magma General / Admiral.",
-    },
-    {
-        Id = "LowerSkylands",
-        LocationName = "Skylands",
-        Name = "10. Lower Skylands (Đảo Trời Thấp — 3 Sao)",
-        Pos = Vector3.new(-4839, 725, -2620),
-        SubPoints = {
-            Vector3.new(-4839, 725, -2620),
-            Vector3.new(-4955, 385, -2908),
-            Vector3.new(-5148, 450, -2332),
-        },
-        NpcNames = {"Mad Scientist", "Sky Adventurer"},
-        BossKeywords = {"lower skylands", "lightning bolt", "unexpected guest"},
-        Guide = "• Bí mật 1 (Missing Lightning Bolt): Thu Lightning Bolt giao cho Mad Scientist (dùng kèm Auto Electric V1!).\n• Bí mật 2 (Unexpected Guest): Dọn nhóm địch bất ngờ tại kho lâu đài mây.\n• Bí mật 3 (X Marks The Spot): Giải gợi ý lá thư nhàu & mở kho báu trên đảo.",
-    },
-    {
-        Id = "UpperSkylands",
-        LocationName = nil,
-        Name = "11. Upper Skylands (Đảo Trời Cao — 3 Sao)",
-        Pos = Vector3.new(-7894, 5556, -380),
-        Entrance = Vector3.new(-7894.618, 5547.142, -380.291),
-        SubPoints = {
-            Vector3.new(-7859, 5556, -381),
-            Vector3.new(-7906, 5640, -1412),
-            Vector3.new(-7800, 5635, -1620),
-        },
-        NpcNames = {"Mole", "Sky Quest Giver 2"},
-        BossKeywords = {"sky warlord", "lightning god", "upper skylands", "temple"},
-        Guide = "• Bí mật 1 (Temple Intel): Giải bảng ký tự cổ trong đền mây.\n• Bí mật 2 (Awakened Sky Warlord): Phá các đám mây bão tím trên đền & hạ Awakened Sky Warlord.\n• Bí mật 3 (Echoes Through the Clouds): Đánh chuông vàng đúng tổ hợp vũ khí & hạ Awakened Lightning God.",
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Hồ Lava: Lại hồ lava gần bến, đấm vào cục núi lửa nhú lên rồi dọn sạch bầy quái (Evil Slimes).\n• [NHÓM 2 - LÀM NGAY 2 (BAN ĐÊM)] Hầm mỏ phía sau: Chỉ vào được lúc trời tối -> tránh thợ mỏ rọi đèn vào trong dọn sạch sự kiện hầm mỏ.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Magma General: Tương tác kích hoạt đủ các tinh thể dung nham phát sáng quanh miệng núi lửa (tránh dẫm lava).",
     },
     {
         Id = "UnderwaterCity",
         LocationName = nil,
-        Name = "12. Underwater City (Thành Phố Dưới Nước — 3 Sao)",
+        Name = "10. Underwater City (Thành Phố Dưới Biển — 3 Sao)",
         Pos = Vector3.new(61163, 28, 1819),
         Entrance = Vector3.new(61163.852, 11.680, 1819.785),
         SubPoints = {
@@ -8173,12 +8153,41 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"King Neptune"},
         BossKeywords = {"fishman lord", "underwater", "bubble", "wraith"},
-        Guide = "• Bí mật 1 (Beyond The Bubble): Cưỡi bong bóng san hô cao vào hang ẩn -> mở rương -> dọn đợt Wraiths.\n• Bí mật 2 (Scattered Light): Căn chỉnh tia sáng pha lê gần NPC Water Kung-Fu.\n• Bí mật 3 (Pearl of the Deep): Kiểm tra vỏ sò khổng lồ tìm ngọc trai & hạ Awakened Fishman Lord.",
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Bong bóng bí mật: Đứng trong bong bóng vài giây để dịch chuyển vào phòng ẩn -> mở rương -> dọn sạch bãi quái -> ra trả NV.\n• [NHÓM 2 - LÀM NGAY 2] Xoay gương chiếu sáng: Từ NPC nhiệm vụ nhìn qua góc phải (chỗ Karate Người Cá), tắt vũ khí xoay các tấm gương chiếu thông tia sáng tới tường.\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Fishman Lord: Đi mở nắp các con sò ngọc trai quanh đảo để kích hoạt Boss.",
+    },
+    {
+        Id = "LowerSkylands",
+        LocationName = "Skylands",
+        Name = "11. Lower Skylands (Đảo Trời Thấp — 3 Sao)",
+        Pos = Vector3.new(-4839, 725, -2620),
+        SubPoints = {
+            Vector3.new(-4839, 725, -2620),
+            Vector3.new(-4955, 385, -2908),
+            Vector3.new(-5148, 450, -2332),
+        },
+        NpcNames = {"Mad Scientist", "Sky Adventurer"},
+        BossKeywords = {"lower skylands", "lightning bolt", "unexpected guest", "golden cloud"},
+        Guide = "• [NHÓM 2 - LÀM NGAY] Đám mây tích điện: Tìm mây xám tích điện quanh đảo, dùng chiêu Kiếm chém vỡ lấy Lightning Bolt nộp Mad Scientist.\n• [NHÓM 3 - CHỜ CHỮ ĐỎ 1] Đám mây vàng: Đứng trên đảo đợi thông báo đỏ -> bay dí theo đám mây vàng, dọn quái & mở rương.\n• [NHÓM 3 - CHỜ CHỮ ĐỎ 2] Đột nhập lâu đài: Vào lâu đài dọn sạch bầy quái -> lấy mật khẩu -> qua mở két sắt.",
+    },
+    {
+        Id = "UpperSkylands",
+        LocationName = nil,
+        Name = "12. Upper Skylands (Đảo Trời Cao — 3 Sao)",
+        Pos = Vector3.new(-7894, 5556, -380),
+        Entrance = Vector3.new(-7894.618, 5547.142, -380.291),
+        SubPoints = {
+            Vector3.new(-7859, 5556, -381),
+            Vector3.new(-7906, 5640, -1412),
+            Vector3.new(-7800, 5635, -1620),
+        },
+        NpcNames = {"Mole", "Sky Quest Giver 2"},
+        BossKeywords = {"sky warlord", "lightning god", "upper skylands", "temple", "beautiful day", "thunder"},
+        Guide = "• [NHÓM 2 - LÀM NGAY] Mạch điện Kim Tự Tháp: Nói chuyện NPC trước -> vào Kim Tự Tháp TẮT HẾT VŨ KHÍ TRÊN TAY rồi ấn xoay các vòng tạo thành vòng tròn khép kín -> ra ngoài chạy né sét thần sấm!\n• [NHÓM 1 - BOSS :00 #1] Awakened Sky Warlord (cầm Bazooka): Phá hủy các đám mây đen/tím quanh khu đền.\n• [NHÓM 1 - BOSS :00 #2] Awakened Thunder God ('Beautiful day'): Lên chuông vàng tương tác đúng tổ hợp Melee, Kiếm và Súng.",
     },
     {
         Id = "FountainCity",
         LocationName = "Fountain City",
-        Name = "13. Fountain City (Đài Phun Nước — 3 Sao)",
+        Name = "13. Fountain City / Water 7 (3 Sao)",
         Pos = Vector3.new(5259, 42, 4050),
         SubPoints = {
             Vector3.new(5259, 42, 4050),
@@ -8186,8 +8195,8 @@ local SECRET_ISLANDS = {
             Vector3.new(6041, 75, 3875),
         },
         NpcNames = {"Freezeburg Quest Giver"},
-        BossKeywords = {"cyborg", "fountain", "megalo", "sewer"},
-        Guide = "• Bí mật 1 (Pipe Repairs): Vá các đường ống nước vỡ quanh quảng trường.\n• Bí mật 2 (Sewer Gang): Giữ tương tác cần cẩu cống ngầm & hạ Boss Megalo Brute bên trong.\n• Bí mật 3 (Fountain Wire Repairs): Nối lại các dây điện phát sáng (Xanh dương/Xanh lá/Đỏ) ban đêm & hạ Awakened Cyborg.",
+        BossKeywords = {"cyborg", "fountain", "megalo", "sewer", "water 7"},
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Sửa ống nước: Cầm Kiếm tương tác/chém vào các đường ống nước quanh quảng trường.\n• [NHÓM 2 - LÀM NGAY 2] Sửa cống ngầm: Ra góc rìa đảo mở nắp cống (thường mở ban đêm, không mở được thì hop server) -> xuống cống dọn sạch bầy quái (Megalo Brute).\n• [NHÓM 1 - NGHI THỨC BOSS :00] Awakened Cyborg: Lại gần các cọng dây điện dưới đất và dùng Melee đấm sửa điện!",
     },
 }
 
@@ -8200,21 +8209,48 @@ for _, isl in ipairs(SECRET_ISLANDS) do
     table.insert(ISLAND_NAMES, isl.Name)
 end
 
--- Thứ tự tuần tra TỐI ƯU NHẤT (ưu tiên các đảo có bí mật tĩnh / sóng quái / vật đập phá ăn chắc +5 đến +15 Lv trước!)
-local OPTIMAL_PATROL_IDS = {
-    "FrozenVillage",
+-- Lộ trình Nhóm 2 "Có Thể Làm Ngay" chuẩn theo video Noop BloxFruit (từ Đảo Khỉ -> Water 7 + mở màn Middle Town)
+local NOOP_DO_NOW_IDS = {
+    "Jungle",
     "PirateVillage",
     "Desert",
-    "Colosseum",
-    "Prison",
-    "MagmaVillage",
-    "FountainCity",
-    "LowerSkylands",
-    "UnderwaterCity",
-    "Jungle",
+    "FrozenVillage",
     "MarineFortress",
+    "Prison",
+    "Colosseum",
+    "MagmaVillage",
+    "UnderwaterCity",
+    "LowerSkylands",
     "UpperSkylands",
+    "FountainCity",
+}
+
+-- Lộ trình Nhóm 3 "Chờ Thời Tiết / Dòng Chữ Đỏ Trên Đảo" (bắt buộc đứng trực trên đảo mới thấy thông báo!)
+local NOOP_EVENT_IDS = {
+    "LowerSkylands",
+    "FrozenVillage",
+    "MarineFortress",
+    "Colosseum",
+    "PirateVillage",
     "MiddleTown",
+    "MagmaVillage",
+}
+
+-- Lộ trình tổng hợp tối ưu (Mở màn Middle Town -> Quét hết 12 đảo Làm Ngay -> Trực đảo Sự Kiện)
+local OPTIMAL_PATROL_IDS = {
+    "MiddleTown",
+    "Jungle",
+    "PirateVillage",
+    "Desert",
+    "FrozenVillage",
+    "MarineFortress",
+    "Prison",
+    "Colosseum",
+    "MagmaVillage",
+    "UnderwaterCity",
+    "LowerSkylands",
+    "UpperSkylands",
+    "FountainCity",
 }
 
 -- Loại trừ quái & Boss thường của Biển 1 để không đánh nhầm quái thường
@@ -8235,44 +8271,48 @@ local STANDARD_SEA1_MOBS = {
     ["saber expert"] = true, ["greybeard"] = true, ["saw"] = true, ["the saw"] = true,
 }
 
+-- KHÔNG chặn Experienced Captain ở đây nữa (để mở bộ đếm 8 tiếng Lookout Duty ở Middle Town!),
+-- còn thoại sang Sea 2 đã được chặn tuyệt đối trong DIALOGUE_AVOID_WORDS.
 local IGNORED_PROMPT_KEYWORDS = {
     "boat dealer", "luxury boat", "set home", "blox fruit dealer", "fruit gacha",
     "shady zioles", "zioles", "sword dealer", "aura editor", "barista",
-    "remove blox fruit", "fruit remover", "experienced captain",
+    "remove blox fruit", "fruit remover",
     "military detective", "dark step", "water kung", "home point",
 }
 
 local SECRET_NPC_KEYWORDS = {
-    "secrets master", "secret master", "janus", "desert merchant", "desert adventurer", "hasan",
+    "secrets master", "secret master", "janus", "experienced captain",
+    "desert merchant", "desert adventurer", "hasan",
     "pirate adventurer", "tavern owner", "tavern", "parlus", "colosseum emperor", "colosseum quest",
     "mad scientist", "villager", "ability teacher", "jail keeper", "the mayor", "king neptune",
-    "adventurer", "rumor", "chef",
+    "adventurer", "rumor", "chef", "mole", "freezeburg",
 }
 
 local SECRET_MOB_KEYWORDS = {
     "evil slime", "slime", "lava elemental", "mini lava", "tavern", "brawl", "drunk",
     "desert skeleton", "skeleton", "escaped", "inmate", "riot",
     "supreme gladiator", "arena champion", "challenger", "apprentice",
-    "wraith", "megalo", "sewer", "thieving", "rogue", "prospector",
-    "sky warlord", "warlord", "lightning god", "storm", "chef",
+    "wraith", "megalo", "sewer", "thieving", "rogue", "prospector", "miner",
+    "sky warlord", "warlord", "lightning god", "storm", "chef", "warden",
     "[secret]", "[event]",
 }
 
 local BREAKABLE_SECRET_KEYWORDS = {
     "windmill", "rope", "sail", "monolith", "pillar", "rune", "tablet", "obelisk", "cactus",
-    "cursed ice", "ice block", "icewall", "ice wall", "frozen", "geyser", "vent", "magma ore", "ore",
-    "storm cloud", "dark cloud", "purple cloud", "breakable", "window",
-    "statue", "bell", "barrier", "seal", "boulder",
+    "cursed ice", "ice block", "icewall", "ice wall", "frozen", "blue gem", "gem",
+    "geyser", "vent", "magma ore", "ore", "lava rock", "crystal",
+    "storm cloud", "dark cloud", "purple cloud", "golden cloud", "breakable", "window",
+    "statue", "bell", "barrier", "seal", "boulder", "banana", "pipe", "wire", "cable", "mark", "target",
 }
 
 local TOUCH_SECRET_KEYWORDS = {
-    "key", "petal", "cactus", "pearl", "brew", "rope", "snowball",
-    "wire", "bubble", "secret", "map", "letter", "intel", "orb", "coat", "pink",
-    "footprint", "flag", "gem", "shell", "crystal", "ore", "pipe", "lever",
-    "token", "loot", "treasure", "gear", "bolt", "lightning", "crane", "chest",
+    "key", "petal", "cactus", "pearl", "clam", "oyster", "shell", "brew", "cauldron", "rope", "hook", "grapple", "zipline", "snowball",
+    "wire", "cable", "bubble", "secret", "map", "letter", "intel", "password", "safe", "orb", "coat", "pink", "chair",
+    "footprint", "flag", "gem", "crystal", "ore", "pipe", "lever", "mirror", "circuit", "ring", "dial", "cannon",
+    "token", "loot", "treasure", "gear", "bolt", "lightning", "crane", "hatch", "sewer", "chest", "computer", "portal",
 }
 
--- Trạng thái tuần tra tự động tối ưu + theo dõi tăng cấp thực tế (+2 -> +5 bug fix)
+-- Trạng thái tuần tra 3 nhóm NoopBF + Canh Janus (:00/:30 UTC) + theo dõi tăng cấp (+2 -> +5 bug fix)
 local patrolIslandIdx = 1
 local patrolSubIdx = 1
 local patrolIslandEnteredAt = 0
@@ -8287,6 +8327,10 @@ local lastObservedLevel = getPlayerLevel()
 local sessionLevelsGained = 0
 local islandDoneUntil = {}
 local lastTaskSummary = "Chưa chạy nhiệm vụ nào"
+local middleCaptainOpened = false
+local lastJanusWindowKey = ""
+local janusSpottedUntil = 0
+local serverBossAskedThisHour = ""
 
 local function matchKeywordList(lowText, kwList)
     for _, kw in ipairs(kwList) do
@@ -8366,8 +8410,16 @@ local function getPartForInstance(inst)
 end
 
 local function pinIslandFromText(rawText, sourceTag)
-    if WorldSea ~= 1 or type(rawText) ~= "string" or #rawText < 5 then return nil end
+    if WorldSea ~= 1 or type(rawText) ~= "string" or #rawText < 4 then return nil end
     local low = string.lower(rawText)
+    if low:find("janus", 1, true) or low:find("jenus", 1, true) or low:find("tester", 1, true) or low:find("early access", 1, true) then
+        janusSpottedUntil = os.clock() + 600
+        priorityIslandId = "MiddleTown"
+        priorityReason = "🚨 JANUS XUẤT HIỆN (:00/:30 UTC)"
+        priorityUntil = os.clock() + 600
+        notify("🚨 THÔNG BÁO JANUS!", "Phát hiện tín hiệu Janus tại Middle Town — đang lập tức bay về gara kiểm tra!", 9)
+        return ISLAND_BY_ID["MiddleTown"]
+    end
     for _, isl in ipairs(SECRET_ISLANDS) do
         if isl.BossKeywords then
             for _, kw in ipairs(isl.BossKeywords) do
@@ -8377,13 +8429,17 @@ local function pinIslandFromText(rawText, sourceTag)
                         or low:find("breezing", 1, true)
                         or low:find("stirs", 1, true)
                         or low:find("spawn", 1, true)
-                        or low:find("snowfall", 1, true)
+                        or low:find("snow", 1, true)
                         or low:find("invasion", 1, true)
+                        or low:find("beautiful day", 1, true)
+                        or low:find("golden", 1, true)
+                        or low:find("cloud", 1, true)
+                        or low:find("rumble", 1, true)
                         or sourceTag == "SecretsMaster"
                     if isAlert then
                         priorityIslandId = isl.Id
                         priorityReason = tostring(sourceTag or "Sự kiện") .. ": " .. isl.Name
-                        priorityUntil = os.clock() + 300
+                        priorityUntil = os.clock() + 360
                         return isl
                     end
                 end
@@ -8445,7 +8501,8 @@ end
 
 local EXPLICIT_PUZZLE_PROP_WORDS = {
     "rope", "monolith", "rune", "tablet", "obelisk", "cursed", "iceblock",
-    "ice block", "statue", "bell", "magma ore", "geyser", "storm", "cactus",
+    "ice block", "blue gem", "statue", "bell", "magma ore", "geyser", "crystal",
+    "lava rock", "storm", "golden cloud", "cactus", "banana", "pipe", "wire", "cable", "mark", "target",
 }
 
 local function hasLiveBreakableMarker(obj)
@@ -8821,7 +8878,8 @@ local function fireGuiButton(btn)
 end
 
 local DIALOGUE_AVOID_WORDS = {
-    "cancel", "nevermind", "bỏ qua", "thôi", "không", "no thanks", "second sea", "sea 2", "bye",
+    "cancel", "nevermind", "bỏ qua", "thôi", "không", "no thanks",
+    "second sea", "sea 2", "biển 2", "dressrosa", "bye",
 }
 
 local function isDialogueVisible()
@@ -8831,7 +8889,7 @@ local function isDialogueVisible()
     return dlg ~= nil and dlg.Visible == true
 end
 
-local function readAndAdvanceDialogue(preferredKeywords)
+local function readAndAdvanceDialogue(preferredKeywords, isCaptainNpc)
     local capturedText = ""
     local clicked = false
     pcall(function()
@@ -8846,6 +8904,13 @@ local function readAndAdvanceDialogue(preferredKeywords)
             end
         end
 
+        local lowCaptured = string.lower(capturedText)
+        local askingSea2Travel = isCaptainNpc
+            or lowCaptured:find("second sea", 1, true)
+            or lowCaptured:find("sea 2", 1, true)
+            or lowCaptured:find("biển 2", 1, true)
+            or lowCaptured:find("dressrosa", 1, true)
+
         local buttons = {}
         for _, optName in ipairs({"Option1", "Option2", "Option3"}) do
             local opt = dlg:FindFirstChild(optName) or dlg:FindFirstChild(optName, true)
@@ -8856,8 +8921,12 @@ local function readAndAdvanceDialogue(preferredKeywords)
                         bt = bt .. " " .. string.lower(d.Text)
                     end
                 end
-                if not matchKeywordList(bt, DIALOGUE_AVOID_WORDS) then
-                    table.insert(buttons, {Btn = opt, Text = bt})
+                -- Chặn tuyệt đối nút "Yes / Có" đưa sang Sea 2 khi nói chuyện với Experienced Captain!
+                local isTravelYes = askingSea2Travel and optName == "Option1"
+                    and (bt:find("yes", 1, true) or bt:find("có", 1, true) or bt:find("go", 1, true) or bt:find("đi", 1, true))
+                    and not bt:find("lookout", 1, true) and not bt:find("canh", 1, true) and not bt:find("tàu", 1, true)
+                if (not isTravelYes) and (not matchKeywordList(bt, DIALOGUE_AVOID_WORDS)) then
+                    table.insert(buttons, {Btn = opt, Text = bt, Name = optName})
                 end
             end
         end
@@ -8873,7 +8942,17 @@ local function readAndAdvanceDialogue(preferredKeywords)
             end
         end
         if not chosenBtn then
-            chosenBtn = buttons[1].Btn
+            if askingSea2Travel then
+                for _, entry in ipairs(buttons) do
+                    if entry.Name == "Option2" then
+                        chosenBtn = entry.Btn
+                        break
+                    end
+                end
+                if not chosenBtn then return end
+            else
+                chosenBtn = buttons[1].Btn
+            end
         end
         clicked = fireGuiButton(chosenBtn)
     end)
@@ -8935,6 +9014,35 @@ local function triggerSecretObject(item, preferredDialogueKw, skipReclaim)
     stopFarmMovement()
     task.wait(0.15)
 
+    local lowItemTitle = string.lower(tostring(item.Title or ""))
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    -- Mẹo quan trọng từ video NoopBF (13:11): Tắt hết vũ khí trên tay trước khi xoay mạch điện Kim Tự Tháp / Gương dưới biển / Cần gạt màu!
+    if hum and (
+        lowItemTitle:find("circuit", 1, true) or lowItemTitle:find("ring", 1, true)
+        or lowItemTitle:find("dial", 1, true) or lowItemTitle:find("mirror", 1, true)
+        or lowItemTitle:find("lever", 1, true) or (Player.Character and item.Part.Position.Y > 5000 and item.Kind ~= "npc")
+    ) then
+        pcall(function() hum:UnequipTools() end)
+        task.wait(0.08)
+    elseif hum then
+        -- Nếu trong Balo đang có vật phẩm nhiệm vụ (Chìa khóa, Móc cáp, Dây cờ, Kính, Bản đồ), tự cầm lên khi tương tác cửa/trụ/NPC
+        local bp = Player:FindFirstChildOfClass("Backpack")
+        if bp then
+            local questToolWords = {"rear door key", "key", "hook", "grapple", "rope", "glasses", "map", "petal", "lightning bolt"}
+            for _, t in ipairs(bp:GetChildren()) do
+                if t:IsA("Tool") and matchKeywordList(string.lower(t.Name), questToolWords) then
+                    if (lowItemTitle:find("door", 1, true) and string.lower(t.Name):find("key", 1, true))
+                        or (lowItemTitle:find("zipline", 1, true) and (string.lower(t.Name):find("hook", 1, true) or string.lower(t.Name):find("grapple", 1, true)))
+                        or (lowItemTitle:find("flag", 1, true) and string.lower(t.Name):find("rope", 1, true)) then
+                        pcall(function() hum:EquipTool(t) end)
+                        task.wait(0.12)
+                        break
+                    end
+                end
+            end
+        end
+    end
+
     local triggered = false
     if item.Kind == "touch" then
         if hrp and item.Part and item.Part.Parent then
@@ -8991,16 +9099,19 @@ local function triggerSecretObject(item, preferredDialogueKw, skipReclaim)
         end
     end
 
+    local isCaptain = lowItemTitle:find("experienced captain", 1, true)
     local fullReply = ""
-    local kw = preferredDialogueKw or {
+    local kw = preferredDialogueKw or (isCaptain and {
+        "lookout", "keep lookout", "canh", "tàu", "quan sát", "duty",
+    } or {
         "rumor", "tin đồn", "boss", "stirs", "accept", "chấp nhận",
         "yes", "có", "sure", "help", "giúp", "ok", "next", "tiếp",
         "complete", "claim", "nhận", "ready", "start", "thanks",
-    }
+    })
     for step = 1, 5 do
         task.wait(0.28)
         if not isDialogueVisible() and step > 1 then break end
-        local txt = readAndAdvanceDialogue(kw)
+        local txt = readAndAdvanceDialogue(kw, isCaptain)
         if txt ~= "" then fullReply = fullReply .. " " .. txt end
     end
 
@@ -9065,6 +9176,8 @@ local function activatePropWithTool(part, owner, weaponMode, durationSec, useBus
     local weaponCycle
     if weaponMode == "Cycle4" then
         weaponCycle = {"Melee", "Sword", "Gun", "Blox Fruit"}
+    elseif weaponMode == "Cycle3" then
+        weaponCycle = {"Melee", "Sword", "Gun"}
     elseif type(weaponMode) == "string" and weaponMode ~= "" then
         weaponCycle = {weaponMode}
     else
@@ -9118,20 +9231,37 @@ local function strikeBreakableObject(item)
     local wMode = nil
     local useBuso = true
     local useSkill = false
-    if lowTitle:find("statue", 1, true) or lowTitle:find("bell", 1, true) then
+    if lowTitle:find("bell", 1, true) then
+        -- Chuông vàng Upper Skylands (05:14): tương tác xoay vòng đúng 3 hệ Melee -> Sword -> Gun
+        wMode = "Cycle3"
+    elseif lowTitle:find("statue", 1, true) then
+        -- 4 Tượng Đấu Trường (10:25): cầm đúng thể loại với bức tượng (xoay đủ 4 hệ + chiêu Z)
         wMode = "Cycle4"
-    elseif lowTitle:find("rope", 1, true) or lowTitle:find("windmill", 1, true) or lowTitle:find("sail", 1, true) then
+        useSkill = true
+    elseif lowTitle:find("mark", 1, true) or lowTitle:find("target", 1, true) then
+        -- Điểm đánh dấu dưới cột Đấu Trường (15:52): dùng Súng bắn vào
+        wMode = "Gun"
+    elseif lowTitle:find("rope", 1, true) or lowTitle:find("windmill", 1, true) or lowTitle:find("sail", 1, true) or lowTitle:find("pipe", 1, true) then
+        -- Dây cối xay gió (07:15) & Ống nước Water 7 (13:59): dùng Kiếm
         wMode = "Sword"
+    elseif lowTitle:find("cloud", 1, true) then
+        -- Mây tích điện Đảo Trời Thấp (12:49) & Mây đen Upper Sky: dùng chiêu Kiếm
+        wMode = "Sword"
+        useSkill = true
     elseif lowTitle:find("cactus", 1, true) then
         wMode = "Sword"
         useBuso = false
-    elseif lowTitle:find("monolith", 1, true) or lowTitle:find("pillar", 1, true) or lowTitle:find("rune", 1, true) or lowTitle:find("tablet", 1, true) then
+    elseif lowTitle:find("monolith", 1, true) or lowTitle:find("pillar", 1, true) or lowTitle:find("rune", 1, true)
+        or lowTitle:find("tablet", 1, true) or lowTitle:find("wire", 1, true) or lowTitle:find("cable", 1, true)
+        or lowTitle:find("banana", 1, true) or lowTitle:find("lava", 1, true) then
+        -- 8 Bia đá (07:23), Dây điện Water 7 (05:35), Cây chuối/khỉ (03:05/06:41), Cục núi lửa (11:11): dùng Võ M1
         wMode = "Melee"
-    elseif lowTitle:find("ice", 1, true) or lowTitle:find("cloud", 1, true) then
+    elseif lowTitle:find("ice", 1, true) or lowTitle:find("gem", 1, true) then
         wMode = "Melee"
         useSkill = true
     end
-    return activatePropWithTool(item.Part, item.Owner, wMode, wMode == "Cycle4" and 3.4 or 2.6, useBuso, useSkill)
+    local dur = (wMode == "Cycle4" or wMode == "Cycle3") and 3.6 or 2.6
+    return activatePropWithTool(item.Part, item.Owner, wMode, dur, useBuso, useSkill)
 end
 
 local function secretHasSolidGround(pos)
@@ -9272,59 +9402,78 @@ local activeQuestName = "Chưa kích hoạt nhiệm vụ"
 local activeStepDetail = "Bật Auto NV Level 3000 để bắt đầu"
 local activeHowToGuide = "Hệ thống sẽ tự động về Biển 1 và giải theo thứ tự nhiệm vụ tối ưu nhất (+5 cấp / bí mật)."
 
--- Bảng tóm tắt nhiệm vụ chính & cách làm của từng đảo (dùng để hiển thị trực tiếp ngay trên HUD & Menu)
+-- Đồng hồ lịch Janus (:00 / :30 UTC) + Secrets Master (:30) + Giờ Ngày/Đêm trong game
+local function getScheduleClockSummary()
+    local ok, utc = pcall(function() return os.date("!*t") end)
+    local gameHour = 12
+    pcall(function() gameHour = Lighting.ClockTime end)
+    local dayTag = (gameHour >= 18 or gameHour < 6) and "🌙 Đêm" or "☀️ Ngày"
+    if not ok or type(utc) ~= "table" then
+        return dayTag
+    end
+    local m = utc.min or 0
+    if m <= 4 or (m >= 30 and m <= 34) then
+        return string.format("🚨 CỬA SỔ JANUS (:00/:30 UTC • %02d:%02d) • %s", utc.hour or 0, m, dayTag)
+    elseif m > 34 then
+        return string.format("⏱ %02d:%02d UTC (Hỏi Master :30 • Còn %dp tới Boss/Janus :00) • %s", utc.hour or 0, m, 60 - m, dayTag)
+    else
+        return string.format("⏱ %02d:%02d UTC (Còn %dp tới mốc :30 Janus/Master) • %s", utc.hour or 0, m, 30 - m, dayTag)
+    end
+end
+
+-- Bảng tóm tắt nhiệm vụ chính & cách làm của từng đảo theo chuẩn lộ trình 3 nhóm Noop BloxFruit
 local ISLAND_DEFAULT_QUEST_INFO = {
-    FrozenVillage = {
-        Quest = "Breaking The Ice & Frozen Defense (Làng Tuyết)",
-        HowTo = "1) Vào hang dưới làng, bật Buso Haki đánh vỡ tảng băng cứu Ability Teacher rồi nói chuyện (+5 cấp). 2) Trời tuyết rơi: ghép 3 cầu tuyết báo Villager. 3) Đập 3 băng xanh mở Awakened Yeti.",
-    },
-    PirateVillage = {
-        Quest = "Windmill Maintenance & Tavern Brawl (Làng Hải Tặc)",
-        HowTo = "1) Cầm Kiếm (Sword) bay lên cối xay gió chém đứt đủ 5 sợi dây giữ cánh quạt (+5 cấp). 2) Khi quán rượu rung, vào trong dọn 3 Tavern Pirates & gặp Tavern Owner (+5 cấp).",
-    },
-    Desert = {
-        Quest = "Save Hasan • 8 Bia Đá • 10 Xương Rồng (Sa Mạc)",
-        HowTo = "1) Xuống hầm cát lún cạnh Kim Tự Tháp dọn 4 Skeletons -> cứu Hasan -> báo Desert Merchant. 2) Dùng Cận chiến đấm sạch 8 cột bia đá -> báo Merchant. 3) Tắt Buso cầm Kiếm chém 10 xương rồng nở -> trả Merchant.",
-    },
-    Colosseum = {
-        Quest = "King's Apprentice (3 Đợt) & 4 Tượng Vũ Khí (Đấu Trường)",
-        HowTo = "1) Lên ban công gặp Colosseum Emperor mở thử thách -> xuống sân dọn đủ 3 đợt quái liên tiếp -> trả Emperor (+5 cấp). 2) Đánh các bức tượng trước cổng bằng đủ 4 hệ (Cận chiến/Kiếm/Súng/Trái).",
-    },
-    Prison = {
-        Quest = "Prison Break (3 Tù Nhân) & Warden's Vault (Nhà Tù)",
-        HowTo = "1) Dọn 3 Escaped Prisoners quanh tường ngoài, bãi cỏ, bờ biển -> báo Jail Keeper (+5 cấp). 2) Lấy chìa mở phòng trên tương tác áo hồng. 3) Gạt cần màu Đỏ -> Xanh dương -> Xanh dương -> Xanh lá.",
-    },
-    MagmaVillage = {
-        Quest = "Evil Slimes & Magma Ore (Làng Dung Nham)",
-        HowTo = "1) Ra hồ dung nham gần bến tàu dọn sạch Evil Slimes / Mini Lava Elementals (+5 cấp). 2) Vào hầm mỏ thu Magma Ore & phá miệng phun dung nham -> báo The Mayor.",
-    },
-    FountainCity = {
-        Quest = "Sewer Gang • Pipe Repairs • Dây Điện (Fountain City)",
-        HowTo = "1) Tới kênh cống giữ cần cẩu (Sewer Crane) mở nắp & hạ Megalo Brute (+5 cấp). 2) Vá các ống nước vỡ quanh quảng trường. 3) Ban đêm nối 3 dây điện màu mở Awakened Cyborg.",
-    },
-    LowerSkylands = {
-        Quest = "Missing Lightning Bolt & Unexpected Guest (Đảo Trời Thấp)",
-        HowTo = "1) Gặp Mad Scientist ở chân đảo -> phá mây bão xám chớp điện lấy Lightning Bolt -> nộp lại (+5 cấp). 2) Dọn địch ở kho lâu đài mây. 3) Mở rương thư X Marks The Spot.",
-    },
-    UnderwaterCity = {
-        Quest = "Beyond The Bubble & Scattered Light (Đảo Dưới Nước)",
-        HowTo = "1) Chạm bong bóng san hô cao vào hang ẩn -> mở rương -> dọn đợt Wraiths (+5 cấp). 2) Căn chỉnh tia sáng pha lê gần Water Kung-Fu. 3) Mở vỏ sò tìm ngọc trai mở Awakened Fishman Lord.",
+    MiddleTown = {
+        Quest = "[Nhóm 1 • Mở Màn] Đếm Tàu 8h • Trực Janus (:00/:30) • Bản Đồ 5 Điểm",
+        HowTo = "1) Gặp Experienced Captain chọn mục 2 mở đếm giờ 8 tiếng trước tiên. 2) Phút :00/:30 UTC kiểm tra gara Janus -> lấy chìa nhà Robotmega mở cửa sau. 3) Phút :30 hỏi Secrets Master. 4) Võ đánh cây lấy Bản Đồ 5 điểm & cổng The Finale.",
     },
     Jungle = {
-        Quest = "Zipline Repair & Thieving Monkey (Đảo Khỉ)",
-        HowTo = "1) Tương tác sửa các trụ cáp trượt nối 2 đảo Khỉ (+5 cấp). 2) Tìm gốc cây có 5 dấu chân khỉ rồi đánh vào cây (+5 cấp). 3) Hạ Awakened Gorilla King khi tới giờ.",
+        Quest = "[Nhóm 2 • Làm Ngay] Móc Cáp Zipline • Khỉ Trộm Kính • Cây Chuối Boss",
+        HowTo = "1) Lấy móc bên dưới -> lên bệ gỗ trên cây ném móc về đảo chính. 2) Dùng Võ M1 đấm gốc cây có dấu chân khỉ (gần Saber) đòi kính trả ông già. 3) Phút :00 rung cây chuối gọi Awakened Gorilla King.",
+    },
+    PirateVillage = {
+        Quest = "[Nhóm 2 • Làm Ngay] Chém 5 Dây Cối Xay Gió • Vạc Nấu & Nhà Đầu Bếp",
+        HowTo = "1) Cầm Kiếm chém đứt 5 sợi dây buộc quanh cối xay gió (+5 cấp). 2) Chờ nhà dưới Đầu bếp/Quán rượu mở cửa vào dọn quái. 3) Phút :00 bỏ lông Yeti vào vạc nấu trên ban công gọi Awakened Chef.",
+    },
+    Desert = {
+        Quest = "[Nhóm 2 • Làm Ngay] 8 Bia Đá • Rãnh Cát Hasan • 10 Xương Rồng Hoa",
+        HowTo = "1) Dùng Võ M1 gõ sạch cát 8 bia đá cạnh Kim Tự Tháp -> trả Desert Merchant. 2) Xuống rãnh hầm cát dọn Skeletons cứu Hasan -> trả Merchant. 3) Thu hoạch 10 xương rồng đơm hoa trả Merchant.",
+    },
+    FrozenVillage = {
+        Quest = "[Nhóm 2 • Làm Ngay] Phá Băng Thầy Haki • Tuyết Rơi • Ngọc Băng Xanh",
+        HowTo = "1) Vào hang dùng M1 phá băng cứu Ability Teacher rồi nói chuyện (+5 cấp). 2) Trực đảo chờ tuyết rơi lăn 3 nhúm tuyết thành người tuyết báo Villager. 3) Phút :00 đập ngọc băng xanh gọi Awakened Yeti.",
     },
     MarineFortress = {
-        Quest = "Fortress Flagpole & Battle Plans (Pháo Đài Hải Quân)",
-        HowTo = "1) Gặp Parlus trên tháp canh -> lấy dây gần quầy -> đứng giữ vòng tròn bến tàu kéo cờ (+5 cấp). 2) Khi có tàu địch: chọn thoại Parlus dùng pháo bờ bắn tàu.",
+        Quest = "[Nhóm 2 • Làm Ngay] Kéo Cờ Parlus • Pháo Bảo Vệ & Bắn Pháo Đài Boss",
+        HowTo = "1) Từ chỗ boss đi ra nhìn trái gặp Parlus -> qua bãi quái trái nhặt dây -> kéo cờ (lách bom). 2) Trực chữ đỏ dùng 2 pháo bắn tàu địch. 3) Phút :00 lên pháo bắn vỡ nóc pháo đài gọi Awakened Vice Admiral.",
+    },
+    Prison = {
+        Quest = "[Nhóm 2 • Làm Ngay] 3 Tù Nhân Vượt Ngục • Ghế Điện Warden • Cần Gạt 4 Màu",
+        HowTo = "1) Bắt 3 tù nhân (đóng bè bờ biển, phá tường trong, đào hầm bãi cỏ) -> báo Jail Keeper. 2) Phòng chích điện lấy Chìa Khóa -> lên mở tương tác Cái Ghế gọi Giám Ngục. 3) Cần gạt Boss: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương.",
+    },
+    Colosseum = {
+        Quest = "[Nhóm 2 • Làm Ngay] Emperor 3 Bãi Quái • Tượng Cùng Hệ Vũ Khí • Súng Bắn Cột",
+        HowTo = "1) Lên cao gặp Colosseum Emperor -> xuống dọn 3 bãi/đợt quái -> trả NV. 2) Tượng cầm hệ nào dùng đúng thể loại đó (Kiếm/Súng/Võ/Trái) đánh vô dáng. 3) Chữ đỏ: xuống chân đảo dùng Súng bắn dấu trên cột.",
+    },
+    MagmaVillage = {
+        Quest = "[Nhóm 2 • Làm Ngay] Cục Lava Bến Tàu • Hầm Mỏ Đêm • Tinh Thể Dung Nham",
+        HowTo = "1) Lại hồ lava đấm cục núi lửa nhú lên rồi dọn sạch quái (+5 cấp). 2) Trời tối vào hầm mỏ phía sau dọn sự kiện. 3) Phút :00 kích hoạt đủ tinh thể dung nham phát sáng quanh miệng núi lửa gọi Boss.",
+    },
+    UnderwaterCity = {
+        Quest = "[Nhóm 2 • Làm Ngay] Bong Bóng Phòng Ẩn • Xoay Gương • Mở Sò Ngọc Trai",
+        HowTo = "1) Đứng trong bong bóng vài giây bay vào phòng bí mật -> mở rương -> dọn quái -> trả NV. 2) Góc phải chỗ Karate Người Cá: tắt vũ khí xoay gương chiếu sáng tới tường. 3) Phút :00 mở nắp sò ngọc trai gọi Boss.",
+    },
+    LowerSkylands = {
+        Quest = "[Nhóm 2 & 3] Chiêu Kiếm Phá Mây Điện • Đám Mây Vàng • Két Lâu Đài",
+        HowTo = "1) Dùng chiêu Kiếm chém mây xám tích điện lấy Lightning Bolt nộp Mad Scientist. 2) Trực chữ đỏ trên đảo: bay dí theo Đám Mây Vàng dọn quái mở rương. 3) Đột nhập lâu đài dọn quái -> lấy mật khẩu -> mở két.",
     },
     UpperSkylands = {
-        Quest = "Temple Intel • Sky Warlord • Chuông Vàng (Đảo Trời Cao)",
-        HowTo = "1) Giải bảng ký tự cổ trong đền mây. 2) Phá mây bão tím trên đền mở Awakened Sky Warlord. 3) Đánh chuông vàng bằng tổ hợp Cận chiến/Kiếm/Súng mở Awakened Lightning God.",
+        Quest = "[Nhóm 2 & Boss :00] Tắt Vũ Khí Xoay Mạch Đền • Mây Đen • Chuông Vàng 3 Hệ",
+        HowTo = "1) Gặp NPC trước -> vào Kim Tự Tháp TẮT HẾT VŨ KHÍ xoay thành vòng tròn -> ra ngoài chạy né sét thần sấm. 2) Boss Bazooka: phá mây đen quanh đền. 3) Boss 'Beautiful day': rung chuông vàng bằng Melee, Kiếm, Súng.",
     },
-    MiddleTown = {
-        Quest = "Secrets Master • Lookout Duty • The Finale (Middle Town)",
-        HowTo = "1) Tầng 2 hỏi Secrets Master xem Boss Thức Tỉnh sắp ra. 2) Gặp Experienced Captain chọn 'Keep lookout' nhớ màu cờ 4 đợt tàu. 3) Đủ 39 sao -> mở cổng trung tâm bấm đúng thứ tự 13 đảo (The Finale) chốt Lv 3000!",
+    FountainCity = {
+        Quest = "[Nhóm 2 & Boss :00] Kiếm Sửa Ống Nước • Nắp Cống Đêm • Melee Đấm Dây Điện",
+        HowTo = "1) Cầm Kiếm tương tác các ống nước quanh đảo. 2) Ban đêm xuống góc đảo mở nắp cống (không mở được thì hop) dọn sạch quái cống. 3) Phút :00 dùng Melee đấm các cọng dây điện dưới đất gọi Awakened Cyborg.",
     },
 }
 
@@ -9335,85 +9484,105 @@ local function resolveSpecificQuestAndHowTo(isl, actionKind, targetTitle)
         HowTo = "Quét & hoàn thành mục tiêu bí mật trên đảo hiện tại (+5 cấp / bí mật).",
     }
 
+    if low:find("janus", 1, true) or low:find("rear door", 1, true) or low:find("computer", 1, true) then
+        return "[Nhóm 1 • KHẨN CẤP] Thông báo Janus (:00/:30 UTC • +5 Cấp)",
+            "Gặp Janus trong gara cạnh Captain -> qua nhà Robotmega bên cạnh lấy Rear Door Key -> vòng ra cửa sau mở khóa xem máy tính -> về trả Janus!"
+    end
+    if low:find("experienced captain", 1, true) then
+        return "[Nhóm 1 • Mở Màn] Đếm Tàu / Lookout Duty (+5 Cấp)",
+            "Nói chuyện Experienced Captain chọn mục 2 ('Keep lookout') để kích hoạt đếm giờ 8 tiếng ngay từ đầu (hoặc quay lại chọn đáp án màu cờ tàu sau 8h)."
+    end
     if actionKind == "awakened" or low:find("awakened", 1, true) then
-        return "Săn Boss Thức Tỉnh: " .. tostring(targetTitle),
-            "Hạ gục Boss Thức Tỉnh đang xuất hiện trên server trước khi hết giờ (5 phút) để nhận ngay +5 cấp bí mật!"
+        return "[Nhóm 1 • Boss Giờ] Hạ Boss Thức Tỉnh: " .. tostring(targetTitle),
+            "Đánh bại Boss Thức Tỉnh vừa xuất hiện, sau đó hệ thống game sẽ chỉ thẳng NPC trên đảo để nhận +5 cấp (tổng 10 Boss = +50 cấp)!"
     end
     if low:find("ability teacher", 1, true) or (isl and isl.Id == "FrozenVillage" and (low:find("ice", 1, true) or low:find("frozen", 1, true))) then
-        return "Frozen • NV 1/3: Breaking The Ice (+5 Cấp)",
-            "Vào hang băng dưới chân Làng Tuyết -> bật Buso Haki đánh vỡ tảng băng bọc quanh Ability Teacher -> nói chuyện với ông để nhận +5 cấp."
+        return "[Nhóm 2 • Làm Ngay] Đảo Tuyết: Phá Băng Thầy Haki (+5 Cấp)",
+            "Vào hang dưới chân Đảo Tuyết -> dùng đánh thường M1 phá tảng băng nhốt Ability Teacher -> nói chuyện nhận +5 cấp."
     end
     if low:find("snowball", 1, true) or low:find("snowman", 1, true) then
-        return "Frozen • NV 2/3: Build A Snowman (+5 Cấp)",
-            "Khi trời tuyết rơi trên Làng Tuyết, đẩy/chạm 3 quả cầu tuyết ghép thành người tuyết rồi báo lại NPC Villager."
+        return "[Nhóm 3 • Tuyết Rơi] Đảo Tuyết: Lăn 3 Nhúm Tuyết (+5 Cấp)",
+            "Đứng trên Đảo Tuyết đợi hiệu ứng tuyết rơi -> tìm 3 nhúm tuyết nhô lên dưới đất, lăn ghép thành người tuyết rồi báo Villager."
     end
     if low:find("rope", 1, true) or low:find("windmill", 1, true) or low:find("sail", 1, true) then
-        return "Pirate Village • NV 1/3: Windmill Maintenance (+5 Cấp)",
-            "Trang bị Kiếm (Sword), bay lên cối xay gió giữa quảng trường và chém đứt đủ 5 sợi dây giữ cánh quạt."
+        return "[Nhóm 2 • Làm Ngay] Đảo Hải Tặc: Chặt Dây Cối Xay Gió (+5 Cấp)",
+            "Cầm Kiếm (Sword) chặt đứt hết 5 sợi dây buộc quanh cối xay gió để cánh quạt hoạt động trở lại."
     end
-    if low:find("tavern", 1, true) or low:find("brawl", 1, true) or low:find("drunk", 1, true) or low:find("brew", 1, true) then
-        return "Pirate Village • NV 2/3: Tavern Brawl (+5 Cấp)",
-            "Vào quán rượu đang rung chuyển, hạ 3 Tavern Pirates trốn dưới quầy bar và nói chuyện Tavern Owner / nhặt vật phẩm."
+    if low:find("tavern", 1, true) or low:find("brawl", 1, true) or low:find("drunk", 1, true) or low:find("cauldron", 1, true) then
+        return "[Nhóm 1/3] Đảo Hải Tặc: Nhà Đầu Bếp & Vạc Nấu (+5 Cấp)",
+            "Chờ cửa nhà dưới Đầu bếp mở thì vào dọn sạch bầy quái; phút :00 bỏ nguyên liệu lông Yeti vào vạc nấu trên ban công gọi Awakened Chef."
     end
     if low:find("hasan", 1, true) or low:find("skeleton", 1, true) then
-        return "Desert • NV 1/3: Save Hasan (+5 Cấp)",
-            "Đi xuống hầm cát lún dưới rương bạc cạnh Kim Tự Tháp -> dọn sạch 4 Desert Skeletons -> nói chuyện Hasan -> về báo Desert Merchant."
+        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Giải Cứu Rãnh Kim Tự Tháp (+5 Cấp)",
+            "Xuống rãnh hầm cát cạnh Kim Tự Tháp -> dọn sạch 4 Desert Skeletons -> nói chuyện cứu Hasan -> về báo Desert Merchant."
     end
     if low:find("monolith", 1, true) or low:find("pillar", 1, true) or low:find("rune", 1, true) or low:find("tablet", 1, true) then
-        return "Desert • NV 2/3: Clean the Runes / 8 Bia Đá (+5 Cấp)",
-            "Dùng đòn đánh thường Cận chiến (Melee M1) đấm sạch cát cả 8 cột bia đá bên phải Kim Tự Tháp cho phát sáng xanh -> về báo Desert Merchant."
+        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Gõ Cát 8 Bia Đá (+5 Cấp)",
+            "Dùng đánh thường Võ (Melee M1) gõ sạch cát bám trên 8 bia đá gần Kim Tự Tháp cho bệ đá trôi lên -> chạy qua trả Desert Merchant."
     end
     if low:find("cactus", 1, true) or low:find("petal", 1, true) then
-        return "Desert • NV 3/3: Prickly Harvest / 10 Xương Rồng (+5 Cấp)",
-            "Nhận tại Desert Merchant -> Tắt Buso Haki, cầm Kiếm (Sword) chém 10 cây xương rồng đang nở gai đen lấy Cactus Petals -> trả Desert Merchant."
+        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Thu Hoạch 10 Xương Rồng (+5 Cấp)",
+            "Làm xong 2 NV trên hoặc đợi ~10p mùa xương rồng đơm hoa -> thu hoạch đủ 10 cây xương rồng trên đảo trả Desert Merchant."
     end
     if low:find("emperor", 1, true) or low:find("gladiator", 1, true) or low:find("champion", 1, true) or low:find("apprentice", 1, true) then
-        return "Colosseum • NV 1/3: King's Apprentice (+5 Cấp)",
-            "Nói chuyện Colosseum Emperor trên ban công cao để mở thử thách -> xuống sân dọn liên tiếp đủ 3 đợt đấu sĩ -> quay lại trả Emperor."
+        return "[Nhóm 2 • Làm Ngay] Đấu Trường: Dọn 3 Bãi Quái Emperor (+5 Cấp)",
+            "Nói chuyện Colosseum Emperor trên cao -> xuống dọn sạch 3 đợt/bãi quái liên tiếp -> quay lại trả nhiệm vụ."
     end
     if low:find("statue", 1, true) then
-        return "Colosseum • NV 2/3: Legendary Creator Statues (+5 Cấp)",
-            "Đánh vào từng bức tượng trước Đấu Trường bằng đúng loại vũ khí (xoay đủ 4 hệ: Cận chiến, Kiếm, Súng, Trái Ác Quỷ) cho tượng đổi tư thế."
+        return "[Nhóm 2 • Làm Ngay] Đấu Trường: Bức Tượng Vũ Khí (+5 Cấp)",
+            "Ra ngoài chỗ các bức tượng: tượng cầm hệ nào thì cầm đúng thể loại đó (Kiếm/Súng/Võ/Trái) chém thường & xài chiêu cho tượng vô dáng."
+    end
+    if low:find("mark", 1, true) or low:find("target", 1, true) then
+        return "[Nhóm 3 • Chữ Đỏ] Đấu Trường: Súng Bắn Cột Chân Đảo (+5 Cấp)",
+            "Khi có thông báo sự kiện trên Đấu Trường, đi vòng dưới chân đảo tìm điểm đánh dấu giữa cây cột -> cầm Súng bắn vào làm mini-game."
     end
     if low:find("escaped", 1, true) or low:find("jail keeper", 1, true) then
-        return "Prison • NV 1/3: Prison Break / 3 Tù Nhân (+5 Cấp)",
-            "Săn đủ 3 Escaped Prisoners quanh Nhà Tù (tường ngoài, bãi cỏ đào hầm, bờ biển đóng bè) rồi quay lại báo Jail Keeper."
+        return "[Nhóm 2 • Làm Ngay] Nhà Tù: Bắt 3 Tù Nhân Vượt Ngục (+5 Cấp)",
+            "Dọn đủ 3 nhóm vượt ngục: (1) Đóng bè bờ biển, (2) Phá tường bên trong, (3) Đào hầm bãi cỏ kế bên -> báo Jail Keeper."
     end
-    if low:find("lever", 1, true) or low:find("coat", 1, true) or (isl and isl.Id == "Prison" and low:find("key", 1, true)) then
-        return "Prison • NV 2&3: Megalo Guard & Cần Gạt Màu (+5/+10 Cấp)",
-            "Nhặt chìa gần Warden mở cửa trên tương tác áo hồng & hạ quái; kéo phòng cần gạt theo thứ tự Đỏ -> Xanh dương -> Xanh dương -> Xanh lá."
+    if low:find("lever", 1, true) or low:find("chair", 1, true) or low:find("coat", 1, true) or (isl and isl.Id == "Prison" and low:find("key", 1, true)) then
+        return "[Nhóm 1 & 2] Nhà Tù: Ghế Điện Giám Ngục & Cần Gạt 4 Màu (+5/+10 Cấp)",
+            "Lấy chìa khóa phòng chích điện đem lên mở chuỗi tương tác vào Cái Ghế gọi Giám Ngục; cần gạt Boss gạt theo màu: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương."
     end
-    if low:find("slime", 1, true) or low:find("elemental", 1, true) then
-        return "Magma • NV 1/3: Evil Slimes (+5 Cấp)",
-            "Ra hồ dung nham gần bến tàu Làng Dung Nham dọn sạch toàn bộ đám Evil Slimes / Mini Lava Elementals."
+    if low:find("slime", 1, true) or low:find("elemental", 1, true) or low:find("lava rock", 1, true) then
+        return "[Nhóm 2 • Làm Ngay] Núi Lửa: Đấm Cục Lava & Dọn Quái (+5 Cấp)",
+            "Lại hồ lava gần bến tàu, đấm vào cục núi lửa nhú lên rồi dọn sạch bầy quái là hoàn thành 1 sao."
     end
-    if low:find("ore", 1, true) or low:find("geyser", 1, true) or low:find("vent", 1, true) then
-        return "Magma • NV 2&3: Magma Ore & Miệng Núi Lửa (+5/+10 Cấp)",
-            "Vào các đường hầm núi lửa thu thập Magma Ore và phá các miệng phun dung nham (Geysers) để gọi Awakened Magma General."
+    if low:find("ore", 1, true) or low:find("geyser", 1, true) or low:find("crystal", 1, true) or low:find("miner", 1, true) then
+        return "[Nhóm 1 & 2] Núi Lửa: Hầm Mỏ Trời Tối & Tinh Thể Lava (+5/+10 Cấp)",
+            "Trời tối vào hầm mỏ phía sau dọn sự kiện; phút :00 tương tác đủ tinh thể dung nham phát sáng quanh miệng núi lửa gọi Boss."
     end
-    if low:find("crane", 1, true) or low:find("sewer", 1, true) or low:find("megalo", 1, true) then
-        return "Fountain • NV 2/3: Sewer Gang / Cần Cẩu Cống (+5 Cấp)",
-            "Tới cửa kênh cống ngầm kích hoạt cần cẩu (Sewer Crane) mở nắp cống và đánh bại Boss Megalo Brute bên trong."
+    if low:find("crane", 1, true) or low:find("sewer", 1, true) or low:find("hatch", 1, true) or low:find("megalo", 1, true) then
+        return "[Nhóm 2 • Làm Ngay] Water 7: Mở Nắp Cống Ngầm (+5 Cấp)",
+            "Xuống góc đảo mở nắp cống (thường mở ban đêm, không mở được thì hop server) -> vào cống dọn hết bầy quái Megalo Brute."
     end
-    if low:find("pipe", 1, true) or low:find("wire", 1, true) then
-        return "Fountain • NV 1&3: Vá Ống Nước & Nối Dây Điện (+5/+10 Cấp)",
-            "Tương tác vá các ống nước vỡ quanh quảng trường; vào ban đêm nối lại 3 dây điện phát sáng (Xanh dương, Xanh lá, Đỏ)."
+    if low:find("pipe", 1, true) or low:find("wire", 1, true) or low:find("cable", 1, true) then
+        return "[Nhóm 1 & 2] Water 7: Kiếm Sửa Ống Nước & Melee Đấm Dây Điện (+5/+10 Cấp)",
+            "Dùng Kiếm tương tác vào các ống nước quanh đảo; phút :00 lại gần dây điện dưới đất dùng Melee đấm sửa điện gọi Awakened Cyborg."
     end
-    if low:find("bubble", 1, true) or low:find("wraith", 1, true) then
-        return "Underwater • NV 1/3: Beyond The Bubble (+5 Cấp)",
-            "Chạm vào bong bóng san hô cao để bay vào hang ẩn -> mở rương giữa hang -> tiêu diệt hết đợt quái Wraiths."
+    if low:find("bubble", 1, true) or low:find("wraith", 1, true) or low:find("mirror", 1, true) or low:find("clam", 1, true) or low:find("pearl", 1, true) then
+        return "[Nhóm 1 & 2] Dưới Biển: Bong Bóng • Xoay Gương • Sò Ngọc Trai (+5 Cấp)",
+            "Đứng trong bong bóng vào phòng ẩn mở rương dọn quái; tắt vũ khí xoay gương góc phải chiếu sáng tới tường; phút :00 mở nắp sò ngọc trai."
+    end
+    if low:find("circuit", 1, true) or low:find("ring", 1, true) or low:find("dial", 1, true) or low:find("bell", 1, true) then
+        return "[Nhóm 1 & 2] Upper Sky: Tắt Vũ Khí Xoay Mạch & Chuông Vàng (+5 Cấp)",
+            "Gặp NPC trước -> vào Kim Tự Tháp TẮT HẾT VŨ KHÍ xoay vòng tròn rồi ra ngoài né sét; Boss 'Beautiful day' rung chuông vàng bằng Melee, Kiếm, Súng."
+    end
+    if low:find("golden cloud", 1, true) or low:find("safe", 1, true) or low:find("password", 1, true) then
+        return "[Nhóm 3 • Chữ Đỏ] Đảo Trời Thấp: Đám Mây Vàng & Mở Két Lâu Đài (+5 Cấp)",
+            "Trực trên đảo chờ chữ đỏ: bay dí theo đám mây vàng dọn quái mở rương; vào lâu đài dọn quái lấy mật khẩu mở két."
     end
     if low:find("mad scientist", 1, true) or low:find("bolt", 1, true) or low:find("storm", 1, true) then
-        return "Lower Skylands • NV 1/3: Missing Lightning Bolt (+5 Cấp)",
-            "Gặp Mad Scientist ở chân đảo -> dùng chiêu AoE phá đám mây bão xám chớp điện lấy Lightning Bolt -> mang nộp lại."
+        return "[Nhóm 2 • Làm Ngay] Đảo Trời Thấp: Chiêu Kiếm Phá Mây Điện (+5 Cấp)",
+            "Tìm đám mây tích điện giữa các đám mây, dùng chiêu Kiếm chém vỡ lấy Lightning Bolt nộp Mad Scientist."
     end
-    if low:find("zipline", 1, true) or low:find("footprint", 1, true) then
-        return "Jungle • NV 1&2: Sửa Cáp Trượt & Khỉ Trộm (+5/+10 Cấp)",
-            "Tương tác sửa trụ cáp trượt nối 2 đảo Khỉ; tìm cây có 5 dấu chân khỉ dưới gốc rồi đánh vào thân cây."
+    if low:find("zipline", 1, true) or low:find("hook", 1, true) or low:find("grapple", 1, true) or low:find("footprint", 1, true) or low:find("banana", 1, true) then
+        return "[Nhóm 1 & 2] Đảo Khỉ: Móc Cáp • Khỉ Trộm Kính • Cây Chuối Boss (+5 Cấp)",
+            "Lấy móc dưới đất leo lên bệ gỗ trên cây ném về đảo chính; dùng Võ M1 đấm gốc cây có dấu chân khỉ đòi kính; phút :00 rung cây chuối gọi Boss."
     end
-    if low:find("parlus", 1, true) or low:find("flag", 1, true) then
-        return "Marine Fortress • NV 1/3: Kéo Cờ Pháo Đài (+5 Cấp)",
-            "Lên tháp canh gặp Parlus -> lấy cuộn dây gần quầy -> xuống đứng giữ vòng tròn bến tàu để kéo cờ thành công."
+    if low:find("parlus", 1, true) or low:find("flag", 1, true) or low:find("cannon", 1, true) then
+        return "[Nhóm 1/2/3] Tổng Bộ: Kéo Cờ • Pháo Bảo Vệ • Bắn Pháo Đài Boss (+5 Cấp)",
+            "Gặp Parlus -> ra bãi quái trái nhặt dây kéo cờ; chữ đỏ dùng 2 pháo bắn tàu; phút :00 lên pháo bắn vỡ pháo đài gọi Awakened Vice Admiral."
     end
     return def.Quest, def.HowTo
 end
@@ -9568,7 +9737,7 @@ local function updateLiveQuestHud()
     if secretHudHeaderLbl and secretHudHeaderLbl.Parent then
         local lvl = getPlayerLevel()
         local stars = lvl >= 2800 and math.clamp(math.floor((lvl - 2800) / 5), 0, 40) or 0
-        secretHudHeaderLbl.Text = string.format("🌟 NV LV 3000 [%d/40★ • Lv.%d • +%d cấp] • %s", stars, lvl, sessionLevelsGained, activeIslandLabel)
+        secretHudHeaderLbl.Text = string.format("🌟 LV 3000 [%d/40★ • Lv.%d • +%d] • %s • %s", stars, lvl, sessionLevelsGained, activeIslandLabel, getScheduleClockSummary())
     end
     if secretHudQuestLbl and secretHudQuestLbl.Parent then
         secretHudQuestLbl.Text = "▶ ĐANG LÀM: " .. activeQuestName .. " — " .. activeStepDetail
@@ -9635,12 +9804,88 @@ local function findNpcAnywhereSea1(kwList, maxDist)
     return nil, nil, nil, false
 end
 
--- Bộ giải chuyên biệt từng bước cho các nhiệm vụ tối ưu nhất (cập nhật trực tiếp Tên NV + Bước + Cách làm lên HUD!)
+-- Bộ giải chuyên biệt từng bước chuẩn theo video Noop BloxFruit (Middle Town Mở màn & Janus • Frozen • Pirate • Desert • Prison • Colosseum)
 local function runDedicatedIslandSolver(isl)
     if not isl then return false end
     local now = os.clock()
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    -- 0. MIDDLE TOWN: (A) Mở màn Experienced Captain kích hoạt đếm giờ 8 tiếng + (B) Tự xử lý Janus (:00/:30 UTC) + Rear Door Key!
+    if isl.Id == "MiddleTown" then
+        if not middleCaptainOpened then
+            local capNpc, capPart, capPos, capStreamed = findNpcAnywhereSea1({"experienced captain"}, 1800)
+            if capPos then
+                if hrp and (hrp.Position - capPos).Magnitude > 18 then
+                    setQuestState(
+                        isl,
+                        "[Nhóm 1 • Mở Màn] Đếm Tàu 8 Tiếng (Experienced Captain)",
+                        string.format("Bước mở màn: Đang bay tới Experienced Captain mở bộ đếm 8 tiếng [%dm]...", math.floor((hrp.Position - capPos).Magnitude)),
+                        "Mẹo số 1 video NoopBF (00:55): Phải nói chuyện Experienced Captain chọn mục 2 ('Keep lookout') TRƯỚC TIÊN để mở đếm giờ 8h, sau đó đi làm các đảo khác!"
+                    )
+                    toTarget(CFrame.new(capPos + Vector3.new(0, 3, 3)))
+                    task.wait(0.4)
+                    return true
+                end
+                if capStreamed and capNpc and capPart then
+                    middleCaptainOpened = true
+                    interactedCooldowns[capNpc] = now + 180
+                    setQuestState(
+                        isl,
+                        "[Nhóm 1 • Mở Màn] Đếm Tàu 8 Tiếng (Experienced Captain)",
+                        "Đang chọn mục Canh Tàu (Lookout) với Experienced Captain (đã chặn tự chuyển Sea 2)!",
+                        "Đã kích hoạt/kiểm tra nhiệm vụ Đếm Tàu tại Experienced Captain -> chuyển sang kiểm tra phòng Janus & chạy Nhóm 2 Làm Ngay."
+                    )
+                    triggerSecretObject(
+                        {Obj = capNpc, Owner = capNpc, Part = capPart, Kind = "npc", Title = capNpc.Name, Dist = 0},
+                        {"lookout", "keep lookout", "canh", "tàu", "quan sát", "duty"}
+                    )
+                    return true
+                end
+            else
+                middleCaptainOpened = true
+            end
+        end
+
+        -- Kiểm tra Janus trong phòng gara (-688, 22, 1588) — đi thẳng CFrame vào trong phòng nên không sợ lỗi cửa kính không vỡ (01:24)!
+        local janusNpc, janusPart, janusPos, janusStreamed = findNpcAnywhereSea1({"janus"}, 2000)
+        if janusPos then
+            local cdJ = (janusNpc and interactedCooldowns[janusNpc]) or interactedCooldowns["JanusFlow"]
+            if not cdJ or now >= cdJ then
+                if hrp and (hrp.Position - janusPos).Magnitude > 14 then
+                    setQuestState(
+                        isl,
+                        "🚨 [Nhóm 1 • KHẨN CẤP] JANUS ĐANG XUẤT HIỆN (:00/:30 UTC)!",
+                        string.format("Bước 1/3: Đang bay thẳng vào gara gặp Janus [%dm]...", math.floor((hrp.Position - janusPos).Magnitude)),
+                        "Janus chỉ ló mặt đúng phút :00 hoặc :30 UTC (1 lần/ngày)! Nói chuyện Janus -> qua nhà bên cạnh lấy chìa khóa -> mở cửa sau trả Janus."
+                    )
+                    toTarget(CFrame.new(janusPos + Vector3.new(0, 2.5, 2)))
+                    task.wait(0.35)
+                    return true
+                end
+                if janusStreamed and janusNpc and janusPart then
+                    interactedCooldowns[janusNpc] = now + 25
+                    interactedCooldowns["JanusFlow"] = now + 25
+                    setQuestState(
+                        isl,
+                        "🚨 [Nhóm 1 • KHẨN CẤP] JANUS ĐANG XUẤT HIỆN (:00/:30 UTC)!",
+                        "Bước 2/3: Đang nhận/trả thoại Janus -> tự tìm Rear Door Key & mở cửa sau nhà Robotmega!",
+                        "Nói chuyện Janus xong -> qua căn nhà cạnh Aura Editor lấy Rear Door Key -> ra phía sau mở khóa cửa xem máy tính -> về trả Janus."
+                    )
+                    triggerSecretObject({Obj = janusNpc, Owner = janusNpc, Part = janusPart, Kind = "npc", Title = janusNpc.Name, Dist = 0})
+                    local nearObjs = scanNearbySecretObjects(450)
+                    for _, it in ipairs(nearObjs) do
+                        local lt = string.lower(it.Title)
+                        if lt:find("key", 1, true) or lt:find("rear", 1, true) or lt:find("computer", 1, true) or lt:find("pc", 1, true) then
+                            triggerSecretObject(it)
+                        end
+                    end
+                    triggerSecretObject({Obj = janusNpc, Owner = janusNpc, Part = janusPart, Kind = "npc", Title = janusNpc.Name, Dist = 0})
+                    return true
+                end
+            end
+        end
+    end
 
     -- 1. FROZEN VILLAGE: Breaking The Ice (vào đúng tọa độ hang Ability Teacher -> phá băng -> nói chuyện nhận +5 cấp)
     if isl.Id == "FrozenVillage" then
@@ -9810,14 +10055,91 @@ local function runDedicatedIslandSolver(isl)
         end
     end
 
+    -- 5. PRISON: Cần gạt trung tâm Nhà Tù theo đúng thứ tự màu video NoopBF (04:11): Đỏ -> Xanh dương -> Xanh lá -> Xanh dương
+    if isl.Id == "Prison" and hrp then
+        local nearItems = scanNearbySecretObjects(420)
+        local leversByColor = {}
+        for _, it in ipairs(nearItems) do
+            if it.Kind == "click" or it.Kind == "prompt" then
+                local lt = string.lower(it.Title)
+                if lt:find("lever", 1, true) or lt:find("switch", 1, true) then
+                    local c = it.Part and it.Part.Color
+                    if lt:find("red", 1, true) or (c and c.R > 0.65 and c.G < 0.35 and c.B < 0.35) then
+                        leversByColor.red = leversByColor.red or it
+                    elseif lt:find("green", 1, true) or (c and c.G > 0.55 and c.R < 0.40 and c.B < 0.45) then
+                        leversByColor.green = leversByColor.green or it
+                    elseif lt:find("blue", 1, true) or (c and c.B > 0.55 and c.R < 0.40) then
+                        leversByColor.blue = leversByColor.blue or it
+                    end
+                end
+            end
+        end
+        if leversByColor.red and leversByColor.blue and leversByColor.green then
+            local cdVault = interactedCooldowns["PrisonColorSequence"]
+            if not cdVault or now >= cdVault then
+                interactedCooldowns["PrisonColorSequence"] = now + 55
+                setQuestState(
+                    isl,
+                    "[Nhóm 1 • Boss Nhà Tù] Gạt Cần Màu (Đỏ -> Xanh -> Xanh Lá -> Xanh)",
+                    "Đang gạt chuỗi 4 cần màu chuẩn video NoopBF: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương...",
+                    "Vào khu trung tâm Nhà Tù, gạt cần theo đúng thứ tự màu đèn: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương để mở khóa!"
+                )
+                for _, stepColor in ipairs({"red", "blue", "green", "blue"}) do
+                    local targetLever = leversByColor[stepColor]
+                    if targetLever then
+                        triggerSecretObject(targetLever, nil, true)
+                        task.wait(0.35)
+                    end
+                end
+                checkSecretLevelGain(nil)
+                return true
+            end
+        end
+    end
+
     return false
+end
+
+local BOSS_HUNT_IDS = {
+    "MiddleTown", "Jungle", "PirateVillage", "FrozenVillage", "MarineFortress",
+    "Prison", "MagmaVillage", "UnderwaterCity", "UpperSkylands", "FountainCity",
+}
+
+local function getActiveRouteList()
+    local strat = tostring(_G.Secret3000Strategy or "")
+    if strat == STRATEGY_OPTIONS[2] then
+        return NOOP_DO_NOW_IDS
+    elseif strat == STRATEGY_OPTIONS[3] then
+        return BOSS_HUNT_IDS
+    elseif strat == STRATEGY_OPTIONS[4] then
+        return NOOP_EVENT_IDS
+    end
+    return OPTIMAL_PATROL_IDS
 end
 
 local function getCurrentOptimalIsland()
     local now = os.clock()
-    for offset = 0, #OPTIMAL_PATROL_IDS - 1 do
-        local idx = ((patrolIslandIdx - 1 + offset) % #OPTIMAL_PATROL_IDS) + 1
-        local id = OPTIMAL_PATROL_IDS[idx]
+    local route = getActiveRouteList()
+    local strat = tostring(_G.Secret3000Strategy or "")
+
+    -- Ưu tiên tranh thủ Ban Đêm cho Hầm mỏ Núi Lửa (11:26) & Cống ngầm Water 7 (14:08)
+    if strat ~= STRATEGY_OPTIONS[3] then
+        local gh = 12
+        pcall(function() gh = Lighting.ClockTime end)
+        if gh >= 18.2 or gh < 5.5 then
+            for _, nightId in ipairs({"MagmaVillage", "FountainCity"}) do
+                local exp = islandDoneUntil[nightId]
+                if (not exp or now >= exp) and table.find(route, nightId) then
+                    patrolIslandIdx = table.find(route, nightId) or patrolIslandIdx
+                    return ISLAND_BY_ID[nightId]
+                end
+            end
+        end
+    end
+
+    for offset = 0, #route - 1 do
+        local idx = ((patrolIslandIdx - 1 + offset) % #route) + 1
+        local id = route[idx]
         local doneUntil = islandDoneUntil[id]
         if not doneUntil or now >= doneUntil then
             patrolIslandIdx = idx
@@ -9826,7 +10148,7 @@ local function getCurrentOptimalIsland()
     end
     table.clear(islandDoneUntil)
     patrolIslandIdx = 1
-    return ISLAND_BY_ID[OPTIMAL_PATROL_IDS[1]] or SECRET_ISLANDS[1]
+    return ISLAND_BY_ID[route[1]] or SECRET_ISLANDS[1]
 end
 
 Secret3000.GetLiveTaskBoxText = function()
@@ -9835,6 +10157,8 @@ Secret3000.GetLiveTaskBoxText = function()
     local starsEst = math.floor(secretLv / 5)
     return table.concat({
         string.format("• Tiến độ: Cấp %d / 3000 (%d/40 Bí mật • Phiên này: +%d cấp)", lvl, starsEst, sessionLevelsGained),
+        "• Lịch Janus & Boss Giờ: " .. getScheduleClockSummary(),
+        "• Lộ trình: " .. tostring(_G.Secret3000Strategy or STRATEGY_OPTIONS[1]),
         "• Đảo hiện tại: " .. tostring(activeIslandLabel),
         "• ĐANG LÀM: " .. tostring(activeQuestName),
         "• Bước thực thi: " .. tostring(activeStepDetail),
@@ -9843,7 +10167,8 @@ Secret3000.GetLiveTaskBoxText = function()
 end
 
 Secret3000.SkipCurrentIsland = function()
-    local curId = OPTIMAL_PATROL_IDS[patrolIslandIdx]
+    local route = getActiveRouteList()
+    local curId = route[((patrolIslandIdx - 1) % #route) + 1]
     if curId then
         islandDoneUntil[curId] = os.clock() + 300
     end
@@ -9853,7 +10178,7 @@ Secret3000.SkipCurrentIsland = function()
         priorityUntil = 0
     end
     patrolSubIdx = 1
-    patrolIslandIdx = (patrolIslandIdx % #OPTIMAL_PATROL_IDS) + 1
+    patrolIslandIdx = (patrolIslandIdx % #route) + 1
     local nextIsl = getCurrentOptimalIsland()
     local def = nextIsl and ISLAND_DEFAULT_QUEST_INFO[nextIsl.Id]
     setQuestState(
@@ -9966,6 +10291,34 @@ Secret3000.Step = function()
 
     local now = os.clock()
 
+    -- ƯU TIÊN 0: Tự động canh & kiểm tra phòng JANUS đúng phút :00 hoặc :30 UTC (theo đúng hướng dẫn 01:30 video NoopBF!)
+    local strat = tostring(_G.Secret3000Strategy or STRATEGY_OPTIONS[1])
+    local liveJanusNpc, _, liveJanusPos = findNpcAnywhereSea1({"janus"}, 9500)
+    if liveJanusNpc and liveJanusPos then
+        local cdJ = interactedCooldowns[liveJanusNpc]
+        if not cdJ or now >= cdJ then
+            priorityIslandId = "MiddleTown"
+            priorityReason = "🚨 JANUS ĐANG CÓ MẶT TẠI MIDDLE TOWN!"
+            priorityUntil = now + 180
+        end
+    elseif strat == STRATEGY_OPTIONS[1] or strat == STRATEGY_OPTIONS[3] then
+        local okUtc, utc = pcall(function() return os.date("!*t") end)
+        if okUtc and type(utc) == "table" then
+            local m = utc.min or 0
+            if m <= 3 or (m >= 30 and m <= 33) then
+                local wKey = string.format("%d_%02d_%s", utc.yday or 0, utc.hour or 0, m >= 30 and "30" or "00")
+                if lastJanusWindowKey ~= wKey then
+                    lastJanusWindowKey = wKey
+                    priorityIslandId = "MiddleTown"
+                    priorityReason = "🚨 Kiểm tra gara Janus mốc :" .. (m >= 30 and "30" or "00") .. " UTC"
+                    priorityUntil = now + 35
+                    patrolSubIdx = 2 -- Điểm 2 MiddleTown = (-688, 22, 1588) ngay trong phòng gara Janus!
+                    notify("🚨 ĐẾN KHUNG GIỜ JANUS (:" .. (m >= 30 and "30" or "00") .. " UTC)!", "Đang tự động ghé vào gara Middle Town kiểm tra xem Janus có xuất hiện không!", 7)
+                end
+            end
+        end
+    end
+
     -- ƯU TIÊN 1: Boss Thức Tỉnh đang xuất hiện trực tiếp ở Biển 1 -> bay tới hạ ngay!
     local globalAwk = findGlobalAwakenedBossSea1()
     if globalAwk and globalAwk.Parent then
@@ -9992,7 +10345,7 @@ Secret3000.Step = function()
         end
     end
 
-    -- ƯU TIÊN 2: Chọn đảo mục tiêu theo hàng đợi tối ưu nhất (Frozen -> Pirate -> Desert -> Colosseum -> Prison -> Magma -> Fountain...)
+    -- ƯU TIÊN 2: Chọn đảo theo lộ trình 3 nhóm NoopBF + Hỏi Secrets Master đúng khung phút :30..:58!
     local targetIsland = nil
     local isFullPatrol = (_G.SelectedSecretIsland == nil or _G.SelectedSecretIsland == "" or _G.SelectedSecretIsland == AUTO_PATROL_LABEL)
 
@@ -10001,12 +10354,18 @@ Secret3000.Step = function()
     elseif not isFullPatrol and ISLAND_BY_NAME[_G.SelectedSecretIsland] then
         targetIsland = ISLAND_BY_NAME[_G.SelectedSecretIsland]
     elseif _G.AutoSecret3000Patrol then
-        if lastSecretsMasterCheckAt > 0 and (now - lastSecretsMasterCheckAt) >= 600 then
+        local okU, utcNow = pcall(function() return os.date("!*t") end)
+        local curMin = (okU and type(utcNow) == "table" and utcNow.min) or -1
+        local hourKey = (okU and type(utcNow) == "table") and string.format("%d_%02d", utcNow.yday or 0, utcNow.hour or 0) or ""
+        local shouldAskAt30 = (strat == STRATEGY_OPTIONS[1] or strat == STRATEGY_OPTIONS[3])
+            and curMin >= 30 and curMin <= 58 and hourKey ~= "" and serverBossAskedThisHour ~= hourKey
+        if shouldAskAt30 or (lastSecretsMasterCheckAt > 0 and (now - lastSecretsMasterCheckAt) >= 600) then
+            serverBossAskedThisHour = hourKey
             setQuestState(
                 ISLAND_BY_ID["MiddleTown"],
-                "Kiểm tra lịch Boss Thức Tỉnh theo giờ",
-                "Đang ghé tầng 2 Middle Town hỏi Secrets Master...",
-                "Hỏi Secrets Master mục 'Which boss stirs next?' mỗi 10 phút để biết đảo nào sắp mở Boss Thức Tỉnh (+5 cấp)."
+                "[Nhóm 1 • Phút :30] Hỏi Secrets Master vị trí Boss Thức Tỉnh",
+                "Đang ghé tầng 2 Middle Town hỏi Secrets Master xem phút :00 tới đảo nào mở Boss...",
+                "Phút :30 mỗi giờ Secrets Master tiết lộ đảo có Boss Thức Tỉnh (+5 cấp). Hệ thống tự ghim đảo đó để phút :00 làm nghi thức triệu hồi!"
             )
             Secret3000.AskSecretsMaster(true)
             return
@@ -10143,10 +10502,24 @@ Secret3000.Step = function()
         end
 
         if isFullPatrol and _G.AutoSecret3000Patrol then
-            islandDoneUntil[targetIsland.Id] = now + 120
+            -- Nhóm 3 (Chờ sự kiện đảo - 14:40 video NoopBF): bắt buộc đứng trực trên đảo mới thấy dòng chữ đỏ xuất hiện!
+            if strat == STRATEGY_OPTIONS[4] and (now - patrolIslandEnteredAt) < 35 then
+                patrolSubIdx = 1
+                setQuestState(
+                    targetIsland,
+                    defInfo and defInfo.Quest or targetIsland.Name,
+                    string.format("Đang đứng trực trên đảo đón dòng chữ đỏ / sự kiện (%ds/35s)...", math.floor(now - patrolIslandEnteredAt)),
+                    "Lưu ý video NoopBF (14:40): Phải đứng trực tiếp trên đảo mới nhận được dòng chữ đỏ thông báo sự kiện (Mây vàng, Tuyết rơi, Pháo Tổng bộ, Cột Đấu trường)!"
+                )
+                task.wait(1.0)
+                return
+            end
+
+            local activeRoute = getActiveRouteList()
+            islandDoneUntil[targetIsland.Id] = now + 110
             patrolSubIdx = 1
             local allCooling = true
-            for _, id in ipairs(OPTIMAL_PATROL_IDS) do
+            for _, id in ipairs(activeRoute) do
                 if not islandDoneUntil[id] or now >= islandDoneUntil[id] then
                     allCooling = false
                     break
@@ -10155,10 +10528,11 @@ Secret3000.Step = function()
             if allCooling then
                 table.clear(islandDoneUntil)
                 patrolIslandIdx = 1
-                if _G.AutoSecret3000Hop and (now - lastHopCycleAt) >= 90 then
+                if _G.AutoSecret3000Hop and (now - lastHopCycleAt) >= 75 then
                     lastHopCycleAt = now
-                    setQuestState(nil, "Đổi máy chủ săn sự kiện / Boss Thức Tỉnh", "Đã quét xong cả 13 đảo -> đang đổi server Biển 1...", "Đổi máy chủ giúp reset cây xương rồng nở, mây bão, Tavern Brawl và tìm Boss Thức Tỉnh mới.")
-                    notify("🔄 Auto NV Level 3000", "Đã quét hết hàng đợi 13 đảo — đang đổi server tìm sự kiện/Boss mới!", 5)
+                    serverBossAskedThisHour = ""
+                    setQuestState(nil, "Đổi máy chủ săn Boss Thức Tỉnh / Sự kiện mới", "Đã quét xong vòng lộ trình -> đang đổi server Biển 1...", "Đổi máy chủ giúp tìm đúng Boss Thức Tỉnh tại Secrets Master, mở nắp cống Water 7, rớt Bản Đồ Middle Town & sự kiện đảo mới.")
+                    notify("🔄 Auto NV Level 3000", "Đã quét xong vòng lộ trình — đang đổi server Biển 1 tìm Boss/Sự kiện mới!", 5)
                     serverHop(true, _G.LowServerMaxPlayers)
                     return
                 end
@@ -10243,10 +10617,42 @@ Secret3000.TeleportToSecretsMaster = function()
     end)
 end
 
+Secret3000.CheckJanusNow = function()
+    if WorldSea ~= 1 then
+        notify("🚨 Kiểm tra Janus", "Janus ở Middle Town (Biển 1) — hãy về Biển 1 trước!", 5)
+        return
+    end
+    task.spawn(function()
+        local garagePos = Vector3.new(-688, 22, 1588)
+        setQuestState(
+            ISLAND_BY_ID["MiddleTown"],
+            "🚨 Kiểm tra gara Janus (:00/:30 UTC)",
+            "Đang bay thẳng vào trong gara cạnh Experienced Captain kiểm tra Janus...",
+            "Janus chỉ xuất hiện đúng phút :00 hoặc :30 UTC (1 lần/ngày, dễ ra 18h tối - 7h sáng VN). Đã vào thẳng bên trong khỏi cần đập cửa kính!"
+        )
+        toTarget(CFrame.new(garagePos))
+        stopFarmMovement()
+        task.wait(0.4)
+        local jNpc, jPart = findNpcAnywhereSea1({"janus"}, 250)
+        if jNpc and jPart then
+            priorityIslandId = "MiddleTown"
+            priorityUntil = os.clock() + 300
+            notify("🎉 CÓ JANUS TRONG PHÒNG!", "Đã tìm thấy Janus! Đang tự động nói chuyện & lấy Rear Door Key nhà Robotmega!", 9)
+            triggerSecretObject({Obj = jNpc, Owner = jNpc, Part = jPart, Kind = "npc", Title = jNpc.Name, Dist = 0})
+        else
+            notify("⏱ Phòng Janus hiện đang trống", getScheduleClockSummary() .. "\nJanus chỉ ra ngoài đúng phút :00 hoặc :30 UTC (khung dễ ra: 18:00 tối - 07:00 sáng VN).", 8)
+        end
+    end)
+end
+
+Secret3000.GetStrategyOptions = function() return STRATEGY_OPTIONS end
 Secret3000.GetIslandNames = function() return ISLAND_NAMES end
 Secret3000.GetGuide = function(name)
     if name == AUTO_PATROL_LABEL then
-        return "• CHẾ ĐỘ TỰ ĐỘNG TỐI ƯU + BẢNG HUD TRÊN MÀN HÌNH:\n• Hiển thị trực tiếp ở đỉnh màn hình: ĐẢO HIỆN TẠI + ĐANG LÀM NV GÌ + BƯỚC NÀO + CÁCH LÀM CHI TIẾT.\n• Nút [⏭ Đảo kế] ngay trên bảng HUD giúp bỏ qua ngay đảo bạn đã đủ 3/3 Sao.\n• Tự chui đúng vào hang băng Ability Teacher, hầm ngầm Hasan, cối xay gió, ban công & sân đấu Colosseum (đã sửa lỗi bay cao kẹt trên nóc núi và lỗi nút giữ E)."
+        return "• LỘ TRÌNH 3 NHÓM CHUẨN VIDEO NOOP BLOXFRUIT (v4.4.0):\n"
+            .. "1) [NHÓM 1 - ƯU TIÊN]: Tự mở màn Experienced Captain kích hoạt đếm giờ 8 tiếng (chặn nhầm sang Sea 2) • Tự ngó phòng gara canh JANUS đúng phút :00 & :30 UTC • Tự hỏi Secrets Master phút :30 để ghim đảo làm nghi thức gọi 10 Boss Thức Tỉnh phút :00 (+50 cấp).\n"
+            .. "2) [NHÓM 2 - LÀM NGAY]: Chạy liền mạch từ Đảo Khỉ -> Hải Tặc -> Sa Mạc -> Tuyết -> Tổng Bộ -> Nhà Tù -> Đấu Trường -> Núi Lửa -> Dưới Biển -> Đảo Trời -> Water 7 (tự tắt vũ khí khi xoay mạch đền/gương, tự đổi Võ/Kiếm/Súng đúng cơ chế).\n"
+            .. "3) [NHÓM 3 - CHỜ CHỮ ĐỎ TRÊN ĐẢO]: Đứng trực trên đảo để bắt dòng chữ đỏ cục bộ (Mây vàng, Két lâu đài, Tuyết rơi, Pháo Tổng bộ, Súng bắn cột Đấu trường, Bản đồ 5 điểm Middle Town) & ưu tiên Hầm mỏ/Cống ngầm khi trời tối!"
     end
     local isl = ISLAND_BY_NAME[name]
     return isl and isl.Guide or "Chọn 1 trong 13 đảo Biển 1 để xem hướng dẫn chi tiết 3 bí mật của đảo đó."
@@ -19324,6 +19730,27 @@ Secret3000Section:AddToggle("Secret3000ESPToggle", {
     end,
 })
 
+local secretStrategyList = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetStrategyOptions and RuntimeEnv.HAOTOOL_SECRET3000.GetStrategyOptions()) or {
+    "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)",
+    "Nhóm 2: Chỉ chạy NV Làm Ngay (Đảo Khỉ -> Water 7)",
+    "Nhóm 1: Săn 10 Boss Thức Tỉnh & Canh Janus (:00 / :30)",
+    "Nhóm 3: Trực Sự Kiện Đảo (Chữ Đỏ / Ban Đêm / Bản Đồ)",
+}
+local selectedSecretStrategy = table.find(secretStrategyList, _G.Secret3000Strategy) and _G.Secret3000Strategy or secretStrategyList[1]
+_G.Secret3000Strategy = selectedSecretStrategy
+
+Secret3000Section:AddDropdown("Secret3000StrategyDrop", {
+    Title = "🎯 Chế độ 3 Nhóm Nhiệm Vụ (Chuẩn Noop BloxFruit)",
+    Description = "Chọn lộ trình tổng hợp tối ưu hoặc lọc riêng Nhóm 1 (10 Boss + Janus), Nhóm 2 (Làm Ngay), Nhóm 3 (Chờ Chữ Đỏ).",
+    Values = secretStrategyList,
+    Default = selectedSecretStrategy,
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            _G.Secret3000Strategy = v
+        end
+    end,
+})
+
 local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Auto (Tuần tra toàn bộ 13 đảo)"}
 local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or secret3000Islands[1]
 _G.SelectedSecretIsland = selectedSecretIsland
@@ -19388,8 +19815,18 @@ Secret3000Section:AddButton({
 })
 
 Secret3000Section:AddButton({
-    Title = "⭐ Hỏi Secrets Master (Xem & Khóa Boss Thức Tỉnh giờ này)",
-    Description = "Bay tới tầng 2 Middle Town, hỏi Secrets Master và tự khóa đảo có Boss Thức Tỉnh làm ưu tiên #1.",
+    Title = "🚨 Vào thẳng gara kiểm tra JANUS ngay (:00 / :30 UTC)",
+    Description = "Bay xuyên thẳng vào trong gara cạnh Experienced Captain (bỏ qua lỗi cửa kính không vỡ) để kiểm tra Janus & xem đồng hồ mốc :00/:30 UTC.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CheckJanusNow then
+            RuntimeEnv.HAOTOOL_SECRET3000.CheckJanusNow()
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⭐ Hỏi Secrets Master (Xem & Khóa Boss Thức Tỉnh phút :30)",
+    Description = "Bay tới tầng 2 Middle Town hỏi Secrets Master (mở từ phút :30) và tự ghim đảo làm nghi thức gọi Boss ở phút :00.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster then
             RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster()
@@ -20142,6 +20579,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000PatrolToggle = "AutoSecret3000Patrol",
         AutoSecret3000HopToggle = "AutoSecret3000Hop",
+        Secret3000StrategyDrop = "Secret3000Strategy",
         Secret3000IslandDrop = "SelectedSecretIsland",
         Secret3000ESPToggle = "Secret3000ESP",
         AutoSea2QuestToggle = "AutoSea2Quest",

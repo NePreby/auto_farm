@@ -2473,6 +2473,27 @@ Secret3000Section:AddToggle("Secret3000ESPToggle", {
     end,
 })
 
+local secretStrategyList = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetStrategyOptions and RuntimeEnv.HAOTOOL_SECRET3000.GetStrategyOptions()) or {
+    "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)",
+    "Nhóm 2: Chỉ chạy NV Làm Ngay (Đảo Khỉ -> Water 7)",
+    "Nhóm 1: Săn 10 Boss Thức Tỉnh & Canh Janus (:00 / :30)",
+    "Nhóm 3: Trực Sự Kiện Đảo (Chữ Đỏ / Ban Đêm / Bản Đồ)",
+}
+local selectedSecretStrategy = table.find(secretStrategyList, _G.Secret3000Strategy) and _G.Secret3000Strategy or secretStrategyList[1]
+_G.Secret3000Strategy = selectedSecretStrategy
+
+Secret3000Section:AddDropdown("Secret3000StrategyDrop", {
+    Title = "🎯 Chế độ 3 Nhóm Nhiệm Vụ (Chuẩn Noop BloxFruit)",
+    Description = "Chọn lộ trình tổng hợp tối ưu hoặc lọc riêng Nhóm 1 (10 Boss + Janus), Nhóm 2 (Làm Ngay), Nhóm 3 (Chờ Chữ Đỏ).",
+    Values = secretStrategyList,
+    Default = selectedSecretStrategy,
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            _G.Secret3000Strategy = v
+        end
+    end,
+})
+
 local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Auto (Tuần tra toàn bộ 13 đảo)"}
 local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or secret3000Islands[1]
 _G.SelectedSecretIsland = selectedSecretIsland
@@ -2537,8 +2558,18 @@ Secret3000Section:AddButton({
 })
 
 Secret3000Section:AddButton({
-    Title = "⭐ Hỏi Secrets Master (Xem & Khóa Boss Thức Tỉnh giờ này)",
-    Description = "Bay tới tầng 2 Middle Town, hỏi Secrets Master và tự khóa đảo có Boss Thức Tỉnh làm ưu tiên #1.",
+    Title = "🚨 Vào thẳng gara kiểm tra JANUS ngay (:00 / :30 UTC)",
+    Description = "Bay xuyên thẳng vào trong gara cạnh Experienced Captain (bỏ qua lỗi cửa kính không vỡ) để kiểm tra Janus & xem đồng hồ mốc :00/:30 UTC.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CheckJanusNow then
+            RuntimeEnv.HAOTOOL_SECRET3000.CheckJanusNow()
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⭐ Hỏi Secrets Master (Xem & Khóa Boss Thức Tỉnh phút :30)",
+    Description = "Bay tới tầng 2 Middle Town hỏi Secrets Master (mở từ phút :30) và tự ghim đảo làm nghi thức gọi Boss ở phút :00.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster then
             RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster()
@@ -3291,6 +3322,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000PatrolToggle = "AutoSecret3000Patrol",
         AutoSecret3000HopToggle = "AutoSecret3000Hop",
+        Secret3000StrategyDrop = "Secret3000Strategy",
         Secret3000IslandDrop = "SelectedSecretIsland",
         Secret3000ESPToggle = "Secret3000ESP",
         AutoSea2QuestToggle = "AutoSea2Quest",
