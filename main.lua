@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.1.0"
+local RequestedScriptVersion = "4.1.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.1.0 — AUTO NV LEVEL 3000 (40 BÍ MẬT BIỂN 1 + UPDATE 30.1.7)
+    ⚡ HAOTOOL | BLOX FRUITS V4.1.1 — FIX ELECTRIC V1 ANTI-WATER + LIVE NPC RESOLVER + AUTO LV 3000
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -4095,11 +4095,20 @@ local WorldResolver = {}
         return nil, false, nil
     end
 
-    -- Tìm CHÍNH XÁC NPC theo tên (dùng cho Trevor / King Red Head / Mr. Captain / Bartilo).
+    -- Tìm CHÍNH XÁC NPC theo tên (hỗ trợ cả string lẫn bảng tên {name1, name2} và giới hạn bán kính maxRange).
     -- TUYỆT ĐỐI không dùng dấu la bàn ♦ hay fallback sang NPC có dấu "?" (tránh nhầm Trevor / King Red Head thành Bartilo ở Café!).
-    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos)
-        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
-        if wantedLow ~= "" then
+    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos, maxRange)
+        local wantedList = {}
+        if type(npcName) == "string" and npcName ~= "" then
+            table.insert(wantedList, string.lower(npcName))
+        elseif type(npcName) == "table" then
+            for _, n in ipairs(npcName) do
+                if type(n) == "string" and n ~= "" then
+                    table.insert(wantedList, string.lower(n))
+                end
+            end
+        end
+        if #wantedList > 0 then
             local npcsFolder = workspace:FindFirstChild("NPCs")
             local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
             local bestPos, bestDist, bestModel = nil, math.huge, nil
@@ -4108,11 +4117,18 @@ local WorldResolver = {}
                     for _, obj in ipairs(container:GetChildren()) do
                         if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
                             local low = string.lower(obj.Name)
-                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                            local matched = false
+                            for _, wantedLow in ipairs(wantedList) do
+                                if low == wantedLow or low:find(wantedLow, 1, true) then
+                                    matched = true
+                                    break
+                                end
+                            end
+                            if matched then
                                 local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
                                 if part then
                                     local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
-                                    if d < bestDist then
+                                    if (not maxRange or d <= maxRange) and d < bestDist then
                                         bestDist = d
                                         bestPos = part.Position + Vector3.new(0, 3, 0)
                                         bestModel = obj
@@ -5219,7 +5235,7 @@ local styleToolNames = {
 
 local styleTeacherLocations = {
     ["Dark Step"]       = {Sea = 1, Island = "Pirate Village",   Position = Vector3.new(-1182, 24, 3851),   SearchNames = {"Dark Step Teacher", "Parlus", "Sanji"}},
-    ["Electric"]        = {Sea = 1, Island = "Skylands",         Position = Vector3.new(-5389, 20, -2148),  SearchNames = {"Mad Scientist"}},
+    ["Electric"]        = {Sea = 1, Island = "Skylands",         Position = Vector3.new(-4839, 720, -2620), SearchNames = {"Mad Scientist", "Electric Teacher", "Electro Teacher"}},
     ["Water Kung Fu"]   = {Sea = 1, Island = "Underwater City",  Position = Vector3.new(61163, 24, 1819),   SearchNames = {"Water Kung-fu Teacher", "Water Kung Fu Teacher", "Daigrock"}, Portal = Vector3.new(61163.852, 11.680, 1819.785)},
     ["Dragon Breath"]   = {Sea = 2, Island = "Kingdom of Rose",  Position = Vector3.new(-360, 75, 390),     SearchNames = {"Sabi"}},
     ["Superhuman"]      = {Sea = 2, Island = "Snow Mountain",    Position = Vector3.new(1375, 250, -4900),  SearchNames = {"Martial Arts Master"}},
@@ -6993,22 +7009,109 @@ local patrolIndex = 1
 local lastPatrolSwitchAt = 0
 local lastBeliWarnAt = -math.huge
 local scientistAnchorIndex = 1
+local anchorWaitStartAt = 0
+local anchorFullSweepDone = false
 
--- Tọa độ tuần tra các tầng mây & gốc đá của Đảo Trời (Lower Skylands — Update 30)
-local SCIENTIST_ANCHORS = {
-    Vector3.new(-5389, 24, -2148),  -- Gốc đảo thấp Skylands (khu đá & cây sau bến tàu)
-    Vector3.new(-4839, 720, -2620), -- Tầng đảo thấp Skylands (rework U30)
-}
+local function getLiveSkylandsCenter()
+    if WorldResolver and WorldResolver.GetLiveIslandPos then
+        local liveSky = WorldResolver.GetLiveIslandPos("Skylands")
+            or WorldResolver.GetLiveIslandPos("Lower Skylands")
+            or WorldResolver.GetLiveIslandPos("Sky Island")
+        if liveSky then
+            return Vector3.new(liveSky.X, math.max(liveSky.Y, 130), liveSky.Z)
+        end
+    end
+    return Vector3.new(-4839, 725, -2620)
+end
 
-local SKYLANDS_CLOUD_PATROL = {
-    Vector3.new(-4860, 735, -2610), -- Trung tâm tầng thấp Skylands
-    Vector3.new(-5080, 760, -2420), -- Cánh Tây Skylands
-    Vector3.new(-4620, 770, -2460), -- Cánh Đông Skylands
-    Vector3.new(-4820, 815, -2180), -- Tầng mây phía Bắc
-    Vector3.new(-4721, 865, -1950), -- Cầu mây lên Upper Skylands tầng 1
-    Vector3.new(-5190, 680, -2790), -- Rìa mây Tây Nam
-    Vector3.new(-5360, 120, -2180), -- Quanh gốc đá dưới biển (Mad Scientist)
-}
+local function hasSolidGroundAt(pos)
+    if not pos then return false, nil end
+    local ok, hit = pcall(function()
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = Player.Character and { Player.Character } or {}
+        return workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -65, 0), params)
+    end)
+    if ok and hit and hit.Instance then
+        if hit.Material ~= Enum.Material.Water and hit.Position.Y >= 6 then
+            return true, hit.Position
+        end
+    end
+    return false, nil
+end
+
+-- Luôn giữ độ cao an toàn trên mặt biển (Y >= 120) cho mọi điểm quét chưa xác nhận đất liền -> KHÔNG BAO GIỜ rơi xuống biển!
+local function getLiveScientistAnchors()
+    local skyCenter = getLiveSkylandsCenter()
+    return {
+        Vector3.new(skyCenter.X, math.max(skyCenter.Y + 25, 135), skyCenter.Z), -- Tâm đảo Skylands thực tế (từ Locations U30)
+        Vector3.new(-4839, 735, -2620), -- Tầng trung tâm Lower Skylands
+        Vector3.new(-4955, 415, -2908), -- Tầng thấp Lower Skylands (khu bến/đảo dưới)
+        Vector3.new(-5148, 470, -2332), -- Tầng giữa Lower Skylands
+        Vector3.new(-4721, 865, -1950), -- Cầu mây phía trên Lower Skylands
+        Vector3.new(-5360, 140, -2165), -- Quét tầng gốc đá Skylands ở độ cao an toàn Y=140 (không chạm nước!)
+    }
+end
+
+local function getLiveCloudPatrol()
+    local skyCenter = getLiveSkylandsCenter()
+    return {
+        Vector3.new(skyCenter.X, math.max(skyCenter.Y + 35, 160), skyCenter.Z),
+        Vector3.new(-4860, 740, -2610),
+        Vector3.new(-5080, 765, -2420),
+        Vector3.new(-4620, 775, -2460),
+        Vector3.new(-4820, 820, -2180),
+        Vector3.new(-4721, 870, -1950),
+        Vector3.new(-5160, 685, -2790),
+    }
+end
+
+local function rescueFromWaterIfNeeded()
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return false end
+    local okSt, st = pcall(function() return hum:GetState() end)
+    local isSwimming = (okSt and st == Enum.HumanoidStateType.Swimming)
+    if isSwimming or (hrp.Position.Y < 16 and not hasSolidGroundAt(hrp.Position)) then
+        local safePos = Vector3.new(hrp.Position.X, 135, hrp.Position.Z)
+        pcall(function()
+            hrp.CFrame = CFrame.new(safePos)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+        holdWaitHover(safePos)
+        return true
+    end
+    return false
+end
+
+local function flyAndHoldSafe(destPos, allowLand, earlyStopFn)
+    if not destPos then return false end
+    local targetVec = destPos
+    if not allowLand then
+        targetVec = Vector3.new(destPos.X, math.max(destPos.Y, 120), destPos.Z)
+    else
+        local okG, groundPos = hasSolidGroundAt(destPos)
+        if okG and groundPos then
+            targetVec = Vector3.new(destPos.X, math.max(destPos.Y, groundPos.Y + 3.5), destPos.Z)
+        else
+            -- Không có đất liền bên dưới (hoặc map đang stream) -> bay cao & treo trên không, TUYỆT ĐỐI không rơi xuống biển!
+            targetVec = Vector3.new(destPos.X, math.max(destPos.Y, 45), destPos.Z)
+        end
+    end
+
+    local arrived = toTarget(CFrame.new(targetVec), earlyStopFn)
+    -- Sau khi toTarget() nhả FlightBV, lập tức khóa holdWaitHover nếu không có mặt đất vững phía dưới!
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        if (not allowLand) or (not hasSolidGroundAt(hrp.Position)) then
+            holdWaitHover(Vector3.new(hrp.Position.X, math.max(hrp.Position.Y, targetVec.Y), hrp.Position.Z))
+        end
+    end
+    return arrived
+end
 
 local function setElecStatus(msg, stageKey)
     lastElecStatus = tostring(msg or "Đang xử lý NV Electric V1")
@@ -7097,22 +7200,52 @@ local function getObjectPos(obj)
 end
 
 local function findMadScientistNpc()
-    local candidates = {"Mad Scientist", "Electric Teacher", "Electro Teacher"}
+    local candidates = {"mad scientist", "electric teacher", "electro teacher", "scientist", "nhà khoa học"}
+    local function matchesName(name)
+        local low = string.lower(tostring(name or ""))
+        for _, wanted in ipairs(candidates) do
+            if string.find(low, wanted, 1, true) then return true end
+        end
+        return false
+    end
+
+    -- 1. Quét workspace.NPCs (chuẩn nhất khi đảo đã stream)
     local npcs = workspace:FindFirstChild("NPCs")
     if npcs then
         for _, child in ipairs(npcs:GetChildren()) do
-            local low = string.lower(child.Name)
-            for _, wanted in ipairs(candidates) do
-                if string.find(low, string.lower(wanted), 1, true) then
-                    local pos = getObjectPos(child)
-                    if pos then return child, pos end
+            if matchesName(child.Name) then
+                local pos = getObjectPos(child)
+                if pos then return child, pos end
+            end
+        end
+    end
+
+    -- 2. Quét trong các thư mục Skylands của workspace.Map (phòng Update 30 đặt NPC bên trong Map)
+    local map = workspace:FindFirstChild("Map")
+    if map then
+        for _, folder in ipairs(map:GetChildren()) do
+            local fl = string.lower(folder.Name)
+            if fl:find("sky", 1, true) then
+                for _, desc in ipairs(folder:GetDescendants()) do
+                    if desc:IsA("Model") and matchesName(desc.Name) then
+                        local pos = getObjectPos(desc)
+                        if pos then return desc, pos end
+                    end
                 end
             end
         end
     end
+
+    -- 3. Dùng WorldResolver (CHỈ chấp nhận khi found == true, TUYỆT ĐỐI không nhận fallback giả!)
     if WorldResolver and WorldResolver.FindExactNamedNpcPos then
-        local exactPos = WorldResolver.FindExactNamedNpcPos(candidates, SCIENTIST_ANCHORS[1], 4000)
-        if exactPos then return nil, exactPos end
+        local exactPos, found, exactModel = WorldResolver.FindExactNamedNpcPos(
+            {"Mad Scientist", "Electric Teacher", "Electro Teacher"},
+            getLiveSkylandsCenter(),
+            4500
+        )
+        if found and exactPos then
+            return exactModel, exactPos
+        end
     end
     return nil, nil
 end
@@ -7183,7 +7316,7 @@ local function interactTarget(obj)
 end
 
 local function findDroppedLightningBolt()
-    local skyCenter = Vector3.new(-4950, 720, -2500)
+    local skyCenter = getLiveSkylandsCenter()
     for _, obj in ipairs(workspace:GetChildren()) do
         local low = string.lower(obj.Name)
         if (string.find(low, "lightning", 1, true) or string.find(low, "bolt", 1, true))
@@ -7231,7 +7364,7 @@ local function findStormCloudTarget()
     lastCloudScanAt = now
     cachedCloudTarget, cachedCloudPos, cachedCloudKind = nil, nil, nil
 
-    local skyCenter = Vector3.new(-4900, 720, -2450)
+    local skyCenter = getLiveSkylandsCenter()
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local refPos = hrp and hrp.Position or skyCenter
@@ -7351,24 +7484,44 @@ ElectricV1Quest.Step = function()
         return
     end
 
+    -- Chống rơi xuống biển / chết đuối ngay đầu mỗi tick!
+    if rescueFromWaterIfNeeded() then
+        setElecStatus("Đang nâng lên độ cao an toàn trên Skylands (chống rơi biển)...")
+        task.wait(0.15)
+        return
+    end
+
+    local liveAnchors = getLiveScientistAnchors()
+    local livePatrol = getLiveCloudPatrol()
+
     -- Bước 3: Kiểm tra xem đã cầm Lightning Bolt chưa -> mang nộp cho Mad Scientist & mua Electric V1
     local boltTool = findLightningBoltTool()
     if boltTool then
         setElecStatus("Bước 3/4: Đã có Lightning Bolt! Đang bay về nộp cho Mad Scientist...", "hand_in_bolt")
         local npc, npcPos = findMadScientistNpc()
-        local targetPos = npcPos or SCIENTIST_ANCHORS[scientistAnchorIndex]
+        local anchor = liveAnchors[((scientistAnchorIndex - 1) % #liveAnchors) + 1]
+        local targetPos = npcPos or anchor
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
-            toTarget(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
+        local arriveRange = npcPos and 14 or 42
+        if hrp and (hrp.Position - targetPos).Magnitude > arriveRange then
+            flyAndHoldSafe(targetPos + Vector3.new(0, 3, 0), npcPos ~= nil)
+            anchorWaitStartAt = os.clock()
             return
         end
         if not npc then
-            scientistAnchorIndex = (scientistAnchorIndex % #SCIENTIST_ANCHORS) + 1
-            task.wait(0.4)
+            holdWaitHover(Vector3.new(targetPos.X, math.max(targetPos.Y, 120), targetPos.Z))
+            if (os.clock() - anchorWaitStartAt) >= 1.2 then
+                scientistAnchorIndex = (scientistAnchorIndex % #liveAnchors) + 1
+                anchorWaitStartAt = os.clock()
+            end
             return
         end
-        stopFarmMovement()
+        if hasSolidGroundAt(npcPos) then
+            stopFarmMovement()
+        else
+            holdWaitHover(npcPos + Vector3.new(0, 3.5, 0))
+        end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum and boltTool.Parent ~= char then
             pcall(function() hum:EquipTool(boltTool) end)
@@ -7405,7 +7558,7 @@ ElectricV1Quest.Step = function()
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - npcPos).Magnitude > 14 then
-                toTarget(CFrame.new(npcPos + Vector3.new(0, 3, 0)))
+                flyAndHoldSafe(npcPos + Vector3.new(0, 3, 0), true)
                 return
             end
             if npc then interactTarget(npc) end
@@ -7417,25 +7570,42 @@ ElectricV1Quest.Step = function()
     end
 
     -- Bước 2B: Gặp Mad Scientist tại Lower Skylands trước để nhận yêu cầu Lightning Bolt
-    if not talkedToScientist then
-        setElecStatus("Bước 2/4: Đang tìm & nói chuyện với Mad Scientist (Skylands)...", "talk_scientist")
+    if not talkedToScientist and not anchorFullSweepDone then
+        setElecStatus("Bước 2/4: Đang tìm & nói chuyện với Mad Scientist trên Skylands (" .. scientistAnchorIndex .. "/" .. #liveAnchors .. ")...", "talk_scientist")
         local npc, npcPos = findMadScientistNpc()
-        local targetPos = npcPos or SCIENTIST_ANCHORS[scientistAnchorIndex]
+        local anchor = liveAnchors[((scientistAnchorIndex - 1) % #liveAnchors) + 1]
+        local targetPos = npcPos or anchor
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
-            toTarget(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
+        local arriveRange = npcPos and 14 or 42
+        if hrp and (hrp.Position - targetPos).Magnitude > arriveRange then
+            flyAndHoldSafe(targetPos + Vector3.new(0, 3, 0), npcPos ~= nil, function()
+                return (not _G.AutoElectricV1Quest) or (not npcPos and findMadScientistNpc() ~= nil)
+            end)
+            anchorWaitStartAt = os.clock()
             return
         end
         if not npc then
-            scientistAnchorIndex = (scientistAnchorIndex % #SCIENTIST_ANCHORS) + 1
-            task.wait(0.4)
+            holdWaitHover(Vector3.new(targetPos.X, math.max(targetPos.Y, 120), targetPos.Z))
+            if (os.clock() - anchorWaitStartAt) >= 1.2 then
+                if scientistAnchorIndex >= #liveAnchors then
+                    anchorFullSweepDone = true
+                    scientistAnchorIndex = 1
+                    setElecStatus("Bước 3/4: Chuyển sang tuần tra mây bão Skylands tìm Lightning Bolt (tự nhận Mad Scientist ngay khi thấy)...", "hunt_cloud")
+                else
+                    scientistAnchorIndex = scientistAnchorIndex + 1
+                end
+                anchorWaitStartAt = os.clock()
+            end
             return
         end
-        stopFarmMovement()
+        if hasSolidGroundAt(npcPos) then
+            stopFarmMovement()
+        else
+            holdWaitHover(npcPos + Vector3.new(0, 3.5, 0))
+        end
         interactTarget(npc)
         task.wait(0.4)
-        -- Thử luôn BuyElectro ngay cạnh NPC (phòng trường hợp đã nộp Lightning Bolt trước đó)
         if getPlayerBeli() >= 500000 and tryBuyElectroRemote() then
             finishElectricV1Quest()
             return
@@ -7445,11 +7615,28 @@ ElectricV1Quest.Step = function()
         return
     end
 
+    -- Nếu vừa đi tuần tra mây bão mà tình cờ thấy Mad Scientist và chưa nói chuyện -> nói chuyện luôn!
+    if not talkedToScientist then
+        local npc, npcPos = findMadScientistNpc()
+        if npc and npcPos then
+            setElecStatus("Bước 2/4: Đã phát hiện Mad Scientist! Đang bay tới nói chuyện...", "talk_scientist")
+            flyAndHoldSafe(npcPos + Vector3.new(0, 3, 0), true)
+            interactTarget(npc)
+            task.wait(0.4)
+            if getPlayerBeli() >= 500000 and tryBuyElectroRemote() then
+                finishElectricV1Quest()
+                return
+            end
+            talkedToScientist = true
+            return
+        end
+    end
+
     -- Bước 3A: Kiểm tra xem Lightning Bolt có rơi gần đó không -> bay tới nhặt ngay!
     local droppedObj, droppedPos = findDroppedLightningBolt()
     if droppedObj and droppedPos then
         setElecStatus("Bước 3/4: Phát hiện Lightning Bolt — đang bay tới nhặt!", "pickup_bolt")
-        toTarget(CFrame.new(droppedPos + Vector3.new(0, 2, 0)))
+        flyAndHoldSafe(droppedPos + Vector3.new(0, 2, 0), false)
         interactTarget(droppedObj)
         return
     end
@@ -7461,12 +7648,13 @@ ElectricV1Quest.Step = function()
         if cloudKind == "enemy" then
             engageTarget(cloudObj, cloudObj.Name, _G.SelectWeapon, _G.AutoSkill)
         else
+            local safeCloudPos = Vector3.new(cloudPos.X, math.max(cloudPos.Y + 3, 60), cloudPos.Z)
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - cloudPos).Magnitude > 10 then
-                toTarget(CFrame.new(cloudPos + Vector3.new(0, 3, 0)))
+            if hrp and (hrp.Position - safeCloudPos).Magnitude > 14 then
+                flyAndHoldSafe(safeCloudPos, false)
             else
-                holdWaitHover(cloudPos + Vector3.new(0, 2, 0))
+                holdWaitHover(safeCloudPos)
             end
             equipWeapon(_G.SelectWeapon)
             interactTarget(cloudObj)
@@ -7476,21 +7664,21 @@ ElectricV1Quest.Step = function()
         return
     end
 
-    -- Bước 3C: Tuần tra 7 điểm tầng mây Lower Skylands để tải mây bão qua StreamingEnabled
+    -- Bước 3C: Tuần tra các điểm tầng mây Lower Skylands ở độ cao an toàn (KHÔNG BAO GIỜ chạm nước)
     local now = os.clock()
-    local wp = SKYLANDS_CLOUD_PATROL[patrolIndex] or SKYLANDS_CLOUD_PATROL[1]
-    setElecStatus("Bước 3/4: Đang tuần tra tầng mây Skylands tìm mây bão (" .. patrolIndex .. "/" .. #SKYLANDS_CLOUD_PATROL .. ")...")
+    local wp = livePatrol[((patrolIndex - 1) % #livePatrol) + 1] or livePatrol[1]
+    setElecStatus("Bước 3/4: Đang tuần tra tầng mây Skylands tìm mây bão (" .. patrolIndex .. "/" .. #livePatrol .. ")...")
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp and (hrp.Position - wp).Magnitude > 35 then
-        toTarget(CFrame.new(wp), function()
+    if hrp and (hrp.Position - wp).Magnitude > 40 then
+        flyAndHoldSafe(wp, false, function()
             return (not _G.AutoElectricV1Quest)
                 or (findLightningBoltTool() ~= nil)
                 or (findStormCloudTarget() ~= nil)
         end)
         lastPatrolSwitchAt = os.clock()
     elseif (now - lastPatrolSwitchAt) >= 1.6 then
-        patrolIndex = (patrolIndex % #SKYLANDS_CLOUD_PATROL) + 1
+        patrolIndex = (patrolIndex % #livePatrol) + 1
         lastPatrolSwitchAt = now
     else
         holdWaitHover(wp)
@@ -7506,6 +7694,8 @@ ElectricV1Quest.PrepareStart = function()
     elecRemoteProbed = false
     talkedToScientist = false
     lightningTurnedIn = false
+    anchorFullSweepDone = false
+    anchorWaitStartAt = 0
     lastTravelSea1At = -math.huge
     lastCloudScanAt = 0
     cachedCloudTarget, cachedCloudPos, cachedCloudKind = nil, nil, nil

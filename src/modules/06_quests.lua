@@ -919,11 +919,20 @@ local WorldResolver = {}
         return nil, false, nil
     end
 
-    -- Tìm CHÍNH XÁC NPC theo tên (dùng cho Trevor / King Red Head / Mr. Captain / Bartilo).
+    -- Tìm CHÍNH XÁC NPC theo tên (hỗ trợ cả string lẫn bảng tên {name1, name2} và giới hạn bán kính maxRange).
     -- TUYỆT ĐỐI không dùng dấu la bàn ♦ hay fallback sang NPC có dấu "?" (tránh nhầm Trevor / King Red Head thành Bartilo ở Café!).
-    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos)
-        local wantedLow = type(npcName) == "string" and string.lower(npcName) or ""
-        if wantedLow ~= "" then
+    function WorldResolver.FindExactNamedNpcPos(npcName, fallbackPos, maxRange)
+        local wantedList = {}
+        if type(npcName) == "string" and npcName ~= "" then
+            table.insert(wantedList, string.lower(npcName))
+        elseif type(npcName) == "table" then
+            for _, n in ipairs(npcName) do
+                if type(n) == "string" and n ~= "" then
+                    table.insert(wantedList, string.lower(n))
+                end
+            end
+        end
+        if #wantedList > 0 then
             local npcsFolder = workspace:FindFirstChild("NPCs")
             local containers = npcsFolder and {npcsFolder, workspace} or {workspace}
             local bestPos, bestDist, bestModel = nil, math.huge, nil
@@ -932,11 +941,18 @@ local WorldResolver = {}
                     for _, obj in ipairs(container:GetChildren()) do
                         if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
                             local low = string.lower(obj.Name)
-                            if low == wantedLow or low:find(wantedLow, 1, true) then
+                            local matched = false
+                            for _, wantedLow in ipairs(wantedList) do
+                                if low == wantedLow or low:find(wantedLow, 1, true) then
+                                    matched = true
+                                    break
+                                end
+                            end
+                            if matched then
                                 local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
                                 if part then
                                     local d = fallbackPos and (part.Position - fallbackPos).Magnitude or 0
-                                    if d < bestDist then
+                                    if (not maxRange or d <= maxRange) and d < bestDist then
                                         bestDist = d
                                         bestPos = part.Position + Vector3.new(0, 3, 0)
                                         bestModel = obj
