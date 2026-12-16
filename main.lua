@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.7"
+local RequestedScriptVersion = "4.8.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.7 — FIX FRUIT SKILL CASTING ON MOBILE/PC (2D COOLDOWN CHECK + REAL MASTERY + MOBILE USE TAP + 1-SHOT GUARD)
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.8 — STICKY FRUIT EXECUTE LATCH (NEVER SWITCH BACK TO MELEE BEFORE KILL) + UNBLOCK X SKILL + ZERO UNWANTED M1
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -702,7 +702,7 @@ setDefault("FruitMasterySkillX", true)
 setDefault("FruitMasterySkillC", true)
 setDefault("FruitMasterySkillV", true)
 setDefault("FruitMasterySkillF", false)
-setDefault("FruitMasteryAllowM1", true)
+setDefault("FruitMasteryAllowM1", false)
 setDefault("AutoFarmBoss", false)
 setDefault("SelectedBoss", "")
 setDefault("AutoFarmSeaBeast", false)
@@ -3287,6 +3287,11 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         end
     end
 
+    -- Khóa cứng: nếu đang trong pha kết liễu bằng Trái -> TUYỆT ĐỐI không đổi về Melee/Kiếm và không đánh thường!
+    if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
+        return true
+    end
+
     if now - lastEquipCheck >= 0.5 then
         equipWeapon(weaponType or _G.SelectWeapon)
         lastEquipCheck = now
@@ -3313,11 +3318,14 @@ task.spawn(function()
                 -- Tuyệt đối KHÔNG spam M1 nền bằng Melee/Sword (tránh 2 đòn chồng nhau giết chết quái trước khi kịp đổi Trái)!
                 local fruitComboActive = (_G.AutoFarmFruitMastery == true) or (_G.FruitFinisherUniversal == true)
                 if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
-                    if _G.FruitMasteryAllowM1 then
+                    if _G.FruitMasteryAllowM1 == true then
                         local ch = Player.Character
                         local eq = ch and ch:FindFirstChildOfClass("Tool")
                         if eq and isBloxFruitPowerTool(eq) then
-                            attack()
+                            local ln = string.lower(eq.Name)
+                            if (not ln:find("portal", 1, true)) and (not ln:find("cổng", 1, true)) then
+                                attack()
+                            end
                         end
                     end
                 elseif not fruitComboActive then
@@ -20426,6 +20434,7 @@ do
     local lastPrepStrikeAt = 0
     local skillNextReadyAt = {}
     local learnedSkillMinMas = {}
+    local lockedFinishMobs = setmetatable({}, { __mode = "k" })
     local lastTrackedMob = nil
     local lastTrackedHp = 0
     local lastTrackedMaxHp = 0
@@ -20617,9 +20626,9 @@ do
     local function inspectSkillSlotGui(fruitName, keyLetter, currentMastery)
         local mas = math.max(1, tonumber(currentMastery) or 1)
 
-        -- Portal: KHÔNG bấm C (World Warp dịch chuyển đảo), X (tàng hình không dứt điểm) hay F (nhảy lệch bãi); chỉ tập trung Z (Mas 1) & V (Mas 300)!
+        -- Portal: CHỈ bỏ qua C (World Warp mở bảng dịch chuyển đảo); cho phép dùng đầy đủ Z (Mas 1), X (Mas 50), V (Mas 300) và F (nếu bật)!
         if isPortalFruitName(fruitName) then
-            if keyLetter == "C" or keyLetter == "X" or keyLetter == "F" then
+            if keyLetter == "C" then
                 return false, nil
             end
             local pReq = PORTAL_MIN_MAS[keyLetter]
@@ -20760,7 +20769,21 @@ do
             end
 
             if isCloseFruit then
-                task.wait(0.24)
+                task.wait(0.22)
+            end
+
+            -- Riêng Portal [X] (Thế Giới Song Song): bấm nhịp 2 để thoát chiều không gian ngay trên cụm quái & gây sát thương nổ AoE!
+            if isPortalFruitName(fruitName) and keyDef.Key == "X" then
+                task.wait(0.18)
+                VirtualInputManager:SendKeyEvent(true, keyDef.Code, false, game)
+                if tappedTouchPos then
+                    pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, true, game, 1) end)
+                end
+                task.wait(0.10)
+                VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
+                if tappedTouchPos then
+                    pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, false, game, 1) end)
+                end
             end
         end)
 
@@ -20768,22 +20791,57 @@ do
         RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
 
         scanNotificationForLockedMastery(fruitName, keyDef.Key)
-        skillNextReadyAt[keyDef.Key] = os.clock() + (isPortalFruitName(fruitName) and 1.4 or 1.0)
+        skillNextReadyAt[keyDef.Key] = os.clock() + 0.85
         lastSkillCastAt = os.clock()
         return castOk
     end
+
+    local function findPriorityFinishingMob(filterFn)
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies then return nil end
+        local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 100)
+        local bestMob = nil
+        local bestScore = math.huge
+        for _, mob in ipairs(enemies:GetChildren()) do
+            if mob:IsA("Model") and mob.Parent and (not filterFn or filterFn(mob)) then
+                local h = mob:FindFirstChildOfClass("Humanoid")
+                local r = mob:FindFirstChild("HumanoidRootPart")
+                if h and h.Health > 0 and h:GetState() ~= Enum.HumanoidStateType.Dead and r and r.Transparency < 1 then
+                    local dist = rootPart and (r.Position - rootPart.Position).Magnitude or 0
+                    if dist <= 220 then
+                        local pct = (h.Health / math.max(1, h.MaxHealth)) * 100
+                        local isLocked = (lockedFinishMobs[mob] == true)
+                            or (pct <= thresholdPct)
+                            or (estPrepHitDmg > 0 and h.Health <= (estPrepHitDmg * 1.15))
+                        if isLocked then
+                            lockedFinishMobs[mob] = true
+                            local score = pct + (dist * 0.05)
+                            if score < bestScore then
+                                bestScore = score
+                                bestMob = mob
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob
+    end
+    RuntimeEnv.HAOTOOL_FIND_FINISHING_MOB = findPriorityFinishingMob
 
     local function analyzeMobCluster(primaryMob)
         local pHum = primaryMob:FindFirstChildOfClass("Humanoid")
         local pRoot = primaryMob:FindFirstChild("HumanoidRootPart")
         if not pHum or not pRoot or pHum.Health <= 0 then
-            return 100, math.huge, 1, Vector3.zero, 0
+            return 100, math.huge, 1, Vector3.zero, 0, false
         end
         local minHp = pHum.Health
         local maxHpRef = math.max(1, pHum.MaxHealth)
         local minPct = (minHp / maxHpRef) * 100
         local sumPos = pRoot.Position
         local count = 1
+        local hasLocked = (lockedFinishMobs[primaryMob] == true)
         local pNorm = normalizeMobName(primaryMob.Name)
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
@@ -20791,19 +20849,23 @@ do
                 if mob ~= primaryMob and mob:IsA("Model") and mob.Parent then
                     local h = mob:FindFirstChildOfClass("Humanoid")
                     local r = mob:FindFirstChild("HumanoidRootPart")
-                    if h and h.Health > 0 and h:GetState() ~= Enum.HumanoidStateType.Dead and r and r.Transparency < 1 and (r.Position - pRoot.Position).Magnitude <= 38 then
+                    -- Quét rộng 140 studs (khớp vùng kéo BringMob) để KHÔNG BAO GIỜ chuyển về Melee khi còn quái yếu/đã chốt kết liễu quanh bãi!
+                    if h and h.Health > 0 and h:GetState() ~= Enum.HumanoidStateType.Dead and r and r.Transparency < 1 and (r.Position - pRoot.Position).Magnitude <= 140 then
                         if normalizeMobName(mob.Name) == pNorm then
                             local pct = (h.Health / math.max(1, h.MaxHealth)) * 100
                             if pct < minPct then minPct = pct end
                             if h.Health < minHp then minHp = h.Health end
-                            sumPos = sumPos + r.Position
-                            count = count + 1
+                            if lockedFinishMobs[mob] == true then hasLocked = true end
+                            if (r.Position - pRoot.Position).Magnitude <= 45 then
+                                sumPos = sumPos + r.Position
+                                count = count + 1
+                            end
                         end
                     end
                 end
             end
         end
-        return minPct, minHp, maxHpRef, (sumPos / count), count
+        return minPct, minHp, maxHpRef, (sumPos / count), count, hasLocked
     end
 
     local BONE_MOB_SET = {
@@ -20824,6 +20886,12 @@ do
             setFruitMasteryStatus("🦴🍎 Cần ở Biển 3 (Lâu đài ma) để vừa Farm Xương vừa Farm Level Trái.")
             return nil
         end
+        -- ƯU TIÊN TUYỆT ĐỐI: bám chặt con quái đã tụt máu tử / đang chờ kết liễu cho tới khi CHẾT HẲN mới chuyển con mới!
+        local lockedMob = findPriorityFinishingMob(function(m)
+            return BONE_MOB_SET[normalizeMobName(m.Name)] == true
+        end)
+        if lockedMob then return lockedMob end
+
         local target = nil
         local nearest = math.huge
         local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -20855,6 +20923,8 @@ do
             return pickBoneMobForCombo(), "🦴[Xương+Trái] "
         end
         if mode == "Nearest" then
+            local lockedNear = findPriorityFinishingMob(nil)
+            if lockedNear then return lockedNear, "" end
             local near = findMob("", true)
             if not near then
                 setFruitMasteryStatus("🍎 Chưa thấy quái quanh vị trí hiện tại — đang chờ quái hồi sinh...")
@@ -20894,7 +20964,10 @@ do
 
         local liveNpcAnchor = WorldResolver.LastQuestNpcPos or quest.QuestNpc
         local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSub, quest.Island, liveNpcAnchor) or quest.MobPosition
-        local targetMob = findMob(quest.MobName, false, liveMobPos) or findMob(quest.MobName, false)
+        local lockedQuestMob = findPriorityFinishingMob(function(m)
+            return mobNameMatches(m.Name, quest.MobName)
+        end)
+        local targetMob = lockedQuestMob or findMob(quest.MobName, false, liveMobPos) or findMob(quest.MobName, false)
         if targetMob then
             fmCampEmptySince = 0
             return targetMob
@@ -20949,7 +21022,7 @@ do
         end
 
         local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 100)
-        local minHpPct, minHp, maxHpRef, stackCenter, stackCount = analyzeMobCluster(targetMob)
+        local minHpPct, minHp, maxHpRef, stackCenter, stackCount, hasLockedMob = analyzeMobCluster(targetMob)
         local tag = tagPrefix or ""
 
         -- Tự động đo sát thương thực tế của 1 đòn Melee/Kiếm (kể cả khi 1 đòn đánh chết luôn quái trước!) để KHÔNG BAO GIỜ cướp mạng kết liễu!
@@ -20976,7 +21049,7 @@ do
 
         local lethalNextHit = (estPrepHitDmg > 0 and minHp <= (estPrepHitDmg * 1.15))
         local oneShotTooStrong = (estPrepHitDmg > 0 and estPrepHitDmg >= (maxHpRef * 0.88))
-        local shouldFinishNow = (thresholdPct >= 95) or (minHpPct <= thresholdPct) or lethalNextHit or oneShotTooStrong
+        local shouldFinishNow = hasLockedMob or (thresholdPct >= 95) or (minHpPct <= thresholdPct) or lethalNextHit or oneShotTooStrong
 
         if not shouldFinishNow then
             RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
@@ -20989,7 +21062,8 @@ do
             return false
         end
 
-        -- Ngưỡng máu tử (hoặc thêm 1 đòn Melee sẽ chết quái) -> khóa Melee/Sword, chuyển Trái xoay hướng & tung chiêu kết liễu!
+        -- CHỐT KHÓA KẾT LIỄU: một khi đã vào pha kết liễu, KHÔNG BAO GIỜ chuyển về Melee cho tới khi quái chết hẳn!
+        lockedFinishMobs[targetMob] = true
         RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = true
         checkHaki()
         holdFarmTarget(targetMob)
@@ -21007,7 +21081,7 @@ do
 
         local now = os.clock()
         local castKey = nil
-        if (now - lastSkillCastAt) >= 0.28 then
+        if (now - lastSkillCastAt) >= 0.22 then
             for _, kDef in ipairs(KEY_DEFS) do
                 if _G[kDef.Flag] == true and now >= (skillNextReadyAt[kDef.Key] or 0) then
                     if aimAndCastFruitSkill(kDef, fruitName, fruitMas, stackCenter) then
@@ -21608,10 +21682,15 @@ task.spawn(function()
                 end
 
                 local target = nil
+                if _G.FruitFinisherUniversal == true and type(RuntimeEnv.HAOTOOL_FIND_FINISHING_MOB) == "function" then
+                    target = RuntimeEnv.HAOTOOL_FIND_FINISHING_MOB(function(m)
+                        return BoneMobNames[normalizeMobName(m.Name)] == true
+                    end)
+                end
                 local nearest = math.huge
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 local enemies = workspace:FindFirstChild("Enemies")
-                if enemies then
+                if (not target) and enemies then
                     for _, mob in ipairs(enemies:GetChildren()) do
                         local humanoid = mob:FindFirstChildOfClass("Humanoid")
                         local mobRoot = mob:FindFirstChild("HumanoidRootPart")

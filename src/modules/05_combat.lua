@@ -1061,6 +1061,11 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         end
     end
 
+    -- Khóa cứng: nếu đang trong pha kết liễu bằng Trái -> TUYỆT ĐỐI không đổi về Melee/Kiếm và không đánh thường!
+    if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
+        return true
+    end
+
     if now - lastEquipCheck >= 0.5 then
         equipWeapon(weaponType or _G.SelectWeapon)
         lastEquipCheck = now
@@ -1087,11 +1092,14 @@ task.spawn(function()
                 -- Tuyệt đối KHÔNG spam M1 nền bằng Melee/Sword (tránh 2 đòn chồng nhau giết chết quái trước khi kịp đổi Trái)!
                 local fruitComboActive = (_G.AutoFarmFruitMastery == true) or (_G.FruitFinisherUniversal == true)
                 if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
-                    if _G.FruitMasteryAllowM1 then
+                    if _G.FruitMasteryAllowM1 == true then
                         local ch = Player.Character
                         local eq = ch and ch:FindFirstChildOfClass("Tool")
                         if eq and isBloxFruitPowerTool(eq) then
-                            attack()
+                            local ln = string.lower(eq.Name)
+                            if (not ln:find("portal", 1, true)) and (not ln:find("cổng", 1, true)) then
+                                attack()
+                            end
                         end
                     end
                 elseif not fruitComboActive then
