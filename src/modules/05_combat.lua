@@ -1067,7 +1067,9 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
     end
 
     attack()
-    useSkills(forceSkills)
+    if not (_G.AutoFarmFruitMastery == true or _G.FruitFinisherUniversal == true) then
+        useSkills(forceSkills)
+    end
     return true
 end
 
