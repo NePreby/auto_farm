@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.7.3"
+local RequestedScriptVersion = "4.8.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.7.3 — PERSISTENT 40-SECRET COMPLETION LEDGER (NEVER REPEAT COMPLETED QUESTS) + STRICT WINDMILL/NPC DIALOGUE GUARD
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.0 — FULL AUTO V1 & V2 FIGHTING STYLES (QUESTS + BOSS KEYS + 30S MANSION + BONES FIRE ESSENCE + 300/400 MASTERY)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -766,6 +766,9 @@ setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
 setDefault("AutoElectricV1Quest", false)
+setDefault("AutoFightingStyleQuest", false)
+setDefault("SelectedFightingStyleAuto", "All_V1_V2")
+setDefault("AutoFSHopBoss", false)
 setDefault("AutoSecret3000", false)
 setDefault("AutoSecret3000DoNow", false)
 setDefault("AutoSecret3000ByMap", false)
@@ -844,7 +847,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -1496,6 +1499,8 @@ local function getActiveMovementMode(forceRefresh)
                 resolved = "sea3"
             elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
                 resolved = "saber"
+            elseif _G.AutoFightingStyleQuest then
+                resolved = "fighting_style"
             elseif _G.AutoElectricV1Quest then
                 resolved = "electric_v1"
             elseif _G.AutoFarmFragment then
@@ -5246,7 +5251,7 @@ local styleTeacherLocations = {
     ["Death Step"]      = {Sea = 2, Island = "Ice Castle",       Position = Vector3.new(6371, 297, -6839),  SearchNames = {"Phoeyu, the Reformed", "Phoeyu"}},
     ["Sharkman Karate"] = {Sea = 2, Island = "Forgotten Island", Position = Vector3.new(-2604, 240, -10315),SearchNames = {"Daigrock, the Sharkman", "Daigrock"}},
     ["Electric Claw"]   = {Sea = 3, Island = "Floating Turtle",  Position = Vector3.new(-10371, 332, -10131),SearchNames = {"Previous Hero"}},
-    ["Dragon Talon"]    = {Sea = 3, Island = "Haunted Castle",   Position = Vector3.new(-9516, 172, 5765),  SearchNames = {"Uzoth"}},
+    ["Dragon Talon"]    = {Sea = 3, Island = "Hydra Island",     Position = Vector3.new(5661, 1210, 863),   SearchNames = {"Uzoth"}, Portal = Vector3.new(5749, 612, -276)},
     ["Godhuman"]        = {Sea = 3, Island = "Floating Turtle",  Position = Vector3.new(-13776, 334, -9876),SearchNames = {"Ancient Monk"}},
     ["Sanguine Art"]    = {Sea = 3, Island = "Tiki Outpost",     Position = Vector3.new(-16547, 65, -173),  SearchNames = {"Shafi"}},
 }
@@ -7728,15 +7733,22 @@ local function attackStormCloudProp(cloudObj, cloudPos)
     end
 end
 
+local function isElecQuestRunning()
+    return (_G.AutoElectricV1Quest and modeCanMove("electric_v1"))
+        or (_G.AutoFightingStyleQuest and modeCanMove("fighting_style"))
+end
+
 local function finishElectricV1Quest()
-    _G.AutoElectricV1Quest = false
+    if _G.AutoElectricV1Quest then
+        _G.AutoElectricV1Quest = false
+    end
     clearFarmTarget()
     stopFarmMovement()
     setElecStatus("Hoàn thành: đã sở hữu & trang bị Electric V1!", "done")
 end
 
 ElectricV1Quest.Step = function()
-    if not _G.AutoElectricV1Quest or not modeCanMove("electric_v1") then return end
+    if not isElecQuestRunning() then return end
 
     -- Bước 0: Đã có Electric V1 -> hoàn thành ngay
     if hasElectricV1() then
@@ -7873,7 +7885,7 @@ ElectricV1Quest.Step = function()
         local arriveRange = npc and 14 or 38
         if hrp and (hrp.Position - targetPos).Magnitude > arriveRange then
             flyAndHoldSafe(targetPos + Vector3.new(0, 3, 0), npc ~= nil, function()
-                if not _G.AutoElectricV1Quest then return true end
+                if not isElecQuestRunning() then return true end
                 if not npc then
                     local liveNpc = findMadScientistNpc()
                     if liveNpc ~= nil then return true end
@@ -7960,7 +7972,7 @@ ElectricV1Quest.Step = function()
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if hrp and (hrp.Position - wp).Magnitude > 38 then
         flyAndHoldSafe(wp, false, function()
-            return (not _G.AutoElectricV1Quest)
+            return (not isElecQuestRunning())
                 or (findLightningBoltTool() ~= nil)
                 or (findStormCloudTarget() ~= nil)
                 or (not talkedToScientist and ( select(1, findMadScientistNpc()) ~= nil ))
@@ -7999,6 +8011,1252 @@ ElectricV1Quest.PrepareStart = function()
 end
 
 RuntimeEnv.HAOTOOL_ELECTRIC_V1 = ElectricV1Quest
+end)()
+
+-- ====== HỆ THỐNG TỰ ĐỘNG LÀM NHIỆM VỤ & LẤY TOÀN BỘ VÕ V1 VÀ V2 (DARK STEP • ELECTRIC U30 • WATER KUNG FU • DRAGON BREATH • SUPERHUMAN • DEATH STEP • SHARKMAN KARATE • ELECTRIC CLAW • DRAGON TALON) ======
+;(function()
+local FightingStyleAuto = {}
+local fsStatus = "Chờ bật Auto Làm Nhiệm Vụ Lấy Võ V1 / V2"
+local lastFsNotifyKey = ""
+local lastSeaTravelAt = -math.huge
+local lastRemoteProbeAt = {}
+local lastInvScanAt = 0
+local cachedInventory = {}
+local lastBoneRollAt = -math.huge
+local boneRollCooldownUntil = 0
+local lastBossHopAt = -math.huge
+local lastFragWarnAt = -math.huge
+local fsCampIdx = 1
+local fsLastCampSwitchAt = 0
+local fsCampEmptySince = 0
+local eclawQuestStartedAt = 0
+local eclawReachedMansion = false
+local libraryDoorUnlockedSession = false
+
+local STYLE_OPTIONS = {
+    { Id = "All_V1_V2",       Label = "🔥 Tự động lấy TẤT CẢ Võ V1 -> V2 (Trọn gói A-Z)" },
+    { Id = "All_V1",          Label = "⚡ Lấy đủ 4 Võ V1 (Dark Step • Electric • Water Kung Fu • Dragon Breath)" },
+    { Id = "Dark Step",       Label = "[V1] Dark Step (150k Beli — Biển 1/2)" },
+    { Id = "Electric",        Label = "[V1] Electric (500k Beli + NV Tia Sét Mad Scientist U30)" },
+    { Id = "Water Kung Fu",   Label = "[V1] Water Kung Fu (750k Beli — Underwater City)" },
+    { Id = "Dragon Breath",   Label = "[V1] Dragon Breath (1.500 Mảnh — Sabi Biển 2/3)" },
+    { Id = "Superhuman",      Label = "[V2] Superhuman (3M Beli — Tự luyện 300 Mastery 4 Võ V1)" },
+    { Id = "Death Step",      Label = "[V2] Death Step (2.5M + 5k Mảnh — 400 Dark Step + Library Key)" },
+    { Id = "Sharkman Karate", Label = "[V2] Sharkman Karate (2.5M + 5k Mảnh — 400 Water Kung Fu + Water Key)" },
+    { Id = "Electric Claw",   Label = "[V2] Electric Claw (3M + 5k Mảnh — 400 Electric + NV 30s Previous Hero)" },
+    { Id = "Dragon Talon",    Label = "[V2] Dragon Talon (3M + 5k Mảnh — 400 Dragon Breath + Fire Essence Uzoth)" },
+}
+
+local OPTION_LABELS = {}
+local ID_BY_LABEL = {}
+local LABEL_BY_ID = {}
+for _, opt in ipairs(STYLE_OPTIONS) do
+    table.insert(OPTION_LABELS, opt.Label)
+    ID_BY_LABEL[opt.Label] = opt.Id
+    LABEL_BY_ID[opt.Id] = opt.Label
+end
+
+local ALL_V1_ORDER = { "Dark Step", "Electric", "Water Kung Fu", "Dragon Breath" }
+local FULL_PROGRESSION_ORDER = {
+    "Dark Step", "Electric", "Water Kung Fu", "Dragon Breath",
+    "Superhuman", "Death Step", "Sharkman Karate", "Electric Claw", "Dragon Talon",
+}
+
+local STYLE_ALIASES = {
+    ["Dark Step"]       = { "black leg", "dark step" },
+    ["Electric"]        = { "electro", "electric" },
+    ["Water Kung Fu"]   = { "fishman karate", "water kung fu", "water kung-fu" },
+    ["Dragon Breath"]   = { "dragon claw", "dragon breath" },
+    ["Superhuman"]      = { "superhuman" },
+    ["Death Step"]      = { "death step" },
+    ["Sharkman Karate"] = { "sharkman karate" },
+    ["Electric Claw"]   = { "electric claw" },
+    ["Dragon Talon"]    = { "dragon talon" },
+    ["Godhuman"]        = { "godhuman" },
+    ["Sanguine Art"]    = { "sanguine art" },
+}
+
+local STYLE_META = {
+    ["Dark Step"] = {
+        Tier = "V1", Beli = 150000, Fragments = 0, MinLevel = 1, HomeSea = 1,
+        Command = "BuyBlackLeg",
+        Teachers = { "dark step teacher" },
+        HomePos = Vector3.new(-1182, 24, 3851),
+    },
+    ["Electric"] = {
+        Tier = "V1", Beli = 500000, Fragments = 0, MinLevel = 1, HomeSea = 1,
+        Command = "BuyElectro",
+        Teachers = { "mad scientist", "electric teacher", "electro teacher" },
+        HomePos = Vector3.new(-4839, 720, -2620),
+    },
+    ["Water Kung Fu"] = {
+        Tier = "V1", Beli = 750000, Fragments = 0, MinLevel = 1, HomeSea = 1,
+        Command = "BuyFishmanKarate",
+        Teachers = { "water kung-fu teacher", "water kung fu teacher" },
+        HomePos = Vector3.new(61163, 24, 1819),
+        Portal = Vector3.new(61163.852, 11.680, 1819.785),
+    },
+    ["Dragon Breath"] = {
+        Tier = "V1", Beli = 0, Fragments = 1500, MinLevel = 700, HomeSea = 2,
+        Special = "DragonBreath",
+        Teachers = { "sabi" },
+        HomePos = Vector3.new(-360, 75, 390),
+    },
+    ["Superhuman"] = {
+        Tier = "V2", Beli = 3000000, Fragments = 0, MinLevel = 700, HomeSea = 2,
+        Command = "BuySuperhuman",
+        Teachers = { "martial arts master" },
+        HomePos = Vector3.new(1375, 250, -4900),
+        Prereqs = {
+            { Style = "Dark Step", Mastery = 300 },
+            { Style = "Electric", Mastery = 300 },
+            { Style = "Water Kung Fu", Mastery = 300 },
+            { Style = "Dragon Breath", Mastery = 300 },
+        },
+    },
+    ["Death Step"] = {
+        Tier = "V2", Beli = 2500000, Fragments = 5000, MinLevel = 700, HomeSea = 2,
+        Command = "BuyDeathStep",
+        Teachers = { "phoeyu, the reformed", "phoeyu" },
+        HomePos = Vector3.new(6371, 297, -6839),
+        Prereqs = { { Style = "Dark Step", Mastery = 400 } },
+    },
+    ["Sharkman Karate"] = {
+        Tier = "V2", Beli = 2500000, Fragments = 5000, MinLevel = 700, HomeSea = 2,
+        Command = "BuySharkmanKarate", AskFirst = true,
+        Teachers = { "daigrock, the sharkman", "daigrock", "sharkman teacher" },
+        HomePos = Vector3.new(-2604, 240, -10315),
+        Prereqs = { { Style = "Water Kung Fu", Mastery = 400 } },
+    },
+    ["Electric Claw"] = {
+        Tier = "V2", Beli = 3000000, Fragments = 5000, MinLevel = 1500, HomeSea = 3,
+        Command = "BuyElectricClaw",
+        Teachers = { "previous hero" },
+        HomePos = Vector3.new(-10371, 332, -10131),
+        Prereqs = { { Style = "Electric", Mastery = 400 } },
+    },
+    ["Dragon Talon"] = {
+        Tier = "V2", Beli = 3000000, Fragments = 5000, MinLevel = 1500, HomeSea = 3,
+        Command = "BuyDragonTalon", AskFirst = true,
+        Teachers = { "uzoth" },
+        HomePos = Vector3.new(5661, 1210, 863),
+        AltPos = Vector3.new(-9516, 172, 5765),
+        Portal = Vector3.new(5749, 612, -276),
+        Prereqs = { { Style = "Dragon Breath", Mastery = 400 } },
+    },
+}
+
+-- Sổ lưu tiến độ Võ V1/V2 & Mastery theo từng tài khoản (giữ nguyên qua mọi lần đổi Biển / đổi server!)
+local FSLedger = (function()
+    local uid = tostring((Player and Player.UserId) or 0)
+    local folder = "HaoToolHub"
+    local filePath = folder .. "/fighting_styles_" .. uid .. ".json"
+
+    RuntimeEnv.HAOTOOL_FS_LEDGER = RuntimeEnv.HAOTOOL_FS_LEDGER or {}
+    local store = RuntimeEnv.HAOTOOL_FS_LEDGER[uid]
+    if type(store) ~= "table" then
+        store = { Owned = {}, Mastery = {}, QuestUnlocked = {} }
+        RuntimeEnv.HAOTOOL_FS_LEDGER[uid] = store
+    end
+    store.Owned = type(store.Owned) == "table" and store.Owned or {}
+    store.Mastery = type(store.Mastery) == "table" and store.Mastery or {}
+    store.QuestUnlocked = type(store.QuestUnlocked) == "table" and store.QuestUnlocked or {}
+
+    local function flush()
+        if type(writefile) ~= "function" then return end
+        pcall(function()
+            if makefolder and (not isfolder or not isfolder(folder)) then
+                makefolder(folder)
+            end
+            writefile(filePath, game:GetService("HttpService"):JSONEncode(store))
+        end)
+    end
+
+    pcall(function()
+        if type(readfile) == "function" and (type(isfile) ~= "function" or isfile(filePath)) then
+            local raw = readfile(filePath)
+            if type(raw) == "string" and #raw > 2 then
+                local dec = game:GetService("HttpService"):JSONDecode(raw)
+                if type(dec) == "table" then
+                    if type(dec.Owned) == "table" then
+                        for k, v in pairs(dec.Owned) do
+                            if v == true then store.Owned[k] = true end
+                        end
+                    end
+                    if type(dec.Mastery) == "table" then
+                        for k, v in pairs(dec.Mastery) do
+                            local n = tonumber(v)
+                            if n and n > (store.Mastery[k] or 0) then store.Mastery[k] = n end
+                        end
+                    end
+                    if type(dec.QuestUnlocked) == "table" then
+                        for k, v in pairs(dec.QuestUnlocked) do
+                            if v == true then store.QuestUnlocked[k] = true end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    return {
+        Store = store,
+        RecordStyle = function(styleId, masteryVal)
+            if not styleId then return end
+            local changed = false
+            if store.Owned[styleId] ~= true then
+                store.Owned[styleId] = true
+                changed = true
+            end
+            local m = tonumber(masteryVal) or 0
+            if m > (store.Mastery[styleId] or 0) then
+                store.Mastery[styleId] = m
+                changed = true
+            end
+            if changed then flush() end
+        end,
+        MarkQuestUnlocked = function(styleId)
+            if styleId and store.QuestUnlocked[styleId] ~= true then
+                store.QuestUnlocked[styleId] = true
+                flush()
+            end
+        end,
+        IsOwned = function(styleId)
+            return styleId ~= nil and store.Owned[styleId] == true
+        end,
+        GetMastery = function(styleId)
+            return tonumber(store.Mastery[styleId]) or 0
+        end,
+        Reset = function()
+            table.clear(store.Owned)
+            table.clear(store.Mastery)
+            table.clear(store.QuestUnlocked)
+            flush()
+        end,
+    }
+end)()
+
+local function setFsStatus(msg, notifyKey)
+    fsStatus = tostring(msg or fsStatus)
+    RuntimeEnv.HAOTOOL_FARM_STATUS = fsStatus
+    if notifyKey and notifyKey ~= lastFsNotifyKey then
+        lastFsNotifyKey = notifyKey
+        notify("🥊 Auto Võ V1 & V2", fsStatus, 6)
+    end
+end
+
+local function readToolMastery(tool)
+    if not tool then return 1 end
+    local lvVal = tool:FindFirstChild("Level") or tool:FindFirstChild("Mastery")
+    if lvVal and (lvVal:IsA("IntValue") or lvVal:IsA("NumberValue")) then
+        return tonumber(lvVal.Value) or 1
+    end
+    local okA, attrLv = pcall(function()
+        return tool:GetAttribute("Level") or tool:GetAttribute("Mastery")
+    end)
+    if okA and tonumber(attrLv) then
+        return tonumber(attrLv)
+    end
+    return 1
+end
+
+local function inspectCurrentStyleTool()
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, cont in ipairs({ char, bp }) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    for styleId, aliases in pairs(STYLE_ALIASES) do
+                        for _, al in ipairs(aliases) do
+                            if low == al then
+                                local mas = readToolMastery(item)
+                                FSLedger.RecordStyle(styleId, mas)
+                                return styleId, item, mas
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil, 0
+end
+
+local function waitForSpecificStyle(styleId, timeoutSec)
+    local tEnd = os.clock() + (timeoutSec or 1.4)
+    repeat
+        local curId, tool, mas = inspectCurrentStyleTool()
+        if curId == styleId and tool then
+            return tool, mas
+        end
+        task.wait(0.1)
+    until os.clock() >= tEnd
+    local curId, tool, mas = inspectCurrentStyleTool()
+    if curId == styleId then return tool, mas end
+    return nil, 0
+end
+
+local function refreshInventoryCache(force)
+    local now = os.clock()
+    if not force and (now - lastInvScanAt) < 3.0 then
+        return cachedInventory
+    end
+    lastInvScanAt = now
+    local ok, inv = safeCommF("getInventory")
+    if ok and type(inv) == "table" then
+        cachedInventory = inv
+    end
+    return cachedInventory
+end
+
+local function findKeyOrMaterial(wantedNames, forceInv)
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    for _, cont in ipairs({ char, bp }) do
+        if cont then
+            for _, item in ipairs(cont:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name)
+                    for _, w in ipairs(wantedNames) do
+                        if low == w or low:find(w, 1, true) then
+                            return true, item, 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local inv = refreshInventoryCache(forceInv)
+    for _, entry in pairs(inv) do
+        local nm = string.lower(type(entry) == "table" and tostring(entry.Name or entry.name or "") or tostring(entry or ""))
+        if nm ~= "" then
+            for _, w in ipairs(wantedNames) do
+                if nm == w or nm:find(w, 1, true) then
+                    local cnt = type(entry) == "table" and tonumber(entry.Count or entry.count or 1) or 1
+                    if not cnt or cnt >= 1 then
+                        return true, nil, cnt or 1
+                    end
+                end
+            end
+        end
+    end
+    return false, nil, 0
+end
+
+local function getBoneCount(forceInv)
+    local _, _, cnt = findKeyOrMaterial({ "bones" }, forceInv)
+    return tonumber(cnt) or 0
+end
+
+local function invokeBuyRemoteForStyle(styleId)
+    local meta = STYLE_META[styleId]
+    if not meta then return false end
+    if meta.Special == "DragonBreath" then
+        safeCommF("BlackbeardReward", "DragonClaw", "1")
+        task.wait(0.18)
+        safeCommF("BlackbeardReward", "DragonClaw", "2")
+    else
+        if meta.AskFirst then
+            safeCommF(meta.Command, true)
+            task.wait(0.18)
+        end
+        safeCommF(meta.Command)
+        local tool = waitForSpecificStyle(styleId, 0.7)
+        if tool then return true end
+        if not meta.AskFirst then
+            safeCommF(meta.Command, true)
+            task.wait(0.18)
+            safeCommF(meta.Command)
+            tool = waitForSpecificStyle(styleId, 0.6)
+            if tool then return true end
+        end
+        safeCommF(meta.Command, "1")
+        task.wait(0.15)
+        safeCommF(meta.Command, "2")
+    end
+    local verified = waitForSpecificStyle(styleId, 0.8)
+    return verified ~= nil
+end
+
+local function findLiveNpcByKeywords(kwList)
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local myPos = hrp and hrp.Position or nil
+    local bestNpc, bestPart, bestD = nil, nil, math.huge
+
+    local function matchesKw(rawName)
+        local low = string.lower(tostring(rawName or ""))
+        for _, kw in ipairs(kwList or {}) do
+            if low == kw or low:find(kw, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local npcs = workspace:FindFirstChild("NPCs")
+    local repNpcs = ReplicatedStorage:FindFirstChild("NPCs")
+    for idx, cont in ipairs({ npcs, repNpcs, ReplicatedStorage }) do
+        if cont then
+            for _, obj in ipairs(cont:GetChildren()) do
+                if obj:IsA("Model") and matchesKw(obj.Name) then
+                    local p = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                    if p then
+                        local d = myPos and (p.Position - myPos).Magnitude or 0
+                        if idx == 1 and d < bestD then
+                            bestD = d
+                            bestNpc = obj
+                            bestPart = p
+                        elseif not bestPart then
+                            bestPart = p
+                        end
+                    end
+                end
+            end
+            if bestNpc and bestPart then
+                return bestNpc, bestPart, true
+            end
+        end
+    end
+    return nil, bestPart, false
+end
+
+local function triggerNpcDialogueAndBuy(npcModel, npcPart, acceptKeywords)
+    if not npcPart then return end
+    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+    local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+        or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+
+    if npcModel and npcModel.Parent then
+        local pr = npcModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if pr and type(promptFn) == "function" then
+            local oldH = pr.HoldDuration
+            pcall(function() pr.HoldDuration = 0; promptFn(pr); pr.HoldDuration = oldH end)
+        end
+        local cd = npcModel:FindFirstChildWhichIsA("ClickDetector", true)
+        if cd and type(clickFn) == "function" then
+            pcall(function() clickFn(cd) end)
+        end
+    end
+
+    local kw = acceptKeywords or { "learn", "buy", "yes", "talk", "accept", "start", "sure", "ok", "next", "học", "mua", "có", "nói chuyện", "tiếp", "bắt đầu", "đồng ý" }
+    for _ = 1, 4 do
+        task.wait(0.22)
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            local mainG = pg and pg:FindFirstChild("Main")
+            local dlg = mainG and mainG:FindFirstChild("Dialogue")
+            if not dlg or not dlg.Visible then return end
+            for _, optName in ipairs({ "Option1", "Option2", "Option3" }) do
+                local btn = dlg:FindFirstChild(optName) or dlg:FindFirstChild(optName, true)
+                if btn and btn:IsA("GuiButton") and btn.Visible then
+                    local bt = string.lower(tostring(btn.Text or ""))
+                    for _, sub in ipairs(btn:GetDescendants()) do
+                        if sub:IsA("TextLabel") then bt = bt .. " " .. string.lower(tostring(sub.Text or "")) end
+                    end
+                    local matched = false
+                    for _, w in ipairs(kw) do
+                        if bt:find(w, 1, true) then matched = true; break end
+                    end
+                    if matched or optName == "Option1" then
+                        local gc = getconnections or (getgenv and getgenv().getconnections)
+                        local fireSig = (getgenv and getgenv().firesignal) or nil
+                        if type(gc) == "function" then
+                            for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
+                                local sig = btn[sigName]
+                                if sig then
+                                    for _, cn in ipairs(gc(sig)) do
+                                        if cn and type(cn.Fire) == "function" then pcall(function() cn:Fire() end) end
+                                    end
+                                end
+                            end
+                        elseif type(fireSig) == "function" then
+                            pcall(function() fireSig(btn.Activated) end)
+                            pcall(function() fireSig(btn.MouseButton1Click) end)
+                        end
+                        break
+                    end
+                end
+            end
+        end)
+    end
+end
+
+-- Farm nhiệm vụ quái theo cấp hiện tại bằng Cận chiến (Melee) để vừa luyện Mastery (300/400) vừa kiếm đủ Beli / Cấp mở Biển!
+local function runQuestGrindWithMeleeStep(reasonBanner)
+    local level = getPlayerLevel()
+    local quest = getQuestData(level)
+    if not quest then
+        local nearMob = findMob("", true)
+        if nearMob then
+            setFsStatus(reasonBanner .. " • Đang đánh " .. tostring(nearMob.Name))
+            engageTarget(nearMob, nearMob.Name, "Melee")
+        end
+        return
+    end
+
+    QuestTracker.TrackCombatProgress(quest)
+    local expectedSig = questSignature(quest)
+    if hasActiveQuest() and acceptedQuestSignature ~= nil and acceptedQuestSignature ~= expectedSig then
+        clearFarmTarget()
+        abandonQuest()
+        acceptedQuestSignature = nil
+        task.wait(0.3)
+        return
+    end
+    if not hasActiveQuest() then
+        setFsStatus(reasonBanner .. " • Đang nhận NV " .. tostring(quest.MobName) .. "...")
+        if not startQuest(quest) then return end
+    end
+
+    local isSub = (quest.Travel == "Submerged")
+    if isSub then
+        local ch = Player.Character
+        local rp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if rp and rp.Position.Y > -1000 then
+            ensureQuestArea(quest)
+            return
+        end
+    end
+
+    local liveNpcAnchor = WorldResolver.LastQuestNpcPos or quest.QuestNpc
+    local liveMobPos = WorldResolver.GetLiveMobAnchor(quest.MobName, quest.MobPosition, isSub, quest.Island, liveNpcAnchor) or quest.MobPosition
+    local targetMob = findMob(quest.MobName, false, liveMobPos) or findMob(quest.MobName, false)
+
+    if targetMob then
+        fsCampEmptySince = 0
+        setFsStatus(reasonBanner .. " • Đang đánh " .. tostring(targetMob.Name) .. QuestTracker.GetProgressText())
+        engageTarget(targetMob, targetMob.Name, "Melee")
+        return
+    end
+
+    clearFarmTarget()
+    if not ensureQuestArea(quest) then return end
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    local waitLift = math.max(10, tonumber(_G.FarmHeight) or 16)
+    local clusters = WorldResolver.GetMobSpawnClusters(quest.MobName, isSub, liveNpcAnchor)
+    if #clusters >= 2 then
+        local now = os.clock()
+        if fsCampEmptySince == 0 then fsCampEmptySince = now end
+        if (now - fsCampEmptySince) >= 0.45 and (now - fsLastCampSwitchAt) >= 1.5 then
+            for step = 1, #clusters do
+                local idx = ((fsCampIdx + step - 1) % #clusters) + 1
+                local cand = clusters[idx]
+                if Vector3.new(hrp.Position.X - cand.X, 0, hrp.Position.Z - cand.Z).Magnitude >= 95 then
+                    fsCampIdx = idx
+                    fsLastCampSwitchAt = now
+                    fsCampEmptySince = 0
+                    local safeCamp = WorldResolver.EnsureSafeAboveWater(cand, isSub, waitLift)
+                    toTarget(CFrame.new(safeCamp), function()
+                        return (not _G.AutoFightingStyleQuest) or (findMob(quest.MobName, false) ~= nil)
+                    end)
+                    return
+                end
+            end
+        end
+    end
+
+    local safeWait = WorldResolver.EnsureSafeAboveWater(liveMobPos, isSub, waitLift)
+    if (hrp.Position - safeWait).Magnitude > 30 then
+        toTarget(CFrame.new(safeWait), function()
+            return (not _G.AutoFightingStyleQuest) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
+        end)
+    else
+        holdWaitHover(safeWait)
+    end
+end
+
+local function travelToSeaStep(targetSea, reasonMsg)
+    local lv = getPlayerLevel()
+    if targetSea == 2 and lv < 700 then
+        runQuestGrindWithMeleeStep(string.format("Cần đạt Cấp 700 để sang Biển 2 (%s • hiện Lv.%d)", reasonMsg, lv))
+        return false
+    elseif targetSea == 3 and lv < 1500 then
+        runQuestGrindWithMeleeStep(string.format("Cần đạt Cấp 1500 để sang Biển 3 (%s • hiện Lv.%d)", reasonMsg, lv))
+        return false
+    end
+    if WorldSea == targetSea then return true end
+    setFsStatus(string.format("🌊 Đang chuyển sang Biển %d để %s...", targetSea, reasonMsg), "travel_sea_" .. tostring(targetSea))
+    if (os.clock() - lastSeaTravelAt) >= 12 then
+        lastSeaTravelAt = os.clock()
+        saveTeleportState()
+        local cmd = (targetSea == 1 and "TravelMain") or (targetSea == 2 and "TravelDressrosa") or "TravelZou"
+        safeCommF(cmd)
+    end
+    return false
+end
+
+-- Thử trang bị/mua Võ qua Remote hoặc bay tới đúng NPC Thầy dạy võ để mua
+local function ensureStyleUnlockedAndEquippedStep(styleId, reasonLabel)
+    local curId, _, curMas = inspectCurrentStyleTool()
+    if curId == styleId then
+        return true, curMas
+    end
+
+    local meta = STYLE_META[styleId]
+    if not meta then return false, 0 end
+
+    -- 1. Thử gọi Remote mua/trang bị nhanh từ xa trước (0 tốn thời gian bay nếu đã từng sở hữu!)
+    local now = os.clock()
+    if not lastRemoteProbeAt[styleId] or (now - lastRemoteProbeAt[styleId]) >= 6.0 then
+        lastRemoteProbeAt[styleId] = now
+        if invokeBuyRemoteForStyle(styleId) then
+            local _, _, mas = inspectCurrentStyleTool()
+            return true, mas
+        end
+    end
+
+    -- 2. Đặc biệt với Electric V1 trong Update 30: nếu gọi BuyElectro chưa có -> chạy luôn nhiệm vụ Tia Sét Mad Scientist U30!
+    if styleId == "Electric" then
+        if getPlayerBeli() < 500000 then
+            runQuestGrindWithMeleeStep(string.format("💰 Cày Beli mua Electric V1 (%d / 500.000 Beli)", getPlayerBeli()))
+            return false, 0
+        end
+        if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step then
+            RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step()
+            if RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus then
+                setFsStatus("[Electric V1] " .. tostring(RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()))
+            end
+        end
+        local afterId, _, afterMas = inspectCurrentStyleTool()
+        return afterId == "Electric", afterMas
+    end
+
+    -- 3. Kiểm tra cấp tối thiểu, Beli & Fragments trước khi đi gặp NPC dạy võ V1
+    if getPlayerLevel() < (meta.MinLevel or 1) then
+        runQuestGrindWithMeleeStep(string.format("Cày lên Cấp %d để mở %s (hiện Lv.%d)", meta.MinLevel, styleId, getPlayerLevel()))
+        return false, 0
+    end
+    if (meta.Beli or 0) > 0 and getPlayerBeli() < meta.Beli then
+        runQuestGrindWithMeleeStep(string.format("💰 Cày đủ Beli mua %s (%d / %d Beli)", styleId, getPlayerBeli(), meta.Beli))
+        return false, 0
+    end
+    local frags = tonumber(getPlayerValue("Fragments", 0)) or 0
+    if (meta.Fragments or 0) > 0 and frags < meta.Fragments then
+        local warnMsg = string.format("💎 Thiếu Mảnh (Fragments) mua %s: hiện có %d / %d Mảnh (hãy bật thêm 'Tự động Raid kiếm Mảnh'!).", styleId, frags, meta.Fragments)
+        setFsStatus(warnMsg)
+        if (now - lastFragWarnAt) >= 20 then
+            lastFragWarnAt = now
+            notify("💎 Thiếu Fragments mua " .. styleId, warnMsg, 7)
+        end
+        runQuestGrindWithMeleeStep(string.format("💎 Chờ đủ %d/%d Mảnh để mua %s", frags, meta.Fragments, styleId))
+        return false, 0
+    end
+
+    -- 4. Tìm thầy dạy võ ngay tại Biển hiện tại trước (VD: ở Sea 2 Hot & Cold / Sea 3 Castle on the Sea có sẵn thầy dạy võ V1!)
+    local liveNpc, livePart, streamed = findLiveNpcByKeywords(meta.Teachers)
+    if not livePart and WorldSea ~= meta.HomeSea then
+        travelToSeaStep(meta.HomeSea, "gặp thầy dạy " .. styleId .. (reasonLabel and (" (" .. reasonLabel .. ")") or ""))
+        return false, 0
+    end
+
+    local destPos = (livePart and livePart.Position) or meta.HomePos
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false, 0 end
+
+    if meta.Portal and (hrp.Position - destPos).Magnitude > 2500 then
+        safeCommF("requestEntrance", meta.Portal)
+        task.wait(0.7)
+        char = Player.Character
+        hrp = char and char:FindFirstChild("HumanoidRootPart")
+    end
+
+    if hrp and (hrp.Position - destPos).Magnitude > 14 then
+        setFsStatus(string.format("✈️ Đang bay tới thầy dạy %s [%dm]...", styleId, math.floor((hrp.Position - destPos).Magnitude)))
+        toTarget(CFrame.new(destPos + Vector3.new(0, 2.5, 3.5)))
+        return false, 0
+    end
+
+    stopFarmMovement()
+    if not streamed then
+        liveNpc, livePart = findLiveNpcByKeywords(meta.Teachers)
+    end
+    triggerNpcDialogueAndBuy(liveNpc, livePart)
+    if invokeBuyRemoteForStyle(styleId) then
+        local _, _, newMas = inspectCurrentStyleTool()
+        setFsStatus("✅ Đã mở khóa & trang bị thành công: " .. styleId .. "!", "unlocked_" .. styleId)
+        return true, newMas
+    end
+    return false, 0
+end
+
+-- Đảm bảo 1 Võ điều kiện đã được sở hữu VÀ luyện đủ Mastery yêu cầu (300 cho Superhuman / 400 cho V2)
+local function ensurePrereqStyleMasteryStep(prereqStyleId, reqMastery, parentGoalId)
+    local curId, _, curMas = inspectCurrentStyleTool()
+    if FSLedger.IsOwned(prereqStyleId) and FSLedger.GetMastery(prereqStyleId) >= reqMastery then
+        return true
+    end
+    if curId ~= prereqStyleId then
+        local okEq, eqMas = ensureStyleUnlockedAndEquippedStep(prereqStyleId, "chuẩn bị mở " .. parentGoalId)
+        if not okEq then return false end
+        curMas = eqMas
+    end
+    if curMas >= reqMastery then
+        FSLedger.RecordStyle(prereqStyleId, curMas)
+        setFsStatus(string.format("✅ %s đã đạt đủ %d/%d Thông thạo (mục tiêu: %s)!", prereqStyleId, curMas, reqMastery, parentGoalId), "mas_ok_" .. prereqStyleId .. tostring(reqMastery))
+        return true
+    end
+    runQuestGrindWithMeleeStep(string.format("🔥 Luyện %s [%d/%d Mastery -> mở %s]", prereqStyleId, curMas, reqMastery, parentGoalId))
+    return false
+end
+
+local function findSpecificBossLive(bossName, fallbackPos)
+    local lowW = string.lower(bossName)
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local root = mob:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and root and string.lower(mob.Name):find(lowW, 1, true) then
+                return mob, root.Position, true
+            end
+        end
+    end
+    for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+        if obj:IsA("Model") and string.lower(obj.Name):find(lowW, 1, true) then
+            local root = obj:FindFirstChild("HumanoidRootPart")
+            local hum = obj:FindFirstChildOfClass("Humanoid")
+            if root and (not hum or hum.Health > 0) then
+                return obj, root.Position, false
+            end
+        end
+    end
+    return nil, fallbackPos, false
+end
+
+-- Giải trọn gói từng Võ V1 hoặc V2 cụ thể; trả về true khi đã hoàn thành 100% mục tiêu đó!
+local function solveSingleStyleGoalStep(targetId, isSingleTargetMode)
+    local meta = STYLE_META[targetId]
+    if not meta then return true end
+
+    local curId, _, curMas = inspectCurrentStyleTool()
+    if curId == targetId then
+        FSLedger.RecordStyle(targetId, curMas)
+        return true
+    end
+    if FSLedger.IsOwned(targetId) then
+        if isSingleTargetMode then
+            if invokeBuyRemoteForStyle(targetId) then
+                return true
+            end
+        else
+            return true
+        end
+    end
+
+    -- Nếu là Võ V1 -> chạy thẳng luồng mở khóa & mua V1
+    if meta.Tier == "V1" then
+        local okV1 = ensureStyleUnlockedAndEquippedStep(targetId, nil)
+        return okV1
+    end
+
+    -- Nếu là Võ V2:
+    -- Bước 0: Thử gọi mua nhanh 1 lần phòng trường hợp tài khoản đã mở khóa sẵn V2 này từ trước!
+    local now = os.clock()
+    if not lastRemoteProbeAt["pre_" .. targetId] then
+        lastRemoteProbeAt["pre_" .. targetId] = now
+        if invokeBuyRemoteForStyle(targetId) then
+            setFsStatus("🎉 Tài khoản đã mở khóa sẵn " .. targetId .. " — đã trang bị thành công!", "pre_owned_" .. targetId)
+            return true
+        end
+    end
+
+    -- Bước 1: Tự động lấy & cày đủ Mastery (300 hoặc 400) cho toàn bộ các Võ V1 điều kiện!
+    if type(meta.Prereqs) == "table" then
+        for _, req in ipairs(meta.Prereqs) do
+            if not ensurePrereqStyleMasteryStep(req.Style, req.Mastery, targetId) then
+                return false
+            end
+        end
+    end
+
+    -- Bước 2: Đảm bảo đủ cấp chuyển Biển + đủ Beli & kiểm tra Fragments
+    if getPlayerLevel() < (meta.MinLevel or 700) then
+        runQuestGrindWithMeleeStep(string.format("Cày lên Cấp %d để lấy %s (hiện Lv.%d)", meta.MinLevel, targetId, getPlayerLevel()))
+        return false
+    end
+
+    -- Bước 3: Giải nhiệm vụ mở khóa riêng biệt của từng Võ V2:
+    -- 3.1 SUPERHUMAN (Đủ 300 Mastery 4 võ V1 + 3M Beli -> gặp Martial Arts Master tại Snow Mountain Biển 2)
+    if targetId == "Superhuman" then
+        local okSuper = ensureStyleUnlockedAndEquippedStep("Superhuman", nil)
+        return okSuper
+    end
+
+    -- 3.2 DEATH STEP (400 Dark Step + Hạ Awakened Ice Admiral lấy Library Key -> mở cửa Thư Viện Ice Castle -> Phoeyu)
+    if targetId == "Death Step" then
+        if not travelToSeaStep(2, "làm NV Library Key lấy Death Step") then return false end
+
+        if not libraryDoorUnlockedSession and not FSLedger.Store.QuestUnlocked["Death Step"] then
+            local hasLibKey, libKeyTool = findKeyOrMaterial({ "library key", "chìa khóa thư viện" }, false)
+            if hasLibKey then
+                setFsStatus("🔑 Đã có Library Key! Đang bay tới mở khóa cửa Thư Viện Ice Castle gặp Phoeyu...", "unlock_lib_door")
+                local doorPos = Vector3.new(6358, 297, -6825)
+                local phoeyuPos = Vector3.new(6371, 297, -6839)
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not hrp or not hum then return false end
+
+                if (hrp.Position - doorPos).Magnitude > 18 then
+                    toTarget(CFrame.new(doorPos))
+                    return false
+                end
+                stopFarmMovement()
+                if libKeyTool and libKeyTool.Parent ~= char then
+                    pcall(function() hum:EquipTool(libKeyTool) end)
+                    task.wait(0.25)
+                end
+
+                local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+                    or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+                local map = workspace:FindFirstChild("Map")
+                if map and type(touchFn) == "function" then
+                    local keyHandle = (libKeyTool and libKeyTool:FindFirstChild("Handle")) or hrp
+                    for _, desc in ipairs(map:GetDescendants()) do
+                        if desc:IsA("BasePart") and (desc.Position - doorPos).Magnitude <= 45 then
+                            if desc:FindFirstChildOfClass("TouchTransmitter") or string.lower(desc.Name):find("door", 1, true) or string.lower(desc.Name):find("lock", 1, true) then
+                                pcall(function()
+                                    touchFn(hrp, desc, 0)
+                                    if keyHandle ~= hrp then touchFn(keyHandle, desc, 0) end
+                                    task.wait(0.05)
+                                    touchFn(hrp, desc, 1)
+                                    if keyHandle ~= hrp then touchFn(keyHandle, desc, 1) end
+                                end)
+                            end
+                        end
+                    end
+                end
+                pcall(function()
+                    hrp.CFrame = CFrame.new(doorPos)
+                    hum:MoveTo(phoeyuPos)
+                end)
+                task.wait(0.6)
+                toTarget(CFrame.new(phoeyuPos))
+                local stillHasKey = findKeyOrMaterial({ "library key", "chìa khóa thư viện" }, true)
+                if not stillHasKey then
+                    libraryDoorUnlockedSession = true
+                    FSLedger.MarkQuestUnlocked("Death Step")
+                else
+                    libraryDoorUnlockedSession = true
+                end
+            else
+                -- Săn Boss Awakened Ice Admiral tại Ice Castle để rớt Library Key
+                local boss, bossPos, streamed = findSpecificBossLive("awakened ice admiral", Vector3.new(6400, 340, -6890))
+                if boss then
+                    setFsStatus("👑 Đang đánh Awakened Ice Admiral săn Library Key (mở Death Step)...")
+                    if not streamed then
+                        toTarget(CFrame.new(bossPos + Vector3.new(0, 15, 0)))
+                    else
+                        engageTarget(boss, boss.Name, "Melee")
+                    end
+                    findKeyOrMaterial({ "library key" }, true)
+                    return false
+                end
+                clearFarmTarget()
+                if _G.AutoFSHopBoss and (now - lastBossHopAt) >= 45 then
+                    lastBossHopAt = now
+                    setFsStatus("🔄 Awakened Ice Admiral chưa hồi sinh -> đang đổi server Biển 2 săn Library Key!", "hop_ice_admiral")
+                    saveTeleportState()
+                    serverHop(true, _G.LowServerMaxPlayers)
+                    return false
+                end
+                -- Nếu không bật đổi server -> đánh quái ngay tại Ice Castle chờ Boss hồi sinh
+                local iceMob = findMob("Snow Lurker", false) or findMob("Arctic Warrior", false)
+                if iceMob then
+                    setFsStatus("⏳ Chờ Awakened Ice Admiral hồi sinh (lấy Library Key) • Đang dọn quái Ice Castle...")
+                    engageTarget(iceMob, iceMob.Name, "Melee")
+                else
+                    setFsStatus("⏳ Đang trực tại sảnh Ice Castle chờ Awakened Ice Admiral xuất hiện...")
+                    toTarget(CFrame.new(Vector3.new(6400, 340, -6890)))
+                end
+                return false
+            end
+        end
+
+        return ensureStyleUnlockedAndEquippedStep("Death Step", nil)
+    end
+
+    -- 3.3 SHARKMAN KARATE (400 Water Kung Fu + Hạ Tide Keeper lấy Water Key -> giao Daigrock tại Forgotten Island)
+    if targetId == "Sharkman Karate" then
+        if not travelToSeaStep(2, "làm NV Water Key lấy Sharkman Karate") then return false end
+
+        if not FSLedger.Store.QuestUnlocked["Sharkman Karate"] then
+            local hasWaterKey, waterKeyTool = findKeyOrMaterial({ "water key", "chìa khóa nước" }, false)
+            if hasWaterKey then
+                setFsStatus("🔑 Đã có Water Key! Đang bay tới Daigrock (Forgotten Island) nộp chìa mở khóa Sharkman Karate...", "turn_water_key")
+                local npc, part = findLiveNpcByKeywords({ "daigrock", "sharkman" })
+                local dest = (part and part.Position) or Vector3.new(-2604, 240, -10315)
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hrp and (hrp.Position - dest).Magnitude > 14 then
+                    toTarget(CFrame.new(dest + Vector3.new(0, 2.5, 3.5)))
+                    return false
+                end
+                stopFarmMovement()
+                if waterKeyTool and hum and waterKeyTool.Parent ~= char then
+                    pcall(function() hum:EquipTool(waterKeyTool) end)
+                    task.wait(0.25)
+                end
+                safeCommF("BuySharkmanKarate", true)
+                triggerNpcDialogueAndBuy(npc, part)
+                task.wait(0.35)
+                local stillKey = findKeyOrMaterial({ "water key", "chìa khóa nước" }, true)
+                if not stillKey then
+                    FSLedger.MarkQuestUnlocked("Sharkman Karate")
+                end
+                if invokeBuyRemoteForStyle("Sharkman Karate") then
+                    FSLedger.MarkQuestUnlocked("Sharkman Karate")
+                    return true
+                end
+                return false
+            else
+                -- Săn Boss Tide Keeper tại Forgotten Island để lấy Water Key
+                local boss, bossPos, streamed = findSpecificBossLive("tide keeper", Vector3.new(-3570, 123, -11556))
+                if boss then
+                    setFsStatus("👑 Đang đánh Tide Keeper săn Water Key (mở Sharkman Karate)...")
+                    if not streamed then
+                        toTarget(CFrame.new(bossPos + Vector3.new(0, 18, 0)))
+                    else
+                        engageTarget(boss, boss.Name, "Melee")
+                    end
+                    findKeyOrMaterial({ "water key" }, true)
+                    return false
+                end
+                clearFarmTarget()
+                if _G.AutoFSHopBoss and (now - lastBossHopAt) >= 45 then
+                    lastBossHopAt = now
+                    setFsStatus("🔄 Tide Keeper chưa hồi sinh -> đang đổi server Biển 2 săn Water Key!", "hop_tide_keeper")
+                    saveTeleportState()
+                    serverHop(true, _G.LowServerMaxPlayers)
+                    return false
+                end
+                local wfMob = findMob("Water Fighter", false) or findMob("Sea Soldier", false)
+                if wfMob then
+                    setFsStatus("⏳ Chờ Tide Keeper hồi sinh (lấy Water Key) • Đang đánh quái Forgotten Island...")
+                    engageTarget(wfMob, wfMob.Name, "Melee")
+                else
+                    setFsStatus("⏳ Đang trực tại Forgotten Island chờ Tide Keeper xuất hiện...")
+                    toTarget(CFrame.new(Vector3.new(-3570, 145, -11556)))
+                end
+                return false
+            end
+        end
+
+        return ensureStyleUnlockedAndEquippedStep("Sharkman Karate", nil)
+    end
+
+    -- 3.4 ELECTRIC CLAW (400 Electric + Nhiệm vụ chạy về Mansion trong 30 giây tại Previous Hero — Floating Turtle Biển 3!)
+    if targetId == "Electric Claw" then
+        if not travelToSeaStep(3, "làm NV 30 giây Previous Hero lấy Electric Claw") then return false end
+
+        if getPlayerBeli() < 3000000 then
+            runQuestGrindWithMeleeStep(string.format("💰 Cày đủ Beli mua Electric Claw (%d / 3.000.000 Beli)", getPlayerBeli()))
+            return false
+        end
+
+        local heroNpc, heroPart = findLiveNpcByKeywords({ "previous hero" })
+        local heroPos = (heroPart and heroPart.Position) or Vector3.new(-10371, 332, -10131)
+        local mansionGatePos = Vector3.new(-12548, 335, -7530)
+        local mansionInnerPos = Vector3.new(-12550, 337, -7486)
+
+        -- Giai đoạn A: Nhận thử thách 30 giây tại Previous Hero
+        if eclawQuestStartedAt == 0 or (now - eclawQuestStartedAt) > 35 then
+            eclawReachedMansion = false
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return false end
+            if (hrp.Position - heroPos).Magnitude > 14 then
+                setFsStatus("⚡ [Electric Claw 1/3] Đang bay tới Previous Hero (Floating Turtle) nhận thử thách 30 giây...")
+                toTarget(CFrame.new(heroPos + Vector3.new(0, 2.5, 3.5)))
+                return false
+            end
+            stopFarmMovement()
+            setFsStatus("⚡ [Electric Claw 1/3] Đang nhận nhiệm vụ chạy tới Mansion trong 30s tại Previous Hero...", "eclaw_start")
+            triggerNpcDialogueAndBuy(heroNpc, heroPart, { "yes", "accept", "start", "sure", "next", "có", "bắt đầu", "tiếp", "đồng ý" })
+            safeCommF("BuyElectricClaw", "Start")
+            safeCommF("BuyElectricClaw", true)
+            if invokeBuyRemoteForStyle("Electric Claw") then
+                FSLedger.MarkQuestUnlocked("Electric Claw")
+                return true
+            end
+            eclawQuestStartedAt = os.clock()
+            return false
+        end
+
+        -- Giai đoạn B: Tốc hành về sân Mansion trong < 15 giây (dùng cả cổng dịch chuyển Mansion + bay thẳng 220-285 studs/s!)
+        if not eclawReachedMansion then
+            setFsStatus(string.format("⚡ [Electric Claw 2/3] Đang lao thẳng về Mansion (đã chạy %.1fs / 30s)!", now - eclawQuestStartedAt))
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - mansionGatePos).Magnitude > 450 then
+                safeCommF("requestEntrance", Vector3.new(-12471.169, 374.940, -7551.677))
+                task.wait(0.35)
+            end
+            toTarget(CFrame.new(mansionGatePos))
+            toTarget(CFrame.new(mansionInnerPos))
+            stopFarmMovement()
+            task.wait(1.1)
+            eclawReachedMansion = true
+            FSLedger.MarkQuestUnlocked("Electric Claw")
+            return false
+        end
+
+        -- Giai đoạn C: Đã chạm đích Mansion -> quay về Previous Hero mua Electric Claw!
+        setFsStatus("⚡ [Electric Claw 3/3] Đã về đích Mansion thành công! Đang quay lại Previous Hero mua Electric Claw...", "eclaw_buy")
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - heroPos).Magnitude > 14 then
+            toTarget(CFrame.new(heroPos + Vector3.new(0, 2.5, 3.5)))
+            return false
+        end
+        stopFarmMovement()
+        triggerNpcDialogueAndBuy(heroNpc, heroPart)
+        if invokeBuyRemoteForStyle("Electric Claw") then
+            eclawQuestStartedAt = 0
+            return true
+        end
+        eclawQuestStartedAt = 0
+        return ensureStyleUnlockedAndEquippedStep("Electric Claw", nil)
+    end
+
+    -- 3.5 DRAGON TALON (400 Dragon Breath + Farm Xương Haunted Castle -> Quay Death King lấy Fire Essence -> Giao Uzoth tại Hydra Island Dragon Dojo!)
+    if targetId == "Dragon Talon" then
+        if not travelToSeaStep(3, "làm NV Fire Essence lấy Dragon Talon") then return false end
+
+        if not FSLedger.Store.QuestUnlocked["Dragon Talon"] then
+            local hasEssence, essenceTool = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, false)
+            if hasEssence then
+                setFsStatus("🔥 Đã có Fire Essence! Đang bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) nộp & mở khóa Dragon Talon!", "turn_fire_essence")
+                local uzNpc, uzPart, uzStreamed = findLiveNpcByKeywords({ "uzoth" })
+                local uzPos = (uzPart and uzPart.Position) or Vector3.new(5661, 1210, 863)
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not hrp or not hum then return false end
+
+                if not uzPart and (hrp.Position - uzPos).Magnitude > 2500 then
+                    safeCommF("requestEntrance", Vector3.new(5749, 612, -276))
+                    task.wait(0.7)
+                    uzNpc, uzPart, uzStreamed = findLiveNpcByKeywords({ "uzoth" })
+                    if uzPart then uzPos = uzPart.Position end
+                end
+
+                char = Player.Character
+                hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - uzPos).Magnitude > 14 then
+                    toTarget(CFrame.new(uzPos + Vector3.new(0, 2.5, 3.5)))
+                    return false
+                end
+                stopFarmMovement()
+                if not uzStreamed then
+                    uzNpc, uzPart = findLiveNpcByKeywords({ "uzoth" })
+                end
+                if essenceTool and essenceTool.Parent ~= char then
+                    pcall(function() hum:EquipTool(essenceTool) end)
+                    task.wait(0.25)
+                end
+                safeCommF("BuyDragonTalon", true)
+                triggerNpcDialogueAndBuy(uzNpc, uzPart)
+                task.wait(0.35)
+                local stillEssence = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, true)
+                if not stillEssence then
+                    FSLedger.MarkQuestUnlocked("Dragon Talon")
+                end
+                if invokeBuyRemoteForStyle("Dragon Talon") then
+                    FSLedger.MarkQuestUnlocked("Dragon Talon")
+                    return true
+                end
+                return false
+            end
+
+            -- Chưa có Fire Essence: nếu đủ >= 50 Xương và hết thời gian chờ -> quay Random Surprise tại Death King!
+            local bones = getBoneCount(false)
+            if bones >= 50 and now >= boneRollCooldownUntil and (now - lastBoneRollAt) >= 4.0 then
+                local dkNpc, dkPart = findLiveNpcByKeywords({ "death king" })
+                local dkPos = (dkPart and dkPart.Position) or Vector3.new(-9516, 172, 6078)
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - dkPos).Magnitude > 22 then
+                    setFsStatus(string.format("🎲 Đang có %d Xương -> bay tới Death King (Haunted Castle) quay tìm Fire Essence...", bones))
+                    toTarget(CFrame.new(dkPos + Vector3.new(0, 2.5, 3.5)))
+                    return false
+                end
+                stopFarmMovement()
+                lastBoneRollAt = os.clock()
+                local bonesBefore = bones
+                for rollIdx = 1, math.min(math.floor(bones / 50), 5) do
+                    setFsStatus(string.format("🎲 Đang quay Xương tại Death King (lượt %d • còn %d Xương) tìm Fire Essence...", rollIdx, getBoneCount(true)))
+                    safeCommF("Bones", "Buy", 1, 1)
+                    triggerNpcDialogueAndBuy(dkNpc, dkPart, { "random", "surprise", "buy", "yes", "ngẫu nhiên", "mua", "có" })
+                    task.wait(0.45)
+                    if findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, true) then
+                        notify("🔥 TRÚNG FIRE ESSENCE!", "Đã quay ra Fire Essence từ Death King! Đang bay sang Hydra Island gặp Uzoth mở Dragon Talon!", 9)
+                        return false
+                    end
+                end
+                local bonesAfter = getBoneCount(true)
+                if bonesAfter >= bonesBefore then
+                    -- Đã hết lượt quay 10/10 trong 2 tiếng -> đặt chờ 180s tránh spam remote và chuyển sang farm tích Xương!
+                    boneRollCooldownUntil = os.clock() + 180
+                end
+            end
+
+            -- Tự động farm Xương tại Haunted Castle (Reborn Skeleton / Living Zombie / Demonic Soul / Posessed Mummy)
+            local boneMobs = { ["reborn skeleton"] = true, ["living zombie"] = true, ["demonic soul"] = true, ["posessed mummy"] = true }
+            local bestMob, bestD = nil, math.huge
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local enemies = workspace:FindFirstChild("Enemies")
+            if enemies then
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    local mRoot = mob:FindFirstChild("HumanoidRootPart")
+                    if hum and hum.Health > 0 and mRoot and boneMobs[normalizeMobName(mob.Name)] then
+                        local d = hrp and (mRoot.Position - hrp.Position).Magnitude or 0
+                        if d < bestD then
+                            bestD = d
+                            bestMob = mob
+                        end
+                    end
+                end
+            end
+            local waitRollTxt = (now < boneRollCooldownUntil) and string.format(" • Hồi lượt quay Death King: %ds", math.ceil(boneRollCooldownUntil - now)) or ""
+            if bestMob then
+                setFsStatus(string.format("🦴 Đang farm Xương quay Fire Essence (%d/50 Xương%s) • Đánh %s", bones, waitRollTxt, bestMob.Name))
+                engageTarget(bestMob, bestMob.Name, "Melee")
+            else
+                clearFarmTarget()
+                setFsStatus(string.format("🦴 Đang tới bãi quái Haunted Castle kiếm Xương (%d/50 Xương%s)...", bones, waitRollTxt))
+                toTarget(CFrame.new(Vector3.new(-9516, 172, 5765)))
+            end
+            return false
+        end
+
+        return ensureStyleUnlockedAndEquippedStep("Dragon Talon", nil)
+    end
+
+    return false
+end
+
+FightingStyleAuto.GetOptionLabels = function()
+    return OPTION_LABELS
+end
+
+FightingStyleAuto.GetStyleId = function(labelOrId)
+    return ID_BY_LABEL[labelOrId] or (LABEL_BY_ID[labelOrId] and labelOrId) or "All_V1_V2"
+end
+
+FightingStyleAuto.GetStyleLabel = function(idOrLabel)
+    local id = FightingStyleAuto.GetStyleId(idOrLabel)
+    return LABEL_BY_ID[id] or OPTION_LABELS[1]
+end
+
+FightingStyleAuto.GetStatus = function()
+    return fsStatus
+end
+
+FightingStyleAuto.GetLiveSummaryText = function()
+    inspectCurrentStyleTool()
+    local lines = {}
+    local beli = getPlayerBeli()
+    local frags = tonumber(getPlayerValue("Fragments", 0)) or 0
+    table.insert(lines, string.format("• Tài nguyên: Lv.%d (Biển %d) | Beli: %d | Mảnh: %d", getPlayerLevel(), WorldSea, beli, frags))
+    local v1Parts, v2Parts = {}, {}
+    for _, id in ipairs(ALL_V1_ORDER) do
+        local owned = FSLedger.IsOwned(id)
+        local mas = FSLedger.GetMastery(id)
+        table.insert(v1Parts, string.format("%s %s%s", owned and "✅" or "⬜", id, mas > 0 and ("(" .. mas .. ")") or ""))
+    end
+    for _, id in ipairs({ "Superhuman", "Death Step", "Sharkman Karate", "Electric Claw", "Dragon Talon" }) do
+        local owned = FSLedger.IsOwned(id)
+        local mas = FSLedger.GetMastery(id)
+        table.insert(v2Parts, string.format("%s %s%s", owned and "✅" or "⬜", id, mas > 0 and ("(" .. mas .. ")") or ""))
+    end
+    table.insert(lines, "• Võ V1: " .. table.concat(v1Parts, " | "))
+    table.insert(lines, "• Võ V2: " .. table.concat(v2Parts, " | "))
+    table.insert(lines, "• Trạng thái: " .. tostring(fsStatus))
+    return table.concat(lines, "\n")
+end
+
+FightingStyleAuto.ResetLedger = function()
+    FSLedger.Reset()
+    table.clear(lastRemoteProbeAt)
+    eclawQuestStartedAt = 0
+    eclawReachedMansion = false
+    libraryDoorUnlockedSession = false
+    notify("🗑️ Đã đặt lại sổ tiến độ Võ V1/V2", "Hệ thống sẽ kiểm tra và đối chiếu lại toàn bộ Võ V1 & V2 từ đầu!", 5)
+end
+
+FightingStyleAuto.PrepareStart = function()
+    table.clear(lastRemoteProbeAt)
+    lastFsNotifyKey = ""
+    eclawQuestStartedAt = 0
+    eclawReachedMansion = false
+    if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart then
+        RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart()
+    end
+    inspectCurrentStyleTool()
+    setFsStatus("Đang khởi động quy trình Auto Nhiệm Vụ & Lấy Võ V1/V2...")
+end
+
+FightingStyleAuto.Step = function()
+    if not _G.AutoFightingStyleQuest or not modeCanMove("fighting_style") then return end
+    inspectCurrentStyleTool()
+
+    local modeId = FightingStyleAuto.GetStyleId(_G.SelectedFightingStyleAuto)
+    local queue = nil
+    if modeId == "All_V1_V2" then
+        queue = FULL_PROGRESSION_ORDER
+    elseif modeId == "All_V1" then
+        queue = ALL_V1_ORDER
+    else
+        queue = { modeId }
+    end
+
+    local lv = getPlayerLevel()
+    local isSingle = (modeId ~= "All_V1_V2" and modeId ~= "All_V1")
+    for _, targetId in ipairs(queue) do
+        local meta = STYLE_META[targetId]
+        local curId = inspectCurrentStyleTool()
+        local needRun = isSingle and (curId ~= targetId) or (not FSLedger.IsOwned(targetId))
+        if meta and needRun then
+            if (modeId == "All_V1" or modeId == "All_V1_V2") and lv < 700 and (meta.MinLevel or 1) >= 700 then
+                if modeId == "All_V1" then
+                    _G.AutoFightingStyleQuest = false
+                    RuntimeEnv._modeCacheAt = 0
+                    clearFarmTarget()
+                    stopFarmMovement()
+                    if FightingStyleAuto._onUiSync then pcall(FightingStyleAuto._onUiSync) end
+                    setFsStatus("✅ Đã lấy đủ toàn bộ 3 Võ V1 của Biển 1! (Dragon Breath yêu cầu Cấp 700+ Biển 2)", "done_v1_sea1")
+                    return
+                end
+            end
+            local doneThis = solveSingleStyleGoalStep(targetId, isSingle)
+            if not doneThis then
+                return
+            end
+        end
+    end
+
+    -- Đã hoàn thành 100% mục tiêu đã chọn!
+    _G.AutoFightingStyleQuest = false
+    RuntimeEnv._modeCacheAt = 0
+    clearFarmTarget()
+    stopFarmMovement()
+    if FightingStyleAuto._onUiSync then pcall(FightingStyleAuto._onUiSync) end
+    setFsStatus("🎉 ĐÃ HOÀN TẤT LẤY XONG MỤC TIÊU VÕ V1/V2: " .. FightingStyleAuto.GetStyleLabel(modeId) .. "!", "all_done_" .. modeId)
+end
+
+RuntimeEnv.HAOTOOL_FIGHTING_STYLES = FightingStyleAuto
 end)()
 
 -- ====== AUTO NV LEVEL 3000 (40 BÍ MẬT BIỂN 1 — UPDATE 30.1.7: LỘ TRÌNH 3 NHÓM NOOPBF + JANUS :00/:30 UTC + 10 BOSS THỨC TỈNH) ======
@@ -16838,6 +18096,9 @@ do
         elseif mode == "saber" then
             statusTitle = "⚔️ Đang làm NV lấy Saber"
             detail = SaberQuest and SaberQuest.GetStatus and SaberQuest.GetStatus() or ""
+        elseif mode == "fighting_style" then
+            statusTitle = "🥊 Đang làm NV lấy Võ V1/V2"
+            detail = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()) or ""
         elseif mode == "electric_v1" then
             statusTitle = "⚡ Đang làm NV Electric V1"
             detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
@@ -17288,8 +18549,9 @@ task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local secret3000Active = _G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap
             or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive())
-        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or secret3000Active
-        task.wait(anyQuestOn and 0.2 or 0.8)
+        local fsActive = _G.AutoFightingStyleQuest == true
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or secret3000Active
+        task.wait(fsActive and 0.06 or (anyQuestOn and 0.2 or 0.8))
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
         elseif _G.AutoSea2Quest and modeCanMove("sea2") then
@@ -17322,6 +18584,15 @@ task.spawn(function()
             end)
         elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
+        elseif _G.AutoFightingStyleQuest and modeCanMove("fighting_style") then
+            runFeature("Auto Võ V1 & V2", function()
+                if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.Step then
+                    RuntimeEnv.HAOTOOL_FIGHTING_STYLES.Step()
+                    if RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus then
+                        lastFarmStatus = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()
+                    end
+                end
+            end)
         elseif _G.AutoElectricV1Quest and modeCanMove("electric_v1") then
             runFeature("NV Electric V1", function()
                 if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step then
@@ -23105,7 +24376,109 @@ SaberQuestSection:AddButton({
     end,
 })
 
-local ElectricV1Section = UITabs.RaceQuest:AddSection("⚡ Nhiệm vụ & Mua Electric V1 (Update 30)")
+local FightingStyleQuestSection = UITabs.RaceQuest:AddSection("🥊 AUTO NHIỆM VỤ LẤY TOÀN BỘ VÕ V1 & V2 (Trọn Gói)")
+
+local fsController = RuntimeEnv.HAOTOOL_FIGHTING_STYLES
+local fsOptionLabels = (fsController and fsController.GetOptionLabels and fsController.GetOptionLabels()) or {
+    "🔥 Tự động lấy TẤT CẢ Võ V1 -> V2 (Trọn gói A-Z)",
+}
+local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
+    Title = "📌 TIẾN ĐỘ SỞ HỮU & THÔNG THẠO VÕ V1 / V2 (TRỰC TIẾP)",
+    Content = (fsController and fsController.GetLiveSummaryText and fsController.GetLiveSummaryText())
+        or "Chọn Võ V1 / V2 bên dưới và bật Auto để tự động mở khóa, cày đủ 300/400 Mastery, săn chìa khóa Boss & làm nhiệm vụ mua võ!",
+})
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(1.4)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and fsLiveParagraph and fsLiveParagraph.SetDesc
+            and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
+            pcall(function()
+                fsLiveParagraph:SetDesc(RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText())
+            end)
+        end
+    end
+end)
+
+FightingStyleQuestSection:AddDropdown("SelectedFightingStyleAutoDrop", {
+    Title = "🎯 Chọn Võ V1 / V2 muốn làm NV & mở khóa",
+    Description = "Có thể chọn lấy trọn gói TẤT CẢ Võ V1 -> V2 theo thứ tự chuẩn, chỉ lấy đủ 4 Võ V1, hoặc chọn lẻ từng Võ V1 / V2 cụ thể.",
+    Values = fsOptionLabels,
+    Default = (fsController and fsController.GetStyleLabel and fsController.GetStyleLabel(_G.SelectedFightingStyleAuto)) or fsOptionLabels[1],
+    Callback = function(v)
+        if fsController and fsController.GetStyleId then
+            _G.SelectedFightingStyleAuto = fsController.GetStyleId(v)
+        else
+            _G.SelectedFightingStyleAuto = v
+        end
+    end,
+})
+
+local syncingFsToggle = false
+local autoFsQuestToggle = FightingStyleQuestSection:AddToggle("AutoFightingStyleQuestToggle", {
+    Title = "🥊 Tự động làm NV, luyện Mastery & lấy Võ V1 / V2 đã chọn",
+    Description = "Tự động mở Võ V1 điều kiện -> cày đủ 300/400 Mastery -> chuyển Biển 1/2/3 -> làm NV Tia Sét U30 / săn Library Key & Water Key / chạy Mansion 30s / farm Xương quay Fire Essence -> tự mua võ!",
+    Default = _G.AutoFightingStyleQuest,
+    Callback = function(v)
+        _G.AutoFightingStyleQuest = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingFsToggle then return end
+        stopFarmMovement()
+        if v then
+            if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.PrepareStart then
+                RuntimeEnv.HAOTOOL_FIGHTING_STYLES.PrepareStart()
+            end
+            local targetLbl = (fsController and fsController.GetStyleLabel and fsController.GetStyleLabel(_G.SelectedFightingStyleAuto)) or tostring(_G.SelectedFightingStyleAuto)
+            notify("🥊 Đã bật Auto NV Võ V1 & V2", "Mục tiêu: " .. targetLbl, 6)
+        else
+            local st = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()) or "Đã dừng"
+            notify("🥊 Auto NV Võ V1 & V2", "Đã tắt: " .. st, 4)
+        end
+    end,
+})
+
+if fsController then
+    fsController._onUiSync = function()
+        syncingFsToggle = true
+        pcall(function()
+            if autoFsQuestToggle and autoFsQuestToggle.SetValue then
+                autoFsQuestToggle:SetValue(_G.AutoFightingStyleQuest == true)
+            end
+        end)
+        syncingFsToggle = false
+    end
+end
+
+FightingStyleQuestSection:AddToggle("AutoFSHopBossToggle", {
+    Title = "🔄 Tự đổi server khi săn Boss rơi Chìa khóa (Ice Admiral / Tide Keeper)",
+    Description = "Bật để tự đổi server Biển 2 nếu Awakened Ice Admiral (Library Key) hoặc Tide Keeper (Water Key) chưa hồi sinh; tắt sẽ đứng farm quái quanh sảnh chờ Boss ra.",
+    Default = _G.AutoFSHopBoss,
+    Callback = function(v)
+        _G.AutoFSHopBoss = v
+    end,
+})
+
+FightingStyleQuestSection:AddButton({
+    Title = "📊 Xem chi tiết tiến độ Võ V1 / V2 & Mastery đã lưu",
+    Description = "Hiển thị danh sách toàn bộ Võ V1 & V2 đã sở hữu, mốc Thông thạo và bước nhiệm vụ hiện tại.",
+    Callback = function()
+        local txt = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()) or "Chưa khởi tạo"
+        notify("🥊 Tiến độ Võ V1 & V2", txt, 9)
+    end,
+})
+
+FightingStyleQuestSection:AddButton({
+    Title = "🗑️ Đặt lại sổ nhớ Võ V1/V2 (Ép kiểm tra lại toàn bộ võ từ đầu)",
+    Description = "Xóa danh sách Võ đã ghi nhận trong ổ đĩa để hệ thống đối chiếu và kiểm tra trang bị lại từng võ từ đầu.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.ResetLedger then
+            RuntimeEnv.HAOTOOL_FIGHTING_STYLES.ResetLedger()
+        end
+    end,
+})
+
+local ElectricV1Section = UITabs.RaceQuest:AddSection("⚡ Nhiệm vụ & Mua lẻ Electric V1 (Update 30)")
 
 ElectricV1Section:AddToggle("AutoElectricV1QuestToggle", {
     Title = "⚡ Tự động làm NV & mua Electric V1 (500k Beli)",
@@ -24204,6 +25577,9 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
+        AutoFightingStyleQuestToggle = "AutoFightingStyleQuest",
+        SelectedFightingStyleAutoDrop = "SelectedFightingStyleAuto",
+        AutoFSHopBossToggle = "AutoFSHopBoss",
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
         AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",
@@ -24260,6 +25636,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = fpsCapValueToLabel[tonumber(value)] or fpsCapLabels[2]
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
+            elseif optionId == "SelectedFightingStyleAutoDrop" then
+                displayValue = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel(value)) or value
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then
                 displayValue = bossNameToStatusLabel[value] or value
             end

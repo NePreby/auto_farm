@@ -88,6 +88,9 @@ setDefault("AutoObsV2", false)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
 setDefault("AutoElectricV1Quest", false)
+setDefault("AutoFightingStyleQuest", false)
+setDefault("SelectedFightingStyleAuto", "All_V1_V2")
+setDefault("AutoFSHopBoss", false)
 setDefault("AutoSecret3000", false)
 setDefault("AutoSecret3000DoNow", false)
 setDefault("AutoSecret3000ByMap", false)
@@ -166,7 +169,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",

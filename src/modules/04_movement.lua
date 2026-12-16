@@ -175,6 +175,8 @@ local function getActiveMovementMode(forceRefresh)
                 resolved = "sea3"
             elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
                 resolved = "saber"
+            elseif _G.AutoFightingStyleQuest then
+                resolved = "fighting_style"
             elseif _G.AutoElectricV1Quest then
                 resolved = "electric_v1"
             elseif _G.AutoFarmFragment then

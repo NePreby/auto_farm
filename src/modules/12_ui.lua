@@ -2352,7 +2352,109 @@ SaberQuestSection:AddButton({
     end,
 })
 
-local ElectricV1Section = UITabs.RaceQuest:AddSection("⚡ Nhiệm vụ & Mua Electric V1 (Update 30)")
+local FightingStyleQuestSection = UITabs.RaceQuest:AddSection("🥊 AUTO NHIỆM VỤ LẤY TOÀN BỘ VÕ V1 & V2 (Trọn Gói)")
+
+local fsController = RuntimeEnv.HAOTOOL_FIGHTING_STYLES
+local fsOptionLabels = (fsController and fsController.GetOptionLabels and fsController.GetOptionLabels()) or {
+    "🔥 Tự động lấy TẤT CẢ Võ V1 -> V2 (Trọn gói A-Z)",
+}
+local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
+    Title = "📌 TIẾN ĐỘ SỞ HỮU & THÔNG THẠO VÕ V1 / V2 (TRỰC TIẾP)",
+    Content = (fsController and fsController.GetLiveSummaryText and fsController.GetLiveSummaryText())
+        or "Chọn Võ V1 / V2 bên dưới và bật Auto để tự động mở khóa, cày đủ 300/400 Mastery, săn chìa khóa Boss & làm nhiệm vụ mua võ!",
+})
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(1.4)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and fsLiveParagraph and fsLiveParagraph.SetDesc
+            and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
+            pcall(function()
+                fsLiveParagraph:SetDesc(RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText())
+            end)
+        end
+    end
+end)
+
+FightingStyleQuestSection:AddDropdown("SelectedFightingStyleAutoDrop", {
+    Title = "🎯 Chọn Võ V1 / V2 muốn làm NV & mở khóa",
+    Description = "Có thể chọn lấy trọn gói TẤT CẢ Võ V1 -> V2 theo thứ tự chuẩn, chỉ lấy đủ 4 Võ V1, hoặc chọn lẻ từng Võ V1 / V2 cụ thể.",
+    Values = fsOptionLabels,
+    Default = (fsController and fsController.GetStyleLabel and fsController.GetStyleLabel(_G.SelectedFightingStyleAuto)) or fsOptionLabels[1],
+    Callback = function(v)
+        if fsController and fsController.GetStyleId then
+            _G.SelectedFightingStyleAuto = fsController.GetStyleId(v)
+        else
+            _G.SelectedFightingStyleAuto = v
+        end
+    end,
+})
+
+local syncingFsToggle = false
+local autoFsQuestToggle = FightingStyleQuestSection:AddToggle("AutoFightingStyleQuestToggle", {
+    Title = "🥊 Tự động làm NV, luyện Mastery & lấy Võ V1 / V2 đã chọn",
+    Description = "Tự động mở Võ V1 điều kiện -> cày đủ 300/400 Mastery -> chuyển Biển 1/2/3 -> làm NV Tia Sét U30 / săn Library Key & Water Key / chạy Mansion 30s / farm Xương quay Fire Essence -> tự mua võ!",
+    Default = _G.AutoFightingStyleQuest,
+    Callback = function(v)
+        _G.AutoFightingStyleQuest = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingFsToggle then return end
+        stopFarmMovement()
+        if v then
+            if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.PrepareStart then
+                RuntimeEnv.HAOTOOL_FIGHTING_STYLES.PrepareStart()
+            end
+            local targetLbl = (fsController and fsController.GetStyleLabel and fsController.GetStyleLabel(_G.SelectedFightingStyleAuto)) or tostring(_G.SelectedFightingStyleAuto)
+            notify("🥊 Đã bật Auto NV Võ V1 & V2", "Mục tiêu: " .. targetLbl, 6)
+        else
+            local st = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()) or "Đã dừng"
+            notify("🥊 Auto NV Võ V1 & V2", "Đã tắt: " .. st, 4)
+        end
+    end,
+})
+
+if fsController then
+    fsController._onUiSync = function()
+        syncingFsToggle = true
+        pcall(function()
+            if autoFsQuestToggle and autoFsQuestToggle.SetValue then
+                autoFsQuestToggle:SetValue(_G.AutoFightingStyleQuest == true)
+            end
+        end)
+        syncingFsToggle = false
+    end
+end
+
+FightingStyleQuestSection:AddToggle("AutoFSHopBossToggle", {
+    Title = "🔄 Tự đổi server khi săn Boss rơi Chìa khóa (Ice Admiral / Tide Keeper)",
+    Description = "Bật để tự đổi server Biển 2 nếu Awakened Ice Admiral (Library Key) hoặc Tide Keeper (Water Key) chưa hồi sinh; tắt sẽ đứng farm quái quanh sảnh chờ Boss ra.",
+    Default = _G.AutoFSHopBoss,
+    Callback = function(v)
+        _G.AutoFSHopBoss = v
+    end,
+})
+
+FightingStyleQuestSection:AddButton({
+    Title = "📊 Xem chi tiết tiến độ Võ V1 / V2 & Mastery đã lưu",
+    Description = "Hiển thị danh sách toàn bộ Võ V1 & V2 đã sở hữu, mốc Thông thạo và bước nhiệm vụ hiện tại.",
+    Callback = function()
+        local txt = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()) or "Chưa khởi tạo"
+        notify("🥊 Tiến độ Võ V1 & V2", txt, 9)
+    end,
+})
+
+FightingStyleQuestSection:AddButton({
+    Title = "🗑️ Đặt lại sổ nhớ Võ V1/V2 (Ép kiểm tra lại toàn bộ võ từ đầu)",
+    Description = "Xóa danh sách Võ đã ghi nhận trong ổ đĩa để hệ thống đối chiếu và kiểm tra trang bị lại từng võ từ đầu.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.ResetLedger then
+            RuntimeEnv.HAOTOOL_FIGHTING_STYLES.ResetLedger()
+        end
+    end,
+})
+
+local ElectricV1Section = UITabs.RaceQuest:AddSection("⚡ Nhiệm vụ & Mua lẻ Electric V1 (Update 30)")
 
 ElectricV1Section:AddToggle("AutoElectricV1QuestToggle", {
     Title = "⚡ Tự động làm NV & mua Electric V1 (500k Beli)",
@@ -3451,6 +3553,9 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
+        AutoFightingStyleQuestToggle = "AutoFightingStyleQuest",
+        SelectedFightingStyleAutoDrop = "SelectedFightingStyleAuto",
+        AutoFSHopBossToggle = "AutoFSHopBoss",
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
         AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",
@@ -3507,6 +3612,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = fpsCapValueToLabel[tonumber(value)] or fpsCapLabels[2]
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
+            elseif optionId == "SelectedFightingStyleAutoDrop" then
+                displayValue = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel(value)) or value
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then
                 displayValue = bossNameToStatusLabel[value] or value
             end

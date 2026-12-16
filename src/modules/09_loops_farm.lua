@@ -11,8 +11,9 @@ task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local secret3000Active = _G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap
             or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive())
-        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or secret3000Active
-        task.wait(anyQuestOn and 0.2 or 0.8)
+        local fsActive = _G.AutoFightingStyleQuest == true
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or secret3000Active
+        task.wait(fsActive and 0.06 or (anyQuestOn and 0.2 or 0.8))
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
         elseif _G.AutoSea2Quest and modeCanMove("sea2") then
@@ -45,6 +46,15 @@ task.spawn(function()
             end)
         elseif _G.AutoSaberQuest and modeCanMove("saber") then
             runFeature("Saber Puzzle", SaberQuest.Step)
+        elseif _G.AutoFightingStyleQuest and modeCanMove("fighting_style") then
+            runFeature("Auto Võ V1 & V2", function()
+                if RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.Step then
+                    RuntimeEnv.HAOTOOL_FIGHTING_STYLES.Step()
+                    if RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus then
+                        lastFarmStatus = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStatus()
+                    end
+                end
+            end)
         elseif _G.AutoElectricV1Quest and modeCanMove("electric_v1") then
             runFeature("NV Electric V1", function()
                 if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step then

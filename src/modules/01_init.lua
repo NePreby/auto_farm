@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.7.3"
+local RequestedScriptVersion = "4.8.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.7.3 — PERSISTENT 40-SECRET COMPLETION LEDGER (NEVER REPEAT COMPLETED QUESTS) + STRICT WINDMILL/NPC DIALOGUE GUARD
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.0 — FULL AUTO V1 & V2 FIGHTING STYLES (QUESTS + BOSS KEYS + 30S MANSION + BONES FIRE ESSENCE + 300/400 MASTERY)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
