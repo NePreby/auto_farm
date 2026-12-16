@@ -2324,6 +2324,101 @@ ElectricV1Section:AddButton({
     end,
 })
 
+local Secret3000Section = UITabs.RaceQuest:AddSection("🌟 Hỗ trợ Cày Max Lv 3000 (40 Bí mật Biển 1 — U30)")
+
+Secret3000Section:AddToggle("Secret3000ESPToggle", {
+    Title = "🔍 Radar ESP Vật thể & NPC Bí mật (Biển 1)",
+    Description = "Đánh dấu xuyên tường mọi ProximityPrompt, ClickDetector, vật giải đố, Quái/Boss Bí mật và NPC Rumor/Secrets Master trên đảo đang đứng.",
+    Default = _G.Secret3000ESP,
+    Callback = function(v)
+        _G.Secret3000ESP = v
+        if not v and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.ClearESP then
+            RuntimeEnv.HAOTOOL_SECRET3000.ClearESP()
+        elseif v and WorldSea ~= 1 then
+            notify("🌟 Radar Bí mật Lv 3000", "40 Bí mật cấp 3000 nằm tại Biển 1 — hãy bấm nút 'Về Biển 1' bên dưới!", 5)
+        end
+    end,
+})
+
+Secret3000Section:AddToggle("AutoSecret3000Toggle", {
+    Title = "⚡ Tự đánh Quái/Boss Bí mật & kích hoạt vật giải đố",
+    Description = "Khi đứng trên đảo Biển 1: tự hạ Quái/Boss sự kiện bí mật (Tavern Brawl, Evil Slimes, Awakened Boss...) và tự tương tác vật thể giải đố quanh bạn.",
+    Default = _G.AutoSecret3000,
+    Callback = function(v)
+        _G.AutoSecret3000 = v
+        RuntimeEnv._modeCacheAt = 0
+        if not v then
+            stopFarmMovement()
+        elseif WorldSea ~= 1 then
+            notify("🌟 Hỗ trợ Lv 3000", "Hãy về Biển 1 trước để chạy hỗ trợ 40 Bí mật Đảo!", 5)
+        end
+    end,
+})
+
+local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Middle Town (Trung tâm & Secrets Master)"}
+local selectedSecretIsland = secret3000Islands[1]
+
+local secretGuideParagraph = Secret3000Section:AddParagraph({
+    Title = "📖 Hướng dẫn 3 Bí mật của Đảo đang chọn",
+    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
+})
+
+Secret3000Section:AddDropdown("Secret3000IslandDrop", {
+    Title = "Chọn Đảo Biển 1 (15 khu vực Bí mật)",
+    Values = secret3000Islands,
+    Default = selectedSecretIsland,
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            selectedSecretIsland = v
+            if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
+                pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
+            end
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "✈️ Bay tới Đảo Bí mật đang chọn (Biển 1)",
+    Description = "Tự mở cổng Upper Skylands / Underwater City và bay thẳng tới đảo đã chọn.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.TeleportToIsland then
+            RuntimeEnv.HAOTOOL_SECRET3000.TeleportToIsland(selectedSecretIsland)
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "🔑 Quét & Tương tác vật bí mật gần nhất ngay",
+    Description = "Bay tới và kích hoạt vật giải đố / NPC bí mật gần nhất trong bán kính 450 studs.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.InteractNearestNow then
+            RuntimeEnv.HAOTOOL_SECRET3000.InteractNearestNow()
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⭐ Bay tới Secrets Master (Middle Town — Biển 1)",
+    Description = "Xem đảo còn thiếu sao và lịch Boss Thức Tỉnh đang mở.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster then
+            RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster()
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "🌊 Chuyển nhanh về Biển 1 (làm 40 Bí mật Lv 3000)",
+    Description = "Lưu cấu hình hiện tại và dịch chuyển về First Sea ngay.",
+    Callback = function()
+        task.spawn(function()
+            saveTeleportState()
+            notify("🌊 Chuyển về Biển 1", "Đang dịch chuyển về First Sea để làm 40 Bí mật Lv 3000...", 4)
+            safeCommF("TravelMain")
+        end)
+    end,
+})
+
 local CombatShopSection = CombatTab:AddSection("Cửa hàng phong cách cận chiến")
 
 CombatShopSection:AddDropdown("FightingStyleShopDrop", {
@@ -3043,6 +3138,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
+        AutoSecret3000Toggle = "AutoSecret3000",
+        Secret3000ESPToggle = "Secret3000ESP",
         AutoSea2QuestToggle = "AutoSea2Quest",
         AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",

@@ -174,6 +174,8 @@ local function getActiveMovementMode(forceRefresh)
                 resolved = "saber"
             elseif _G.AutoElectricV1Quest then
                 resolved = "electric_v1"
+            elseif _G.AutoSecret3000 and WorldSea == 1 then
+                resolved = "secret3000"
             elseif _G.AutoFarmFragment then
                 resolved = "fragment"
             elseif _G.AutoLawRaid and WorldSea == 2 then
