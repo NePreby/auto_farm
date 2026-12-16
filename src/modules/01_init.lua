@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.7.0"
+local RequestedScriptVersion = "4.7.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.7.0 — FULL 40-SECRET LV3000 AUDIT UPGRADE (3/3 STAR READER + BILINGUAL ALERTS + MULTI-ROTATE PUZZLES + BOSS AUTO-CLAIM + FINALE)
+    ⚡ HAOTOOL | BLOX FRUITS V4.7.1 — STRICT EXACT ISLAND/NPC ISOLATION + ANTI-STATIC BLENDER MESH FILTER + PHYSICAL MAP GATE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
