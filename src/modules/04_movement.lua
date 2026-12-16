@@ -201,6 +201,8 @@ local function getActiveMovementMode(forceRefresh)
                     resolved = "boss"
                 elseif _G.AutoFarmMastery then
                     resolved = "mastery"
+                elseif _G.AutoFarmFruitMastery then
+                    resolved = "fruit_mastery"
                 elseif _G.AutoFarmSeaBeast then
                     resolved = "sea_beast"
                 elseif _G.AutoFarmBone then
@@ -298,6 +300,7 @@ function holdWaitHover(safePos)
 end
 
 function clearFarmTarget()
+    RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -368,6 +371,13 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
         end
     else
         safeEvadingLowHP = false
+    end
+    -- Khi đang kết liễu bằng chiêu Trái Ác Quỷ: đứng hơi lệch góc trên-trước & xoay mặt thẳng vào cụm quái để mọi chiêu Z/X/C/V/F đánh trúng tâm!
+    if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
+        local aimHeight = math.clamp(effectiveHeight, 14, 22)
+        local aimDist = math.max(6, math.min(distance > 0 and distance or 7, 14))
+        local hoverPos = targetRoot.Position + Vector3.new(0, aimHeight, aimDist)
+        return CFrame.lookAt(hoverPos, targetRoot.Position)
     end
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
     local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)

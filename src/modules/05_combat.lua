@@ -742,6 +742,59 @@ function useSkills(_force)
     end)
 end
 
+-- ====== Nhận diện chuẩn Tool Trái Ác Quỷ đã ăn (hỗ trợ cả tiếng Anh, tiếng Việt & trái mới Update 30) ======
+local function isMeleeToolObj(tool)
+    local n, t = tool.Name, tool.ToolTip or ""
+    local ln = string.lower(n)
+    return table.find(MeleeNames, n) ~= nil or t == "Melee" or n == "Combat"
+        or t:find("Melee") ~= nil or ln:find("combat", 1, true) ~= nil or ln:find("style", 1, true) ~= nil
+end
+
+local function isSwordToolObj(tool)
+    local n, t = tool.Name, tool.ToolTip or ""
+    return table.find(SwordNames, n) ~= nil or t == "Sword" or t:find("Sword") ~= nil or string.lower(n):find("sword", 1, true) ~= nil
+end
+
+local function isGunToolObj(tool)
+    local n, t = tool.Name, tool.ToolTip or ""
+    return table.find(GunNames, n) ~= nil or t == "Gun" or t:find("Gun") ~= nil or string.lower(n):find("gun", 1, true) ~= nil
+end
+
+local function isBloxFruitPowerTool(tool)
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) then return false end
+    local tTip = tostring(tool.ToolTip or "")
+    local lowTip = string.lower(tTip)
+    if tTip == "Blox Fruit" or lowTip:find("blox fruit", 1, true) or lowTip:find("trái ác quỷ", 1, true) then
+        return true
+    end
+    if isMeleeToolObj(tool) or isSwordToolObj(tool) or isGunToolObj(tool) then
+        return false
+    end
+    -- Mọi vũ khí Trái Ác Quỷ đã ăn trong Blox Fruits đều chứa IntValue/NumberValue "Level" (Thông thạo)
+    if tool:FindFirstChild("Level") then
+        return true
+    end
+    return false
+end
+
+local function findBloxFruitPowerTool()
+    local char = Player.Character
+    if char then
+        local eq = char:FindFirstChildOfClass("Tool")
+        if eq and isBloxFruitPowerTool(eq) then return eq, true end
+    end
+    local bp = Player:FindFirstChild("Backpack")
+    if bp then
+        for _, tool in ipairs(bp:GetChildren()) do
+            if isBloxFruitPowerTool(tool) then
+                return tool, false
+            end
+        end
+    end
+    return nil, false
+end
+RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL = findBloxFruitPowerTool
+
 -- ====== Trang bị vũ khí theo loại ======
 equipWeapon = function(weaponType)
     pcall(function()
@@ -755,13 +808,11 @@ equipWeapon = function(weaponType)
         -- Nếu nhân vật đã cầm đúng loại vũ khí trên tay (KHÔNG BAO GIỜ chấp nhận trái vật lý!)
         local equipped = char:FindFirstChildOfClass("Tool")
         if equipped and not isPhysicalFruitTool(equipped) then
-            local eqName = equipped.Name
-            local eqTip = equipped.ToolTip or ""
             local isMatch = false
-            if weaponType == "Melee" and (table.find(MeleeNames, eqName) or eqTip == "Melee" or eqName == "Combat" or eqTip:find("Melee") or eqName:lower():find("combat") or eqName:lower():find("style")) then isMatch = true end
-            if weaponType == "Sword" and (table.find(SwordNames, eqName) or eqTip == "Sword" or eqTip:find("Sword") or eqName:lower():find("sword")) then isMatch = true end
-            if weaponType == "Gun" and (table.find(GunNames, eqName) or eqTip == "Gun" or eqTip:find("Gun") or eqName:lower():find("gun")) then isMatch = true end
-            if weaponType == "Blox Fruit" and eqTip == "Blox Fruit" then isMatch = true end
+            if weaponType == "Melee" and isMeleeToolObj(equipped) then isMatch = true end
+            if weaponType == "Sword" and isSwordToolObj(equipped) then isMatch = true end
+            if weaponType == "Gun" and isGunToolObj(equipped) then isMatch = true end
+            if weaponType == "Blox Fruit" and isBloxFruitPowerTool(equipped) then isMatch = true end
             if isMatch then return end
         elseif equipped and isPhysicalFruitTool(equipped) then
             pcall(function() humanoid:UnequipTools() end)
@@ -771,13 +822,11 @@ equipWeapon = function(weaponType)
         if backpack then
             for _, tool in ipairs(backpack:GetChildren()) do
                 if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
-                    local tName = tool.Name
-                    local tTip = tool.ToolTip or ""
                     local match = false
-                    if weaponType == "Melee" and (table.find(MeleeNames, tName) or tTip == "Melee" or tName == "Combat" or tTip:find("Melee") or tName:lower():find("combat") or tName:lower():find("style")) then match = true end
-                    if weaponType == "Sword" and (table.find(SwordNames, tName) or tTip == "Sword" or tTip:find("Sword") or tName:lower():find("sword")) then match = true end
-                    if weaponType == "Gun" and (table.find(GunNames, tName) or tTip == "Gun" or tTip:find("Gun") or tName:lower():find("gun")) then match = true end
-                    if weaponType == "Blox Fruit" and tTip == "Blox Fruit" then match = true end
+                    if weaponType == "Melee" and isMeleeToolObj(tool) then match = true end
+                    if weaponType == "Sword" and isSwordToolObj(tool) then match = true end
+                    if weaponType == "Gun" and isGunToolObj(tool) then match = true end
+                    if weaponType == "Blox Fruit" and isBloxFruitPowerTool(tool) then match = true end
 
                     if match then
                         humanoid:EquipTool(tool)
@@ -786,6 +835,9 @@ equipWeapon = function(weaponType)
                     end
                 end
             end
+
+            -- Nếu yêu cầu Blox Fruit nhưng chưa ăn trái nào thì không tự chuyển về Melee/Sword
+            if weaponType == "Blox Fruit" then return end
 
             -- Fallback: Cầm Tool đầu tiên KHÔNG PHẢI trái vật lý trong Backpack
             for _, tool in ipairs(backpack:GetChildren()) do
@@ -1013,7 +1065,18 @@ task.spawn(function()
                 if _G.BringMob and bringAnchorCFrame then
                     bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame, false)
                 end
-                attack()
+                -- Khi đang kết liễu bằng Trái Ác Quỷ: khóa hoàn toàn đánh thường Melee/Sword để không cướp mạng kết liễu!
+                if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
+                    if _G.FruitMasteryAllowM1 then
+                        local ch = Player.Character
+                        local eq = ch and ch:FindFirstChildOfClass("Tool")
+                        if eq and isBloxFruitPowerTool(eq) then
+                            attack()
+                        end
+                    end
+                else
+                    attack()
+                end
             end
             task.wait(_G.SafetyMode and 0.06 or 0.045)
         else

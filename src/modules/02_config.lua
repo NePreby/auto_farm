@@ -14,6 +14,16 @@ setDefault("AutoFarmLevel", false)
 setDefault("AutoFarmBossQuest", true)
 setDefault("AutoFarmMastery", false)
 setDefault("MasteryWeapon", "Melee")
+setDefault("AutoFarmFruitMastery", false)
+setDefault("FruitMasteryHpPct", 25)
+setDefault("FruitMasteryPrepWeapon", "Melee")
+setDefault("FruitMasteryMode", "Quest")
+setDefault("FruitMasterySkillZ", true)
+setDefault("FruitMasterySkillX", true)
+setDefault("FruitMasterySkillC", true)
+setDefault("FruitMasterySkillV", true)
+setDefault("FruitMasterySkillF", false)
+setDefault("FruitMasteryAllowM1", true)
 setDefault("AutoFarmBoss", false)
 setDefault("SelectedBoss", "")
 setDefault("AutoFarmSeaBeast", false)
@@ -156,8 +166,12 @@ if type(teleportState) == "table" then
     end
 end
 
--- Level và Mastery dùng chung quyền di chuyển; không cho hai vòng farm tranh nhau.
+-- Level, Mastery và Fruit Mastery dùng chung quyền di chuyển; không cho tranh nhau.
 if _G.AutoFarmLevel and _G.AutoFarmMastery then
+    _G.AutoFarmMastery = false
+end
+if _G.AutoFarmFruitMastery then
+    _G.AutoFarmLevel = false
     _G.AutoFarmMastery = false
 end
 
@@ -167,6 +181,8 @@ local saveTeleportState, teleportReloadReady
 ;(function()
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
+    "AutoFarmFruitMastery", "FruitMasteryHpPct", "FruitMasteryPrepWeapon", "FruitMasteryMode",
+    "FruitMasterySkillZ", "FruitMasterySkillX", "FruitMasterySkillC", "FruitMasterySkillV", "FruitMasterySkillF", "FruitMasteryAllowM1",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",

@@ -13055,6 +13055,9 @@ do
         elseif mode == "mastery" then
             statusTitle = "🔥 Đang cày Thông Thạo (" .. tostring(_G.MasteryWeapon or "Melee") .. ")"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "fruit_mastery" then
+            statusTitle = "🍎 Đang Farm Thông Thạo Trái (Kết liễu bằng Chiêu)"
+            detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
         elseif mode == "sea_beast" then
             statusTitle = "🐉 Đang săn Sea Beast"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")

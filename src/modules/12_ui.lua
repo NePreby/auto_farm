@@ -941,6 +941,7 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
         if v and not changingCoreFarmMode then
             changingCoreFarmMode = true
             disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
+            disableOtherCoreFarm("AutoFarmFruitMasteryToggle", "AutoFarmFruitMastery")
             changingCoreFarmMode = false
         end
         if v then
@@ -973,6 +974,7 @@ FarmCoreSection:AddToggle("AutoFarmMastery", {
         if v and not changingCoreFarmMode then
             changingCoreFarmMode = true
             disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
+            disableOtherCoreFarm("AutoFarmFruitMasteryToggle", "AutoFarmFruitMastery")
             changingCoreFarmMode = false
         end
         if v and (_G.AutoKen or _G.AutoObsV2) then activateObservation(true) end
@@ -989,6 +991,119 @@ FarmCoreSection:AddDropdown("MasteryWeaponDrop", {
     Default = weaponValueToLabel[_G.MasteryWeapon] or weaponLabels[1],
     Callback = function(v) _G.MasteryWeapon = weaponLabelToValue[v] or _G.MasteryWeapon end,
 })
+
+do
+    local FruitMasterySection = FarmTab:AddSection("🍎 Farm Level (Thông Thạo) Trái Ác Quỷ — Rút Máu & Kết Liễu")
+
+    local fmStatusParagraph = FruitMasterySection:AddParagraph({
+        Title = "📌 Trạng thái Farm Thông Thạo Trái (Trực tiếp)",
+        Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "Chờ bật Farm Thông Thạo Trái..."),
+    })
+
+    local lastFmRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(1.2)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and fmStatusParagraph and fmStatusParagraph.SetDesc then
+                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
+                if txt ~= "" and txt ~= lastFmRendered then
+                    lastFmRendered = txt
+                    pcall(function() fmStatusParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    FruitMasterySection:AddToggle("AutoFarmFruitMasteryToggle", {
+        Title = "🍎 Tự động Farm Level Trái (Đánh gần chết -> Chiêu Trái kết liễu)",
+        Description = "Dùng Cận chiến/Kiếm đánh gom quái về ngưỡng máu tử, tự khóa đánh thường, đổi sang Trái Ác Quỷ xoay hướng & tung chiêu Z/X/C/V/F kết liễu để dồn 100% điểm Thông thạo vào Trái!",
+        Default = _G.AutoFarmFruitMastery,
+        Callback = function(v)
+            _G.AutoFarmFruitMastery = v
+            RuntimeEnv._modeCacheAt = 0
+            if v and not changingCoreFarmMode then
+                changingCoreFarmMode = true
+                disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
+                disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
+                changingCoreFarmMode = false
+            end
+            if v then
+                acceptedQuestSignature = nil
+                if QuestTracker and QuestTracker.Reset then QuestTracker.Reset() end
+                if _G.AutoKen or _G.AutoObsV2 then activateObservation(true) end
+                notify("🍎 Farm Thông Thạo Trái", string.format("Đã bật: đánh rút máu tới ≤ %d%% bằng %s rồi chuyển Trái tung chiêu kết liễu!", tonumber(_G.FruitMasteryHpPct) or 25, tostring(_G.FruitMasteryPrepWeapon or "Melee")), 6)
+            else
+                RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+                if not _G.AutoFarmLevel and not _G.AutoFarmMastery and not _G.AutoFarmBoss and not _G.AutoFarmSeaBeast then
+                    stopFarmMovement()
+                end
+            end
+        end,
+    })
+
+    FruitMasterySection:AddSlider("FruitMasteryHpPctSlider", {
+        Title = "🩸 Ngưỡng máu tử chuyển sang Trái kết liễu (%)",
+        Description = "Mặc định 25% — khi quái tụt xuống dưới mức % máu này sẽ ngưng đánh thường Melee/Kiếm và đổi Trái tung chiêu kết liễu ngay.",
+        Min = 10,
+        Max = 60,
+        Default = _G.FruitMasteryHpPct,
+        Rounding = 0,
+        Callback = function(v) _G.FruitMasteryHpPct = v end,
+    })
+
+    local prepLabels = { "Cận chiến (Melee)", "Kiếm (Sword)" }
+    local prepToVal = { ["Cận chiến (Melee)"] = "Melee", ["Kiếm (Sword)"] = "Sword" }
+    local valToPrep = { Melee = "Cận chiến (Melee)", Sword = "Kiếm (Sword)" }
+    FruitMasterySection:AddDropdown("FruitMasteryPrepWeaponDrop", {
+        Title = "⚔️ Vũ khí đánh rút máu ban đầu",
+        Values = prepLabels,
+        Default = valToPrep[_G.FruitMasteryPrepWeapon] or prepLabels[1],
+        Callback = function(v) _G.FruitMasteryPrepWeapon = prepToVal[v] or "Melee" end,
+    })
+
+    local fmModeLabels = { "Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)", "Quái gần nhân vật (Bãi đang đứng)" }
+    local fmModeToVal = { ["Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)"] = "Quest", ["Quái gần nhân vật (Bãi đang đứng)"] = "Nearest" }
+    local valToFmMode = { Quest = fmModeLabels[1], Nearest = fmModeLabels[2] }
+    FruitMasterySection:AddDropdown("FruitMasteryModeDrop", {
+        Title = "📍 Chế độ chọn bãi quái",
+        Values = fmModeLabels,
+        Default = valToFmMode[_G.FruitMasteryMode] or fmModeLabels[1],
+        Callback = function(v) _G.FruitMasteryMode = fmModeToVal[v] or "Quest" end,
+    })
+
+    FruitMasterySection:AddToggle("FruitMasterySkillZToggle", {
+        Title = "✨ Dùng chiêu [Z] của Trái để kết liễu",
+        Default = _G.FruitMasterySkillZ,
+        Callback = function(v) _G.FruitMasterySkillZ = v end,
+    })
+    FruitMasterySection:AddToggle("FruitMasterySkillXToggle", {
+        Title = "✨ Dùng chiêu [X] của Trái để kết liễu",
+        Default = _G.FruitMasterySkillX,
+        Callback = function(v) _G.FruitMasterySkillX = v end,
+    })
+    FruitMasterySection:AddToggle("FruitMasterySkillCToggle", {
+        Title = "✨ Dùng chiêu [C] của Trái để kết liễu",
+        Default = _G.FruitMasterySkillC,
+        Callback = function(v) _G.FruitMasterySkillC = v end,
+    })
+    FruitMasterySection:AddToggle("FruitMasterySkillVToggle", {
+        Title = "✨ Dùng chiêu [V] của Trái để kết liễu",
+        Default = _G.FruitMasterySkillV,
+        Callback = function(v) _G.FruitMasterySkillV = v end,
+    })
+    FruitMasterySection:AddToggle("FruitMasterySkillFToggle", {
+        Title = "💨 Dùng thêm chiêu [F] của Trái (Tắt mặc định tránh bay lệch bãi)",
+        Default = _G.FruitMasterySkillF,
+        Callback = function(v) _G.FruitMasterySkillF = v end,
+    })
+    FruitMasterySection:AddToggle("FruitMasteryAllowM1Toggle", {
+        Title = "👊 Cho phép đánh thường M1 của Trái khi chờ hồi chiêu",
+        Description = "Rất hữu ích cho trái có M1 như Băng (Ice), Ánh Sáng (Light), Kitsune, T-Rex, Gas, Dragon, Buddha...",
+        Default = _G.FruitMasteryAllowM1,
+        Callback = function(v) _G.FruitMasteryAllowM1 = v end,
+    })
+end
 
 FarmCoreSection:AddDropdown("SelectWeaponDrop", {
     Title = "Chọn vũ khí để đánh",
@@ -3762,6 +3877,16 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmBossQuestToggle = "AutoFarmBossQuest",
         AutoFarmMastery = "AutoFarmMastery",
         MasteryWeaponDrop = "MasteryWeapon",
+        AutoFarmFruitMasteryToggle = "AutoFarmFruitMastery",
+        FruitMasteryHpPctSlider = "FruitMasteryHpPct",
+        FruitMasteryPrepWeaponDrop = "FruitMasteryPrepWeapon",
+        FruitMasteryModeDrop = "FruitMasteryMode",
+        FruitMasterySkillZToggle = "FruitMasterySkillZ",
+        FruitMasterySkillXToggle = "FruitMasterySkillX",
+        FruitMasterySkillCToggle = "FruitMasterySkillC",
+        FruitMasterySkillVToggle = "FruitMasterySkillV",
+        FruitMasterySkillFToggle = "FruitMasterySkillF",
+        FruitMasteryAllowM1Toggle = "FruitMasteryAllowM1",
         SelectWeaponDrop = "SelectWeapon",
         FarmMethodDrop = "FarmMethod",
         SelectedMobDrop = "SelectedMob",
