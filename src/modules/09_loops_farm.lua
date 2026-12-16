@@ -50,9 +50,12 @@ task.spawn(function()
                 end
             end)
         elseif _G.AutoSecret3000 and modeCanMove("secret3000") then
-            runFeature("Hỗ trợ Bí mật Lv 3000", function()
+            runFeature("Auto NV Level 3000", function()
                 if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.Step then
                     RuntimeEnv.HAOTOOL_SECRET3000.Step()
+                    if RuntimeEnv.HAOTOOL_SECRET3000.GetStatus then
+                        lastFarmStatus = RuntimeEnv.HAOTOOL_SECRET3000.GetStatus()
+                    end
                 end
             end)
         end
@@ -111,6 +114,10 @@ task.spawn(function()
         if activeLevel then
             runFeature("Auto Farm Level", function()
                 local level = getPlayerLevel()
+                if level >= 2800 and level < 3000 and not RuntimeEnv._notifiedCap2800 then
+                    RuntimeEnv._notifiedCap2800 = true
+                    notify("🌟 Đã chạm trần Lv 2800!", "Farm thường đã khóa EXP tại 2800. Bật 'Auto NV Level 3000' ở Tab 06 // Nâng Tộc & NV để tự về Biển 1 làm 40 Bí mật lên 3000!", 9)
+                end
                 if Sea2Quest.ShouldRun(level) then
                     Sea2Quest.Step()
                     lastFarmStatus = Sea2Quest.GetStatus()

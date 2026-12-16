@@ -10,7 +10,7 @@
     local EVENT_BOSS_NAMES = {
         "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince",
         "Darkbeard", "Cursed Captain", "Order", "Soul Reaper",
-        "Tyrant of the Skies", "The Great Pumpkin", "Hellfire"
+        "Tyrant of the Skies", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
     }
     local HOLIDAY_ITEM_KEYWORDS = {
         "gift", "present", "christmas", "holiday", "candy", "easter", "egg", "pumpkin"

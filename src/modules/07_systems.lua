@@ -2451,144 +2451,319 @@ end
 RuntimeEnv.HAOTOOL_ELECTRIC_V1 = ElectricV1Quest
 end)()
 
--- ====== HỖ TRỢ CÀY MAX LV 3000 (40 BÍ MẬT BIỂN 1 — UPDATE 30: RADAR ESP + AUTO TƯƠNG TÁC/ĐÁNH QUÁI + HƯỚNG DẪN 15 ĐẢO) ======
+-- ====== AUTO NV LEVEL 3000 (40 BÍ MẬT BIỂN 1 — UPDATE 30.1.7: TUẦN TRA 13 ĐẢO + BOSS THỨC TỈNH + RADAR ESP) ======
 ;(function()
 local Secret3000 = {}
-local lastSecretStatus = "Chờ bật Hỗ trợ Bí mật Lv 3000 (Biển 1)"
+local lastSecretStatus = "Chờ bật Auto NV Level 3000 (Biển 1)"
 local interactedCooldowns = setmetatable({}, {__mode = "k"})
+local AUTO_PATROL_LABEL = "Auto (Tuần tra toàn bộ 13 đảo)"
 
 local SECRET_ISLANDS = {
     {
-        Name = "Middle Town (Trung tâm & Secrets Master)",
+        Id = "MiddleTown",
+        Name = "01. Middle Town (Trung tâm & The Finale)",
         Pos = Vector3.new(-655, 36, 1550),
-        Guide = "• Gặp NPC 'Secrets Master' để xem đảo thiếu sao & Boss Thức Tỉnh theo giờ.\n• Bí mật: Hack máy tính, nói chuyện Janus, nhiệm vụ quan sát cờ tàu (Look out Duty), tìm phòng ẩn gần Experienced Captain.\n• Đủ 3 Sao trên đảo nào sẽ mở dịch chuyển nhanh từ Middle Town tới đảo đó!",
+        SubPoints = {
+            Vector3.new(-655, 42, 1550),
+            Vector3.new(-688, 22, 1588),
+            Vector3.new(-790, 28, 1615),
+        },
+        NpcNames = {"Secrets Master", "Secret Master", "Janus"},
+        BossKeywords = {"middle town"},
+        Guide = "• Secrets Master (tầng 2 nhà trung tâm): xem đảo còn thiếu sao & Boss Thức Tỉnh theo giờ.\n• Bí mật 1 (Early Access): Mở cửa kính trên xe hỏng cạnh Experienced Captain -> gặp Janus -> lấy chìa ở Robotmega cạnh Aura Editor -> mở phòng sau đọc dữ liệu máy tính -> về Janus.\n• Bí mật 2 (Look Out Duty): Quan sát & khớp nhiệm vụ tháp canh.\n• Bí mật 3 (Hidden Treasure) & Bí mật 40 (The Finale): Xong 39 bí mật kia rồi mở cổng dịch chuyển trung tâm Middle Town để lên Max 3000.",
     },
     {
-        Name = "Starter Island (Đảo Khởi Đầu Hải Tặc)",
-        Pos = Vector3.new(1059, 28, 1549),
-        Guide = "• Nói chuyện NPC nhiệm vụ chọn 'Rumor' (Tin đồn) để lấy gợi ý bí mật khởi đầu.\n• Kiểm tra các điểm tương tác bí mật quanh bến tàu & nhà dân (bật Radar ESP để thấy ngay).\n• Quay lại sau khi dọn hết bí mật Biển 1 liên quan tới mở khóa Advanced Combat.",
-    },
-    {
-        Name = "Marine Starter (Đảo Khởi Đầu Hải Quân)",
-        Pos = Vector3.new(-2573, 28, 2046),
-        Guide = "• Nói chuyện NPC nhiệm vụ chọn 'Rumor' để mở gợi ý.\n• Bật Radar ESP để soi các vật thể tương tác ẩn quanh khu doanh trại & cầu tàu.",
-    },
-    {
-        Name = "Jungle (Đảo Khỉ — 3 Sao)",
+        Id = "Jungle",
+        Name = "02. Jungle (Đảo Khỉ — 3 Sao)",
         Pos = Vector3.new(-1598, 42, 153),
-        Guide = "• Bí mật 1 (Zipline Repair): Sửa cơ chế cáp trượt trên các tán cây.\n• Bí mật 2 (The Thieving Monkey): Đấm các cây đang rung lắc tìm đồ/dấu chân khỉ trộm.\n• Bí mật 3 (Awakened Gorilla King): Kích hoạt & hạ Boss Gorilla King Thức Tỉnh (xoay vòng theo giờ).",
+        SubPoints = {
+            Vector3.new(-1598, 42, 153),
+            Vector3.new(-1448, 68, 11),
+            Vector3.new(-1243, 45, -493),
+        },
+        NpcNames = {"Adventurer"},
+        BossKeywords = {"gorilla", "jungle"},
+        Guide = "• Bí mật 1 (Zipline Repair): Sửa hệ thống cáp trượt nối 2 đảo Khỉ.\n• Bí mật 2 (The Thieving Monkey): Tìm cây có 5 dấu chân khỉ quanh gốc rồi đánh vào cây.\n• Bí mật 3 (Awakened Gorilla King): Kích hoạt & hạ Gorilla King Thức Tỉnh (xoay vòng theo giờ).",
     },
     {
-        Name = "Pirate Village (Làng Hải Tặc — 3 Sao)",
-        Pos = Vector3.new(-1182, 28, 3851),
-        Guide = "• Bí mật 1 (Windmill Maintenance): Cắt/phá dây giữ cánh quạt cối xay gió.\n• Bí mật 2 (Tavern Brawl): Dọn quái gây rối trong quán rượu (bật Auto Hỗ trợ Lv 3000 để tự đánh).\n• Bí mật 3 (Chef's Kiss): Tương tác nồi nấu / hạ Boss Đầu Bếp Thức Tỉnh.",
+        Id = "PirateVillage",
+        Name = "03. Pirate Village (Làng Hải Tặc — 3 Sao)",
+        Pos = Vector3.new(-1141, 28, 3831),
+        SubPoints = {
+            Vector3.new(-1141, 48, 3831),
+            Vector3.new(-1201, 25, 3858),
+            Vector3.new(-1146, 75, 4220),
+        },
+        NpcNames = {"Pirate Adventurer"},
+        BossKeywords = {"chef", "tavern", "pirate village"},
+        Guide = "• Bí mật 1 (Windmill Maintenance): Chém đứt 5 dây giữ cánh quạt cối xay gió giữa làng.\n• Bí mật 2 (Tavern Brawl): Khi chat báo 'The wind is breezing through tavern', dọn 3 Tavern Pirates trong quán rượu và nhặt đồ.\n• Bí mật 3 (Chef's Kiss): Điền nguyên liệu nồi trên ban công tầng cao & hạ Awakened Chef rồi báo Pirate Adventurer.",
     },
     {
-        Name = "Desert (Sa Mạc — 3 Sao)",
+        Id = "Desert",
+        Name = "04. Desert (Sa Mạc — 3 Sao)",
         Pos = Vector3.new(944, 28, 4373),
-        Guide = "• Hỏi 'Rumor' tại NPC nhiệm vụ Sa Mạc.\n• Khám phá di tích ẩn dưới cát, giải đố bia đá / đuốc trong hầm và dọn sự kiện Boss Thức Tỉnh khu Sa Mạc.",
+        SubPoints = {
+            Vector3.new(895, 22, 4392),
+            Vector3.new(1150, 24, 4370),
+            Vector3.new(1480, 24, 4380),
+        },
+        NpcNames = {"Desert Merchant", "Hasan", "Desert Adventurer"},
+        BossKeywords = {"desert", "hasan", "skeleton"},
+        Guide = "• Bí mật 1 (Save Hasan): Rơi xuống ô cát lún cạnh Kim Tự Tháp -> dọn 4 Desert Skeletons -> nói chuyện Hasan -> báo Desert Merchant.\n• Bí mật 2 (Clean the Runes): Đánh sạch cát ở vòng tròn 8 bia đá cạnh Kim Tự Tháp cho phát sáng xanh -> báo Desert Merchant.\n• Bí mật 3 (Prickly Harvest): Nhận từ Desert Merchant -> phá 10 cây xương rồng thu Cactus Petals -> trả cho Desert Merchant.",
     },
     {
-        Name = "Frozen Village (Làng Tuyết — 3 Sao)",
+        Id = "FrozenVillage",
+        Name = "05. Frozen Village (Làng Tuyết — 3 Sao)",
         Pos = Vector3.new(1389, 95, -1298),
-        Guide = "• Bí mật 1 (Breaking The Ice): Đập vỡ các khối băng đặc biệt quanh đảo.\n• Bí mật 2 (Build A Snowman): Gom các mảnh lắp thành người tuyết trên đồi tuyết.\n• Bí mật 3 (Frozen Defense): Bảo vệ / kích hoạt điểm nhiệt & đánh sự kiện Boss Tuyết Thức Tỉnh.",
+        SubPoints = {
+            Vector3.new(1389, 95, -1298),
+            Vector3.new(1347, 42, -1325),
+            Vector3.new(1202, 145, -1550),
+        },
+        NpcNames = {"Villager", "Ability Teacher"},
+        BossKeywords = {"yeti", "frozen", "snowfall"},
+        Guide = "• Bí mật 1 (Breaking The Ice): Vào hang sau phá tảng băng lớn giải thoát Ability Teacher rồi nói chuyện.\n• Bí mật 2 (Build A Snowman): Khi trời đổ tuyết, lăn & xếp 3 quả cầu tuyết thành người tuyết rồi báo Villager.\n• Bí mật 3 (Frozen Defense): Bật Haki đập 3 khối băng xanh bị nguyền & hạ Awakened Yeti.",
     },
     {
-        Name = "Marine Fortress (Pháo Đài Hải Quân — 3 Sao)",
+        Id = "MarineFortress",
+        Name = "06. Marine Fortress (Pháo Đài Hải Quân — 3 Sao)",
         Pos = Vector3.new(-5036, 36, 4317),
-        Guide = "• Hỏi 'Rumor' tại NPC nhiệm vụ Pháo Đài.\n• Đột nhập phòng tình báo bị khóa, kích hoạt bảng điều khiển ẩn (bật Radar ESP để thấy qua tường) và hạ lính/Boss Thức Tỉnh.",
+        SubPoints = {
+            Vector3.new(-4920, 65, 4325),
+            Vector3.new(-4820, 24, 4270),
+            Vector3.new(-5036, 45, 4317),
+        },
+        NpcNames = {"Parlus", "Marine"},
+        BossKeywords = {"vice admiral", "marine fortress", "invasion", "parlus"},
+        Guide = "• Bí mật 1 (Fortress Flagpole): Nói chuyện Parlus trên tháp canh, lấy dây gần quầy và giữ vòng bến tàu để kéo cờ.\n• Bí mật 2 (Battle Plans): Khi tàu địch xuất hiện, chọn thoại Parlus và dùng pháo bờ bắn chìm tàu.\n• Bí mật 3 (The Tyrant Awakens): Phá phần trên pháo đài & hạ Awakened Vice Admiral.",
     },
     {
-        Name = "Lower Skylands (Đảo Trời Tầng Thấp — 3 Sao)",
+        Id = "Prison",
+        Name = "07. Prison (Nhà Tù Impel — 3 Sao)",
+        Pos = Vector3.new(5308, 28, 475),
+        SubPoints = {
+            Vector3.new(5308, 28, 475),
+            Vector3.new(5230, 28, 740),
+            Vector3.new(5040, 22, 580),
+        },
+        NpcNames = {"Jail Keeper"},
+        BossKeywords = {"warden", "prison", "escaped"},
+        Guide = "• Bí mật 1 (Prison Break): Chặn & hạ 3 tù nhân vượt ngục (tường ngoài, bãi cỏ đào hầm, bờ biển đóng bè).\n• Bí mật 2 (Warden's Vault): Gạt các cần màu theo đúng thứ tự màu cổng (Đỏ -> Xanh dương -> Xanh lá -> Xanh dương).\n• Bí mật 3 (Awakened Warden): Kích hoạt cơ chế chìa khóa & hạ Awakened Warden.",
+    },
+    {
+        Id = "Colosseum",
+        Name = "08. Colosseum (Đấu Trường La Mã — 3 Sao)",
+        Pos = Vector3.new(-1580, 28, -2986),
+        SubPoints = {
+            Vector3.new(-1580, 28, -2986),
+            Vector3.new(-1485, 65, -3010),
+            Vector3.new(-1425, 22, -3100),
+        },
+        NpcNames = {"Colosseum Emperor", "Colosseum Quest Giver"},
+        BossKeywords = {"colosseum", "gladiator", "emperor"},
+        Guide = "• Bí mật 1 (King's Apprentice): Nói chuyện Colosseum Emperor trên ban công cao & dọn 3 đợt đấu sĩ.\n• Bí mật 2 (Legendary Creator Statues): Đánh 4 bức tượng phía trước bằng đúng 4 loại vũ khí (Cận chiến, Kiếm, Súng, Trái).\n• Bí mật 3 (Crowd Favorite): Thắng trận solo với nhà vô địch đấu trường.",
+    },
+    {
+        Id = "MagmaVillage",
+        Name = "09. Magma Village (Làng Dung Nham — 3 Sao)",
+        Pos = Vector3.new(-5313, 28, 8515),
+        SubPoints = {
+            Vector3.new(-5241, 24, 8504),
+            Vector3.new(-5530, 35, 8468),
+            Vector3.new(-5780, 86, 8820),
+        },
+        NpcNames = {"The Mayor"},
+        BossKeywords = {"magma", "volcano", "slime"},
+        Guide = "• Bí mật 1 (Evil Slimes): Dọn đám Evil Slimes / Mini Lava Elementals ở hồ dung nham gần bến tàu.\n• Bí mật 2 (Magma Ore Extraction): Khai thác quặng lõi trong các hầm mỏ núi lửa.\n• Bí mật 3 (Awakened Magma General): Phá các miệng phun dung nham & hạ Awakened Magma General / Admiral.",
+    },
+    {
+        Id = "LowerSkylands",
+        Name = "10. Lower Skylands (Đảo Trời Thấp — 3 Sao)",
         Pos = Vector3.new(-4839, 725, -2620),
-        Guide = "• Bí mật 1 (Missing Lightning Bolt): Gặp Mad Scientist & phá đám mây bão xám chớp điện (có sẵn Auto Electric V1!).\n• Bí mật 2 (X Marks The Spot): Tìm dấu X kho báu ẩn trên đảo.\n• Bí mật 3 (Unexpected Guest): Sự kiện khách bất ngờ tại Đảo Trời tầng thấp.",
+        SubPoints = {
+            Vector3.new(-4839, 725, -2620),
+            Vector3.new(-4955, 385, -2908),
+            Vector3.new(-5148, 450, -2332),
+        },
+        NpcNames = {"Mad Scientist", "Sky Adventurer"},
+        BossKeywords = {"lower skylands", "lightning bolt", "unexpected guest"},
+        Guide = "• Bí mật 1 (Missing Lightning Bolt): Thu Lightning Bolt giao cho Mad Scientist (dùng kèm Auto Electric V1!).\n• Bí mật 2 (Unexpected Guest): Dọn nhóm địch bất ngờ tại kho lâu đài mây.\n• Bí mật 3 (X Marks The Spot): Giải gợi ý lá thư nhàu & mở kho báu trên đảo.",
     },
     {
-        Name = "Upper Skylands (Đảo Trời Tầng Trên — 3 Sao)",
+        Id = "UpperSkylands",
+        Name = "11. Upper Skylands (Đảo Trời Cao — 3 Sao)",
         Pos = Vector3.new(-7894, 5556, -380),
         Entrance = Vector3.new(-7894.618, 5547.142, -380.291),
-        Guide = "• Bí mật 1 (Temple Intel): Đọc/tương tác các ký tự khắc trong đền mây.\n• Bí mật 2 (Echoes Through the Clouds): Giải đố âm thanh/cộng hưởng trên tầng mây.\n• Bí mật 3 (Awakened Sky Warlord): Hạ Boss Đảo Trời Thức Tỉnh.",
+        SubPoints = {
+            Vector3.new(-7859, 5556, -381),
+            Vector3.new(-7906, 5640, -1412),
+            Vector3.new(-7800, 5635, -1620),
+        },
+        NpcNames = {"Mole", "Sky Quest Giver 2"},
+        BossKeywords = {"sky warlord", "lightning god", "upper skylands", "temple"},
+        Guide = "• Bí mật 1 (Temple Intel): Giải bảng ký tự cổ trong đền mây.\n• Bí mật 2 (Awakened Sky Warlord): Phá các đám mây bão tím trên đền & hạ Awakened Sky Warlord.\n• Bí mật 3 (Echoes Through the Clouds): Đánh chuông vàng đúng tổ hợp vũ khí & hạ Awakened Lightning God.",
     },
     {
-        Name = "Prison (Nhà Tù Impel — 3 Sao)",
-        Pos = Vector3.new(4875, 28, 735),
-        Guide = "• Hỏi 'Rumor' tại NPC Nhà Tù.\n• Bật Radar ESP để tìm bảng điều khiển phòng giam, giải đố vượt ngục & hoàn thành thử thách Warden Thức Tỉnh.",
-    },
-    {
-        Name = "Colosseum (Đấu Trường La Mã — 3 Sao)",
-        Pos = Vector3.new(-1516, 28, -2994),
-        Guide = "• Bí mật 1 (King's Apprentice): Hoàn thành thử thách chiến đấu trong đấu trường.\n• Bí mật 2 (Legendary Creator Statues): Tương tác & xoay/kiểm tra các bức tượng huyền thoại.\n• Bí mật 3 (Crowd Favorite): Sống sót / chiến thắng đợt thử thách khán đài.",
-    },
-    {
-        Name = "Magma Village (Làng Dung Nham — 3 Sao)",
-        Pos = Vector3.new(-5241, 28, 8504),
-        Guide = "• Dọn đám Evil Slimes (Auto Hỗ trợ tự đánh), phá các mạch phun dung nham (Geysers) và khai thác quặng Magma Ore trên các mỏm đá cao.\n• Hạ Boss Magma Thức Tỉnh khi sự kiện mở.",
-    },
-    {
-        Name = "Underwater City (Thành Phố Dưới Nước — 3 Sao)",
+        Id = "UnderwaterCity",
+        Name = "12. Underwater City (Thành Phố Dưới Nước — 3 Sao)",
         Pos = Vector3.new(61163, 28, 1819),
         Entrance = Vector3.new(61163.852, 11.680, 1819.785),
-        Guide = "• Bí mật 1 (Beyond The Bubble): Vượt qua rào chắn bong bóng áp suất.\n• Bí mật 2 (Scattered Light): Giải đố phản chiếu ánh sáng / lăng kính.\n• Bí mật 3 (Pearl): Tìm & thu thập Ngọc Trai ẩn dưới rãnh biển.",
+        SubPoints = {
+            Vector3.new(61122, 24, 1569),
+            Vector3.new(60878, 24, 1543),
+            Vector3.new(61350, 34, 1113),
+        },
+        NpcNames = {"King Neptune"},
+        BossKeywords = {"fishman lord", "underwater", "bubble", "wraith"},
+        Guide = "• Bí mật 1 (Beyond The Bubble): Cưỡi bong bóng san hô cao vào hang ẩn -> mở rương -> dọn đợt Wraiths.\n• Bí mật 2 (Scattered Light): Căn chỉnh tia sáng pha lê gần NPC Water Kung-Fu.\n• Bí mật 3 (Pearl of the Deep): Kiểm tra vỏ sò khổng lồ tìm ngọc trai & hạ Awakened Fishman Lord.",
     },
     {
-        Name = "Fountain City (Thành Phố Đài Phun Nước — 3 Sao)",
-        Pos = Vector3.new(5121, 42, 4110),
-        Guide = "• Hỏi 'Rumor' tại NPC Fountain City.\n• Vận hành cần cẩu cống ngầm (Sewer Crane), kích hoạt cơ chế dòng nước quảng trường & tương tác các vật bí mật khu quý tộc.",
+        Id = "FountainCity",
+        Name = "13. Fountain City (Đài Phun Nước — 3 Sao)",
+        Pos = Vector3.new(5259, 42, 4050),
+        SubPoints = {
+            Vector3.new(5259, 42, 4050),
+            Vector3.new(5551, 50, 3930),
+            Vector3.new(6041, 75, 3875),
+        },
+        NpcNames = {"Freezeburg Quest Giver"},
+        BossKeywords = {"cyborg", "fountain", "megalo", "sewer"},
+        Guide = "• Bí mật 1 (Pipe Repairs): Vá các đường ống nước vỡ quanh quảng trường.\n• Bí mật 2 (Sewer Gang): Giữ tương tác cần cẩu cống ngầm & hạ Boss Megalo Brute bên trong.\n• Bí mật 3 (Fountain Wire Repairs): Nối lại các dây điện phát sáng (Xanh dương/Xanh lá/Đỏ) ban đêm & hạ Awakened Cyborg.",
     },
 }
 
 local ISLAND_BY_NAME = {}
-local ISLAND_NAMES = {}
+local ISLAND_BY_ID = {}
+local ISLAND_NAMES = { AUTO_PATROL_LABEL }
 for _, isl in ipairs(SECRET_ISLANDS) do
     ISLAND_BY_NAME[isl.Name] = isl
+    ISLAND_BY_ID[isl.Id] = isl
     table.insert(ISLAND_NAMES, isl.Name)
 end
+
+-- Loại trừ quái & Boss thường của Biển 1 để không đánh nhầm quái thường
+local STANDARD_SEA1_MOBS = {
+    ["bandit"] = true, ["monkey"] = true, ["gorilla"] = true, ["the gorilla king"] = true,
+    ["pirate"] = true, ["brute"] = true, ["bobby"] = true,
+    ["desert bandit"] = true, ["desert officer"] = true,
+    ["snow bandit"] = true, ["snowman"] = true, ["yeti"] = true,
+    ["chief petty officer"] = true, ["vice admiral"] = true,
+    ["sky bandit"] = true, ["dark master"] = true,
+    ["prisoner"] = true, ["dangerous prisoner"] = true, ["warden"] = true, ["chief warden"] = true, ["swan"] = true,
+    ["toga warrior"] = true, ["gladiator"] = true,
+    ["military soldier"] = true, ["military spy"] = true, ["magma admiral"] = true,
+    ["fishman warrior"] = true, ["fishman commando"] = true, ["fishman lord"] = true,
+    ["god's guard"] = true, ["shanda"] = true, ["wysper"] = true,
+    ["royal squad"] = true, ["royal soldier"] = true, ["thunder god"] = true,
+    ["galley pirate"] = true, ["galley captain"] = true, ["cyborg"] = true,
+    ["saber expert"] = true, ["greybeard"] = true, ["saw"] = true, ["the saw"] = true,
+}
 
 local IGNORED_PROMPT_KEYWORDS = {
     "boat dealer", "luxury boat", "set home", "blox fruit dealer", "fruit gacha",
     "shady zioles", "zioles", "sword dealer", "aura editor", "barista",
-    "ability teacher", "remove blox fruit", "fruit remover", "experienced captain",
-    "military detective", "parlus", "dark step", "water kung",
+    "remove blox fruit", "fruit remover", "experienced captain",
+    "military detective", "dark step", "water kung", "home point",
 }
 
 local SECRET_NPC_KEYWORDS = {
-    "secrets master", "secret master", "janus", "mad scientist", "hasan", "rumor", "chef",
+    "secrets master", "secret master", "janus", "desert merchant", "hasan",
+    "pirate adventurer", "parlus", "colosseum emperor", "mad scientist",
+    "villager", "ability teacher", "rumor", "chef",
 }
 
 local SECRET_MOB_KEYWORDS = {
-    "awakened", "evil slime", "slime", "brawl", "tavern", "drunk",
-    "thieving", "geyser", "warlord", "magma ore", "storm", "cloud",
+    "evil slime", "slime", "lava elemental", "mini lava", "tavern", "brawl", "drunk",
+    "desert skeleton", "skeleton", "escaped", "inmate", "riot",
+    "supreme gladiator", "arena champion", "challenger", "apprentice",
+    "wraith", "megalo", "sewer", "thieving", "rogue", "prospector",
+    "sky warlord", "warlord", "lightning god", "storm", "chef",
+    "[secret]", "[event]",
 }
 
-local function isIgnoredPromptOwner(name)
-    local low = string.lower(tostring(name or ""))
-    for _, bad in ipairs(IGNORED_PROMPT_KEYWORDS) do
-        if low:find(bad, 1, true) then return true end
+local BREAKABLE_SECRET_KEYWORDS = {
+    "windmill", "rope", "monolith", "pillar", "rune", "cactus",
+    "cursed ice", "ice block", "geyser", "vent", "magma ore", "ore",
+    "storm cloud", "dark cloud", "purple cloud", "breakable", "window",
+    "statue", "bell", "barrier", "seal", "boulder",
+}
+
+local TOUCH_SECRET_KEYWORDS = {
+    "key", "petal", "cactus", "pearl", "brew", "rope", "snowball",
+    "wire", "bubble", "secret", "map", "letter", "intel", "orb",
+    "footprint", "flag", "gem", "shell", "crystal", "ore", "pipe",
+    "token", "loot", "treasure", "gear", "bolt", "lightning", "crane",
+}
+
+-- Trạng thái tuần tra tự động 13 đảo + sự kiện được thông báo trực tiếp
+local patrolIslandIdx = 1
+local patrolSubIdx = 1
+local patrolIslandEnteredAt = 0
+local lastTravelSea1At = 0
+local lastSecretsMasterCheckAt = 0
+local lastEntranceCallAt = 0
+local priorityIslandId = nil
+local priorityReason = nil
+local priorityUntil = 0
+local lastHopCycleAt = 0
+
+local function matchKeywordList(lowText, kwList)
+    for _, kw in ipairs(kwList) do
+        if lowText:find(kw, 1, true) then return true end
     end
     return false
 end
 
+local function isIgnoredPromptOwner(name)
+    return matchKeywordList(string.lower(tostring(name or "")), IGNORED_PROMPT_KEYWORDS)
+end
+
 local function isSecretNpcName(name)
-    local low = string.lower(tostring(name or ""))
-    for _, kw in ipairs(SECRET_NPC_KEYWORDS) do
-        if low:find(kw, 1, true) then return true end
+    return matchKeywordList(string.lower(tostring(name or "")), SECRET_NPC_KEYWORDS)
+end
+
+local function isFirstSeaAwakenedBoss(mob)
+    if not mob or not mob.Parent then return false end
+    local low = string.lower(tostring(mob.Name or ""))
+    if low:find("awakened", 1, true) then
+        if WorldSea == 2 and low:find("ice admiral", 1, true) then return false end
+        return true
     end
+    local okA, val = pcall(function()
+        return mob:GetAttribute("Awakened") or mob:GetAttribute("IsAwakened") or mob:GetAttribute("AwakenedBoss")
+    end)
+    if okA and val == true then return true end
     return false
 end
 
 local function isSecretCombatMob(mob)
-    if not mob or not mob.Parent then return false end
+    if not mob or not mob.Parent then return false, false end
     local hum = mob:FindFirstChildOfClass("Humanoid")
     local root = mob:FindFirstChild("HumanoidRootPart")
-    if not hum or hum.Health <= 0 or not root then return false end
-    local low = string.lower(mob.Name)
-    for _, kw in ipairs(SECRET_MOB_KEYWORDS) do
-        if low:find(kw, 1, true) then return true end
+    if not hum or hum.Health <= 0 or not root then return false, false end
+    local okSt, st = pcall(function() return hum:GetState() end)
+    if okSt and st == Enum.HumanoidStateType.Dead then return false, false end
+
+    if isFirstSeaAwakenedBoss(mob) then
+        return true, true
     end
-    if low:find("[secret]", 1, true) or low:find("[event]", 1, true) or low:find("[awakened]", 1, true) then
-        return true
+
+    local okAttr, attrs = pcall(function() return mob:GetAttributes() end)
+    if okAttr and type(attrs) == "table" then
+        if attrs.Secret or attrs.IslandSecret or attrs.SecretQuest or attrs.EventMob then
+            return true, false
+        end
     end
-    return false
+
+    local rawLow = string.lower(tostring(mob.Name or ""))
+    local cleanLow = string.lower(normalizeMobName(mob.Name))
+    if STANDARD_SEA1_MOBS[cleanLow] and not rawLow:find("[secret]", 1, true) and not rawLow:find("[event]", 1, true) then
+        return false, false
+    end
+    if matchKeywordList(rawLow, SECRET_MOB_KEYWORDS) or matchKeywordList(cleanLow, SECRET_MOB_KEYWORDS) then
+        return true, false
+    end
+    return false, false
 end
 
 local function getPartForInstance(inst)
@@ -2609,7 +2784,116 @@ local function getPartForInstance(inst)
     return nil
 end
 
--- Quét nhẹ các vật thể tương tác bí mật trong bán kính radius quanh nhân vật (CHỈ quét đảo gần nhất, KHÔNG quét toàn Map!)
+local function pinIslandFromText(rawText, sourceTag)
+    if WorldSea ~= 1 or type(rawText) ~= "string" or #rawText < 5 then return nil end
+    local low = string.lower(rawText)
+    for _, isl in ipairs(SECRET_ISLANDS) do
+        if isl.BossKeywords then
+            for _, kw in ipairs(isl.BossKeywords) do
+                if low:find(kw, 1, true) then
+                    local isAlert = low:find("awakened", 1, true)
+                        or low:find("tavern", 1, true)
+                        or low:find("breezing", 1, true)
+                        or low:find("stirs", 1, true)
+                        or low:find("spawn", 1, true)
+                        or low:find("snowfall", 1, true)
+                        or low:find("invasion", 1, true)
+                        or sourceTag == "SecretsMaster"
+                    if isAlert then
+                        priorityIslandId = isl.Id
+                        priorityReason = tostring(sourceTag or "Sự kiện") .. ": " .. isl.Name
+                        priorityUntil = os.clock() + 300
+                        return isl
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Lắng nghe thông báo sự kiện Biển 1 (Tavern Brawl, Awakened Boss, Snowfall, Invasion...) theo thời gian thực
+task.spawn(function()
+    task.wait(1.5)
+    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+    pcall(function()
+        local pg = Player:FindFirstChildOfClass("PlayerGui")
+        local notifGui = pg and pg:FindFirstChild("Notifications")
+        if notifGui then
+            trackConnection(notifGui.DescendantAdded:Connect(function(desc)
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or WorldSea ~= 1 then return end
+                if desc:IsA("TextLabel") then
+                    task.defer(function()
+                        if desc and desc.Parent then
+                            pinIslandFromText(desc.Text, "Thông báo")
+                        end
+                    end)
+                end
+            end))
+        end
+    end)
+    pcall(function()
+        local tcs = game:GetService("TextChatService")
+        if tcs and tcs.MessageReceived then
+            trackConnection(tcs.MessageReceived:Connect(function(msg)
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or WorldSea ~= 1 then return end
+                if msg and msg.Text then
+                    pinIslandFromText(msg.Text, "Chat")
+                end
+            end))
+        end
+    end)
+end)
+
+local function findGlobalAwakenedBossSea1()
+    if WorldSea ~= 1 then return nil end
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local okC, isAwk = isSecretCombatMob(mob)
+            if okC and isAwk then return mob end
+        end
+    end
+    for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+        if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and isFirstSeaAwakenedBoss(obj) then
+            return obj
+        end
+    end
+    return nil
+end
+
+local function hasLiveBreakableMarker(obj)
+    if not obj or not obj.Parent then return false end
+    local hum = obj:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health > 0 then return true end
+    for _, child in ipairs(obj:GetChildren()) do
+        if child:IsA("NumberValue") or child:IsA("IntValue") then
+            local cn = string.lower(child.Name)
+            if (cn == "health" or cn == "hp" or cn == "hits" or cn == "dust" or cn == "durability") and child.Value > 0 then
+                return true
+            end
+        elseif child:IsA("BoolValue") then
+            local cn = string.lower(child.Name)
+            if (cn == "broken" or cn == "cleaned" or cn == "cut" or cn == "completed") and child.Value == false then
+                return true
+            end
+        end
+    end
+    local okAttr, attrs = pcall(function() return obj:GetAttributes() end)
+    if okAttr and type(attrs) == "table" then
+        if attrs.Broken == true or attrs.Cleaned == true or attrs.Cut == true or attrs.Completed == true then
+            return false
+        end
+        if (type(attrs.Health) == "number" and attrs.Health > 0)
+            or (type(attrs.HP) == "number" and attrs.HP > 0)
+            or attrs.Breakable == true or attrs.Secret == true or attrs.IslandSecret == true then
+            return true
+        end
+    end
+    return false
+end
+
+-- Quét nhẹ 5 nhóm mục tiêu Bí mật quanh nhân vật (CHỈ quét đảo gần <= 1400 studs, không gây lag)
 local function scanNearbySecretObjects(maxRadius)
     local results = {}
     if WorldSea ~= 1 then return results end
@@ -2617,7 +2901,7 @@ local function scanNearbySecretObjects(maxRadius)
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return results end
     local myPos = hrp.Position
-    local rad = maxRadius or 850
+    local rad = maxRadius or 900
     local seen = {}
 
     local function considerPromptOrClick(inst, kind)
@@ -2646,7 +2930,30 @@ local function scanNearbySecretObjects(maxRadius)
         end
     end
 
-    -- 1. Quét NPCs bí mật
+    -- 1. Quái / Boss Bí mật & Boss Thức Tỉnh trong Enemies
+    local enemies = workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local isSec, isAwk = isSecretCombatMob(mob)
+            if isSec and not seen[mob] then
+                local part = mob:FindFirstChild("HumanoidRootPart")
+                local d = part and (part.Position - myPos).Magnitude or math.huge
+                if d <= rad or isAwk then
+                    seen[mob] = true
+                    table.insert(results, {
+                        Obj = mob,
+                        Owner = mob,
+                        Part = part,
+                        Kind = isAwk and "awakened" or "combat",
+                        Title = mob.Name,
+                        Dist = d,
+                    })
+                end
+            end
+        end
+    end
+
+    -- 2. NPCs Bí mật
     local npcs = workspace:FindFirstChild("NPCs")
     if npcs then
         for _, npc in ipairs(npcs:GetChildren()) do
@@ -2668,39 +2975,90 @@ local function scanNearbySecretObjects(maxRadius)
         end
     end
 
-    -- 2. Quét Quái / Boss Bí mật & Thức Tỉnh trong Enemies
-    local enemies = workspace:FindFirstChild("Enemies")
-    if enemies then
-        for _, mob in ipairs(enemies:GetChildren()) do
-            if isSecretCombatMob(mob) and not seen[mob] then
-                local part = mob:FindFirstChild("HumanoidRootPart")
-                local d = part and (part.Position - myPos).Magnitude or math.huge
-                if d <= rad then
-                    seen[mob] = true
-                    table.insert(results, {
-                        Obj = mob,
-                        Owner = mob,
-                        Part = part,
-                        Kind = "combat",
-                        Title = mob.Name,
-                        Dist = d,
-                    })
+    -- 3. Quét vật thể tương tác / chạm nhặt / đập phá CHỈ trong thư mục đảo nằm gần (<= 1400 studs)
+    local function scanContainer(container)
+        if not container then return end
+        for _, desc in ipairs(container:GetDescendants()) do
+            if desc:IsA("ProximityPrompt") then
+                considerPromptOrClick(desc, "prompt")
+            elseif desc:IsA("ClickDetector") then
+                considerPromptOrClick(desc, "click")
+            elseif desc:IsA("TouchTransmitter") then
+                local part = desc.Parent
+                if part and part:IsA("BasePart") and part.Transparency < 0.98 then
+                    local model = part:FindFirstAncestorOfClass("Model")
+                    local labelObj = (model and model ~= workspace and model.Name ~= "Map") and model or part
+                    if labelObj and not seen[labelObj] and not isIgnoredPromptOwner(labelObj.Name) then
+                        local low = string.lower(labelObj.Name .. " " .. part.Name)
+                        if matchKeywordList(low, TOUCH_SECRET_KEYWORDS) then
+                            local d = (part.Position - myPos).Magnitude
+                            if d <= rad then
+                                seen[labelObj] = true
+                                table.insert(results, {
+                                    Obj = part,
+                                    Owner = labelObj,
+                                    Part = part,
+                                    Kind = "touch",
+                                    Title = labelObj.Name,
+                                    Dist = d,
+                                })
+                            end
+                        end
+                    end
+                end
+            elseif desc:IsA("Model") or desc:IsA("BasePart") then
+                local low = string.lower(desc.Name)
+                if not seen[desc] and matchKeywordList(low, BREAKABLE_SECRET_KEYWORDS) and hasLiveBreakableMarker(desc) then
+                    local part = getPartForInstance(desc)
+                    if part and part.Transparency < 0.95 then
+                        local d = (part.Position - myPos).Magnitude
+                        if d <= rad then
+                            seen[desc] = true
+                            table.insert(results, {
+                                Obj = desc,
+                                Owner = desc,
+                                Part = part,
+                                Kind = "breakable",
+                                Title = desc.Name,
+                                Dist = d,
+                            })
+                        end
+                    end
                 end
             end
         end
     end
 
-    -- 3. Quét CHỈ các thư mục đảo nằm gần nhân vật (<= 1100 studs) trong workspace.Map để tránh lag!
     local map = workspace:FindFirstChild("Map")
     if map then
         for _, islandFolder in ipairs(map:GetChildren()) do
             local refPart = getPartForInstance(islandFolder)
-            if (not refPart) or (refPart.Position - myPos).Magnitude <= 1400 then
-                for _, desc in ipairs(islandFolder:GetDescendants()) do
-                    if desc:IsA("ProximityPrompt") then
-                        considerPromptOrClick(desc, "prompt")
-                    elseif desc:IsA("ClickDetector") then
-                        considerPromptOrClick(desc, "click")
+            if (not refPart) or (refPart.Position - myPos).Magnitude <= 1450 then
+                scanContainer(islandFolder)
+            end
+        end
+    end
+
+    -- Quét thêm các vật thể sự kiện đặt trực tiếp dưới workspace (VD: StormCloud, Snowball, Pearl, DroppedKey)
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if obj ~= map and obj ~= enemies and obj ~= npcs and obj ~= Player.Character
+            and (obj:IsA("Model") or obj:IsA("BasePart")) and not seen[obj] then
+            local low = string.lower(obj.Name)
+            if not low:find("fruit", 1, true) then
+                local part = getPartForInstance(obj)
+                if part and (part.Position - myPos).Magnitude <= rad then
+                    if matchKeywordList(low, BREAKABLE_SECRET_KEYWORDS) and hasLiveBreakableMarker(obj) then
+                        seen[obj] = true
+                        table.insert(results, {
+                            Obj = obj, Owner = obj, Part = part, Kind = "breakable",
+                            Title = obj.Name, Dist = (part.Position - myPos).Magnitude,
+                        })
+                    elseif matchKeywordList(low, TOUCH_SECRET_KEYWORDS) and obj:FindFirstChildWhichIsA("TouchTransmitter", true) then
+                        seen[obj] = true
+                        table.insert(results, {
+                            Obj = part, Owner = obj, Part = part, Kind = "touch",
+                            Title = obj.Name, Dist = (part.Position - myPos).Magnitude,
+                        })
                     end
                 end
             end
@@ -2711,7 +3069,7 @@ local function scanNearbySecretObjects(maxRadius)
     return results
 end
 
--- Quản lý Secret Radar ESP (BillboardGui gọn nhẹ, dọn sạch khi tắt / rời Sea 1)
+-- Quản lý Secret Radar ESP (5 màu phân loại rõ ràng)
 local secretEspFolder = nil
 local secretEspEntries = {}
 
@@ -2752,17 +3110,24 @@ local function updateSecretESP()
     local folder = ensureSecretEspFolder()
     if not folder then return end
 
-    local items = scanNearbySecretObjects(900)
+    local items = scanNearbySecretObjects(950)
     local activeParts = {}
-    local cap = math.min(#items, 24)
+    local cap = math.min(#items, 26)
     for i = 1, cap do
         local item = items[i]
         local part = item.Part
         if part and part.Parent then
             activeParts[part] = true
-            local prefix = item.Kind == "combat" and "⚔️ " or (item.Kind == "npc" and "⭐ " or "🔑 ")
-            local color = item.Kind == "combat" and Color3.fromRGB(255, 95, 95)
-                or (item.Kind == "npc" and Color3.fromRGB(80, 255, 160) or Color3.fromRGB(255, 225, 90))
+            local prefix = item.Kind == "awakened" and "👑 "
+                or (item.Kind == "combat" and "⚔️ "
+                or (item.Kind == "breakable" and "💥 "
+                or (item.Kind == "touch" and "✨ "
+                or (item.Kind == "npc" and "⭐ " or "🔑 "))))
+            local color = item.Kind == "awakened" and Color3.fromRGB(255, 70, 210)
+                or (item.Kind == "combat" and Color3.fromRGB(255, 95, 95)
+                or (item.Kind == "breakable" and Color3.fromRGB(255, 165, 65)
+                or (item.Kind == "touch" and Color3.fromRGB(90, 235, 255)
+                or (item.Kind == "npc" and Color3.fromRGB(80, 255, 160) or Color3.fromRGB(255, 225, 90)))))
             local labelText = string.format("%s%s [%dm]", prefix, item.Title, math.floor(item.Dist))
 
             local bb = secretEspEntries[part]
@@ -2770,10 +3135,10 @@ local function updateSecretESP()
                 bb = Instance.new("BillboardGui")
                 bb.Name = "SecretTag"
                 bb.Adornee = part
-                bb.Size = UDim2.fromOffset(220, 26)
+                bb.Size = UDim2.fromOffset(230, 26)
                 bb.StudsOffset = Vector3.new(0, 3.5, 0)
                 bb.AlwaysOnTop = true
-                bb.MaxDistance = 950
+                bb.MaxDistance = 1000
                 bb.Parent = folder
 
                 local lbl = Instance.new("TextLabel")
@@ -2806,7 +3171,7 @@ local function updateSecretESP()
     end
 end
 
--- Vòng Radar ESP Bí mật (ngủ 2.5s = 0% CPU khi tắt hoặc ở Sea 2/3)
+-- Vòng Radar ESP Bí mật (0% CPU khi tắt hoặc ở Biển 2/3)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if _G.Secret3000ESP and WorldSea == 1 then
@@ -2822,98 +3187,462 @@ task.spawn(function()
     clearSecretESP()
 end)
 
-local function triggerSecretObject(item)
-    if not item or not item.Part or not item.Part.Parent then return false end
+local function fireGuiButton(btn)
+    if not btn or not btn:IsA("GuiButton") then return false end
+    local fired = false
+    local gc = getconnections or (getgenv and getgenv().getconnections)
+    if type(gc) == "function" then
+        for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+            local sig = btn[sigName]
+            if sig then
+                for _, conn in ipairs(gc(sig)) do
+                    if conn and type(conn.Fire) == "function" then
+                        pcall(function() conn:Fire() end)
+                        fired = true
+                    end
+                end
+            end
+        end
+    end
+    if type(firesignal) == "function" then
+        pcall(function() firesignal(btn.MouseButton1Click) end)
+        pcall(function() firesignal(btn.Activated) end)
+        fired = true
+    end
+    return fired
+end
+
+local function readAndAdvanceDialogue(preferredKeywords)
+    local capturedText = ""
+    pcall(function()
+        local pg = Player:FindFirstChild("PlayerGui")
+        local mainGui = pg and pg:FindFirstChild("Main")
+        local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+        if not dlg or not dlg.Visible then return end
+
+        for _, d in ipairs(dlg:GetDescendants()) do
+            if d:IsA("TextLabel") and d.Visible and type(d.Text) == "string" and #d.Text > 4 then
+                capturedText = capturedText .. " " .. d.Text
+            end
+        end
+
+        local buttons = {}
+        for _, optName in ipairs({"Option1", "Option2", "Option3"}) do
+            local opt = dlg:FindFirstChild(optName) or dlg:FindFirstChild(optName, true)
+            if opt and opt:IsA("GuiButton") and opt.Visible then
+                table.insert(buttons, opt)
+            end
+        end
+        if #buttons == 0 then return end
+
+        local chosenBtn = nil
+        if type(preferredKeywords) == "table" and #preferredKeywords > 0 then
+            for _, btn in ipairs(buttons) do
+                local bt = string.lower(tostring(btn.Text or ""))
+                for _, d in ipairs(btn:GetDescendants()) do
+                    if d:IsA("TextLabel") and type(d.Text) == "string" then
+                        bt = bt .. " " .. string.lower(d.Text)
+                    end
+                end
+                if matchKeywordList(bt, preferredKeywords) then
+                    chosenBtn = btn
+                    break
+                end
+            end
+        end
+        if not chosenBtn then
+            chosenBtn = buttons[1]
+        end
+        fireGuiButton(chosenBtn)
+    end)
+    return capturedText
+end
+
+local function triggerSecretObject(item, preferredDialogueKw)
+    if not item or not item.Part or not item.Part.Parent then return false, "" end
     local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
         or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
         or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
     local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
         or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
         or (type(_G.fireclickdetector) == "function" and _G.fireclickdetector)
+    local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+        or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
 
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp and (hrp.Position - item.Part.Position).Magnitude > 10 then
+    if hrp and (hrp.Position - item.Part.Position).Magnitude > 9 then
         toTarget(item.Part.CFrame + Vector3.new(0, 2.5, 0))
     end
     stopFarmMovement()
     task.wait(0.15)
 
     local triggered = false
-    if item.Obj and item.Obj:IsA("ProximityPrompt") and type(promptFn) == "function" then
+    if item.Kind == "touch" then
+        char = Player.Character
+        hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and item.Part and item.Part.Parent then
+            if type(touchFn) == "function" then
+                pcall(function()
+                    touchFn(hrp, item.Part, 0)
+                    task.wait(0.1)
+                    touchFn(hrp, item.Part, 1)
+                end)
+            end
+            pcall(function() hrp.CFrame = item.Part.CFrame end)
+            triggered = true
+        end
+    elseif item.Obj and item.Obj:IsA("ProximityPrompt") and type(promptFn) == "function" then
         pcall(function() promptFn(item.Obj) end)
         triggered = true
     elseif item.Obj and item.Obj:IsA("ClickDetector") and type(clickFn) == "function" then
         pcall(function() clickFn(item.Obj) end)
         triggered = true
+    elseif item.Kind == "npc" and item.Owner then
+        local pr = item.Owner:FindFirstChildWhichIsA("ProximityPrompt", true)
+        local cd = item.Owner:FindFirstChildWhichIsA("ClickDetector", true)
+        if pr and type(promptFn) == "function" then
+            pcall(function() promptFn(pr) end)
+            triggered = true
+        elseif cd and type(clickFn) == "function" then
+            pcall(function() clickFn(cd) end)
+            triggered = true
+        end
     end
 
-    -- Tự bấm Option1 nếu hiện hộp thoại xác nhận bí mật
+    task.wait(0.3)
+    local txt1 = readAndAdvanceDialogue(preferredDialogueKw or {"boss", "stirs", "rumor", "accept", "yes", "sure", "help", "ok", "next", "complete"})
+    task.wait(0.35)
+    local txt2 = readAndAdvanceDialogue({"accept", "yes", "sure", "ok", "next", "complete", "thanks"})
+    return triggered, (txt1 .. " " .. txt2)
+end
+
+local function strikeBreakableObject(item)
+    if not item or not item.Part or not item.Part.Parent then return false end
+    local lowTitle = string.lower(tostring(item.Title or ""))
+    local needMultiWeapon = lowTitle:find("statue", 1, true) ~= nil or lowTitle:find("bell", 1, true) ~= nil
+
+    checkHaki()
+    local char = Player.Character
+    if char and not char:FindFirstChild("HasBuso") then
+        safeCommF("Buso")
+    end
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+
+    if (hrp.Position - item.Part.Position).Magnitude > 14 then
+        toTarget(CFrame.new(item.Part.Position + Vector3.new(0, 4, 0)))
+    end
+    stopFarmMovement()
+
+    local weaponCycle = needMultiWeapon and {"Melee", "Sword", "Gun", "Blox Fruit"} or {_G.SelectWeapon or "Melee"}
+    local tEnd = os.clock() + (needMultiWeapon and 3.0 or 2.2)
+    local wIdx = 1
+    while os.clock() < tEnd and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        if not item.Part or not item.Part.Parent or item.Part.Transparency >= 0.95 then
+            return true
+        end
+        if item.Owner and item.Owner.Parent and not hasLiveBreakableMarker(item.Owner) then
+            return true
+        end
+        equipWeapon(weaponCycle[wIdx])
+        wIdx = (wIdx % #weaponCycle) + 1
+        char = Player.Character
+        hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = CFrame.lookAt(item.Part.Position + Vector3.new(0, 4, 3), item.Part.Position)
+        end
+        pcall(attack)
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
+        task.wait(0.22)
+    end
+    return true
+end
+
+local function moveToSecretIsland(isl, subIdx)
+    if not isl then return false end
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+
+    local pts = (type(isl.SubPoints) == "table" and #isl.SubPoints > 0) and isl.SubPoints or { isl.Pos }
+    local targetVec = pts[math.clamp(subIdx or 1, 1, #pts)] or isl.Pos
+
+    if isl.Entrance and (hrp.Position - targetVec).Magnitude > 2500 and (os.clock() - lastEntranceCallAt) >= 4 then
+        lastEntranceCallAt = os.clock()
+        safeCommF("requestEntrance", isl.Entrance)
+        task.wait(0.6)
+    end
+
+    if (hrp.Position - targetVec).Magnitude > 45 then
+        toTarget(CFrame.new(targetVec + Vector3.new(0, 8, 0)))
+        return false
+    end
+    return true
+end
+
+Secret3000.AskSecretsMaster = function(silent)
+    if WorldSea ~= 1 then
+        if not silent then
+            notify("⭐ Secrets Master", "Secrets Master ở Middle Town (Biển 1) — hãy về Biển 1 trước!", 5)
+        end
+        return nil
+    end
+    lastSecretsMasterCheckAt = os.clock()
+    local fallback = Vector3.new(-655, 42, 1550)
+    local livePos = (WorldResolver and WorldResolver.FindExactNamedNpcPos and WorldResolver.FindExactNamedNpcPos({"Secrets Master", "Secret Master"}, fallback, 3500)) or fallback
+    toTarget(CFrame.new(livePos + Vector3.new(0, 3, 0)))
+    stopFarmMovement()
     task.wait(0.25)
-    pcall(function()
-        local pg = Player:FindFirstChild("PlayerGui")
-        local mainGui = pg and pg:FindFirstChild("Main")
-        local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
-        if dlg and dlg.Visible then
-            local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
-            if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
-                local gc = getconnections or (getgenv and getgenv().getconnections)
-                if type(gc) == "function" then
-                    for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
-                        local sig = opt1[sigName]
-                        if sig then
-                            for _, conn in ipairs(gc(sig)) do
-                                if conn and type(conn.Fire) == "function" then
-                                    pcall(function() conn:Fire() end)
-                                end
-                            end
-                        end
-                    end
-                end
-                if type(firesignal) == "function" then
-                    pcall(function() firesignal(opt1.MouseButton1Click) end)
-                    pcall(function() firesignal(opt1.Activated) end)
-                end
+
+    local npcObj = nil
+    local npcs = workspace:FindFirstChild("NPCs")
+    if npcs then
+        for _, npc in ipairs(npcs:GetChildren()) do
+            local ln = string.lower(npc.Name)
+            if ln:find("secrets master", 1, true) or ln:find("secret master", 1, true) then
+                npcObj = npc
+                break
             end
         end
-    end)
-    return triggered
+    end
+
+    local reply = ""
+    if npcObj then
+        local part = getPartForInstance(npcObj)
+        if part then
+            local _, dlgText = triggerSecretObject({
+                Obj = npcObj:FindFirstChildWhichIsA("ProximityPrompt", true) or npcObj:FindFirstChildWhichIsA("ClickDetector", true) or npcObj,
+                Owner = npcObj,
+                Part = part,
+                Kind = "npc",
+                Title = npcObj.Name,
+                Dist = 0,
+            }, {"boss", "stirs", "which", "next", "trùm", "thức tỉnh"})
+            reply = tostring(dlgText or "")
+        end
+    end
+
+    local pinned = pinIslandFromText(reply, "SecretsMaster")
+    if not silent then
+        if pinned then
+            notify("⭐ Secrets Master", "Phát hiện Boss/Sự kiện giờ này tại: " .. pinned.Name .. "\nĐã tự khóa làm ưu tiên #1!", 7)
+        else
+            notify("⭐ Secrets Master", "Đã tới Middle Town & hỏi Secrets Master. Hãy xem khung thoại trên màn hình hoặc bật Auto NV Lv 3000 để tự tuần tra 13 đảo!", 6)
+        end
+    end
+    return pinned, reply
+end
+
+Secret3000.GetProgressReport = function()
+    local lvl = getPlayerLevel()
+    local secretLv = lvl >= 2800 and math.clamp(lvl - 2800, 0, 200) or 0
+    local starsEst = math.floor(secretLv / 5)
+    local remain = math.max(0, 40 - starsEst)
+    local nearbyCount = WorldSea == 1 and #scanNearbySecretObjects(900) or 0
+    local curIsl = SECRET_ISLANDS[patrolIslandIdx]
+    local lines = {
+        string.format("Cấp hiện tại: %d / 3000 (Biển %d)", lvl, WorldSea),
+        string.format("Bí mật đã lên cấp: %d / 40 (+%d/200 cấp bí mật • còn ~%d bí mật)", starsEst, secretLv, remain),
+        "Đảo tuần tra: " .. (curIsl and curIsl.Name or "Middle Town"),
+        "Ưu tiên sự kiện: " .. ((priorityIslandId and os.clock() < priorityUntil) and tostring(priorityReason) or "Chưa có thông báo Boss giờ"),
+        "Mục tiêu bí mật quanh đây: " .. tostring(nearbyCount),
+        "Trạng thái: " .. tostring(lastSecretStatus),
+    }
+    return table.concat(lines, "\n")
 end
 
 Secret3000.Step = function()
-    if WorldSea ~= 1 then
-        lastSecretStatus = "Hỗ trợ Bí mật Lv 3000 chỉ chạy ở Biển 1 (hãy bấm 'Về Biển 1')."
+    local lvl = getPlayerLevel()
+    if lvl >= 3000 then
+        clearFarmTarget()
+        stopFarmMovement()
+        lastSecretStatus = "🎉 Đã đạt MAX LEVEL 3000 (40/40 Bí mật hoàn tất)!"
         return
     end
+
+    -- Nếu đang ở Biển 2/3 & bật Tuần tra -> tự lưu trạng thái và chuyển về Biển 1!
+    if WorldSea ~= 1 then
+        if _G.AutoSecret3000Patrol then
+            if (os.clock() - lastTravelSea1At) >= 15 then
+                lastTravelSea1At = os.clock()
+                lastSecretStatus = "Đang tự chuyển từ Biển " .. WorldSea .. " về Biển 1 để làm 40 Bí mật Lv 3000..."
+                saveTeleportState()
+                notify("🌊 Auto NV Level 3000", "Đang tự động quay về Biển 1 để cày 40 Bí mật lên 3000...", 5)
+                safeCommF("TravelMain")
+            end
+        else
+            lastSecretStatus = "Auto NV Lv 3000 chỉ chạy tại Biển 1 (hãy bấm 'Về Biển 1' hoặc bật Tự về Biển 1)."
+        end
+        return
+    end
+
     if not _G.AutoSecret3000 or not modeCanMove("secret3000") then return end
 
-    local items = scanNearbySecretObjects(850)
     local now = os.clock()
+    local starsDone = lvl >= 2800 and math.clamp(math.floor((lvl - 2800) / 5), 0, 40) or 0
+    local tagPrefix = string.format("[%d/40★] ", starsDone)
 
-    -- 1. Ưu tiên đánh hạ Quái / Boss Bí mật & Boss Thức Tỉnh đang ở quanh đảo
+    -- ƯU TIÊN 1: Boss Thức Tỉnh đang xuất hiện trực tiếp ở Biển 1 -> bay tới hạ ngay!
+    local globalAwk = findGlobalAwakenedBossSea1()
+    if globalAwk and globalAwk.Parent then
+        local bRoot = globalAwk:FindFirstChild("HumanoidRootPart")
+        if bRoot then
+            lastSecretStatus = tagPrefix .. "Đang hạ Boss Thức Tỉnh: " .. globalAwk.Name
+            if globalAwk.Parent == ReplicatedStorage then
+                if bRoot.Position.Y > 4500 and (os.clock() - lastEntranceCallAt) >= 4 then
+                    lastEntranceCallAt = os.clock()
+                    safeCommF("requestEntrance", Vector3.new(-7894.618, 5547.142, -380.291))
+                    task.wait(0.5)
+                elseif bRoot.Position.X > 50000 and (os.clock() - lastEntranceCallAt) >= 4 then
+                    lastEntranceCallAt = os.clock()
+                    safeCommF("requestEntrance", Vector3.new(61163.852, 11.680, 1819.785))
+                    task.wait(0.5)
+                end
+                toTarget(CFrame.new(bRoot.Position + Vector3.new(0, 16, 0)))
+                return
+            end
+            engageTarget(globalAwk, globalAwk.Name, _G.SelectWeapon, false)
+            return
+        end
+    end
+
+    -- ƯU TIÊN 2: Chọn đảo mục tiêu (Sự kiện ưu tiên -> Đảo người dùng chọn -> Tuần tra 13 đảo)
+    local targetIsland = nil
+    local isFullPatrol = (_G.SelectedSecretIsland == nil or _G.SelectedSecretIsland == "" or _G.SelectedSecretIsland == AUTO_PATROL_LABEL)
+
+    if priorityIslandId and now < priorityUntil and ISLAND_BY_ID[priorityIslandId] then
+        targetIsland = ISLAND_BY_ID[priorityIslandId]
+    elseif not isFullPatrol and ISLAND_BY_NAME[_G.SelectedSecretIsland] then
+        targetIsland = ISLAND_BY_NAME[_G.SelectedSecretIsland]
+    elseif _G.AutoSecret3000Patrol then
+        -- Mỗi 10 phút tự ghé Secrets Master 1 lần để nắm lịch Boss Thức Tỉnh giờ này
+        if (now - lastSecretsMasterCheckAt) >= 600 then
+            lastSecretStatus = tagPrefix .. "Đang ghé Secrets Master kiểm tra Boss Thức Tỉnh giờ này..."
+            Secret3000.AskSecretsMaster(true)
+            return
+        end
+        targetIsland = SECRET_ISLANDS[patrolIslandIdx] or SECRET_ISLANDS[1]
+    end
+
+    -- Nếu có đảo mục tiêu và nhân vật đang cách quá xa -> bay thẳng tới đảo/SubPoint hiện tại
+    if targetIsland then
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local pts = (type(targetIsland.SubPoints) == "table" and #targetIsland.SubPoints > 0) and targetIsland.SubPoints or { targetIsland.Pos }
+        local activePt = pts[math.clamp(patrolSubIdx, 1, #pts)] or targetIsland.Pos
+        if hrp and (hrp.Position - activePt).Magnitude > 380 then
+            lastSecretStatus = tagPrefix .. "Đang bay tới " .. targetIsland.Name .. string.format(" (Điểm %d/%d)", patrolSubIdx, #pts)
+            moveToSecretIsland(targetIsland, patrolSubIdx)
+            patrolIslandEnteredAt = now
+            return
+        end
+    end
+
+    -- ƯU TIÊN 3: Quét & xử lý mục tiêu Bí mật quanh nhân vật trên đảo hiện tại
+    local items = scanNearbySecretObjects(850)
+
+    -- 3a. Quái Bí mật / Boss sóng (Tavern Pirates, Desert Skeletons, Evil Slimes, Escaped Prisoners, Wraiths, Megalo Brute...)
     for _, item in ipairs(items) do
-        if item.Kind == "combat" and item.Obj and item.Obj.Parent then
-            lastSecretStatus = "Đang hạ mục tiêu Bí mật: " .. item.Title
+        if (item.Kind == "awakened" or item.Kind == "combat") and item.Obj and item.Obj.Parent then
+            patrolIslandEnteredAt = now
+            lastSecretStatus = tagPrefix .. "Đang hạ mục tiêu Bí mật: " .. item.Title
             engageTarget(item.Obj, item.Obj.Name, _G.SelectWeapon, false)
             return
         end
     end
 
-    -- 2. Kích hoạt vật thể giải đố (ProximityPrompt / ClickDetector) trong bán kính 320 studs
+    -- 3b. Vật nhặt chạm (Key, Cactus Petal, Pearl, Snowball, Wire, Bubble, Brew...) & Nút tương tác giải đố (ProximityPrompt / ClickDetector)
     for _, item in ipairs(items) do
-        if (item.Kind == "prompt" or item.Kind == "click") and item.Dist <= 320 then
+        if (item.Kind == "touch" or item.Kind == "prompt" or item.Kind == "click") and item.Dist <= 420 then
             local cdUntil = interactedCooldowns[item.Owner]
             if not cdUntil or now >= cdUntil then
-                interactedCooldowns[item.Owner] = now + 12
-                lastSecretStatus = "Đang tương tác vật bí mật: " .. item.Title
+                interactedCooldowns[item.Owner] = now + 22
+                patrolIslandEnteredAt = now
+                lastSecretStatus = tagPrefix .. "Đang tương tác vật Bí mật: " .. item.Title
                 triggerSecretObject(item)
                 return
             end
         end
     end
 
+    -- 3c. Vật đập phá (5 Dây cối xay gió, 8 Bia đá Sa Mạc, 10 Xương rồng, Băng nguyền, Mây bão, Mạch dung nham, 4 Tượng...)
+    for _, item in ipairs(items) do
+        if item.Kind == "breakable" and item.Dist <= 420 then
+            local cdUntil = interactedCooldowns[item.Owner]
+            if not cdUntil or now >= cdUntil then
+                interactedCooldowns[item.Owner] = now + 20
+                patrolIslandEnteredAt = now
+                lastSecretStatus = tagPrefix .. "Đang phá/giải vật Bí mật: " .. item.Title
+                strikeBreakableObject(item)
+                return
+            end
+        end
+    end
+
+    -- 3d. NPC Bí mật (Janus, Desert Merchant, Hasan, Pirate Adventurer, Parlus, Colosseum Emperor, Mad Scientist, Villager...)
+    for _, item in ipairs(items) do
+        if item.Kind == "npc" and item.Dist <= 380 then
+            local ln = string.lower(item.Title)
+            if not ln:find("secrets master", 1, true) and not ln:find("secret master", 1, true) then
+                local cdUntil = interactedCooldowns[item.Owner]
+                if not cdUntil or now >= cdUntil then
+                    interactedCooldowns[item.Owner] = now + 75
+                    lastSecretStatus = tagPrefix .. "Đang nói chuyện / trả NV NPC: " .. item.Title
+                    triggerSecretObject(item)
+                    return
+                end
+            end
+        end
+    end
+
+    -- ƯU TIÊN 4: Hết mục tiêu tại điểm hiện tại -> quét SubPoint kế tiếp, rồi chuyển sang đảo kế tiếp!
     clearFarmTarget()
-    lastSecretStatus = "Đang trực trên đảo Biển 1 (chưa thấy quái/vật bí mật mới trong tầm; hãy chuyển đảo hoặc bật Radar ESP)."
+    if targetIsland then
+        local pts = (type(targetIsland.SubPoints) == "table" and #targetIsland.SubPoints > 0) and targetIsland.SubPoints or { targetIsland.Pos }
+        if patrolSubIdx < #pts then
+            patrolSubIdx = patrolSubIdx + 1
+            lastSecretStatus = tagPrefix .. "Chuyển điểm quét " .. patrolSubIdx .. "/" .. #pts .. " tại " .. targetIsland.Name
+            moveToSecretIsland(targetIsland, patrolSubIdx)
+            return
+        end
+
+        -- Đã quét xong toàn bộ SubPoints của đảo ưu tiên -> giải phóng ưu tiên
+        if priorityIslandId and targetIsland.Id == priorityIslandId and (now - patrolIslandEnteredAt) >= 12 then
+            priorityIslandId = nil
+            priorityReason = nil
+            priorityUntil = 0
+        end
+
+        if isFullPatrol and _G.AutoSecret3000Patrol then
+            patrolSubIdx = 1
+            patrolIslandIdx = patrolIslandIdx + 1
+            if patrolIslandIdx > #SECRET_ISLANDS then
+                patrolIslandIdx = 1
+                if _G.AutoSecret3000Hop and (now - lastHopCycleAt) >= 90 then
+                    lastHopCycleAt = now
+                    lastSecretStatus = tagPrefix .. "Đã quét hết 13 đảo Biển 1 -> đang đổi server săn Boss Thức Tỉnh & sự kiện mới..."
+                    notify("🔄 Auto NV Level 3000", "Đã hoàn tất 1 vòng tuần tra 13 đảo Biển 1 — đang đổi server tìm sự kiện/Boss mới!", 5)
+                    serverHop(true, _G.LowServerMaxPlayers)
+                    return
+                end
+                lastSecretStatus = tagPrefix .. "Hoàn tất 1 vòng 13 đảo — bắt đầu vòng quét mới..."
+                task.wait(2.0)
+            else
+                lastSecretStatus = tagPrefix .. "Xong đảo -> chuyển sang " .. SECRET_ISLANDS[patrolIslandIdx].Name
+            end
+            return
+        else
+            -- Chế độ giữ cố định 1 đảo: xoay vòng lại SubPoint 1 để trực sự kiện trên đảo đó
+            patrolSubIdx = 1
+            lastSecretStatus = tagPrefix .. "Đang trực tại " .. targetIsland.Name .. " (chờ quái/vật bí mật mới hoặc bật Tuần tra 13 đảo)."
+            return
+        end
+    end
+
+    lastSecretStatus = tagPrefix .. "Đang trực trên Biển 1 (chọn đảo hoặc bật Tuần tra 13 đảo)."
 end
 
 Secret3000.InteractNearestNow = function()
@@ -2922,16 +3651,21 @@ Secret3000.InteractNearestNow = function()
         return
     end
     task.spawn(function()
-        local items = scanNearbySecretObjects(450)
+        local items = scanNearbySecretObjects(500)
         for _, item in ipairs(items) do
-            if item.Kind == "prompt" or item.Kind == "click" or item.Kind == "npc" then
+            if item.Kind == "touch" or item.Kind == "prompt" or item.Kind == "click" or item.Kind == "npc" then
                 interactedCooldowns[item.Owner] = os.clock() + 6
                 triggerSecretObject(item)
                 notify("🔑 Đã tương tác Bí mật", item.Title .. " [" .. math.floor(item.Dist) .. "m]", 5)
                 return
+            elseif item.Kind == "breakable" then
+                interactedCooldowns[item.Owner] = os.clock() + 6
+                strikeBreakableObject(item)
+                notify("💥 Đã đánh vật Bí mật", item.Title .. " [" .. math.floor(item.Dist) .. "m]", 5)
+                return
             end
         end
-        notify("🔑 Quét Bí mật", "Không thấy vật thể tương tác bí mật nào trong bán kính 450 studs quanh bạn.", 5)
+        notify("🔑 Quét Bí mật", "Không thấy vật thể tương tác bí mật nào trong bán kính 500 studs quanh bạn.", 5)
     end)
 end
 
@@ -2941,7 +3675,9 @@ Secret3000.TeleportToIsland = function(islandName)
         return
     end
     local isl = ISLAND_BY_NAME[islandName]
-    if not isl then return end
+    if not isl then
+        isl = SECRET_ISLANDS[patrolIslandIdx] or SECRET_ISLANDS[1]
+    end
     task.spawn(function()
         notify("✈️ Đảo Bí mật Lv 3000", "Đang bay tới " .. isl.Name .. "...", 4)
         if isl.Entrance then
@@ -2949,27 +3685,23 @@ Secret3000.TeleportToIsland = function(islandName)
             task.wait(0.6)
         end
         manualTeleportTo(CFrame.new(isl.Pos))
-        notify("✅ Đã tới Đảo", isl.Name .. "\nMẹo: Bật Radar ESP để thấy ngay mọi vật thể bí mật!", 5)
+        notify("✅ Đã tới Đảo", isl.Name .. "\nMẹo: Bật Auto NV Lv 3000 + Radar ESP để tự dọn quái & vật giải đố!", 5)
     end)
 end
 
 Secret3000.TeleportToSecretsMaster = function()
-    if WorldSea ~= 1 then
-        notify("🌟 Secrets Master", "Secrets Master ở Middle Town (Biển 1) — hãy về Biển 1 trước!", 5)
-        return
-    end
     task.spawn(function()
-        local fallback = Vector3.new(-655, 42, 1550)
-        local livePos = (WorldResolver and WorldResolver.FindExactNamedNpcPos and WorldResolver.FindExactNamedNpcPos({"Secrets Master", "Secret Master"}, fallback, 3000)) or fallback
-        manualTeleportTo(CFrame.new(livePos + Vector3.new(0, 3, 0)))
-        notify("⭐ Secrets Master", "Đã tới Middle Town (Secrets Master) — nói chuyện để xem tiến độ Sao & Boss Thức Tỉnh!", 5)
+        Secret3000.AskSecretsMaster(false)
     end)
 end
 
 Secret3000.GetIslandNames = function() return ISLAND_NAMES end
 Secret3000.GetGuide = function(name)
+    if name == AUTO_PATROL_LABEL then
+        return "• CHẾ ĐỘ TỰ ĐỘNG TOÀN PHẦN (13 ĐẢO • 40 BÍ MẬT • LV 2800 → 3000):\n• Nếu đang ở Biển 2/3 sẽ tự động về Biển 1.\n• Tự ghé Secrets Master nắm lịch Boss Thức Tỉnh, lắng nghe thông báo Tavern Brawl / Snowfall / Invasion theo thời gian thực.\n• Tự tuần tra 13 đảo (bỏ qua 2 đảo khởi đầu không có bí mật), tự hạ Boss Thức Tỉnh & Quái sóng, tự phá vật giải đố, tự tương tác nút/vật nhặt & trả NPC.\n• Mẹo: Bật thêm 'Tự đổi server sau 1 vòng 13 đảo' để săn liên tục các Boss xoay vòng theo giờ!"
+    end
     local isl = ISLAND_BY_NAME[name]
-    return isl and isl.Guide or "Chọn 1 đảo Biển 1 để xem hướng dẫn 3 bí mật của đảo đó."
+    return isl and isl.Guide or "Chọn 1 trong 13 đảo Biển 1 để xem hướng dẫn chi tiết 3 bí mật của đảo đó."
 end
 Secret3000.GetStatus = function() return lastSecretStatus end
 Secret3000.ClearESP = clearSecretESP
@@ -5668,7 +6400,7 @@ do
             statusTitle = "⚡ Đang làm NV Electric V1"
             detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
         elseif mode == "secret3000" then
-            statusTitle = "🌟 Đang hỗ trợ Bí mật Lv 3000"
+            statusTitle = "🌟 Đang Auto NV Lv 3000"
             detail = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetStatus and RuntimeEnv.HAOTOOL_SECRET3000.GetStatus()) or ""
         elseif mode == "obs" then
             statusTitle = "👁️ Đang luyện Haki Quan Sát"

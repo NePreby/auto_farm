@@ -166,6 +166,8 @@ local function getActiveMovementMode(forceRefresh)
             local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
             if raceMode then
                 resolved = raceMode
+            elseif _G.AutoSecret3000 and (WorldSea == 1 or _G.AutoSecret3000Patrol) and getPlayerLevel() < 3000 then
+                resolved = "secret3000"
             elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
                 resolved = "sea2"
             elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
@@ -174,8 +176,6 @@ local function getActiveMovementMode(forceRefresh)
                 resolved = "saber"
             elseif _G.AutoElectricV1Quest then
                 resolved = "electric_v1"
-            elseif _G.AutoSecret3000 and WorldSea == 1 then
-                resolved = "secret3000"
             elseif _G.AutoFarmFragment then
                 resolved = "fragment"
             elseif _G.AutoLawRaid and WorldSea == 2 then

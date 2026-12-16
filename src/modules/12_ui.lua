@@ -2377,11 +2377,45 @@ ElectricV1Section:AddButton({
     end,
 })
 
-local Secret3000Section = UITabs.RaceQuest:AddSection("🌟 Hỗ trợ Cày Max Lv 3000 (40 Bí mật Biển 1 — U30)")
+local Secret3000Section = UITabs.RaceQuest:AddSection("🌟 AUTO NV LEVEL 3000 (40 Bí mật Biển 1 — U30.1.7)")
+
+Secret3000Section:AddToggle("AutoSecret3000Toggle", {
+    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000",
+    Description = "Tự tuần tra 13 đảo Biển 1, hỏi Secrets Master, tự hạ Boss Thức Tỉnh & Quái sóng, tự phá vật giải đố, nhặt vật phẩm và nói chuyện NPC bí mật.",
+    Default = _G.AutoSecret3000,
+    Callback = function(v)
+        _G.AutoSecret3000 = v
+        RuntimeEnv._modeCacheAt = 0
+        if not v then
+            stopFarmMovement()
+        elseif WorldSea ~= 1 and not _G.AutoSecret3000Patrol then
+            notify("🌟 Auto NV Lv 3000", "Hãy bật 'Tự về Biển 1 & tuần tra 13 đảo' hoặc bấm nút 'Về Biển 1' bên dưới!", 5)
+        end
+    end,
+})
+
+Secret3000Section:AddToggle("AutoSecret3000PatrolToggle", {
+    Title = "🧭 Tự về Biển 1 & tuần tra toàn bộ 13 đảo",
+    Description = "Nếu đang ở Biển 2/3 sẽ tự lưu cấu hình về Biển 1, tự ghé Secrets Master và quét lần lượt toàn bộ 13 đảo có bí mật.",
+    Default = _G.AutoSecret3000Patrol,
+    Callback = function(v)
+        _G.AutoSecret3000Patrol = v
+        RuntimeEnv._modeCacheAt = 0
+    end,
+})
+
+Secret3000Section:AddToggle("AutoSecret3000HopToggle", {
+    Title = "🔄 Tự đổi server sau 1 vòng 13 đảo (Săn Boss giờ)",
+    Description = "Khi quét xong cả 13 đảo mà chưa đủ Lv 3000, tự đổi máy chủ Biển 1 để săn Boss Thức Tỉnh & sự kiện Tavern/Snowfall mới.",
+    Default = _G.AutoSecret3000Hop,
+    Callback = function(v)
+        _G.AutoSecret3000Hop = v
+    end,
+})
 
 Secret3000Section:AddToggle("Secret3000ESPToggle", {
-    Title = "🔍 Radar ESP Vật thể & NPC Bí mật (Biển 1)",
-    Description = "Đánh dấu xuyên tường mọi ProximityPrompt, ClickDetector, vật giải đố, Quái/Boss Bí mật và NPC Rumor/Secrets Master trên đảo đang đứng.",
+    Title = "🔍 Radar ESP Bí mật Lv 3000 (5 màu phân loại)",
+    Description = "Đánh dấu xuyên tường: 👑 Boss Thức Tỉnh • ⚔️ Quái Bí mật • 💥 Vật phá • ✨ Vật nhặt • 🔑 Nút giải đố • ⭐ NPC Bí mật.",
     Default = _G.Secret3000ESP,
     Callback = function(v)
         _G.Secret3000ESP = v
@@ -2393,40 +2427,36 @@ Secret3000Section:AddToggle("Secret3000ESPToggle", {
     end,
 })
 
-Secret3000Section:AddToggle("AutoSecret3000Toggle", {
-    Title = "⚡ Tự đánh Quái/Boss Bí mật & kích hoạt vật giải đố",
-    Description = "Khi đứng trên đảo Biển 1: tự hạ Quái/Boss sự kiện bí mật (Tavern Brawl, Evil Slimes, Awakened Boss...) và tự tương tác vật thể giải đố quanh bạn.",
-    Default = _G.AutoSecret3000,
-    Callback = function(v)
-        _G.AutoSecret3000 = v
-        RuntimeEnv._modeCacheAt = 0
-        if not v then
-            stopFarmMovement()
-        elseif WorldSea ~= 1 then
-            notify("🌟 Hỗ trợ Lv 3000", "Hãy về Biển 1 trước để chạy hỗ trợ 40 Bí mật Đảo!", 5)
-        end
-    end,
-})
-
-local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Middle Town (Trung tâm & Secrets Master)"}
-local selectedSecretIsland = secret3000Islands[1]
+local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Auto (Tuần tra toàn bộ 13 đảo)"}
+local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or secret3000Islands[1]
+_G.SelectedSecretIsland = selectedSecretIsland
 
 local secretGuideParagraph = Secret3000Section:AddParagraph({
-    Title = "📖 Hướng dẫn 3 Bí mật của Đảo đang chọn",
+    Title = "📖 Hướng dẫn 3 Bí mật của Đảo đang chọn (40 Bí mật = +200 Lv)",
     Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
 })
 
 Secret3000Section:AddDropdown("Secret3000IslandDrop", {
-    Title = "Chọn Đảo Biển 1 (15 khu vực Bí mật)",
+    Title = "Chế độ / Đảo Biển 1 (13 Đảo có Bí mật)",
     Values = secret3000Islands,
     Default = selectedSecretIsland,
     Callback = function(v)
         if type(v) == "string" and v ~= "" then
             selectedSecretIsland = v
+            _G.SelectedSecretIsland = v
             if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
                 pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
             end
         end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "📊 Xem tiến độ Lv 3000 & Quét mục tiêu quanh đây",
+    Description = "Hiển thị số Bí mật ước tính (X/40), đảo tuần tra, Boss giờ và số vật bí mật quanh bạn.",
+    Callback = function()
+        local rep = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetProgressReport and RuntimeEnv.HAOTOOL_SECRET3000.GetProgressReport()) or "Chưa khởi tạo"
+        notify("🌟 Tiến độ NV Level 3000", rep, 10)
     end,
 })
 
@@ -2441,8 +2471,8 @@ Secret3000Section:AddButton({
 })
 
 Secret3000Section:AddButton({
-    Title = "🔑 Quét & Tương tác vật bí mật gần nhất ngay",
-    Description = "Bay tới và kích hoạt vật giải đố / NPC bí mật gần nhất trong bán kính 450 studs.",
+    Title = "🔑 Quét & Tương tác / Phá vật bí mật gần nhất",
+    Description = "Bay tới và kích hoạt hoặc đánh vật giải đố / NPC bí mật gần nhất trong bán kính 500 studs.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.InteractNearestNow then
             RuntimeEnv.HAOTOOL_SECRET3000.InteractNearestNow()
@@ -2451,8 +2481,8 @@ Secret3000Section:AddButton({
 })
 
 Secret3000Section:AddButton({
-    Title = "⭐ Bay tới Secrets Master (Middle Town — Biển 1)",
-    Description = "Xem đảo còn thiếu sao và lịch Boss Thức Tỉnh đang mở.",
+    Title = "⭐ Hỏi Secrets Master (Xem & Khóa Boss Thức Tỉnh giờ này)",
+    Description = "Bay tới tầng 2 Middle Town, hỏi Secrets Master và tự khóa đảo có Boss Thức Tỉnh làm ưu tiên #1.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster then
             RuntimeEnv.HAOTOOL_SECRET3000.TeleportToSecretsMaster()
@@ -3203,6 +3233,9 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
         AutoSecret3000Toggle = "AutoSecret3000",
+        AutoSecret3000PatrolToggle = "AutoSecret3000Patrol",
+        AutoSecret3000HopToggle = "AutoSecret3000Hop",
+        Secret3000IslandDrop = "SelectedSecretIsland",
         Secret3000ESPToggle = "Secret3000ESP",
         AutoSea2QuestToggle = "AutoSea2Quest",
         AutoSea3QuestToggle = "AutoSea3Quest",
