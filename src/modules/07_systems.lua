@@ -2985,7 +2985,7 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"Desert Merchant", "Hasan", "Desert Adventurer"},
         BossKeywords = {"desert", "hasan", "skeleton", "cactus"},
-        Guide = "• [NHÓM 2 - LÀM NGAY 1] 8 Bia đá: Dùng đánh thường (Melee M1) gõ sạch cát bám trên 8 bia đá gần Kim Tự Tháp cho bệ đá trôi lên -> trả Desert Merchant.\n• [NHÓM 2 - LÀM NGAY 2] Giải cứu rãnh nhỏ / Hầm Hasan: Xuống rãnh cát gần Kim Tự Tháp dọn Skeletons & giải cứu -> trả nhiệm vụ.\n• [NHÓM 2 - LÀM NGAY 3] 10 Xương rồng nở hoa: Làm xong 2 NV trên hoặc đợi ~10p mùa xương rồng đơm hoa -> thu hoạch đủ 10 cây trả Desert Merchant.",
+        Guide = "• [NHÓM 2 - LÀM NGAY 1] Phủi sạch bụi 8 cục đá: Chỉ dùng ĐÁNH THƯỜNG M1 đánh sạch hết toàn bộ mảng bụi trên từng cục đá 1 (xong cục này mới qua cục kế), phủi sạch hết cả 8 cục là xong (+5 cấp)!\n• [NHÓM 2 - LÀM NGAY 2] Giải cứu hầm Hasan: Xuống hầm ngầm gần Kim Tự Tháp diệt 4 Skeletons -> nói chuyện Hasan -> báo Desert Merchant (+5 cấp).\n• [NHÓM 2 - LÀM NGAY 3] Đánh 10 Xương rồng nhiệm vụ: Chỉ đánh các cây xương rồng nhiệm vụ đơm hoa (bỏ qua 100% cây xương rồng trang trí có sẵn của map) -> nộp Desert Merchant (+5 cấp).",
     },
     {
         Id = "FrozenVillage",
@@ -3170,13 +3170,13 @@ local NOOP_EVENT_IDS = {
     "MagmaVillage",
 }
 
--- Lộ trình tổng hợp tối ưu (Mở màn Middle Town -> Quét hết 12 đảo Làm Ngay -> Trực đảo Sự Kiện)
+-- Lộ trình tổng hợp tối ưu (Mở màn Middle Town -> Đảo Băng -> Quét hết các đảo Làm Ngay -> Trực đảo Sự Kiện)
 local OPTIMAL_PATROL_IDS = {
     "MiddleTown",
+    "FrozenVillage",
     "Jungle",
     "PirateVillage",
     "Desert",
-    "FrozenVillage",
     "MarineFortress",
     "Prison",
     "Colosseum",
@@ -3241,7 +3241,7 @@ local BREAKABLE_SECRET_KEYWORDS = {
 }
 
 local TOUCH_SECRET_KEYWORDS = {
-    "key", "petal", "cactus", "pearl", "clam", "oyster", "shell", "brew", "cauldron", "rope", "hook", "grapple", "zipline", "snowball",
+    "key", "petal", "cactus petal", "cactus flower", "pearl", "clam", "oyster", "shell", "brew", "cauldron", "rope", "hook", "grapple", "zipline", "snowball",
     "wire", "cable", "bubble", "secret", "map", "letter", "intel", "password", "safe", "orb", "coat", "pink", "chair",
     "footprint", "flag", "gem", "crystal", "ore", "pipe", "lever", "mirror", "circuit", "ring", "dial", "cannon",
     "token", "loot", "treasure", "gear", "bolt", "lightning", "crane", "crate", "manhole", "hatch", "sewer", "chest", "computer", "portal", "seat",
@@ -3445,16 +3445,47 @@ local NON_PUZZLE_ENV_WORDS = {
     "floor", "ground", "terrain", "baseplate", "ocean", "sea", "road", "sidewalk", "mountain", "cliff", "ceiling",
 }
 
+-- Bộ nhớ loại trừ vĩnh viễn các cây xương rồng trang trí cố định có sẵn của map Sa Mạc
+local staticCactusBlacklist = setmetatable({}, { __mode = "k" })
+
+-- Chỉ lấy đúng Model riêng lẻ của từng vật thể giải đố (<= 120 studs), TUYỆT ĐỐI KHÔNG leo lên tới Model gốc của cả hòn đảo (workspace.Map.Desert)!
+local function getPropUnitModel(inst)
+    if not inst then return nil end
+    local map = workspace:FindFirstChild("Map")
+    local cur = inst:IsA("Model") and inst or inst.Parent
+    local bestModel = nil
+    while cur and cur ~= workspace and cur ~= map do
+        if map and cur.Parent == map then
+            break
+        end
+        if cur:IsA("Model") then
+            local okS, ext = pcall(function() return cur:GetExtentsSize() end)
+            if okS and ext and ext.Magnitude <= 120 then
+                bestModel = cur
+            else
+                break
+            end
+        end
+        cur = cur.Parent
+    end
+    return bestModel
+end
+
 local function getObjectContextLow(obj)
     if not obj then return "" end
+    local map = workspace:FindFirstChild("Map")
     local p1 = obj.Parent
     local p2 = p1 and p1.Parent
+    local p3 = p2 and p2.Parent
     local s = string.lower(tostring(obj.Name))
-    if p1 and p1 ~= workspace and p1.Name ~= "Map" then
+    if p1 and p1 ~= workspace and p1 ~= map then
         s = string.lower(tostring(p1.Name)) .. "/" .. s
     end
-    if p2 and p2 ~= workspace and p2.Name ~= "Map" then
+    if p2 and p2 ~= workspace and p2 ~= map then
         s = string.lower(tostring(p2.Name)) .. "/" .. s
+    end
+    if p3 and p3 ~= workspace and p3 ~= map then
+        s = string.lower(tostring(p3.Name)) .. "/" .. s
     end
     pcall(function()
         for _, tag in ipairs(obj:GetTags()) do
@@ -3464,10 +3495,152 @@ local function getObjectContextLow(obj)
     return s
 end
 
+-- Nhận diện CHỈ CÂY XƯƠNG RỒNG NHIỆM VỤ (đơm hoa / sự kiện / có máu / có hiệu ứng / sinh động), loại bỏ 100% cây xương rồng có sẵn của map!
+local function isRealQuestCactus(obj, ctxLow)
+    if not obj or not obj.Parent then return false end
+    if staticCactusBlacklist[obj] then return false end
+    local part = obj:IsA("BasePart") and obj or getPartForInstance(obj)
+    if not part or part.Transparency >= 0.92 or part.Size.Magnitude < 0.4 or part.Size.Magnitude > 45 then
+        return false
+    end
+    if staticCactusBlacklist[part] then return false end
+
+    local unitMdl = getPropUnitModel(part)
+    if unitMdl and staticCactusBlacklist[unitMdl] then return false end
+    local target = unitMdl or part
+
+    -- Kiểm tra chuỗi thư mục cha: nếu nằm trong thư mục cây cối/trang trí tĩnh của map -> loại ngay; nếu nằm ngoài Map hoặc trong thư mục Quest/Secret/Event -> nhận!
+    local map = workspace:FindFirstChild("Map")
+    local inDynamicContainer = (map ~= nil) and (not part:IsDescendantOf(map))
+    local anc = part.Parent
+    while anc and anc ~= workspace and anc ~= map do
+        if not (map and anc.Parent == map) then
+            local al = string.lower(anc.Name)
+            if al == "trees" or al == "foliage" or al == "vegetation" or al == "decor"
+                or al == "decoration" or al == "scenery" or al == "terrain" or al == "details" or al == "background" then
+                return false
+            end
+            if al:find("secret", 1, true) or al:find("quest", 1, true) or al:find("event", 1, true)
+                or al:find("harvest", 1, true) or al:find("prickly", 1, true) or al:find("bloom", 1, true)
+                or al:find("flower", 1, true) or al:find("petal", 1, true) or al:find("breakable", 1, true)
+                or al:find("destruct", 1, true) or al:find("spawn", 1, true) then
+                inDynamicContainer = true
+            end
+        end
+        anc = anc.Parent
+    end
+
+    -- Kiểm tra trạng thái đã thu hoạch / đã vỡ trên cả Part lẫn Model riêng của cây xương rồng
+    local function checkMetaState(inst)
+        if not inst then return nil end
+        local h = inst:FindFirstChildOfClass("Humanoid")
+        if h then return h.Health > 0 end
+        for _, ch in ipairs(inst:GetChildren()) do
+            if ch:IsA("NumberValue") or ch:IsA("IntValue") then
+                local cn = string.lower(ch.Name)
+                if cn == "health" or cn == "hp" or cn == "maxhealth" or cn == "hits" or cn == "durability" then
+                    return ch.Value > 0
+                end
+            elseif ch:IsA("BoolValue") then
+                local cn = string.lower(ch.Name)
+                if cn == "broken" or cn == "harvested" or cn == "cut" or cn == "completed" or cn == "dead" then
+                    if ch.Value == true then return false end
+                    return true
+                elseif cn == "blooming" or cn == "active" or cn == "harvestable" then
+                    if ch.Value == true then return true end
+                end
+            end
+        end
+        local okA, attrs = pcall(function() return inst:GetAttributes() end)
+        if okA and type(attrs) == "table" then
+            if attrs.Broken == true or attrs.Harvested == true or attrs.Cut == true or attrs.Completed == true or attrs.Dead == true then
+                return false
+            end
+            if (type(attrs.Health) == "number" and attrs.Health <= 0)
+                or (type(attrs.HP) == "number" and attrs.HP <= 0)
+                or (type(attrs.Hits) == "number" and attrs.Hits <= 0) then
+                return false
+            end
+            if (type(attrs.Health) == "number" and attrs.Health > 0)
+                or (type(attrs.HP) == "number" and attrs.HP > 0)
+                or (type(attrs.MaxHealth) == "number" and attrs.MaxHealth > 0)
+                or (type(attrs.Hits) == "number" and attrs.Hits > 0)
+                or attrs.Breakable == true or attrs.Destructible == true
+                or attrs.Secret == true or attrs.IslandSecret == true or attrs.Quest == true
+                or attrs.Blooming == true or attrs.Harvestable == true then
+                return true
+            end
+        end
+        local okT, tags = pcall(function() return inst:GetTags() end)
+        if okT and type(tags) == "table" then
+            for _, tg in ipairs(tags) do
+                local tl = string.lower(tostring(tg))
+                if tl ~= "" and tl ~= "static" and tl ~= "ignore" and tl ~= "water" and tl ~= "nocollision" then
+                    return true
+                end
+            end
+        end
+        return nil
+    end
+
+    local stTarget = checkMetaState(target)
+    if stTarget == false then return false end
+    local stPart = (part ~= target) and checkMetaState(part) or nil
+    if stPart == false then return false end
+    if stTarget == true or stPart == true or inDynamicContainer then
+        return true
+    end
+
+    local low = ctxLow or getObjectContextLow(part)
+    if low:find("bloom", 1, true) or low:find("flower", 1, true) or low:find("petal", 1, true)
+        or low:find("blossom", 1, true) or low:find("bud", 1, true) or low:find("prickly", 1, true)
+        or low:find("harvest", 1, true) or low:find("quest", 1, true) or low:find("secret", 1, true)
+        or low:find("breakable", 1, true) or low:find("destruct", 1, true) or low:find("fruit", 1, true) then
+        return true
+    end
+
+    -- Kiểm tra hiệu ứng / tương tác / bông hoa màu (Hồng/Đỏ/Vàng/Cam) trên RIÊNG cây xương rồng này (không quét nhầm cả đảo!)
+    local pr = target:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if pr and pr.Enabled then return true end
+    if target:FindFirstChildWhichIsA("ClickDetector", true)
+        or target:FindFirstChildWhichIsA("ParticleEmitter", true)
+        or target:FindFirstChildWhichIsA("Sparkles", true)
+        or target:FindFirstChildWhichIsA("Highlight", true)
+        or target:FindFirstChildWhichIsA("BillboardGui", true)
+        or target:FindFirstChildWhichIsA("PointLight", true)
+        or target:FindFirstChildWhichIsA("SurfaceLight", true) then
+        return true
+    end
+
+    if unitMdl then
+        for _, desc in ipairs(unitMdl:GetDescendants()) do
+            local dl = string.lower(desc.Name)
+            if dl:find("flower", 1, true) or dl:find("bloom", 1, true) or dl:find("petal", 1, true)
+                or dl:find("blossom", 1, true) or dl:find("bud", 1, true) or dl:find("fruit", 1, true) then
+                return true
+            end
+            -- Xương rồng mặc định của map 100% màu xanh lá (G > R); xương rồng nhiệm vụ nở hoa có chi tiết bông hoa Đỏ/Hồng/Vàng/Cam nhỏ trên thân/đỉnh!
+            if desc:IsA("BasePart") and desc.Transparency < 0.85 and desc.Size.Magnitude <= 10 then
+                local c = desc.Color
+                if c.R > 0.58 and (c.R > c.G + 0.10 or (c.R > 0.78 and c.G > 0.60 and c.B < 0.35)) then
+                    return true
+                end
+            end
+        end
+    end
+
+    return false
+end
+
 local function hasLiveBreakableMarker(obj, ctxLow)
     if not obj or not obj.Parent then return false end
     local rawLow = string.lower(tostring(obj.Name))
     if matchKeywordList(rawLow, NON_PUZZLE_ENV_WORDS) then return false end
+
+    local low = ctxLow or getObjectContextLow(obj)
+    if low:find("cactus", 1, true) then
+        return isRealQuestCactus(obj, low)
+    end
 
     local hum = obj:FindFirstChildOfClass("Humanoid")
     if hum then return hum.Health > 0 end
@@ -3500,20 +3673,9 @@ local function hasLiveBreakableMarker(obj, ctxLow)
         end
     end
 
-    local low = ctxLow or getObjectContextLow(obj)
     if matchKeywordList(low, EXPLICIT_PUZZLE_PROP_WORDS) then
         local p = getPartForInstance(obj)
         if p and p.Transparency < 0.92 and p.Size.Magnitude >= 0.6 and p.Size.Magnitude <= 220 then
-            if low:find("cactus", 1, true) then
-                if obj:FindFirstChildWhichIsA("ParticleEmitter", true)
-                    or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    or obj:FindFirstChildWhichIsA("ClickDetector", true)
-                    or low:find("bloom", 1, true) or low:find("flower", 1, true) or low:find("fruit", 1, true)
-                    or (obj:IsA("Model") and #obj:GetChildren() >= 2) then
-                    return true
-                end
-                return false
-            end
             return true
         end
     end
@@ -3639,7 +3801,7 @@ local function scanNearbySecretObjects(maxRadius)
                             seen[desc] = true
                             local pName = (desc.Parent and desc.Parent ~= workspace and desc.Parent.Name ~= "Map") and (desc.Parent.Name .. "/") or ""
                             table.insert(results, {
-                                Obj = desc, Owner = (desc.Parent and desc.Parent:IsA("Model") and desc.Parent) or desc,
+                                Obj = desc, Owner = getPropUnitModel(desc) or desc,
                                 Part = desc, Kind = "breakable",
                                 Title = pName .. desc.Name, Dist = d,
                             })
@@ -4674,8 +4836,8 @@ local ISLAND_DEFAULT_QUEST_INFO = {
         HowTo = "1) Cầm Kiếm chém đứt 5 sợi dây buộc quanh cối xay gió (+5 cấp). 2) Chờ nhà dưới Đầu bếp/Quán rượu mở cửa vào dọn quái. 3) Phút :00 bỏ lông Yeti vào vạc nấu trên ban công gọi Awakened Chef.",
     },
     Desert = {
-        Quest = "[Nhóm 2 • Làm Ngay] 8 Bia Đá • Rãnh Cát Hasan • 10 Xương Rồng Hoa",
-        HowTo = "1) Dùng Võ M1 gõ sạch cát 8 bia đá cạnh Kim Tự Tháp -> trả Desert Merchant. 2) Xuống rãnh hầm cát dọn Skeletons cứu Hasan -> trả Merchant. 3) Thu hoạch 10 xương rồng đơm hoa trả Merchant.",
+        Quest = "[Sa Mạc] Phủi Sạch Bụi 8 Đá (Đánh Thường) • Cứu Hasan • 10 Xương Rồng NV",
+        HowTo = "1) Đánh thường M1 phủi sạch hết bụi từng cục đá 1 (xong cục này mới qua cục kế), phủi hết 8 đá là xong (+5 cấp). 2) Xuống hầm diệt 4 Skeletons cứu Hasan -> báo Merchant (+5 cấp). 3) Chỉ đánh 10 cây xương rồng nhiệm vụ đơm hoa (bỏ qua cây của map) -> nộp Merchant (+5 cấp).",
     },
     FrozenVillage = {
         Quest = "[Đảo Băng] Phá Băng Sư Phụ (Đánh Thường) & Lăn 3 Tuyết Báo Villager",
@@ -4755,12 +4917,12 @@ local function resolveSpecificQuestAndHowTo(isl, actionKind, targetTitle)
             "Xuống rãnh hầm cát cạnh Kim Tự Tháp -> dọn sạch 4 Desert Skeletons -> nói chuyện cứu Hasan -> về báo Desert Merchant."
     end
     if low:find("monolith", 1, true) or low:find("pillar", 1, true) or low:find("rune", 1, true) or low:find("tablet", 1, true) then
-        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Gõ Cát 8 Bia Đá (+5 Cấp)",
-            "Dùng đánh thường Võ (Melee M1) gõ sạch cát bám trên 8 bia đá gần Kim Tự Tháp cho bệ đá trôi lên -> chạy qua trả Desert Merchant."
+        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Phủi Sạch Bụi 8 Cục Đá (+5 Cấp)",
+            "Chỉ dùng ĐÁNH THƯỜNG M1 đánh sạch hết bụi bám trên từng cục đá 1 gần Kim Tự Tháp, phủi sạch hết 8 cục đá là hoàn thành!"
     end
     if low:find("cactus", 1, true) or low:find("petal", 1, true) then
-        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Thu Hoạch 10 Xương Rồng (+5 Cấp)",
-            "Làm xong 2 NV trên hoặc đợi ~10p mùa xương rồng đơm hoa -> thu hoạch đủ 10 cây xương rồng trên đảo trả Desert Merchant."
+        return "[Nhóm 2 • Làm Ngay] Sa Mạc: Đánh 10 Xương Rồng Nhiệm Vụ (+5 Cấp)",
+            "Chỉ đánh các cây xương rồng nhiệm vụ đơm hoa trên đảo (bỏ qua 100% cây xương rồng có sẵn của map) -> nhặt cánh hoa trả Desert Merchant."
     end
     if low:find("emperor", 1, true) or low:find("gladiator", 1, true) or low:find("champion", 1, true) or low:find("apprentice", 1, true) then
         return "[Nhóm 2 • Làm Ngay] Đấu Trường: Dọn 3 Bãi Quái Emperor (+5 Cấp)",
@@ -5145,8 +5307,7 @@ local function collectIslandPartsByFilter(centerPos, radius, filterFn)
             if isShared or (not okP) or (not piv) or (piv - centerPos).Magnitude <= (radius + 2600) then
                 for _, desc in ipairs(folder:GetDescendants()) do
                     if desc:IsA("BasePart") then
-                        local mdl = desc:FindFirstAncestorOfClass("Model")
-                        tryAddPart(desc, (mdl and mdl ~= workspace and mdl.Name ~= "Map") and mdl or desc)
+                        tryAddPart(desc, getPropUnitModel(desc) or desc)
                     end
                 end
             end
@@ -5161,7 +5322,7 @@ local function collectIslandPartsByFilter(centerPos, radius, filterFn)
             elseif obj:IsA("Model") or obj:IsA("Folder") then
                 for _, desc in ipairs(obj:GetDescendants()) do
                     if desc:IsA("BasePart") then
-                        tryAddPart(desc, obj:IsA("Model") and obj or desc)
+                        tryAddPart(desc, getPropUnitModel(desc) or (obj:IsA("Model") and obj or desc))
                     end
                 end
             end
@@ -5558,73 +5719,758 @@ local function runDedicatedIslandSolver(isl)
         return true
     end
 
-    -- 3. DESERT: (A) Gõ sạch đủ 8 Bia Đá -> Trả Merchant + (B) Xuống hầm cứu Hasan & hạ 4 Skeletons -> Trả Merchant + (C) 10 Xương Rồng
+    -- 3. DESERT (SA MẠC):
+    --    (A) Phủi sạch bụi 8 cục đá: ĐÁNH THƯỜNG M1 vào hết sạch bụi từng cục đá 1 (xong cục này mới qua cục kế), phủi hết là xong!
+    --    (B) Xuống hầm Kim Tự Tháp cứu Hasan & hạ 4 Skeletons -> Trả Desert Merchant
+    --    (C) Đánh 10 cây xương rồng NHIỆM VỤ (loại bỏ 100% cây xương rồng có sẵn của map + cầu dao 2.4s chống đánh nhầm) -> Nhặt cánh hoa nộp Merchant
     if isl.Id == "Desert" then
-        flyAndTalkNpc(
-            isl, {"desert merchant", "desert adventurer"},
-            "[Nhóm 2 • Làm Ngay] Sa Mạc: Nhận NV tại Desert Merchant",
-            "Bước 1/4: Đang gặp Desert Merchant mở nhiệm vụ Sa Mạc...",
-            "Sa Mạc có 3 nhiệm vụ Làm Ngay (+15 cấp): 8 Bia Đá, Giải cứu Hasan dưới hầm, và 10 Xương Rồng đơm hoa."
-        )
-        local dCenter = getMyPosOr(centerPos)
+        local modules = ReplicatedStorage:FindFirstChild("Modules")
+        local net = modules and modules:FindFirstChild("Net")
+        local regAtk = net and (net:FindFirstChild("RE/RegisterAttack") or net:FindFirstChild("RegisterAttack"))
+        local regHit = net and (net:FindFirstChild("RE/RegisterHit") or net:FindFirstChild("RegisterHit"))
+        local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+            or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+            or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+            or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
 
-        -- 3A. Gõ sạch cát cả 8 Bia đá (Clean the Runes)
-        local runes = collectIslandPartsByFilter(dCenter, 1150, function(part, ctxLow)
-            return ctxLow:find("monolith", 1, true) or ctxLow:find("rune", 1, true)
-                or ctxLow:find("obelisk", 1, true) or ctxLow:find("tablet", 1, true)
-                or (ctxLow:find("pillar", 1, true) and hasLiveBreakableMarker(part, ctxLow))
-        end)
-        if #runes > 0 then
-            for idx, entry in ipairs(runes) do
-                if idx > 10 or not _G.AutoSecret3000 then break end
-                setQuestState(
-                    isl,
-                    "[Nhóm 2 • Làm Ngay 1] Sa Mạc: Gõ Cát 8 Bia Đá (+5 Cấp)",
-                    string.format("Đang dùng Võ M1 gõ sạch cát bia đá %d/%d (%s)...", idx, math.min(#runes, 10), entry.Part.Name),
-                    "Đấm thường M1 vào từng bia đá bên phải Kim Tự Tháp cho sạch cát & phát sáng -> trả Desert Merchant."
-                )
-                activatePropWithTool(entry.Part, entry.Owner, "Melee", 2.8, true, false)
+        -- Bắn đòn ĐÁNH THƯỜNG M1 thuần túy (100% KHÔNG dùng chiêu Z/X/C/V) vào danh sách các bộ phận của đúng 1 cục đá hoặc 1 cây xương rồng nhiệm vụ
+        local m1Combo = 1
+        local function firePureNormalM1OnUnit(preferredWeapon, aimPart, ownerInst, extraParts)
+            if not aimPart or not aimPart.Parent then return end
+            equipWeapon(preferredWeapon)
+            local ch = Player.Character
+            if ch and not (ch:FindFirstChildOfClass("Tool")) then
+                equipWeapon(preferredWeapon == "Melee" and "Sword" or "Melee")
+                ch = Player.Character
             end
-            flyAndTalkNpc(isl, {"desert merchant", "desert adventurer"}, "[Sa Mạc] Trả NV 8 Bia Đá (+5 Cấp)", "Đang trả nhiệm vụ 8 Bia Đá tại Desert Merchant...", "Trả nhiệm vụ nhận +5 cấp.")
+            checkHaki()
+            if ch and not ch:FindFirstChild("HasBuso") then
+                safeCommF("Buso")
+            end
+
+            local root = ch and ch:FindFirstChild("HumanoidRootPart")
+            local tool = ch and ch:FindFirstChildOfClass("Tool")
+            if tool then
+                pcall(function() tool:Activate() end)
+                local lcr = tool:FindFirstChild("LeftClickRemote")
+                if lcr and lcr:IsA("RemoteEvent") and root then
+                    local dVec = aimPart.Position - root.Position
+                    local aimUnit = dVec.Magnitude > 0.01 and dVec.Unit or Vector3.new(0, 0, -1)
+                    pcall(function() lcr:FireServer(aimUnit, m1Combo) end)
+                    m1Combo = (m1Combo % 4) + 1
+                end
+            end
+
+            if regAtk and regHit then
+                local hitList = { { ownerInst or aimPart, aimPart } }
+                if type(extraParts) == "table" then
+                    for i = 1, math.min(#extraParts, 5) do
+                        local ep = extraParts[i]
+                        if ep and ep ~= aimPart and ep.Parent then
+                            table.insert(hitList, { ownerInst or ep, ep })
+                        end
+                    end
+                end
+                pcall(function()
+                    regAtk:FireServer(0)
+                    regHit:FireServer(aimPart, hitList)
+                end)
+            end
+
+            local pr = aimPart:FindFirstChildWhichIsA("ProximityPrompt", true)
+                or (ownerInst and ownerInst:FindFirstChildWhichIsA("ProximityPrompt", true))
+            if pr and pr.Enabled and type(promptFn) == "function" then
+                local oldH = pr.HoldDuration
+                pcall(function() pr.HoldDuration = 0; promptFn(pr); pr.HoldDuration = oldH end)
+            end
+            local cd = aimPart:FindFirstChildWhichIsA("ClickDetector", true)
+                or (ownerInst and ownerInst:FindFirstChildWhichIsA("ClickDetector", true))
+            if cd and type(clickFn) == "function" then
+                pcall(function() clickFn(cd) end)
+            end
+
+            pcall(function()
+                local cam = workspace.CurrentCamera
+                local camCF = cam and cam.CFrame or CFrame.new()
+                VirtualUser:Button1Down(Vector2.new(0, 0), camCF)
+                task.wait(0.01)
+                VirtualUser:Button1Up(Vector2.new(0, 0), camCF)
+            end)
+            pcall(attack)
+            tapWorldPartOnScreen(aimPart)
         end
 
-        -- 3B. Xuống hầm Kim Tự Tháp cứu Hasan & diệt đủ 4 Skeletons
+        -- =========================================================================
+        -- 3A. PHỦI SẠCH BỤI 8 CỤC ĐÁ (CLEAN THE RUNES):
+        --     Đánh thường M1 vào hết sạch toàn bộ bụi từng cục đá 1, phủi hết là xong!
+        -- =========================================================================
+        local lvlBeforeRunes = getPlayerLevel()
+        local cleanedStoneCenters = {}
+
+        local function isDustOverlayName(s)
+            return s:find("dust", 1, true) ~= nil or s:find("sand", 1, true) ~= nil
+                or s:find("dirt", 1, true) ~= nil or s:find("cover", 1, true) ~= nil
+                or s:find("layer", 1, true) ~= nil or s:find("crust", 1, true) ~= nil
+                or s:find("pile", 1, true) ~= nil or s:find("debris", 1, true) ~= nil
+                or s:find("overlay", 1, true) ~= nil or s:find("coat", 1, true) ~= nil
+        end
+
+        local function countStoneGlows(unit)
+            local glows = 0
+            local seenG = {}
+            local function scanG(rootInst)
+                if not rootInst then return end
+                for _, d in ipairs(rootInst:GetDescendants()) do
+                    if not seenG[d] then
+                        seenG[d] = true
+                        if d:IsA("BasePart") and d.Material == Enum.Material.Neon and d.Transparency < 0.55 then
+                            glows = glows + 1
+                        elseif (d:IsA("PointLight") or d:IsA("SurfaceLight") or d:IsA("SpotLight") or d:IsA("Beam")) and d.Enabled then
+                            glows = glows + 1
+                        end
+                    end
+                end
+            end
+            if unit.Model then
+                scanG(unit.Model)
+            else
+                for _, p in ipairs(unit.AllParts) do
+                    if p.Material == Enum.Material.Neon and p.Transparency < 0.55 then glows = glows + 1 end
+                    scanG(p)
+                end
+            end
+            return glows
+        end
+
+        local function collectDesertStoneUnits(scanCenter)
+            local rawMatches = {}
+            local map = workspace:FindFirstChild("Map")
+
+            local function considerStonePart(part)
+                if not part or not part:IsA("BasePart") or part.Transparency >= 0.94 then return end
+                if (part.Position - scanCenter).Magnitude > 1350 then return end
+                if part.Size.Magnitude < 0.30 or part.Size.Magnitude > 50 then return end
+                local rawName = string.lower(part.Name)
+                if matchKeywordList(rawName, NON_PUZZLE_ENV_WORDS) then return end
+                local ctxLow = getObjectContextLow(part)
+                if ctxLow:find("cactus", 1, true) or ctxLow:find("skeleton", 1, true) or ctxLow:find("hasan", 1, true)
+                    or ctxLow:find("bandit", 1, true) or ctxLow:find("officer", 1, true) or ctxLow:find("merchant", 1, true)
+                    or ctxLow:find("adventurer", 1, true) or ctxLow:find("dune", 1, true) or ctxLow:find("house", 1, true)
+                    or ctxLow:find("roof", 1, true) or ctxLow:find("boat", 1, true) then
+                    return
+                end
+
+                local unitMdl = getPropUnitModel(part)
+                if unitMdl then
+                    local okE, ext = pcall(function() return unitMdl:GetExtentsSize() end)
+                    if okE and ext and ext.Magnitude > 48 then
+                        unitMdl = nil
+                    end
+                end
+
+                local isExplicitRune = ctxLow:find("monolith", 1, true) or ctxLow:find("rune", 1, true)
+                    or ctxLow:find("obelisk", 1, true) or ctxLow:find("tablet", 1, true)
+                    or ctxLow:find("stele", 1, true) or ctxLow:find("hieroglyph", 1, true)
+                local isExplicitDust = ctxLow:find("dust", 1, true) or ctxLow:find("sandlayer", 1, true)
+                    or ctxLow:find("sandcover", 1, true) or ctxLow:find("sandpile", 1, true)
+                    or ctxLow:find("dirtlayer", 1, true)
+                local isBreakableStone = false
+                if not isExplicitRune and not isExplicitDust then
+                    if ctxLow:find("pillar", 1, true) or ctxLow:find("stone", 1, true)
+                        or ctxLow:find("slab", 1, true) or ctxLow:find("pedestal", 1, true)
+                        or (ctxLow:find("rock", 1, true) and not ctxLow:find("wall", 1, true)) then
+                        if hasLiveBreakableMarker(unitMdl or part, ctxLow) then
+                            isBreakableStone = true
+                        elseif unitMdl then
+                            for _, ch in ipairs(unitMdl:GetDescendants()) do
+                                local cl = string.lower(ch.Name)
+                                if cl:find("dust", 1, true) or cl:find("rune", 1, true) or cl:find("clean", 1, true) then
+                                    isBreakableStone = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if isExplicitRune or isExplicitDust or isBreakableStone then
+                    table.insert(rawMatches, { Part = part, Model = unitMdl })
+                end
+            end
+
+            if map then
+                for _, folder in ipairs(map:GetChildren()) do
+                    local fl = string.lower(folder.Name)
+                    local isShared = fl:find("secret", 1, true) or fl:find("event", 1, true)
+                        or fl:find("puzzle", 1, true) or fl:find("quest", 1, true) or fl:find("desert", 1, true)
+                    local okP, piv = pcall(function() return folder:IsA("PVInstance") and folder:GetPivot().Position or nil end)
+                    if isShared or (not okP) or (not piv) or (piv - scanCenter).Magnitude <= 3400 then
+                        for _, desc in ipairs(folder:GetDescendants()) do
+                            if desc:IsA("BasePart") then considerStonePart(desc) end
+                        end
+                    end
+                end
+            end
+            for _, obj in ipairs(workspace:GetChildren()) do
+                if obj ~= map and obj ~= workspace:FindFirstChild("Enemies") and obj ~= workspace:FindFirstChild("NPCs")
+                    and obj ~= Player.Character and obj ~= workspace:FindFirstChild("Effects") and obj ~= workspace:FindFirstChild("_WorldOrigin") then
+                    if obj:IsA("BasePart") then
+                        considerStonePart(obj)
+                    elseif obj:IsA("Model") or obj:IsA("Folder") then
+                        for _, desc in ipairs(obj:GetDescendants()) do
+                            if desc:IsA("BasePart") then considerStonePart(desc) end
+                        end
+                    end
+                end
+            end
+
+            -- Gom tất cả thân đá + các mảng bụi quanh cùng 1 vị trí (<= 6.2 studs XZ hoặc chung Model) thành đúng 1 Cục Đá (Stone Unit)
+            local units = {}
+            local function addPartToUnit(u, bp)
+                if not bp or not bp:IsA("BasePart") or bp.Size.Magnitude > 52 then return end
+                for _, ex in ipairs(u.AllParts) do
+                    if ex == bp then return end
+                end
+                table.insert(u.AllParts, bp)
+            end
+
+            for _, item in ipairs(rawMatches) do
+                local pos = item.Part.Position
+                local skippedCleaned = false
+                for _, donePos in ipairs(cleanedStoneCenters) do
+                    if Vector3.new(pos.X - donePos.X, 0, pos.Z - donePos.Z).Magnitude <= 5.5 then
+                        skippedCleaned = true
+                        break
+                    end
+                end
+                if not skippedCleaned then
+                    local targetUnit = nil
+                    for _, u in ipairs(units) do
+                        if (item.Model and u.Model == item.Model)
+                            or Vector3.new(pos.X - u.Center.X, 0, pos.Z - u.Center.Z).Magnitude <= 6.2 then
+                            targetUnit = u
+                            break
+                        end
+                    end
+                    if not targetUnit then
+                        targetUnit = {
+                            Center = pos,
+                            Model = item.Model,
+                            AllParts = {},
+                            DustParts = {},
+                            CorePart = item.Part,
+                            HadDustDecal = false,
+                        }
+                        table.insert(units, targetUnit)
+                    elseif not targetUnit.Model and item.Model then
+                        targetUnit.Model = item.Model
+                    end
+                    addPartToUnit(targetUnit, item.Part)
+                    if item.Model then
+                        for _, sub in ipairs(item.Model:GetDescendants()) do
+                            if sub:IsA("BasePart") then
+                                addPartToUnit(targetUnit, sub)
+                            end
+                        end
+                    end
+                end
+            end
+
+            -- Phân tách rõ đâu là thân đá gốc (CorePart) và đâu là các mảng bụi bám bên ngoài (DustParts) trên từng cục đá
+            for _, u in ipairs(units) do
+                local hasNonSandRock = false
+                local largestNonDust = nil
+                local largestVol = -1
+                for _, bp in ipairs(u.AllParts) do
+                    local bn = string.lower(bp.Name)
+                    local pn = bp.Parent and string.lower(bp.Parent.Name) or ""
+                    local byName = isDustOverlayName(bn) or (u.Model and bp.Parent ~= u.Model and isDustOverlayName(pn))
+                    if not byName and bp.Material ~= Enum.Material.Sand and bp.Material ~= Enum.Material.Pebble then
+                        hasNonSandRock = true
+                        local vol = bp.Size.X * bp.Size.Y * bp.Size.Z
+                        if vol > largestVol and bp.Transparency < 0.85 then
+                            largestVol = vol
+                            largestNonDust = bp
+                        end
+                    end
+                end
+                if largestNonDust then
+                    u.CorePart = largestNonDust
+                end
+                for _, bp in ipairs(u.AllParts) do
+                    local bn = string.lower(bp.Name)
+                    local pn = bp.Parent and string.lower(bp.Parent.Name) or ""
+                    local isDust = isDustOverlayName(bn)
+                        or (u.Model and bp.Parent ~= u.Model and isDustOverlayName(pn))
+                        or (hasNonSandRock and (bp.Material == Enum.Material.Sand or bp.Material == Enum.Material.Pebble))
+                    if isDust then
+                        table.insert(u.DustParts, bp)
+                    end
+                    for _, ch in ipairs(bp:GetChildren()) do
+                        if (ch:IsA("Decal") or ch:IsA("Texture")) and isDustOverlayName(string.lower(ch.Name)) and ch.Transparency < 0.88 then
+                            u.HadDustDecal = true
+                        end
+                    end
+                end
+                if u.CorePart and u.CorePart.Parent then
+                    u.Center = u.CorePart.Position
+                end
+            end
+
+            local myNow = getMyPosOr(scanCenter)
+            table.sort(units, function(a, b)
+                return (a.Center - myNow).Magnitude < (b.Center - myNow).Magnitude
+            end)
+            return units
+        end
+
+        -- Kiểm tra chính xác cục đá hiện tại CÒN BỤI HAY ĐÃ SẠCH 100%
+        local function inspectStoneUnitDust(u, baseGlows, elapsedSec)
+            local hasDirtyCounter = false
+            local function checkCleanMeta(inst)
+                if not inst or not inst.Parent then return nil end
+                for _, ch in ipairs(inst:GetChildren()) do
+                    if ch:IsA("BoolValue") then
+                        local cn = string.lower(ch.Name)
+                        if cn == "cleaned" or cn == "clean" or cn == "dusted" or cn == "completed"
+                            or cn == "done" or cn == "active" or cn == "activated" or cn == "lit" or cn == "broken" then
+                            if ch.Value == true then return true end
+                            hasDirtyCounter = true
+                        end
+                    elseif ch:IsA("NumberValue") or ch:IsA("IntValue") then
+                        local cn = string.lower(ch.Name)
+                        if cn == "dust" or cn == "sand" or cn == "dirt" or cn == "hits"
+                            or cn == "health" or cn == "hp" or cn == "layers" or cn == "remaining" then
+                            if ch.Value <= 0 then return true end
+                            hasDirtyCounter = true
+                        end
+                    end
+                end
+                local okA, attrs = pcall(function() return inst:GetAttributes() end)
+                if okA and type(attrs) == "table" then
+                    if attrs.Cleaned == true or attrs.Clean == true or attrs.Dusted == true
+                        or attrs.Completed == true or attrs.Done == true or attrs.Active == true
+                        or attrs.Activated == true or attrs.Lit == true or attrs.Broken == true then
+                        return true
+                    end
+                    local numKeys = {"Dust", "Sand", "Dirt", "Hits", "Health", "HP", "Layers", "Remaining"}
+                    for _, k in ipairs(numKeys) do
+                        local v = attrs[k]
+                        if type(v) == "number" then
+                            if v <= 0 then return true end
+                            hasDirtyCounter = true
+                        end
+                    end
+                end
+                return nil
+            end
+
+            if u.Model and checkCleanMeta(u.Model) == true then
+                return false, nil, {}
+            end
+            for _, bp in ipairs(u.AllParts) do
+                if checkCleanMeta(bp) == true then
+                    return false, nil, {}
+                end
+            end
+
+            local remainingDust = {}
+            for _, dp in ipairs(u.DustParts) do
+                if dp and dp.Parent and dp.Transparency < 0.88 and dp.Size.Magnitude >= 0.25 then
+                    table.insert(remainingDust, dp)
+                end
+            end
+
+            local visibleDustDecal = false
+            for _, bp in ipairs(u.AllParts) do
+                if bp and bp.Parent then
+                    for _, ch in ipairs(bp:GetChildren()) do
+                        if (ch:IsA("Decal") or ch:IsA("Texture")) and isDustOverlayName(string.lower(ch.Name)) and ch.Transparency < 0.88 then
+                            visibleDustDecal = true
+                            break
+                        end
+                    end
+                end
+                if visibleDustDecal then break end
+            end
+
+            -- Nếu cục đá có các mảng bụi (DustParts) hoặc Decal bụi: BẮT BUỘC đánh thường tới khi 0 còn mảng bụi nào!
+            if #u.DustParts > 0 or u.HadDustDecal then
+                if #remainingDust == 0 and (not visibleDustDecal) and (not hasDirtyCounter) then
+                    return false, nil, {}
+                end
+                local myP = getMyPosOr(u.Center)
+                table.sort(remainingDust, function(a, b)
+                    return (a.Position - myP).Magnitude < (b.Position - myP).Magnitude
+                end)
+                return true, (remainingDust[1] or u.CorePart), remainingDust
+            end
+
+            -- Nếu ký tự cổ ngữ trên đá vừa phát sáng Neon/Light và không còn bộ đếm bụi -> đã sạch!
+            if countStoneGlows(u) > baseGlows and (not hasDirtyCounter) then
+                return false, nil, {}
+            end
+
+            if not u.CorePart or not u.CorePart.Parent or u.CorePart.Transparency >= 0.88 then
+                return false, nil, {}
+            end
+
+            -- Nếu server giữ bộ đếm ẩn không lộ Part bụi riêng: đứng đánh thường M1 xoay đủ 4 mặt suốt 6.5s (hoặc tới khi hết bộ đếm)
+            if not hasDirtyCounter and elapsedSec >= 6.5 then
+                return false, nil, {}
+            end
+            return true, u.CorePart, {}
+        end
+
+        local totalStonesDusted = 0
+        local function dustSingleStoneWithPureM1(u, displayIdx, displayTotal)
+            local baseGlows = countStoneGlows(u)
+            local initDusty, firstAim = inspectStoneUnitDust(u, baseGlows, 0)
+            if not initDusty or not firstAim then
+                table.insert(cleanedStoneCenters, u.Center)
+                return false
+            end
+
+            local approachPos = firstAim.Position + Vector3.new(0, 1.0, 2.8)
+            if (getMyPosOr(approachPos) - firstAim.Position).Magnitude > 14 then
+                toTarget(CFrame.new(approachPos))
+            end
+
+            local t0 = os.clock()
+            local tMax = t0 + 14.0
+            while os.clock() < tMax and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                local elapsed = os.clock() - t0
+                local stillDusty, aimPart, remDust = inspectStoneUnitDust(u, baseGlows, elapsed)
+                if not stillDusty or not aimPart or not aimPart.Parent then
+                    break
+                end
+
+                local dustNote = (#remDust > 0) and string.format("còn %d mảng bụi", #remDust) or "đang gõ sạch bụi quanh đá"
+                setQuestState(
+                    isl,
+                    "[Nhóm 2 • Làm Ngay 1] Sa Mạc: Phủi Sạch Bụi 8 Cục Đá (+5 Cấp)",
+                    string.format("Đang đánh thường M1 phủi bụi cục đá %d/%d (%s)...", displayIdx, displayTotal, dustNote),
+                    "Chỉ dùng ĐÁNH THƯỜNG M1 đánh vào hết sạch bụi trên từng cục đá 1 rồi mới chuyển sang cục kế tiếp; phủi sạch hết 8 cục đá là xong!"
+                )
+
+                local standPos
+                local outwardXZ = Vector3.new(aimPart.Position.X - u.Center.X, 0, aimPart.Position.Z - u.Center.Z)
+                local standY = math.max(aimPart.Position.Y, 8)
+                if #remDust > 0 and outwardXZ.Magnitude > 0.35 then
+                    local outDir = outwardXZ.Unit
+                    standPos = Vector3.new(aimPart.Position.X + outDir.X * 2.5, standY, aimPart.Position.Z + outDir.Z * 2.5)
+                else
+                    local sideIdx = (math.floor(elapsed / 0.85) % 4) + 1
+                    local dirVec = PROP_STAND_OFFSETS[sideIdx]
+                    local reachDist = math.clamp(math.min(aimPart.Size.X, aimPart.Size.Z) * 0.5 + 2.2, 2.2, 5.5)
+                    standPos = Vector3.new(
+                        aimPart.Position.X + dirVec.X * reachDist,
+                        standY,
+                        aimPart.Position.Z + dirVec.Z * reachDist
+                    )
+                end
+                holdFacingProp(standPos, aimPart.Position)
+                firePureNormalM1OnUnit("Melee", aimPart, u.Model or u.CorePart or aimPart, remDust)
+
+                if checkSecretLevelGain(nil) then
+                    setNoclip(false)
+                    table.insert(cleanedStoneCenters, u.Center)
+                    totalStonesDusted = totalStonesDusted + 1
+                    return true
+                end
+                task.wait(0.14)
+            end
+
+            setNoclip(false)
+            table.insert(cleanedStoneCenters, u.Center)
+            totalStonesDusted = totalStonesDusted + 1
+            checkSecretLevelGain(nil)
+            return false
+        end
+
+        -- Quét 2 lượt quanh khu Kim Tự Tháp & toàn Sa Mạc để stream đủ cả 8 cục đá và phủi sạch bụi từng cục 1!
+        local desertScanAnchors = {
+            getMyPosOr(centerPos),
+            Vector3.new(1150, 26, 4370),
+            Vector3.new(1380, 26, 4380),
+        }
+        for pass = 1, 2 do
+            if not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+            if getPlayerLevel() > lvlBeforeRunes then break end
+            if pass == 2 and desertScanAnchors[2] then
+                toTarget(CFrame.new(desertScanAnchors[2]))
+                task.wait(0.5)
+            end
+            local stoneUnits = collectDesertStoneUnits(getMyPosOr(centerPos))
+            if #stoneUnits == 0 and pass == 1 and desertScanAnchors[3] then
+                toTarget(CFrame.new(desertScanAnchors[3]))
+                task.wait(0.5)
+                stoneUnits = collectDesertStoneUnits(getMyPosOr(centerPos))
+            end
+            local estTotal = math.max(#cleanedStoneCenters + #stoneUnits, 8)
+            for _, stoneUnit in ipairs(stoneUnits) do
+                if not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                local idxNow = math.min(#cleanedStoneCenters + 1, estTotal)
+                local leveledUp = dustSingleStoneWithPureM1(stoneUnit, idxNow, estTotal)
+                if leveledUp or getPlayerLevel() > lvlBeforeRunes then
+                    break
+                end
+            end
+        end
+
+        if totalStonesDusted > 0 and getPlayerLevel() == lvlBeforeRunes then
+            task.wait(0.8)
+            if not checkSecretLevelGain(nil) then
+                flyAndTalkNpc(
+                    isl, {"desert merchant", "desert adventurer"},
+                    "[Sa Mạc] Kiểm Tra Hoàn Tất Phủi Bụi 8 Cục Đá (+5 Cấp)",
+                    "Đã phủi sạch hết bụi các cục đá, đang kiểm tra nhận thưởng...",
+                    "Phủi sạch hết bụi cả 8 cục đá là hoàn thành (+5 cấp)."
+                )
+            end
+        end
+
+        -- =========================================================================
+        -- 3B. GIẢI CỨU HASAN DƯỚI HẦM KIM TỰ THÁP & HẠ 4 SKELETONS (Mở khóa chuỗi Sa Mạc)
+        -- =========================================================================
         local _, _, hPos = findNpcAnywhereSea1({"hasan"})
-        if hPos then
+        if hPos and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
             setQuestState(
                 isl,
                 "[Nhóm 2 • Làm Ngay 2] Sa Mạc: Giải Cứu Hầm Hasan (+5 Cấp)",
-                "Đang bay xuống hầm Kim Tự Tháp chỗ Hasan & chờ 4 Skeletons xuất hiện...",
+                "Đang xuống hầm Kim Tự Tháp chỗ Hasan kiểm tra 4 Skeletons...",
                 "Xuống hầm ngầm dưới Kim Tự Tháp -> diệt hết 4 Skeletons -> nói chuyện Hasan -> lên báo Desert Merchant."
             )
             toTarget(CFrame.new(hPos + Vector3.new(0, 2.5, 2.5)))
-            task.wait(1.0)
-            clearSecretMobsWithWaveWait(
+            task.wait(0.8)
+            local killedSkel = clearSecretMobsWithWaveWait(
                 isl,
                 "[Nhóm 2 • Làm Ngay 2] Sa Mạc: Hạ 4 Skeletons Cứu Hasan",
                 "Tiêu diệt toàn bộ 4 Skeletons vây quanh Hasan dưới hầm ngầm.",
-                4.5, 35, hPos, 220, true
+                3.8, 35, hPos, 220, true
             )
-            flyAndTalkNpc(isl, {"hasan"}, "[Sa Mạc] Nói Chuyện Giải Cứu Hasan", "Đang nói chuyện với Hasan sau khi dọn sạch Skeletons...", "Nói chuyện Hasan rồi quay lên báo Desert Merchant.")
-            flyAndTalkNpc(isl, {"desert merchant", "desert adventurer"}, "[Sa Mạc] Trả NV Giải Cứu Hasan (+5 Cấp)", "Đang báo lại Desert Merchant nhận +5 cấp...", "Hoàn tất nhiệm vụ Save Hasan.")
+            if killedSkel then
+                flyAndTalkNpc(isl, {"hasan"}, "[Sa Mạc] Nói Chuyện Giải Cứu Hasan", "Đang nói chuyện với Hasan sau khi dọn sạch Skeletons...", "Nói chuyện Hasan rồi quay lên báo Desert Merchant.")
+                flyAndTalkNpc(isl, {"desert merchant", "desert adventurer"}, "[Sa Mạc] Trả NV Giải Cứu Hasan (+5 Cấp)", "Đang báo lại Desert Merchant nhận +5 cấp...", "Hoàn tất nhiệm vụ Save Hasan.")
+            end
         end
 
-        -- 3C. Thu hoạch 10 Xương rồng đơm hoa
-        local cacti = collectIslandPartsByFilter(dCenter, 1250, function(part, ctxLow, owner)
-            return ctxLow:find("cactus", 1, true) and hasLiveBreakableMarker(owner, ctxLow)
-        end)
-        if #cacti > 0 then
-            for idx, entry in ipairs(cacti) do
-                if idx > 12 or not _G.AutoSecret3000 then break end
-                setQuestState(
-                    isl,
-                    "[Nhóm 2 • Làm Ngay 3] Sa Mạc: Thu Hoạch 10 Xương Rồng (+5 Cấp)",
-                    string.format("Đang thu hoạch cây xương rồng nở hoa %d/%d...", idx, math.min(#cacti, 12)),
-                    "Tắt Buso cầm Kiếm chém/tương tác đủ 10 cây xương rồng đơm hoa rồi trả Desert Merchant."
-                )
-                activatePropWithTool(entry.Part, entry.Owner, "Sword", 2.5, false, false)
+        -- =========================================================================
+        -- 3C. ĐÁNH 10 CÂY XƯƠNG RỒNG NHIỆM VỤ (PRICKLY HARVEST):
+        --     Chỉ đánh các cây xương rồng nhiệm vụ đơm hoa, TUYỆT ĐỐI KHÔNG đánh cây có sẵn của map!
+        -- =========================================================================
+        if _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+            flyAndTalkNpc(
+                isl, {"desert merchant", "desert adventurer"},
+                "[Nhóm 2 • Làm Ngay 3] Sa Mạc: Nhận NV Xương Rồng tại Desert Merchant",
+                "Đang gặp Desert Merchant mở/kiểm tra nhiệm vụ 10 Xương Rồng...",
+                "Chỉ đánh 10 cây xương rồng nhiệm vụ đơm hoa (bỏ qua 100% cây xương rồng trang trí cố định của map) rồi trả Desert Merchant.",
+                {"prickly", "harvest", "cactus", "xương rồng", "petal", "hoa", "secret", "rumor", "help", "giúp", "yes", "có", "talk", "nói chuyện"}
+            )
+
+            local brokenCactusCenters = {}
+            local brokenQuestCactiCount = 0
+            local staticStreak = 0
+
+            local function collectQuestCactusUnits(scanCenter)
+                local rawCacti = collectIslandPartsByFilter(scanCenter, 1350, function(part, ctxLow)
+                    return (ctxLow:find("cactus", 1, true) or ctxLow:find("prickly", 1, true))
+                        and isRealQuestCactus(part, ctxLow)
+                end)
+                local cUnits = {}
+                for _, entry in ipairs(rawCacti) do
+                    local p = entry.Part
+                    local pos = p.Position
+                    local alreadyDone = false
+                    for _, bPos in ipairs(brokenCactusCenters) do
+                        if Vector3.new(pos.X - bPos.X, 0, pos.Z - bPos.Z).Magnitude <= 5.2 then
+                            alreadyDone = true
+                            break
+                        end
+                    end
+                    if not alreadyDone then
+                        local uMdl = getPropUnitModel(p)
+                        local matched = nil
+                        for _, cu in ipairs(cUnits) do
+                            if (uMdl and cu.Model == uMdl)
+                                or Vector3.new(pos.X - cu.Center.X, 0, pos.Z - cu.Center.Z).Magnitude <= 5.5 then
+                                matched = cu
+                                break
+                            end
+                        end
+                        if not matched then
+                            matched = { Center = pos, Model = uMdl, MainPart = p, Parts = {} }
+                            table.insert(cUnits, matched)
+                        end
+                        table.insert(matched.Parts, p)
+                        if uMdl then
+                            for _, sub in ipairs(uMdl:GetDescendants()) do
+                                if sub:IsA("BasePart") and sub.Transparency < 0.90 then
+                                    local seenP = false
+                                    for _, ep in ipairs(matched.Parts) do
+                                        if ep == sub then seenP = true; break end
+                                    end
+                                    if not seenP then table.insert(matched.Parts, sub) end
+                                end
+                            end
+                        end
+                    end
+                end
+                local curP = getMyPosOr(scanCenter)
+                table.sort(cUnits, function(a, b)
+                    return (a.Center - curP).Magnitude < (b.Center - curP).Magnitude
+                end)
+                return cUnits
             end
-            flyAndTalkNpc(isl, {"desert merchant", "desert adventurer"}, "[Sa Mạc] Trả NV 10 Xương Rồng (+5 Cấp)", "Đang nộp Cactus Petals cho Desert Merchant...", "Nhận +5 cấp từ Desert Merchant.")
+
+            local function snapshotCactusHealthState(cu)
+                local visCount = 0
+                local numSum = 0
+                for _, bp in ipairs(cu.Parts) do
+                    if bp and bp.Parent and bp.Transparency < 0.88 then
+                        visCount = visCount + 1
+                    end
+                end
+                local target = cu.Model or cu.MainPart
+                if target and target.Parent then
+                    local h = target:FindFirstChildOfClass("Humanoid")
+                    if h then numSum = numSum + h.Health end
+                    for _, ch in ipairs(target:GetChildren()) do
+                        if ch:IsA("NumberValue") or ch:IsA("IntValue") then
+                            numSum = numSum + ch.Value
+                        end
+                    end
+                    local okA, attrs = pcall(function() return target:GetAttributes() end)
+                    if okA and type(attrs) == "table" then
+                        if attrs.Broken == true or attrs.Harvested == true or attrs.Cut == true or attrs.Completed == true then
+                            return 0, -1, true
+                        end
+                        for _, v in pairs(attrs) do
+                            if type(v) == "number" then numSum = numSum + v end
+                        end
+                    end
+                end
+                return visCount, numSum, (visCount == 0)
+            end
+
+            -- Nhặt ngay cánh hoa xương rồng (Cactus Petal) rơi ra quanh gốc vừa đánh vỡ
+            local function sweepNearbyCactusPetals(originPos)
+                local petals = collectIslandPartsByFilter(originPos, 42, function(part, ctxLow)
+                    return ctxLow:find("petal", 1, true) or ctxLow:find("flower", 1, true) or ctxLow:find("loot", 1, true)
+                end)
+                for _, pe in ipairs(petals) do
+                    if pe.Part and pe.Part.Parent then
+                        local ch = Player.Character
+                        local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                        if root then
+                            root.CFrame = CFrame.new(pe.Part.Position + Vector3.new(0, 1.5, 0))
+                            if type(touchFn) == "function" then
+                                pcall(function()
+                                    touchFn(root, pe.Part, 0)
+                                    task.wait(0.04)
+                                    touchFn(root, pe.Part, 1)
+                                end)
+                            end
+                            local pr = pe.Part:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                or (pe.Owner and pe.Owner:FindFirstChildWhichIsA("ProximityPrompt", true))
+                            if pr and type(promptFn) == "function" then
+                                local oldH = pr.HoldDuration
+                                pcall(function() pr.HoldDuration = 0; promptFn(pr); pr.HoldDuration = oldH end)
+                            end
+                        end
+                    end
+                end
+            end
+
+            for cPass = 1, 2 do
+                if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+                    break
+                end
+                if cPass == 2 and desertScanAnchors[3] and brokenQuestCactiCount > 0 and brokenQuestCactiCount < 10 then
+                    toTarget(CFrame.new(desertScanAnchors[3]))
+                    task.wait(0.4)
+                end
+                local cactusUnits = collectQuestCactusUnits(getMyPosOr(centerPos))
+                for _, cu in ipairs(cactusUnits) do
+                    if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+                        break
+                    end
+                    local mainP = cu.MainPart
+                    if mainP and mainP.Parent and not staticCactusBlacklist[cu.Model or mainP] then
+                        local initVis, initNum, alreadyBroken = snapshotCactusHealthState(cu)
+                        local initTrans = mainP.Transparency
+                        if not alreadyBroken then
+                            if (getMyPosOr(mainP.Position) - mainP.Position).Magnitude > 14 then
+                                toTarget(CFrame.new(mainP.Position + Vector3.new(0, 1.0, 3.0)))
+                            end
+                            local tStart = os.clock()
+                            local tLimit = tStart + 8.0
+                            local confirmedStatic = false
+                            local brokeIt = false
+
+                            while os.clock() < tLimit and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                                local curVis, curNum, isBrokenNow = snapshotCactusHealthState(cu)
+                                if isBrokenNow or not mainP.Parent or mainP.Transparency >= 0.88 then
+                                    brokeIt = true
+                                    break
+                                end
+
+                                local el = os.clock() - tStart
+                                -- Cầu dao 2.4s chống đánh nhầm cây xương rồng tĩnh của map: sau 2.4s đánh thường liên tục không mất máu / không vỡ -> khóa vĩnh viễn!
+                                if el >= 2.4 and curVis >= initVis and math.abs(mainP.Transparency - initTrans) < 0.02 and curNum >= initNum then
+                                    confirmedStatic = true
+                                    staticCactusBlacklist[mainP] = true
+                                    if cu.Model then staticCactusBlacklist[cu.Model] = true end
+                                    for _, bp in ipairs(cu.Parts) do staticCactusBlacklist[bp] = true end
+                                    break
+                                end
+
+                                setQuestState(
+                                    isl,
+                                    "[Nhóm 2 • Làm Ngay 3] Sa Mạc: Đánh 10 Xương Rồng Nhiệm Vụ (+5 Cấp)",
+                                    string.format("Đang đánh thường xương rồng nhiệm vụ %d/10...", math.min(brokenQuestCactiCount + 1, 10)),
+                                    "Chỉ đánh các cây xương rồng nhiệm vụ đơm hoa (bỏ qua 100% cây xương rồng có sẵn của map) -> nhặt cánh hoa nộp Desert Merchant."
+                                )
+
+                                local reach = math.clamp(math.min(mainP.Size.X, mainP.Size.Z) * 0.5 + 2.4, 2.4, 5.8)
+                                local side = PROP_STAND_OFFSETS[(math.floor(el / 0.9) % 4) + 1]
+                                local stand = Vector3.new(
+                                    mainP.Position.X + side.X * reach,
+                                    math.max(mainP.Position.Y, 8),
+                                    mainP.Position.Z + side.Z * reach
+                                )
+                                holdFacingProp(stand, mainP.Position)
+                                firePureNormalM1OnUnit("Sword", mainP, cu.Model or mainP, cu.Parts)
+                                checkSecretLevelGain(nil)
+                                task.wait(0.14)
+                            end
+
+                            setNoclip(false)
+                            if confirmedStatic then
+                                staticStreak = staticStreak + 1
+                            elseif brokeIt then
+                                staticStreak = 0
+                                brokenQuestCactiCount = brokenQuestCactiCount + 1
+                                table.insert(brokenCactusCenters, cu.Center)
+                                sweepNearbyCactusPetals(cu.Center)
+                                checkSecretLevelGain(nil)
+                            end
+                        end
+                    end
+                end
+            end
+
+            if brokenQuestCactiCount > 0 then
+                flyAndTalkNpc(
+                    isl, {"desert merchant", "desert adventurer"},
+                    "[Sa Mạc] Trả NV 10 Xương Rồng Nhiệm Vụ (+5 Cấp)",
+                    string.format("Đã thu hoạch %d cây xương rồng nhiệm vụ, đang trả Desert Merchant...", brokenQuestCactiCount),
+                    "Nộp Cactus Petals cho Desert Merchant nhận +5 cấp.",
+                    {"prickly", "harvest", "cactus", "xương rồng", "petal", "hoa", "complete", "hoàn thành", "yes", "có", "talk", "nói chuyện"}
+                )
+            end
         end
 
         islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
@@ -5977,12 +6823,12 @@ local function getCurrentOptimalIsland()
     local route = getActiveRouteList()
     local strat = tostring(_G.Secret3000Strategy or "")
 
-    -- Ưu tiên tranh thủ Ban Đêm cho Hầm mỏ Núi Lửa (11:26) & Cống ngầm Water 7 (14:08)
+    -- Ưu tiên tranh thủ Ban Đêm cho Lăn Tuyết Đảo Băng, Hầm mỏ Núi Lửa (11:26) & Cống ngầm Water 7 (14:08)
     if strat ~= STRATEGY_OPTIONS[3] then
         local gh = 12
         pcall(function() gh = Lighting.ClockTime end)
         if gh >= 18.2 or gh < 5.5 then
-            for _, nightId in ipairs({"MagmaVillage", "FountainCity"}) do
+            for _, nightId in ipairs({"FrozenVillage", "MagmaVillage", "FountainCity"}) do
                 local exp = islandDoneUntil[nightId]
                 if (not exp or now >= exp) and table.find(route, nightId) then
                     patrolIslandIdx = table.find(route, nightId) or patrolIslandIdx
@@ -6315,6 +7161,16 @@ Secret3000.Step = function()
                 elseif lowT:find("flag", 1, true) or lowT:find("pole", 1, true) then
                     setQuestState(targetIsland, qTitle, "Đang đứng giữ vòng kéo cờ 7 giây...", qHow)
                     holdInsideZone(item.Part, 7.0)
+                elseif lowT:find("snow", 1, true) and (not targetIsland or targetIsland.Id == "FrozenVillage") then
+                    if rollSnowballsIntoSnowman(targetIsland or ISLAND_BY_ID["FrozenVillage"], item.Part.Position) then
+                        flyAndTalkNpc(
+                            targetIsland or ISLAND_BY_ID["FrozenVillage"], {"villager"},
+                            "[Đảo Băng] Báo Hoàn Thành Người Tuyết Cho Villager (+5 Cấp)",
+                            "Đã lăn ghép xong Người Tuyết -> đang báo Villager hoàn thành!",
+                            "Nói chuyện Villager báo hoàn thành Người Tuyết.",
+                            {"snowman", "người tuyết", "complete", "hoàn thành", "report", "báo", "claim", "talk", "nói chuyện", "rumor", "tin đồn", "yes", "có"}
+                        )
+                    end
                 else
                     setQuestState(targetIsland, qTitle, string.format("Đang tương tác / kích hoạt: %s [%dm]", item.Title, math.floor(item.Dist)), qHow)
                     triggerSecretObject(item)

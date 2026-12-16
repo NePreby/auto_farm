@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.5.1"
+local RequestedScriptVersion = "4.5.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.5.1 — FROZEN SNOWMAN ROLLER + PURE M1 LEFTCLICKREMOTE ICE BREAKER + SECRET DIALOGUE FIX
+    ⚡ HAOTOOL | BLOX FRUITS V4.5.2 — DESERT QUEST CACTUS FILTER + PER-STONE EXHAUSTIVE M1 DUST CLEANER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
