@@ -2380,8 +2380,8 @@ ElectricV1Section:AddButton({
 local Secret3000Section = UITabs.RaceQuest:AddSection("🌟 AUTO NV LEVEL 3000 (40 Bí mật Biển 1 — U30.1.7)")
 
 Secret3000Section:AddToggle("AutoSecret3000Toggle", {
-    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000",
-    Description = "Tự tuần tra 13 đảo Biển 1, hỏi Secrets Master, tự hạ Boss Thức Tỉnh & Quái sóng, tự phá vật giải đố, nhặt vật phẩm và nói chuyện NPC bí mật.",
+    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000 (Tối ưu nhất)",
+    Description = "Ưu tiên làm các bí mật nhanh nhất trước (Frozen Ice -> Pirate Windmill -> Desert Hasan/Runes/Cactus -> Colosseum 3 đợt & Tượng -> Prison -> Magma -> Fountain) + tự sửa lỗi NPC chỉ cộng +2 cấp!",
     Default = _G.AutoSecret3000,
     Callback = function(v)
         _G.AutoSecret3000 = v
@@ -2453,10 +2453,20 @@ Secret3000Section:AddDropdown("Secret3000IslandDrop", {
 
 Secret3000Section:AddButton({
     Title = "📊 Xem tiến độ Lv 3000 & Quét mục tiêu quanh đây",
-    Description = "Hiển thị số Bí mật ước tính (X/40), đảo tuần tra, Boss giờ và số vật bí mật quanh bạn.",
+    Description = "Hiển thị số Bí mật ước tính (X/40), cấp đã tăng trong phiên, đảo hiện tại và số vật bí mật quanh bạn.",
     Callback = function()
         local rep = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetProgressReport and RuntimeEnv.HAOTOOL_SECRET3000.GetProgressReport()) or "Chưa khởi tạo"
         notify("🌟 Tiến độ NV Level 3000", rep, 10)
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "🔬 Quét chẩn đoán chi tiết đảo hiện tại",
+    Description = "Liệt kê chính xác tên NPC, Quái, Prompt và vật giải đố đang tồn tại trên đảo bạn đứng (xem nhanh trong thông báo & Console F9).",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.InspectCurrentIsland then
+            RuntimeEnv.HAOTOOL_SECRET3000.InspectCurrentIsland()
+        end
     end,
 })
 
