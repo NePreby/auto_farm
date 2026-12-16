@@ -9,7 +9,9 @@ local ObsTrainer = {}
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or _G.AutoSecret3000
+        local secret3000Active = _G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap
+            or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive())
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or secret3000Active
         task.wait(anyQuestOn and 0.2 or 0.8)
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
@@ -49,7 +51,7 @@ task.spawn(function()
                     RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step()
                 end
             end)
-        elseif _G.AutoSecret3000 and modeCanMove("secret3000") then
+        elseif secret3000Active and modeCanMove("secret3000") then
             runFeature("Auto NV Level 3000", function()
                 if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.Step then
                     RuntimeEnv.HAOTOOL_SECRET3000.Step()

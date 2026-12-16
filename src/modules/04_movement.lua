@@ -166,7 +166,8 @@ local function getActiveMovementMode(forceRefresh)
             local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
             if raceMode then
                 resolved = raceMode
-            elseif _G.AutoSecret3000 and (WorldSea == 1 or _G.AutoSecret3000Patrol) and getPlayerLevel() < 3000 then
+            elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
+                and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
                 resolved = "secret3000"
             elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
                 resolved = "sea2"

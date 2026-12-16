@@ -2407,22 +2407,23 @@ task.spawn(function()
     end
 end)
 
-Secret3000Section:AddToggle("AutoSecret3000Toggle", {
-    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000 (Tối ưu nhất + Bảng HUD)",
-    Description = "Hiện bảng HUD trực tiếp trên màn hình báo rõ ĐANG LÀM NV GÌ + CÁCH LÀM từng bước; tự giải theo thứ tự dễ nhất trước!",
+local syncingSecret3000Ui = false
+
+local secretAutoAllToggle = Secret3000Section:AddToggle("AutoSecret3000Toggle", {
+    Title = "🤖 Bật AUTO Toàn Bộ NV Level 3000 (40 Bí mật + Bảng HUD)",
+    Description = "Chạy trọn bộ 40 Bí mật (Mở đếm tàu 8h + Canh Janus :00/:30 + 10 Boss Thức Tỉnh + Làm Ngay + Trực Sự Kiện) kèm bảng HUD trực tiếp trên màn hình.",
     Default = _G.AutoSecret3000,
     Callback = function(v)
         _G.AutoSecret3000 = v
         RuntimeEnv._modeCacheAt = 0
-        if not v then
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if not v and not _G.AutoSecret3000DoNow and not _G.AutoSecret3000ByMap then
             stopFarmMovement()
-            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD then
-                RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD()
-            end
-        else
-            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD then
-                RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD()
-            end
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        elseif v then
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
             if WorldSea ~= 1 and not _G.AutoSecret3000Patrol then
                 notify("🌟 Auto NV Lv 3000", "Hãy bật 'Tự về Biển 1 & tuần tra 13 đảo' hoặc bấm nút 'Về Biển 1' bên dưới!", 5)
             end
@@ -2430,9 +2431,154 @@ Secret3000Section:AddToggle("AutoSecret3000Toggle", {
     end,
 })
 
+local secretDoNowToggle = Secret3000Section:AddToggle("AutoSecret3000DoNowToggle", {
+    Title = "⚡ Auto Làm Các NV Có Thể Làm Ngay (Không Phải Đợi)",
+    Description = "Chỉ làm liền mạch các nhiệm vụ làm được ngay lập tức (bỏ qua 100% chờ tuyết rơi, chờ đêm, chờ Boss giờ :00/:30 & chờ chữ đỏ). Quét xong 13 đảo tự dừng gọn!",
+    Default = _G.AutoSecret3000DoNow,
+    Callback = function(v)
+        _G.AutoSecret3000DoNow = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if v then
+            if sec and sec.ResetModeState then sec.ResetModeState("donow") end
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
+            notify("⚡ Chế độ NV Làm Ngay (Không Đợi)", _G.AutoSecret3000ByMap
+                and "Đang giải toàn bộ nhiệm vụ Làm Ngay của đúng Map đang chọn (không phải đợi)!"
+                or "Đang càn quét toàn bộ nhiệm vụ Làm Ngay trên 13 đảo Biển 1 (0 giây chờ sự kiện)!", 5)
+        elseif not _G.AutoSecret3000 and not _G.AutoSecret3000ByMap then
+            stopFarmMovement()
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        end
+    end,
+})
+
+local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames())
+    or {"📍 Map Đang Đứng Hiện Tại (Tự nhận diện gần nhất)", "Auto (Tuần tra toàn bộ 13 đảo)"}
+local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or "Auto (Tuần tra toàn bộ 13 đảo)"
+if not table.find(secret3000Islands, selectedSecretIsland) then
+    selectedSecretIsland = secret3000Islands[1]
+end
+_G.SelectedSecretIsland = selectedSecretIsland
+
+local secretByMapToggle = Secret3000Section:AddToggle("AutoSecret3000ByMapToggle", {
+    Title = "🗺️ Auto Làm Nhiệm Vụ Theo Map (Khóa Map Đã Chọn / Đang Đứng)",
+    Description = "Chỉ làm nhiệm vụ của đúng 1 Map đã chọn ở mục dưới (hoặc tự nhận diện Map bạn đang đứng), không bao giờ bay lệch sang đảo khác!",
+    Default = _G.AutoSecret3000ByMap,
+    Callback = function(v)
+        _G.AutoSecret3000ByMap = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if v then
+            if sec and sec.ResetModeState then sec.ResetModeState("bymap") end
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
+            if WorldSea ~= 1 and not _G.AutoSecret3000Patrol and not _G.AutoSecret3000DoNow then
+                notify("🗺️ Auto NV Theo Map", "Bạn đang ở Biển " .. WorldSea .. " — hãy bấm nút 'Về Biển 1' hoặc bật 'Tự về Biển 1'!", 5)
+            else
+                notify("🗺️ Đã bật Làm NV Theo Map", "Map mục tiêu: " .. tostring(_G.SelectedSecretIsland or selectedSecretIsland), 5)
+            end
+        elseif not _G.AutoSecret3000 and not _G.AutoSecret3000DoNow then
+            stopFarmMovement()
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        end
+    end,
+})
+
+local secretGuideParagraph = Secret3000Section:AddParagraph({
+    Title = "📖 Hướng dẫn 3 Bí mật của Map đang chọn (40 Bí mật = +200 Lv)",
+    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
+})
+
+local secretIslandDrop = Secret3000Section:AddDropdown("Secret3000IslandDrop", {
+    Title = "🗺️ Chọn Map Biển 1 (Theo Map Đang Đứng / Chọn Đảo Cụ Thể 01-13)",
+    Description = "Chọn '📍 Map Đang Đứng Hiện Tại' để tự làm đảo bạn đang đứng, hoặc chọn đích danh 1 trong 13 đảo để bay tới giải trọn gói đảo đó.",
+    Values = secret3000Islands,
+    Default = selectedSecretIsland,
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            selectedSecretIsland = v
+            _G.SelectedSecretIsland = v
+            if not syncingSecret3000Ui and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.OnMapSelectionChanged then
+                RuntimeEnv.HAOTOOL_SECRET3000.OnMapSelectionChanged(v)
+            end
+            if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
+                pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
+            end
+        end
+    end,
+})
+
+if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.BindUiSync then
+    RuntimeEnv.HAOTOOL_SECRET3000.BindUiSync(function()
+        syncingSecret3000Ui = true
+        pcall(function()
+            if secretDoNowToggle and secretDoNowToggle.SetValue then
+                secretDoNowToggle:SetValue(_G.AutoSecret3000DoNow == true)
+            end
+            if secretByMapToggle and secretByMapToggle.SetValue then
+                secretByMapToggle:SetValue(_G.AutoSecret3000ByMap == true)
+            end
+            if secretAutoAllToggle and secretAutoAllToggle.SetValue then
+                secretAutoAllToggle:SetValue(_G.AutoSecret3000 == true)
+            end
+            if type(_G.SelectedSecretIsland) == "string" and _G.SelectedSecretIsland ~= "" then
+                selectedSecretIsland = _G.SelectedSecretIsland
+                if secretIslandDrop and secretIslandDrop.SetValue then
+                    secretIslandDrop:SetValue(_G.SelectedSecretIsland)
+                end
+                if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
+                    secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(_G.SelectedSecretIsland))
+                end
+            end
+        end)
+        syncingSecret3000Ui = false
+    end)
+end
+
 Secret3000Section:AddButton({
-    Title = "⏭ Bỏ qua Đảo hiện tại -> Chuyển sang nhiệm vụ kế tiếp",
-    Description = "Bấm nếu đảo này bạn đã đủ 3/3 Sao hoặc muốn chuyển ngay sang nhiệm vụ đảo tối ưu tiếp theo.",
+    Title = "▶️ Làm Ngay NV Của Map Đang Chọn (Chạy 1 Lượt Xong Nghỉ)",
+    Description = "Giải trọn gói các nhiệm vụ hiện có trên đúng Map đang chọn (hoặc Map bạn đang đứng), làm xong tự dừng ngay tại Map đó!",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.RunSelectedMapOnce then
+            RuntimeEnv.HAOTOOL_SECRET3000.RunSelectedMapOnce(selectedSecretIsland)
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "📍 Nhận diện & Gán đúng Map bạn đang đứng hiện tại",
+    Description = "Tự xác định bạn đang đứng ở đảo nào trên Biển 1 và gán thẳng vào mục Chọn Map + hiển thị hướng dẫn 3 Bí mật của Map đó.",
+    Callback = function()
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if sec and sec.DetectCurrentMapName then
+            local mapName, msg = sec.DetectCurrentMapName()
+            if mapName then
+                selectedSecretIsland = mapName
+                _G.SelectedSecretIsland = mapName
+                syncingSecret3000Ui = true
+                pcall(function()
+                    if secretIslandDrop and secretIslandDrop.SetValue then
+                        secretIslandDrop:SetValue(mapName)
+                    end
+                    if secretGuideParagraph and secretGuideParagraph.SetDesc and sec.GetGuide then
+                        secretGuideParagraph:SetDesc(sec.GetGuide(mapName))
+                    end
+                end)
+                syncingSecret3000Ui = false
+                notify("📍 Đã khóa Map hiện tại", "Bạn đang ở: " .. mapName, 5)
+            else
+                notify("📍 Nhận diện Map", tostring(msg or "Hãy về Biển 1 trước!"), 5)
+            end
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⏭ Bỏ qua Map/Đảo hiện tại -> Chuyển sang Map kế tiếp",
+    Description = "Bấm nếu Map này bạn đã đủ 3/3 Sao hoặc muốn nhảy ngay sang Map kế tiếp trong danh sách 13 đảo.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland then
             RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland()
@@ -2483,37 +2629,13 @@ local selectedSecretStrategy = table.find(secretStrategyList, _G.Secret3000Strat
 _G.Secret3000Strategy = selectedSecretStrategy
 
 Secret3000Section:AddDropdown("Secret3000StrategyDrop", {
-    Title = "🎯 Chế độ 3 Nhóm Nhiệm Vụ (Chuẩn Noop BloxFruit)",
+    Title = "🎯 Lộ trình chi tiết (Khi chạy Auto Toàn Bộ 13 Đảo)",
     Description = "Chọn lộ trình tổng hợp tối ưu hoặc lọc riêng Nhóm 1 (10 Boss + Janus), Nhóm 2 (Làm Ngay), Nhóm 3 (Chờ Chữ Đỏ).",
     Values = secretStrategyList,
     Default = selectedSecretStrategy,
     Callback = function(v)
         if type(v) == "string" and v ~= "" then
             _G.Secret3000Strategy = v
-        end
-    end,
-})
-
-local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Auto (Tuần tra toàn bộ 13 đảo)"}
-local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or secret3000Islands[1]
-_G.SelectedSecretIsland = selectedSecretIsland
-
-local secretGuideParagraph = Secret3000Section:AddParagraph({
-    Title = "📖 Hướng dẫn 3 Bí mật của Đảo đang chọn (40 Bí mật = +200 Lv)",
-    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
-})
-
-Secret3000Section:AddDropdown("Secret3000IslandDrop", {
-    Title = "Chế độ / Đảo Biển 1 (13 Đảo có Bí mật)",
-    Values = secret3000Islands,
-    Default = selectedSecretIsland,
-    Callback = function(v)
-        if type(v) == "string" and v ~= "" then
-            selectedSecretIsland = v
-            _G.SelectedSecretIsland = v
-            if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
-                pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
-            end
         end
     end,
 })
@@ -3320,6 +3442,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
         AutoSecret3000Toggle = "AutoSecret3000",
+        AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
+        AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",
         AutoSecret3000PatrolToggle = "AutoSecret3000Patrol",
         AutoSecret3000HopToggle = "AutoSecret3000Hop",
         Secret3000StrategyDrop = "Secret3000Strategy",

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.5.2"
+local RequestedScriptVersion = "4.6.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.5.2 — DESERT QUEST CACTUS FILTER + PER-STONE EXHAUSTIVE M1 DUST CLEANER
+    ⚡ HAOTOOL | BLOX FRUITS V4.6.0 — INSTANT DO-NOW NO-WAIT QUESTS + PER-MAP QUEST LOCK & AUTO MAP DETECTOR
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -767,6 +767,8 @@ setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
 setDefault("AutoElectricV1Quest", false)
 setDefault("AutoSecret3000", false)
+setDefault("AutoSecret3000DoNow", false)
+setDefault("AutoSecret3000ByMap", false)
 setDefault("AutoSecret3000Patrol", true)
 setDefault("AutoSecret3000Hop", false)
 setDefault("Secret3000Strategy", "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)")
@@ -842,7 +844,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -1485,7 +1487,8 @@ local function getActiveMovementMode(forceRefresh)
             local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
             if raceMode then
                 resolved = raceMode
-            elseif _G.AutoSecret3000 and (WorldSea == 1 or _G.AutoSecret3000Patrol) and getPlayerLevel() < 3000 then
+            elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
+                and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
                 resolved = "secret3000"
             elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
                 resolved = "sea2"
@@ -8004,6 +8007,30 @@ local Secret3000 = {}
 local lastSecretStatus = "Chờ bật Auto NV Level 3000 (Biển 1)"
 local interactedCooldowns = setmetatable({}, {__mode = "k"})
 local AUTO_PATROL_LABEL = "Auto (Tuần tra toàn bộ 13 đảo)"
+local CURRENT_MAP_LABEL = "📍 Map Đang Đứng Hiện Tại (Tự nhận diện gần nhất)"
+local oneShotMapIslandId = nil
+local lockedCurrentMapId = nil
+local doNowSweepDone = {}
+local uiSyncCallback = nil
+
+local function isSecret3000Enabled()
+    return (_G.AutoSecret3000 == true or _G.AutoSecret3000DoNow == true or _G.AutoSecret3000ByMap == true or oneShotMapIslandId ~= nil)
+end
+
+local function notifyUiStateSync()
+    if type(uiSyncCallback) == "function" then
+        pcall(uiSyncCallback)
+    end
+end
+
+local function getSecretModeBadge()
+    local isMap = (_G.AutoSecret3000ByMap == true or oneShotMapIslandId ~= nil)
+    local isNow = (_G.AutoSecret3000DoNow == true)
+    if isNow and isMap then return "⚡🗺️ LÀM NGAY•THEO MAP" end
+    if isNow then return "⚡ LÀM NGAY (KHÔNG ĐỢI)" end
+    if isMap then return "🗺️ THEO MAP" end
+    return "🌟 LV 3000"
+end
 
 local STRATEGY_OPTIONS = {
     "Lộ trình NoopBF Tối Ưu (Ưu tiên -> Làm Ngay -> Sự kiện)",
@@ -8202,12 +8229,29 @@ local SECRET_ISLANDS = {
 
 local ISLAND_BY_NAME = {}
 local ISLAND_BY_ID = {}
-local ISLAND_NAMES = { AUTO_PATROL_LABEL }
+local ISLAND_NAMES = { CURRENT_MAP_LABEL, AUTO_PATROL_LABEL }
 for _, isl in ipairs(SECRET_ISLANDS) do
     ISLAND_BY_NAME[isl.Name] = isl
     ISLAND_BY_ID[isl.Id] = isl
     table.insert(ISLAND_NAMES, isl.Name)
 end
+
+-- Thứ tự quét 13 đảo cho chế độ "Làm Ngay Không Phải Đợi" (kích hoạt đếm tàu 8h Middle Town 3 giây -> càn quét liền mạch 12 đảo Làm Ngay!)
+local DO_NOW_SWEEP_IDS = {
+    "MiddleTown",
+    "Jungle",
+    "PirateVillage",
+    "Desert",
+    "FrozenVillage",
+    "MarineFortress",
+    "Prison",
+    "Colosseum",
+    "MagmaVillage",
+    "UnderwaterCity",
+    "LowerSkylands",
+    "UpperSkylands",
+    "FountainCity",
+}
 
 -- Dữ liệu định vị TRỰC TIẾP bản đồ Update 30.1.7 (không giới hạn khoảng cách 2500m, không bao giờ bay nhầm tọa độ biển cũ 2019!)
 local ISLAND_LIVE_LOOKUP = {
@@ -9424,7 +9468,7 @@ local function holdInsideZone(part, holdSec)
     local startPos = part.Position
     toTarget(CFrame.new(startPos + Vector3.new(0, 1.5, 0)))
     local tEnd = os.clock() + (holdSec or 3.8)
-    while os.clock() < tEnd and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+    while os.clock() < tEnd and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if not part or not part.Parent then break end
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -9510,7 +9554,7 @@ local function activatePropWithTool(part, owner, weaponMode, durationSec, useBus
     local wIdx = 1
     local comboIdx = 1
     local lastSkillTap = 0
-    while os.clock() < tEnd and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+    while os.clock() < tEnd and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if not part or not part.Parent or part.Transparency >= 0.92 then
             setNoclip(false)
             checkSecretLevelGain(nil)
@@ -10090,7 +10134,7 @@ local function destroyLiveQuestHud()
 end
 
 local function updateLiveQuestHud()
-    if not _G.AutoSecret3000 then
+    if not isSecret3000Enabled() then
         if secretHudGui then destroyLiveQuestHud() end
         return
     end
@@ -10220,7 +10264,7 @@ local function updateLiveQuestHud()
     if secretHudHeaderLbl and secretHudHeaderLbl.Parent then
         local lvl = getPlayerLevel()
         local stars = lvl >= 2800 and math.clamp(math.floor((lvl - 2800) / 5), 0, 40) or 0
-        secretHudHeaderLbl.Text = string.format("🌟 LV 3000 [%d/40★ • Lv.%d • +%d] • %s • %s", stars, lvl, sessionLevelsGained, activeIslandLabel, getScheduleClockSummary())
+        secretHudHeaderLbl.Text = string.format("%s [%d/40★ • Lv.%d • +%d] • %s • %s", getSecretModeBadge(), stars, lvl, sessionLevelsGained, activeIslandLabel, getScheduleClockSummary())
     end
     if secretHudQuestLbl and secretHudQuestLbl.Parent then
         secretHudQuestLbl.Text = "▶ ĐANG LÀM: " .. activeQuestName .. " — " .. activeStepDetail
@@ -10315,7 +10359,7 @@ end
 
 -- Bay thẳng tới tọa độ thực Update 30 của NPC, chờ NPC stream ra, và mở thoại nhận/trả nhiệm vụ (KHÔNG bị chặn bởi cooldown cũ!)
 local function flyAndTalkNpc(isl, kwList, questTitle, stepLabel, howTo, preferredDialogueKw)
-    if not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return false, "" end
+    if not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return false, "" end
     local npc, part, pos, streamed = findNpcAnywhereSea1(kwList)
     if not pos then return false, "" end
 
@@ -10339,7 +10383,7 @@ local function flyAndTalkNpc(isl, kwList, questTitle, stepLabel, howTo, preferre
 
     if not streamed or not npc then
         local tWait = os.clock() + 1.8
-        while os.clock() < tWait and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        while os.clock() < tWait and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             task.wait(0.25)
             npc, part, pos, streamed = findNpcAnywhereSea1(kwList, 300)
             if streamed and npc and part then break end
@@ -10427,7 +10471,7 @@ local function clearSecretMobsWithWaveWait(isl, questTitle, howTo, waitWindowSec
         toTarget(CFrame.new(anchorPos + Vector3.new(0, 5, 0)))
     end
 
-    while _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+    while isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local now = os.clock()
         if (now - tStart) > (maxTotalSec or 55) then break end
 
@@ -10531,7 +10575,7 @@ local function rollSnowballsIntoSnowman(isl, snowfieldPos)
 
     local rolledCount = 0
     for _, entry in ipairs(snowCandidates) do
-        if rolledCount >= 4 or not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+        if rolledCount >= 4 or not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
         local ballPart = entry.Part
         if ballPart and ballPart.Parent and (not entry.Ctx:find("snowman", 1, true) or #snowCandidates == 1) then
             rolledCount = rolledCount + 1
@@ -10552,7 +10596,7 @@ local function rollSnowballsIntoSnowman(isl, snowfieldPos)
             task.wait(0.15)
 
             local tPushEnd = os.clock() + 6.8
-            while os.clock() < tPushEnd and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            while os.clock() < tPushEnd and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                 if not ballPart or not ballPart.Parent or ballPart.Transparency >= 0.95 then
                     break
                 end
@@ -10617,10 +10661,42 @@ local function rollSnowballsIntoSnowman(isl, snowfieldPos)
     return rolledCount > 0
 end
 
--- Quy trình GIẢI TRỌN GÓI TỪ ĐẦU ĐẾN CUỐI cho từng đảo (KHÔNG chọt 1 cái rồi bỏ đi sau 1.5 giây!)
+-- Tự nhận diện chính xác đảo Bí mật Biển 1 mà nhân vật đang đứng dựa theo tọa độ thực Update 30.1.7
+local function detectNearestSecretIsland()
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        return ISLAND_BY_ID[lockedCurrentMapId or "MiddleTown"] or SECRET_ISLANDS[1]
+    end
+    local myPos = hrp.Position
+    if myPos.X > 15000 then
+        return ISLAND_BY_ID["UnderwaterCity"]
+    end
+    if myPos.Y > 2500 then
+        return ISLAND_BY_ID["UpperSkylands"]
+    end
+    local bestIsl = SECRET_ISLANDS[1]
+    local bestDist = math.huge
+    for _, isl in ipairs(SECRET_ISLANDS) do
+        if isl.Id ~= "UnderwaterCity" and isl.Id ~= "UpperSkylands" then
+            local refPos = getLiveSecretPoint(isl, 1) or isl.Pos
+            local d = (myPos - refPos).Magnitude
+            if isl.Id == "LowerSkylands" and myPos.Y < 260 then
+                d = d + 1200
+            end
+            if d < bestDist then
+                bestDist = d
+                bestIsl = isl
+            end
+        end
+    end
+    return bestIsl
+end
+
+-- Quy trình GIẢI TRỌN GÓI TỪ ĐẦU ĐẾN CUỐI cho từng đảo (hỗ trợ doNowOnly = Không Phải Đợi & isMapLocked = Làm Theo Map!)
 local islandRoutineCooldownUntil = {}
 
-local function runDedicatedIslandSolver(isl)
+local function runDedicatedIslandSolver(isl, doNowOnly, isMapLocked)
     if not isl then return false end
     local now = os.clock()
     local routineExp = islandRoutineCooldownUntil[isl.Id]
@@ -10630,8 +10706,9 @@ local function runDedicatedIslandSolver(isl)
 
     local lvlBefore = getPlayerLevel()
     local centerPos = getLiveSecretPoint(isl, 1) or isl.Pos
+    local idleCd = isMapLocked and 22 or 160
 
-    -- 0. MIDDLE TOWN: Mở màn Experienced Captain (8h) + Kiểm tra gara Janus + Cây Bản Đồ
+    -- 0. MIDDLE TOWN: Mở màn Experienced Captain (8h) + Kiểm tra gara Janus (nếu đang có sẵn)
     if isl.Id == "MiddleTown" then
         if not middleCaptainOpened then
             middleCaptainOpened = true
@@ -10644,7 +10721,7 @@ local function runDedicatedIslandSolver(isl)
                 {"lookout", "keep lookout", "canh", "tàu", "quan sát", "duty"}
             )
         end
-        local janusNpc, _, janusPos = findNpcAnywhereSea1({"janus"})
+        local _, _, janusPos = findNpcAnywhereSea1({"janus"})
         if janusPos then
             flyAndTalkNpc(
                 isl, {"janus"},
@@ -10662,13 +10739,13 @@ local function runDedicatedIslandSolver(isl)
             end
             flyAndTalkNpc(isl, {"janus"}, "🚨 [Nhóm 1 • JANUS]", "Bước 3/3: Quay lại trả nhiệm vụ Janus!", "Trả nhiệm vụ cho Janus nhận +5 cấp!")
         end
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + 90
-        return getPlayerLevel() > lvlBefore
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + (isMapLocked and 22 or 90)
+        return doNowOnly or (getPlayerLevel() > lvlBefore)
     end
 
     -- 1. FROZEN VILLAGE (ĐẢO BĂNG):
     --    (A) Phá băng cho Sư phụ (Ability Teacher): CHỈ ĐÁNH THƯỜNG M1 liên tục cho tới khi tảng băng vỡ tan là xong!
-    --    (B) Lăn tuyết làm thành Người Tuyết rồi về báo Villager hoàn thành!
+    --    (B) Lăn tuyết làm thành Người Tuyết rồi về báo Villager hoàn thành (ở chế độ Làm Ngay: chỉ lăn nếu đang có sẵn nhúm tuyết, KHÔNG đứng đợi tuyết rơi!)
     if isl.Id == "FrozenVillage" then
         local _, _, tPos = findNpcAnywhereSea1({"ability teacher", "teacher"})
         local cavePos = tPos or centerPos
@@ -10681,7 +10758,6 @@ local function runDedicatedIslandSolver(isl)
         toTarget(CFrame.new(cavePos + Vector3.new(0, 2, 3.2)))
         task.wait(0.85)
 
-        -- Quét cả quanh Sư phụ lẫn tầng hang dưới chân Đảo Băng (phòng trường hợp NPC chỉ hiện ra sau khi băng vỡ!)
         local iceScanCenter = tPos or getMyPosOr(centerPos)
         local iceScanRadius = tPos and 85 or 550
         local iceParts = collectIslandPartsByFilter(iceScanCenter, iceScanRadius, function(part, ctxLow)
@@ -10700,18 +10776,16 @@ local function runDedicatedIslandSolver(isl)
         end)
 
         for idx, entry in ipairs(iceParts) do
-            if idx > 3 or not _G.AutoSecret3000 then break end
+            if idx > 3 or not isSecret3000Enabled() then break end
             setQuestState(
                 isl,
                 "[Đảo Băng • NV 1] Phá Băng Cho Sư Phụ (Đánh Thường M1 • +5 Cấp)",
                 string.format("Bước 2/2: Đang ĐÁNH THƯỜNG M1 liên tục cho băng vỡ (%s)...", entry.Part.Name),
                 "Chỉ dùng đòn đánh thường M1 (không dùng kỹ năng tránh văng lệch) đánh liên tục đến khi băng vỡ tan là hoàn thành!"
             )
-            -- useSkillTap = false, thời lượng tối đa 24s (tự ngắt ngay khoảnh khắc băng vỡ hoặc lên cấp!)
             activatePropWithTool(entry.Part, entry.Owner, "Melee", 24.0, true, false)
         end
 
-        -- Gặp nhẹ Sư phụ kiểm tra nhận bù cấp (nếu băng vừa vỡ hoặc đã vỡ)
         local streamedTeacher = select(4, findNpcAnywhereSea1({"ability teacher"}, 120))
         if streamedTeacher then
             flyAndTalkNpc(
@@ -10723,52 +10797,66 @@ local function runDedicatedIslandSolver(isl)
         end
 
         -- (B) LĂN TUYẾT LÀM THÀNH NGƯỜI TUYẾT RỒI BÁO VILLAGER HOÀN THÀNH!
-        flyAndTalkNpc(
-            isl, {"villager"},
-            "[Đảo Băng • NV 2] Kiểm Tra Nhiệm Vụ Người Tuyết Tại Villager",
-            "Bước 1/3: Đang gặp NPC Villager mở/kiểm tra thoại Bí mật...",
-            "Lên bãi tuyết trên cao tìm các nhúm tuyết (xuất hiện khi tuyết rơi / ban đêm) -> lăn gộp 3 cục thành Người Tuyết -> về báo Villager hoàn thành!",
-            {"snowman", "người tuyết", "secret", "bí mật", "rumor", "tin đồn", "talk", "nói chuyện", "help", "giúp"}
-        )
-
+        -- Ở chế độ "Làm Ngay Không Phải Đợi": kiểm tra nhanh xem bãi tuyết ĐANG CÓ SẴN nhúm tuyết không; không có thì bỏ qua ngay, không đứng đợi!
         local liveFrozenPts = resolveLiveIslandPoints(isl)
         local upperSnowfieldPos = liveFrozenPts[#liveFrozenPts] or liveFrozenPts[2] or centerPos
-        setQuestState(
-            isl,
-            "[Đảo Băng • NV 2] Lăn 3 Cục Tuyết Thành Người Tuyết (+5 Cấp)",
-            "Bước 2/3: Đang lên bãi tuyết trên cao quét tìm các nhúm tuyết để lăn...",
-            "Khi có tuyết rơi hoặc ban đêm, các nhúm tuyết sẽ hiện trên mặt đất gần khu Yeti — lăn 3 cục chồng vào nhau thành Người Tuyết rồi báo Villager!"
-        )
-        toTarget(CFrame.new(upperSnowfieldPos + Vector3.new(0, 4, 0)))
-        task.wait(0.8)
+        local shouldRunSnowman = not doNowOnly
+        if doNowOnly then
+            local quickSnow = collectIslandPartsByFilter(getMyPosOr(centerPos), 1150, function(part, ctxLow)
+                return ctxLow:find("snowball", 1, true) or ctxLow:find("snow ball", 1, true)
+                    or ctxLow:find("snowpile", 1, true) or ctxLow:find("snow pile", 1, true)
+                    or ctxLow:find("snowmound", 1, true) or ctxLow:find("loose snow", 1, true)
+            end)
+            shouldRunSnowman = (#quickSnow > 0)
+        end
 
-        local rolledAny = rollSnowballsIntoSnowman(isl, getMyPosOr(upperSnowfieldPos))
-        if rolledAny then
+        if shouldRunSnowman then
             flyAndTalkNpc(
                 isl, {"villager"},
-                "[Đảo Băng • NV 2] Báo Hoàn Thành Người Tuyết Cho Villager (+5 Cấp)",
-                "Bước 3/3: Đã lăn ghép xong Người Tuyết -> đang về báo Villager hoàn thành!",
-                "Sau khi lăn đủ 3 cục tuyết thành Người Tuyết, nói chuyện với NPC Villager để báo hoàn thành và nhận +5 cấp!",
-                {"snowman", "người tuyết", "complete", "hoàn thành", "report", "báo", "claim", "talk", "nói chuyện", "rumor", "tin đồn", "yes", "có"}
+                "[Đảo Băng • NV 2] Kiểm Tra Nhiệm Vụ Người Tuyết Tại Villager",
+                "Bước 1/3: Đang gặp NPC Villager mở/kiểm tra thoại Bí mật...",
+                "Lên bãi tuyết trên cao tìm các nhúm tuyết -> lăn gộp 3 cục thành Người Tuyết -> về báo Villager hoàn thành!",
+                {"snowman", "người tuyết", "secret", "bí mật", "rumor", "tin đồn", "talk", "nói chuyện", "help", "giúp"}
             )
+            setQuestState(
+                isl,
+                "[Đảo Băng • NV 2] Lăn 3 Cục Tuyết Thành Người Tuyết (+5 Cấp)",
+                "Bước 2/3: Đang lên bãi tuyết trên cao quét tìm các nhúm tuyết để lăn...",
+                "Lăn 3 cục tuyết chồng vào nhau thành Người Tuyết rồi báo Villager!"
+            )
+            toTarget(CFrame.new(upperSnowfieldPos + Vector3.new(0, 4, 0)))
+            task.wait(0.8)
+
+            local rolledAny = rollSnowballsIntoSnowman(isl, getMyPosOr(upperSnowfieldPos))
+            if rolledAny then
+                flyAndTalkNpc(
+                    isl, {"villager"},
+                    "[Đảo Băng • NV 2] Báo Hoàn Thành Người Tuyết Cho Villager (+5 Cấp)",
+                    "Bước 3/3: Đã lăn ghép xong Người Tuyết -> đang về báo Villager hoàn thành!",
+                    "Sau khi lăn đủ 3 cục tuyết thành Người Tuyết, nói chuyện với NPC Villager để báo hoàn thành và nhận +5 cấp!",
+                    {"snowman", "người tuyết", "complete", "hoàn thành", "report", "báo", "claim", "talk", "nói chuyện", "rumor", "tin đồn", "yes", "có"}
+                )
+            end
         end
 
-        -- (C) Kiểm tra 3 khối băng xanh (Frozen Defense / Awakened Yeti) bằng đánh thường M1
-        local cursedBlocks = collectIslandPartsByFilter(getMyPosOr(upperSnowfieldPos), 950, function(part, ctxLow)
-            return (ctxLow:find("cursed", 1, true) or ctxLow:find("gem", 1, true) or ctxLow:find("green ice", 1, true))
-                and hasLiveBreakableMarker(part, ctxLow)
-        end)
-        for idx, entry in ipairs(cursedBlocks) do
-            if idx > 4 or not _G.AutoSecret3000 then break end
-            setQuestState(isl, "[Đảo Băng • Boss Yeti] Đánh Vỡ Khối Băng Xanh", string.format("Đang đánh thường phá băng xanh %d/%d...", idx, math.min(#cursedBlocks, 4)), "Đánh vỡ 3 khối băng xanh triệu hồi Awakened Yeti.")
-            activatePropWithTool(entry.Part, entry.Owner, "Melee", 14.0, true, false)
+        -- (C) Nghi thức Boss Yeti phút :00 (bỏ qua khi bật "Chỉ Làm Ngay Không Đợi")
+        if not doNowOnly then
+            local cursedBlocks = collectIslandPartsByFilter(getMyPosOr(upperSnowfieldPos), 950, function(part, ctxLow)
+                return (ctxLow:find("cursed", 1, true) or ctxLow:find("gem", 1, true) or ctxLow:find("green ice", 1, true))
+                    and hasLiveBreakableMarker(part, ctxLow)
+            end)
+            for idx, entry in ipairs(cursedBlocks) do
+                if idx > 4 or not isSecret3000Enabled() then break end
+                setQuestState(isl, "[Đảo Băng • Boss Yeti] Đánh Vỡ Khối Băng Xanh", string.format("Đang đánh thường phá băng xanh %d/%d...", idx, math.min(#cursedBlocks, 4)), "Đánh vỡ 3 khối băng xanh triệu hồi Awakened Yeti.")
+                activatePropWithTool(entry.Part, entry.Owner, "Melee", 14.0, true, false)
+            end
         end
 
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 2. PIRATE VILLAGE: Nói chuyện Pirate Adventurer -> Chém liền mạch TẤT CẢ 5 dây cối xay gió -> Quán rượu -> Trả Pirate Adventurer
+    -- 2. PIRATE VILLAGE: Nói chuyện Pirate Adventurer -> Chém liền mạch TẤT CẢ 5 dây cối xay gió -> Trả Pirate Adventurer
     if isl.Id == "PirateVillage" then
         flyAndTalkNpc(
             isl, {"pirate adventurer"},
@@ -10782,7 +10870,7 @@ local function runDedicatedIslandSolver(isl)
                 or (ctxLow:find("windmill", 1, true) and (ctxLow:find("tie", 1, true) or ctxLow:find("cable", 1, true) or ctxLow:find("sail", 1, true) or ctxLow:find("string", 1, true) or hasLiveBreakableMarker(part, ctxLow)))
         end)
         for idx, entry in ipairs(ropes) do
-            if idx > 8 or not _G.AutoSecret3000 then break end
+            if idx > 8 or not isSecret3000Enabled() then break end
             setQuestState(
                 isl,
                 "[Nhóm 2 • Làm Ngay] Đảo Hải Tặc: Chặt 5 Dây Cối Xay Gió (+5 Cấp)",
@@ -10791,14 +10879,14 @@ local function runDedicatedIslandSolver(isl)
             )
             activatePropWithTool(entry.Part, entry.Owner, "Sword", 3.2, true, false)
         end
-        clearSecretMobsWithWaveWait(isl, "[Đảo Hải Tặc] Dọn Quái Nhà Đầu Bếp / Quán Rượu", "Dọn sạch Tavern Pirates nếu cửa mở.", 2.5, 25, pCenter, 700, false)
+        clearSecretMobsWithWaveWait(isl, "[Đảo Hải Tặc] Dọn Quái Nhà Đầu Bếp / Quán Rượu", "Dọn sạch Tavern Pirates nếu cửa đang mở sẵn.", doNowOnly and 0.6 or 2.5, doNowOnly and 12 or 25, pCenter, 700, false)
         flyAndTalkNpc(
             isl, {"pirate adventurer", "tavern owner"},
             "[Nhóm 2 • Làm Ngay] Đảo Hải Tặc: Trả Nhiệm Vụ (+5 Cấp)",
             "Bước 3/3: Đang báo lại Pirate Adventurer...",
             "Kiểm tra nhận đủ +5 cấp tại Pirate Adventurer."
         )
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
@@ -11223,7 +11311,7 @@ local function runDedicatedIslandSolver(isl)
 
             local t0 = os.clock()
             local tMax = t0 + 14.0
-            while os.clock() < tMax and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            while os.clock() < tMax and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                 local elapsed = os.clock() - t0
                 local stillDusty, aimPart, remDust = inspectStoneUnitDust(u, baseGlows, elapsed)
                 if not stillDusty or not aimPart or not aimPart.Parent then
@@ -11280,7 +11368,7 @@ local function runDedicatedIslandSolver(isl)
             Vector3.new(1380, 26, 4380),
         }
         for pass = 1, 2 do
-            if not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+            if not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
             if getPlayerLevel() > lvlBeforeRunes then break end
             if pass == 2 and desertScanAnchors[2] then
                 toTarget(CFrame.new(desertScanAnchors[2]))
@@ -11294,7 +11382,7 @@ local function runDedicatedIslandSolver(isl)
             end
             local estTotal = math.max(#cleanedStoneCenters + #stoneUnits, 8)
             for _, stoneUnit in ipairs(stoneUnits) do
-                if not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                if not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
                 local idxNow = math.min(#cleanedStoneCenters + 1, estTotal)
                 local leveledUp = dustSingleStoneWithPureM1(stoneUnit, idxNow, estTotal)
                 if leveledUp or getPlayerLevel() > lvlBeforeRunes then
@@ -11319,7 +11407,7 @@ local function runDedicatedIslandSolver(isl)
         -- 3B. GIẢI CỨU HASAN DƯỚI HẦM KIM TỰ THÁP & HẠ 4 SKELETONS (Mở khóa chuỗi Sa Mạc)
         -- =========================================================================
         local _, _, hPos = findNpcAnywhereSea1({"hasan"})
-        if hPos and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+        if hPos and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
             setQuestState(
                 isl,
                 "[Nhóm 2 • Làm Ngay 2] Sa Mạc: Giải Cứu Hầm Hasan (+5 Cấp)",
@@ -11332,7 +11420,7 @@ local function runDedicatedIslandSolver(isl)
                 isl,
                 "[Nhóm 2 • Làm Ngay 2] Sa Mạc: Hạ 4 Skeletons Cứu Hasan",
                 "Tiêu diệt toàn bộ 4 Skeletons vây quanh Hasan dưới hầm ngầm.",
-                3.8, 35, hPos, 220, true
+                doNowOnly and 2.5 or 3.8, 35, hPos, 220, true
             )
             if killedSkel then
                 flyAndTalkNpc(isl, {"hasan"}, "[Sa Mạc] Nói Chuyện Giải Cứu Hasan", "Đang nói chuyện với Hasan sau khi dọn sạch Skeletons...", "Nói chuyện Hasan rồi quay lên báo Desert Merchant.")
@@ -11343,15 +11431,26 @@ local function runDedicatedIslandSolver(isl)
         -- =========================================================================
         -- 3C. ĐÁNH 10 CÂY XƯƠNG RỒNG NHIỆM VỤ (PRICKLY HARVEST):
         --     Chỉ đánh các cây xương rồng nhiệm vụ đơm hoa, TUYỆT ĐỐI KHÔNG đánh cây có sẵn của map!
+        --     (Nếu bật "Chỉ Làm Ngay Không Đợi": chỉ thu hoạch khi đảo ĐANG nở sẵn xương rồng nhiệm vụ, không đứng đợi 10 phút!)
         -- =========================================================================
-        if _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
-            flyAndTalkNpc(
-                isl, {"desert merchant", "desert adventurer"},
-                "[Nhóm 2 • Làm Ngay 3] Sa Mạc: Nhận NV Xương Rồng tại Desert Merchant",
-                "Đang gặp Desert Merchant mở/kiểm tra nhiệm vụ 10 Xương Rồng...",
-                "Chỉ đánh 10 cây xương rồng nhiệm vụ đơm hoa (bỏ qua 100% cây xương rồng trang trí cố định của map) rồi trả Desert Merchant.",
-                {"prickly", "harvest", "cactus", "xương rồng", "petal", "hoa", "secret", "rumor", "help", "giúp", "yes", "có", "talk", "nói chuyện"}
-            )
+        if isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+            local preReadyCacti = not doNowOnly
+            if doNowOnly then
+                local quickCacti = collectIslandPartsByFilter(getMyPosOr(centerPos), 1350, function(part, ctxLow)
+                    return (ctxLow:find("cactus", 1, true) or ctxLow:find("prickly", 1, true))
+                        and isRealQuestCactus(part, ctxLow)
+                end)
+                preReadyCacti = (#quickCacti > 0)
+            end
+            if preReadyCacti then
+                flyAndTalkNpc(
+                    isl, {"desert merchant", "desert adventurer"},
+                    "[Nhóm 2 • Làm Ngay 3] Sa Mạc: Nhận NV Xương Rồng tại Desert Merchant",
+                    "Đang gặp Desert Merchant mở/kiểm tra nhiệm vụ 10 Xương Rồng...",
+                    "Chỉ đánh 10 cây xương rồng nhiệm vụ đơm hoa (bỏ qua 100% cây xương rồng trang trí cố định của map) rồi trả Desert Merchant.",
+                    {"prickly", "harvest", "cactus", "xương rồng", "petal", "hoa", "secret", "rumor", "help", "giúp", "yes", "có", "talk", "nói chuyện"}
+                )
+            end
 
             local brokenCactusCenters = {}
             local brokenQuestCactiCount = 0
@@ -11467,8 +11566,8 @@ local function runDedicatedIslandSolver(isl)
                 end
             end
 
-            for cPass = 1, 2 do
-                if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+            for cPass = 1, (preReadyCacti and 2 or 0) do
+                if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
                     break
                 end
                 if cPass == 2 and desertScanAnchors[3] and brokenQuestCactiCount > 0 and brokenQuestCactiCount < 10 then
@@ -11477,7 +11576,7 @@ local function runDedicatedIslandSolver(isl)
                 end
                 local cactusUnits = collectQuestCactusUnits(getMyPosOr(centerPos))
                 for _, cu in ipairs(cactusUnits) do
-                    if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not _G.AutoSecret3000 or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+                    if staticStreak >= 3 or brokenQuestCactiCount >= 12 or not isSecret3000Enabled() or RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
                         break
                     end
                     local mainP = cu.MainPart
@@ -11493,7 +11592,7 @@ local function runDedicatedIslandSolver(isl)
                             local confirmedStatic = false
                             local brokeIt = false
 
-                            while os.clock() < tLimit and _G.AutoSecret3000 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                            while os.clock() < tLimit and isSecret3000Enabled() and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                                 local curVis, curNum, isBrokenNow = snapshotCactusHealthState(cu)
                                 if isBrokenNow or not mainP.Parent or mainP.Transparency >= 0.88 then
                                     brokeIt = true
@@ -11556,11 +11655,11 @@ local function runDedicatedIslandSolver(isl)
             end
         end
 
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 4. JUNGLE: Gặp Adventurer -> Nhặt móc & nối Zipline trên cây -> Đấm gốc cây dấu chân khỉ / cây chuối -> Trả Adventurer
+    -- 4. JUNGLE: Gặp Adventurer -> Nhặt móc & nối Zipline trên cây -> Đấm gốc cây dấu chân khỉ -> Trả Adventurer
     if isl.Id == "Jungle" then
         flyAndTalkNpc(isl, {"adventurer"}, "[Nhóm 2 • Làm Ngay] Đảo Khỉ: Nhận NV tại Adventurer", "Bước 1/3: Đang gặp Adventurer...", "Sửa cáp Zipline & đấm gốc cây dấu chân khỉ đòi kính.")
         local jItems = scanNearbySecretObjects(950)
@@ -11570,18 +11669,19 @@ local function runDedicatedIslandSolver(isl)
                 and (lt:find("hook", 1, true) or lt:find("grapple", 1, true) or lt:find("zipline", 1, true) or lt:find("platform", 1, true) or lt:find("rope", 1, true) or lt:find("glass", 1, true) or lt:find("hat", 1, true)) then
                 setQuestState(isl, "[Nhóm 2 • Làm Ngay] Đảo Khỉ: Nối Móc Cáp Zipline", "Đang tương tác: " .. it.Title, "Lấy móc bên dưới leo lên bệ gỗ trên cây ném móc về đảo chính.")
                 triggerSecretObject(it)
-            elseif it.Kind == "breakable" or lt:find("footprint", 1, true) or lt:find("banana", 1, true) then
+            elseif (it.Kind == "breakable" or lt:find("footprint", 1, true) or lt:find("banana", 1, true))
+                and not (doNowOnly and lt:find("banana", 1, true)) then
                 setQuestState(isl, "[Đảo Khỉ] Đấm Gốc Cây Tìm Khỉ / Rung Cây Chuối", "Đang dùng Võ M1 đấm cây: " .. it.Title, "Dùng Võ M1 đấm gốc cây có dấu chân khỉ cho khỉ rớt xuống đòi kính.")
                 activatePropWithTool(it.Part, it.Owner, "Melee", 3.0, true, false)
             end
         end
-        clearSecretMobsWithWaveWait(isl, "[Đảo Khỉ] Bắt Khỉ Trộm Kính", "Đánh khỉ trộm lấy lại kính/mũ trả ông già.", 3.0, 20, centerPos, 850, false)
+        clearSecretMobsWithWaveWait(isl, "[Đảo Khỉ] Bắt Khỉ Trộm Kính", "Đánh khỉ trộm lấy lại kính/mũ trả ông già.", doNowOnly and 1.8 or 3.0, 20, centerPos, 850, false)
         flyAndTalkNpc(isl, {"adventurer"}, "[Đảo Khỉ] Trả Nhiệm Vụ Adventurer", "Đang trả nhiệm vụ tại Adventurer...", "Nhận thưởng cấp độ bí mật Đảo Khỉ.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 5. MARINE FORTRESS: Gặp Parlus -> Nhặt dây bãi trái -> Đứng GIỮ 6.8 giây trong vòng cột cờ -> Trả Parlus
+    -- 5. MARINE FORTRESS: Gặp Parlus -> Nhặt dây bãi trái -> Đứng GIỮ 7 giây trong vòng cột cờ -> Trả Parlus
     if isl.Id == "MarineFortress" then
         flyAndTalkNpc(isl, {"parlus"}, "[Nhóm 2 • Làm Ngay] Tổng Bộ: Gặp Parlus Nhận NV Kéo Cờ", "Bước 1/3: Đang nói chuyện với Parlus...", "Từ chỗ boss đi ra nhìn trái gặp Parlus nhận NV -> nhặt dây -> đứng giữ vòng kéo cờ.")
         local mItems = scanNearbySecretObjects(1000)
@@ -11598,17 +11698,17 @@ local function runDedicatedIslandSolver(isl)
             if lt:find("flag", 1, true) or lt:find("pole", 1, true) then
                 setQuestState(isl, "[Nhóm 2 • Làm Ngay] Tổng Bộ: Giữ Vòng Tròn Kéo Cờ (7s)", "Bước 3/3: Đang đứng giữ trong vòng cột cờ 7 giây để kéo cờ lên hết...", "Phải đứng giữ liên tục trong vòng cột cờ cho tới khi cờ kéo lên đỉnh!")
                 holdInsideZone(it.Part, 7.0)
-            elseif lt:find("cannon", 1, true) and (it.Kind == "prompt" or it.Kind == "click") then
+            elseif (not doNowOnly) and lt:find("cannon", 1, true) and (it.Kind == "prompt" or it.Kind == "click") then
                 setQuestState(isl, "[Tổng Bộ] Kích Hoạt Pháo Hải Quân", "Đang tương tác pháo: " .. it.Title, "Dùng pháo bắn tàu địch hoặc bắn vỡ pháo đài Boss.")
                 triggerSecretObject(it)
             end
         end
         flyAndTalkNpc(isl, {"parlus"}, "[Tổng Bộ] Trả Nhiệm Vụ Parlus (+5 Cấp)", "Đang báo lại Parlus nhận thưởng...", "Hoàn tất nhiệm vụ Kéo Cờ tại Parlus.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 6. PRISON: Gặp Jail Keeper TRƯỚC -> Săn 3 Tù Nhân Vượt Ngục -> Trả Jail Keeper -> Nhặt Chìa Mở Ghế Điện Hạ Megalo Guard -> Cần Gạt 4 Màu
+    -- 6. PRISON: Gặp Jail Keeper TRƯỚC -> Săn 3 Tù Nhân Vượt Ngục -> Trả Jail Keeper -> Nhặt Chìa Mở Ghế Điện Hạ Megalo Guard (+ Cần Gạt 4 Màu khi săn Boss)
     if isl.Id == "Prison" then
         flyAndTalkNpc(
             isl, {"jail keeper"},
@@ -11618,9 +11718,9 @@ local function runDedicatedIslandSolver(isl)
         )
         local livePts = resolveLiveIslandPoints(isl)
         for idx, pt in ipairs(livePts) do
-            if not _G.AutoSecret3000 then break end
+            if not isSecret3000Enabled() then break end
             setQuestState(isl, "[Nhóm 2 • Làm Ngay 1] Nhà Tù: Truy Bắt 3 Tù Nhân Vượt Ngục", string.format("Bước 2/4: Đang quét khu vực %d/%d quanh Nhà Tù...", idx, #livePts), "Hạ đủ 3 tên vượt ngục (đóng bè bờ biển, phá tường, đào hầm bãi cỏ).")
-            clearSecretMobsWithWaveWait(isl, "[Nhà Tù] Hạ Tù Nhân Vượt Ngục", "Tiêu diệt đủ 3 Escaped Prisoners quanh đảo.", 2.5, 25, pt, 750, false)
+            clearSecretMobsWithWaveWait(isl, "[Nhà Tù] Hạ Tù Nhân Vượt Ngục", "Tiêu diệt đủ 3 Escaped Prisoners quanh đảo.", doNowOnly and 1.8 or 2.5, 25, pt, 750, false)
         end
         flyAndTalkNpc(isl, {"jail keeper"}, "[Nhà Tù] Trả NV Bắt 3 Tù Nhân (+5 Cấp)", "Bước 3/4: Đang quay lại trả nhiệm vụ cho Jail Keeper...", "Nhận +5 cấp từ Jail Keeper.")
 
@@ -11648,36 +11748,38 @@ local function runDedicatedIslandSolver(isl)
             flyAndTalkNpc(isl, {"jail keeper"}, "[Nhà Tù] Trả NV Giám Ngục (+5 Cấp)", "Đang báo lại Jail Keeper...", "Nhận +5 cấp sao thứ 2 Nhà Tù.")
         end
 
-        -- 6C. Chuỗi 4 Cần gạt màu (Đỏ -> Xanh dương -> Xanh lá -> Xanh dương)
-        pItems = scanNearbySecretObjects(600)
-        local leversByColor = {}
-        for _, it in ipairs(pItems) do
-            if it.Kind == "click" or it.Kind == "prompt" then
-                local lt = string.lower(it.Title)
-                if lt:find("lever", 1, true) or lt:find("switch", 1, true) then
-                    local c = it.Part and it.Part.Color
-                    if lt:find("red", 1, true) or (c and c.R > 0.65 and c.G < 0.35 and c.B < 0.35) then
-                        leversByColor.red = leversByColor.red or it
-                    elseif lt:find("green", 1, true) or (c and c.G > 0.55 and c.R < 0.40 and c.B < 0.45) then
-                        leversByColor.green = leversByColor.green or it
-                    elseif lt:find("blue", 1, true) or (c and c.B > 0.55 and c.R < 0.40) then
-                        leversByColor.blue = leversByColor.blue or it
+        -- 6C. Chuỗi 4 Cần gạt màu Boss phút :00 (bỏ qua khi bật "Chỉ Làm Ngay Không Đợi")
+        if not doNowOnly then
+            pItems = scanNearbySecretObjects(600)
+            local leversByColor = {}
+            for _, it in ipairs(pItems) do
+                if it.Kind == "click" or it.Kind == "prompt" then
+                    local lt = string.lower(it.Title)
+                    if lt:find("lever", 1, true) or lt:find("switch", 1, true) then
+                        local c = it.Part and it.Part.Color
+                        if lt:find("red", 1, true) or (c and c.R > 0.65 and c.G < 0.35 and c.B < 0.35) then
+                            leversByColor.red = leversByColor.red or it
+                        elseif lt:find("green", 1, true) or (c and c.G > 0.55 and c.R < 0.40 and c.B < 0.45) then
+                            leversByColor.green = leversByColor.green or it
+                        elseif lt:find("blue", 1, true) or (c and c.B > 0.55 and c.R < 0.40) then
+                            leversByColor.blue = leversByColor.blue or it
+                        end
                     end
                 end
             end
-        end
-        if leversByColor.red and leversByColor.blue and leversByColor.green then
-            setQuestState(isl, "[Nhóm 1 • Boss Nhà Tù] Gạt Cần Màu (Đỏ -> Xanh -> Xanh Lá -> Xanh)", "Đang gạt đúng thứ tự 4 màu...", "Thứ tự chuẩn: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương.")
-            for _, stepColor in ipairs({"red", "blue", "green", "blue"}) do
-                if leversByColor[stepColor] then
-                    triggerSecretObject(leversByColor[stepColor], nil, true)
-                    task.wait(0.35)
+            if leversByColor.red and leversByColor.blue and leversByColor.green then
+                setQuestState(isl, "[Nhóm 1 • Boss Nhà Tù] Gạt Cần Màu (Đỏ -> Xanh -> Xanh Lá -> Xanh)", "Đang gạt đúng thứ tự 4 màu...", "Thứ tự chuẩn: Đỏ -> Xanh dương -> Xanh lá -> Xanh dương.")
+                for _, stepColor in ipairs({"red", "blue", "green", "blue"}) do
+                    if leversByColor[stepColor] then
+                        triggerSecretObject(leversByColor[stepColor], nil, true)
+                        task.wait(0.35)
+                    end
                 end
+                clearSecretMobsWithWaveWait(isl, "[Nhà Tù] Hạ Awakened Warden", "Chờ Boss & đám tù nhân xuất hiện sau khi gạt cần.", 6.0, 45, nil, 700, false)
             end
-            clearSecretMobsWithWaveWait(isl, "[Nhà Tù] Hạ Awakened Warden", "Chờ Boss & đám tù nhân xuất hiện sau khi gạt cần.", 6.0, 45, nil, 700, false)
         end
 
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
@@ -11698,7 +11800,6 @@ local function runDedicatedIslandSolver(isl)
                 "Giữ vị trí trong lòng Đấu Trường, dọn sạch liên tiếp cả 3 đợt quái rồi mới lên trả Emperor!",
                 13.5, 95, arenaPos, 650, false
             )
-            -- QUAN TRỌNG: Quay thẳng lên nói chuyện lại với Colosseum Emperor để nhận +5 cấp (không bị kẹt cooldown!)
             flyAndTalkNpc(
                 isl, {"colosseum emperor", "emperor"},
                 "[Nhóm 2 • Làm Ngay 1] Đấu Trường: Trả Thử Thách Cho Emperor (+5 Cấp)",
@@ -11707,13 +11808,12 @@ local function runDedicatedIslandSolver(isl)
             )
         end
 
-        -- 7B. Đánh 4 Bức Tượng ngoài cổng bằng đủ 4 thể loại vũ khí (Võ, Kiếm, Súng, Trái + chiêu Z)
         local cCenter = getMyPosOr(centerPos)
         local statues = collectIslandPartsByFilter(cCenter, 1100, function(part, ctxLow)
             return ctxLow:find("statue", 1, true)
         end)
         for idx, entry in ipairs(statues) do
-            if idx > 6 or not _G.AutoSecret3000 then break end
+            if idx > 6 or not isSecret3000Enabled() then break end
             setQuestState(
                 isl,
                 "[Nhóm 2 • Làm Ngay 2] Đấu Trường: Đánh 4 Bức Tượng Vũ Khí (+5 Cấp)",
@@ -11723,7 +11823,7 @@ local function runDedicatedIslandSolver(isl)
             activatePropWithTool(entry.Part, entry.Owner, "Cycle4", 4.4, true, true)
         end
 
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
@@ -11732,19 +11832,23 @@ local function runDedicatedIslandSolver(isl)
         flyAndTalkNpc(isl, {"the mayor"}, "[Nhóm 2 • Làm Ngay] Núi Lửa: Gặp The Mayor", "Bước 1/3: Đang nói chuyện The Mayor...", "Đập cục/tổ lava ở hồ giữa làng -> dọn sạch Slime mẹ & Slime con -> trả The Mayor.")
         local mCenter = getMyPosOr(centerPos)
         local nests = collectIslandPartsByFilter(mCenter, 1050, function(part, ctxLow)
-            return ctxLow:find("nest", 1, true) or ctxLow:find("lava rock", 1, true)
-                or ctxLow:find("slime", 1, true) or ctxLow:find("drill", 1, true)
-                or ctxLow:find("geyser", 1, true) or ctxLow:find("crystal", 1, true) or ctxLow:find("ore", 1, true)
+            if ctxLow:find("nest", 1, true) or ctxLow:find("lava rock", 1, true) or ctxLow:find("slime", 1, true) then
+                return true
+            end
+            if not doNowOnly then
+                return ctxLow:find("drill", 1, true) or ctxLow:find("geyser", 1, true) or ctxLow:find("crystal", 1, true) or ctxLow:find("ore", 1, true)
+            end
+            return false
         end)
         for idx, entry in ipairs(nests) do
-            if idx > 7 or not _G.AutoSecret3000 then break end
-            setQuestState(isl, "[Nhóm 2 • Làm Ngay] Núi Lửa: Đập Tổ Lava / Máy Khoan / Miệng Phun", string.format("Bước 2/3: Đang phá mục tiêu %d/%d (%s)...", idx, math.min(#nests, 7), entry.Part.Name), "Đập tổ lava để gọi Magma Elemental / Evil Slimes; phá 5 miệng phun gọi Awakened Boss.")
+            if idx > 7 or not isSecret3000Enabled() then break end
+            setQuestState(isl, "[Nhóm 2 • Làm Ngay] Núi Lửa: Đập Tổ Lava & Dọn Quái", string.format("Bước 2/3: Đang phá mục tiêu %d/%d (%s)...", idx, math.min(#nests, 7), entry.Part.Name), "Đập tổ lava để gọi Magma Elemental / Evil Slimes rồi diệt sạch.")
             activatePropWithTool(entry.Part, entry.Owner, "Melee", 3.2, true, true)
             clearSecretMobsWithWaveWait(isl, "[Núi Lửa] Dọn Magma Elemental & Slime Phân Tách", "Chờ 6.5s sau mỗi con để diệt sạch toàn bộ Slime nhỏ phân tách ra!", 6.5, 45, entry.Part.Position, 500, false)
         end
-        clearSecretMobsWithWaveWait(isl, "[Núi Lửa] Quét Quái Bí Mật Còn Sót", "Dọn sạch Evil Slimes quanh hồ lava.", 3.0, 20, mCenter, 750, false)
+        clearSecretMobsWithWaveWait(isl, "[Núi Lửa] Quét Quái Bí Mật Còn Sót", "Dọn sạch Evil Slimes quanh hồ lava.", doNowOnly and 1.5 or 3.0, 20, mCenter, 750, false)
         flyAndTalkNpc(isl, {"the mayor"}, "[Núi Lửa] Trả Nhiệm Vụ The Mayor (+5 Cấp)", "Bước 3/3: Đang quay về trả nhiệm vụ cho The Mayor...", "Nhận +5 cấp tại The Mayor.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
@@ -11771,45 +11875,48 @@ local function runDedicatedIslandSolver(isl)
         uItems = scanNearbySecretObjects(1200)
         for _, it in ipairs(uItems) do
             local lt = string.lower(it.Title)
-            if (it.Kind == "click" or it.Kind == "prompt") and (lt:find("mirror", 1, true) or lt:find("light", 1, true) or lt:find("crystal", 1, true) or lt:find("clam", 1, true) or lt:find("shell", 1, true) or lt:find("pearl", 1, true)) then
-                setQuestState(isl, "[Dưới Biển] Xoay Gương Chiếu Sáng & Mở Sò Ngọc Trai", "Đang tắt vũ khí tương tác: " .. it.Title, "Tắt vũ khí trên tay để xoay gương chiếu thông tia sáng tới bức tường.")
+            local isMirrorDoNow = lt:find("mirror", 1, true) or lt:find("light", 1, true) or lt:find("crystal", 1, true)
+            local isClamBoss = (not doNowOnly) and (lt:find("clam", 1, true) or lt:find("shell", 1, true) or lt:find("pearl", 1, true))
+            if (it.Kind == "click" or it.Kind == "prompt") and (isMirrorDoNow or isClamBoss) then
+                setQuestState(isl, "[Dưới Biển] Xoay Gương Chiếu Sáng & Sò Ngọc Trai", "Đang tắt vũ khí tương tác: " .. it.Title, "Tắt vũ khí trên tay để xoay gương chiếu thông tia sáng tới bức tường.")
                 triggerSecretObject(it)
             end
         end
         flyAndTalkNpc(isl, {"king neptune"}, "[Dưới Biển] Trả Nhiệm Vụ King Neptune (+5 Cấp)", "Bước 4/4: Đang báo lại King Neptune...", "Nhận thưởng cấp độ bí mật Thành Phố Dưới Biển.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 10. LOWER SKYLANDS: Gặp Mad Scientist -> Dùng chiêu Kiếm phá Mây Tích Điện -> Nhặt Lightning Bolt -> Nộp Mad Scientist (+ Két Lâu Đài & Mây Vàng)
+    -- 10. LOWER SKYLANDS: Gặp Mad Scientist -> Dùng chiêu Kiếm phá Mây Tích Điện -> Nhặt Lightning Bolt -> Nộp Mad Scientist
     if isl.Id == "LowerSkylands" then
         flyAndTalkNpc(isl, {"mad scientist", "sky adventurer"}, "[Nhóm 2 • Làm Ngay] Đảo Trời Thấp: Gặp Mad Scientist", "Bước 1/3: Đang gặp Mad Scientist nhận NV...", "Dùng chiêu Kiếm chém mây xám tích điện lấy Lightning Bolt nộp lại cho Mad Scientist.")
         local sCenter = getMyPosOr(centerPos)
         local clouds = collectIslandPartsByFilter(sCenter, 1500, function(part, ctxLow)
             if part.Position.Y > 2000 then return false end
+            if doNowOnly and ctxLow:find("golden cloud", 1, true) then return false end
             return ctxLow:find("storm", 1, true) or ctxLow:find("golden cloud", 1, true)
                 or (ctxLow:find("cloud", 1, true) and hasLiveBreakableMarker(part, ctxLow))
         end)
         for idx, entry in ipairs(clouds) do
-            if idx > 5 or not _G.AutoSecret3000 then break end
+            if idx > 5 or not isSecret3000Enabled() then break end
             setQuestState(isl, "[Nhóm 2 • Làm Ngay] Đảo Trời Thấp: Chiêu Kiếm Phá Mây Điện", string.format("Bước 2/3: Đang dùng Kiếm + chiêu Z phá đám mây %d/%d...", idx, math.min(#clouds, 5)), "Dùng chiêu Kiếm chém vỡ đám mây tích điện để rớt Lightning Bolt.")
             activatePropWithTool(entry.Part, entry.Owner, "Sword", 3.5, true, true)
         end
         local sItems = scanNearbySecretObjects(1100)
         for _, it in ipairs(sItems) do
             local lt = string.lower(it.Title)
-            if lt:find("bolt", 1, true) or lt:find("password", 1, true) or lt:find("intel", 1, true) or lt:find("safe", 1, true) or lt:find("chest", 1, true) then
-                setQuestState(isl, "[Đảo Trời Thấp] Nhặt Bolt / Mở Két Sắt Lâu Đài", "Đang tương tác: " .. it.Title, "Nhặt Lightning Bolt hoặc lấy mật khẩu mở két sắt lâu đài.")
+            if lt:find("bolt", 1, true) or ((not doNowOnly) and (lt:find("password", 1, true) or lt:find("intel", 1, true) or lt:find("safe", 1, true) or lt:find("chest", 1, true))) then
+                setQuestState(isl, "[Đảo Trời Thấp] Nhặt Lightning Bolt / Mở Két Lâu Đài", "Đang tương tác: " .. it.Title, "Nhặt Lightning Bolt nộp lại cho Mad Scientist.")
                 triggerSecretObject(it)
             end
         end
-        clearSecretMobsWithWaveWait(isl, "[Đảo Trời Thấp] Dọn Quái Đột Nhập Lâu Đài / Mây Vàng", "Tiêu diệt bầy quái sự kiện trên Đảo Trời Thấp.", 3.0, 25, nil, 700, false)
+        clearSecretMobsWithWaveWait(isl, "[Đảo Trời Thấp] Dọn Quái Sự Kiện", "Tiêu diệt bầy quái sự kiện nếu đang xuất hiện.", doNowOnly and 0.8 or 3.0, 20, nil, 700, false)
         flyAndTalkNpc(isl, {"mad scientist"}, "[Đảo Trời Thấp] Nộp Lightning Bolt Cho Mad Scientist (+5 Cấp)", "Bước 3/3: Đang quay về nộp cho Mad Scientist...", "Nộp Lightning Bolt nhận +5 cấp.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 11. UPPER SKYLANDS: Nói chuyện NPC trước -> Vào Kim Tự Tháp TẮT VŨ KHÍ xoay mạch điện -> Chuông Vàng 3 hệ (Melee, Kiếm, Súng) -> Trả NPC
+    -- 11. UPPER SKYLANDS: Nói chuyện NPC trước -> Vào Kim Tự Tháp TẮT VŨ KHÍ xoay mạch điện -> Trả NPC (+ Chuông Vàng / Mây Đen khi săn Boss)
     if isl.Id == "UpperSkylands" then
         flyAndTalkNpc(isl, {"mole", "sky quest giver 2"}, "[Nhóm 2 • Làm Ngay] Upper Sky: Nói Chuyện NPC Mở Mạch Đền", "Bước 1/3: Đang gặp NPC trước khi vào Kim Tự Tháp (bắt buộc theo video 13:00)...", "Phải nói chuyện NPC trước -> vào Kim Tự Tháp tắt hết vũ khí xoay vòng tròn -> ra ngoài né sét.")
         local uItems = scanNearbySecretObjects(1300)
@@ -11818,31 +11925,30 @@ local function runDedicatedIslandSolver(isl)
             if (it.Kind == "click" or it.Kind == "prompt") and (lt:find("circuit", 1, true) or lt:find("ring", 1, true) or lt:find("dial", 1, true) or lt:find("temple", 1, true) or lt:find("wire", 1, true)) then
                 setQuestState(isl, "[Nhóm 2 • Làm Ngay] Upper Sky: Tắt Vũ Khí Xoay Mạch Kim Tự Tháp", "Bước 2/3: Đã cất vũ khí -> đang ấn xoay vòng mạch điện: " .. it.Title, "Tắt hết vũ khí trang bị rồi xoay các vòng tạo thành vòng tròn khép kín.")
                 triggerSecretObject(it)
-            elseif it.Kind == "breakable" and lt:find("bell", 1, true) then
+            elseif (not doNowOnly) and it.Kind == "breakable" and lt:find("bell", 1, true) then
                 setQuestState(isl, "[Nhóm 1 • Boss Thần Sấm] Rung Chuông Vàng (Melee -> Kiếm -> Súng)", "Đang đánh chuông vàng xoay vòng 3 hệ vũ khí...", "Rung chuông vàng bằng tổ hợp Melee, Kiếm và Súng.")
                 activatePropWithTool(it.Part, it.Owner, "Cycle3", 4.0, true, false)
-            elseif it.Kind == "breakable" and lt:find("cloud", 1, true) then
+            elseif (not doNowOnly) and it.Kind == "breakable" and lt:find("cloud", 1, true) then
                 setQuestState(isl, "[Nhóm 1 • Boss Bazooka] Phá Mây Đen Quanh Đền", "Đang phá đám mây đen: " .. it.Title, "Phá hủy các đám mây đen gọi Awakened Sky Warlord.")
                 activatePropWithTool(it.Part, it.Owner, "Sword", 3.2, true, true)
             end
         end
         flyAndTalkNpc(isl, {"sky quest giver 2", "mole"}, "[Upper Sky] Kiểm Tra & Trả Nhiệm Vụ (+5 Cấp)", "Bước 3/3: Đang báo lại NPC...", "Nhận thưởng cấp độ bí mật Đảo Trời Cao.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
-    -- 12. FOUNTAIN CITY (WATER 7): Gặp NPC -> Dùng Kiếm sửa hết Ống Nước + Ngồi ghế Thuyền kích hoạt thưởng -> Mở Nắp Cống hạ Megalo Brute -> Đấm Dây Điện
+    -- 12. FOUNTAIN CITY (WATER 7): Gặp NPC -> Dùng Kiếm sửa hết Ống Nước + Ngồi ghế Thuyền kích hoạt thưởng -> Mở Nắp Cống hạ Megalo Brute
     if isl.Id == "FountainCity" then
         flyAndTalkNpc(isl, {"freezeburg quest giver"}, "[Nhóm 2 • Làm Ngay] Water 7: Gặp NPC Fountain City", "Bước 1/4: Đang gặp NPC mở nhiệm vụ...", "1) Dùng Kiếm sửa các ống nước rò rỉ quanh tháp + ngồi ghế thuyền. 2) Mở nắp cống hạ Megalo Brute.")
         local fCenter = getMyPosOr(centerPos)
 
-        -- 12A. Sửa toàn bộ ống nước rò rỉ quanh tháp phun nước + tương tác ghế thuyền mắc cạn cạnh tháp!
         local pipes = collectIslandPartsByFilter(fCenter, 1000, function(part, ctxLow)
             return ctxLow:find("pipe", 1, true) or ctxLow:find("leak", 1, true) or ctxLow:find("burst", 1, true)
         end)
         if #pipes > 0 then
             for idx, entry in ipairs(pipes) do
-                if idx > 10 or not _G.AutoSecret3000 then break end
+                if idx > 10 or not isSecret3000Enabled() then break end
                 setQuestState(isl, "[Nhóm 2 • Làm Ngay 1] Water 7: Dùng Kiếm Sửa Ống Nước (+5 Cấp)", string.format("Bước 2/4: Đang dùng Kiếm sửa ống nước %d/%d (%s)...", idx, math.min(#pipes, 10), entry.Part.Name), "Dùng Kiếm/Võ đánh vào tất cả ống nước vỡ quanh tháp cho tới khi chuyển xanh, sau đó ngồi vào ghế lái thuyền cạnh tháp!")
                 activatePropWithTool(entry.Part, entry.Owner, "Sword", 2.8, true, false)
             end
@@ -11850,7 +11956,7 @@ local function runDedicatedIslandSolver(isl)
                 return part:IsA("Seat") or part:IsA("VehicleSeat") or ctxLow:find("seat", 1, true)
             end)
             for idx, sEntry in ipairs(seats) do
-                if idx > 2 or not _G.AutoSecret3000 then break end
+                if idx > 2 or not isSecret3000Enabled() then break end
                 setQuestState(isl, "[Nhóm 2 • Làm Ngay 1] Water 7: Ngồi Ghế Thuyền Kích Hoạt Thưởng Ống Nước", "Đang chạm ghế lái thuyền cạnh tháp phun nước...", "Ngồi lên ghế lái chiếc thuyền kẹt cạnh tháp sau khi vá ống nước để nhận +5 cấp!")
                 holdInsideZone(sEntry.Part, 1.8)
                 local ch = Player.Character
@@ -11859,25 +11965,24 @@ local function runDedicatedIslandSolver(isl)
             end
         end
 
-        -- 12B. Mở cần cẩu / thùng gỗ / nắp cống & đánh vỡ tường cống diệt Megalo Brute + Đấm dây điện dưới đất
         local fItems = scanNearbySecretObjects(1000)
         local openedSewer = false
         for _, it in ipairs(fItems) do
             local lt = string.lower(it.Title)
             if lt:find("crane", 1, true) or lt:find("crate", 1, true) or lt:find("manhole", 1, true) or lt:find("hatch", 1, true) or lt:find("sewer", 1, true) then
-                setQuestState(isl, "[Nhóm 2 • Làm Ngay 2] Water 7: Mở Nắp Cống Ngầm", "Bước 3/4: Đang mở nắp cống: " .. it.Title, "Mở nắp cống (ban đêm dễ mở nhất) -> xuống cống phá vách ngăn & diệt Boss Megalo Brute.")
+                setQuestState(isl, "[Nhóm 2 • Làm Ngay 2] Water 7: Mở Nắp Cống Ngầm", "Bước 3/4: Đang mở nắp cống: " .. it.Title, "Mở nắp cống -> xuống cống phá vách ngăn & diệt Boss Megalo Brute.")
                 triggerSecretObject(it)
                 openedSewer = true
-            elseif lt:find("wire", 1, true) or lt:find("cable", 1, true) then
+            elseif (not doNowOnly) and (lt:find("wire", 1, true) or lt:find("cable", 1, true)) then
                 setQuestState(isl, "[Nhóm 1 • Boss Cyborg] Water 7: Dùng Melee Đấm Dây Điện", "Đang dùng Võ M1 đấm dây điện dưới đất: " .. it.Title, "Lại gần dây điện phóng tia lửa dưới đất dùng Melee đấm sửa điện gọi Awakened Cyborg.")
                 activatePropWithTool(it.Part, it.Owner, "Melee", 2.8, true, false)
             end
         end
         if openedSewer then
-            clearSecretMobsWithWaveWait(isl, "[Water 7] Dọn Quái Cống & Boss Megalo Brute (+5 Cấp)", "Tiêu diệt sạch đám quái & Megalo Brute dưới cống ngầm.", 5.5, 45, nil, 700, false)
+            clearSecretMobsWithWaveWait(isl, "[Water 7] Dọn Quái Cống & Boss Megalo Brute (+5 Cấp)", "Tiêu diệt sạch đám quái & Megalo Brute dưới cống ngầm.", doNowOnly and 2.0 or 5.5, doNowOnly and 22 or 45, nil, 700, false)
         end
         flyAndTalkNpc(isl, {"freezeburg quest giver"}, "[Water 7] Trả Nhiệm Vụ Fountain City", "Bước 4/4: Đang báo lại NPC...", "Kiểm tra nhận thưởng cấp độ bí mật Water 7.")
-        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or 160)
+        islandRoutineCooldownUntil[isl.Id] = os.clock() + ((getPlayerLevel() > lvlBefore) and 5 or idleCd)
         return true
     end
 
@@ -11890,6 +11995,9 @@ local BOSS_HUNT_IDS = {
 }
 
 local function getActiveRouteList()
+    if _G.AutoSecret3000DoNow then
+        return DO_NOW_SWEEP_IDS
+    end
     local strat = tostring(_G.Secret3000Strategy or "")
     if strat == STRATEGY_OPTIONS[2] then
         return NOOP_DO_NOW_IDS
@@ -11901,13 +12009,54 @@ local function getActiveRouteList()
     return OPTIMAL_PATROL_IDS
 end
 
+local function getNextDoNowSweepIsland()
+    for idx, id in ipairs(DO_NOW_SWEEP_IDS) do
+        if not doNowSweepDone[id] then
+            patrolIslandIdx = idx
+            return ISLAND_BY_ID[id], idx, #DO_NOW_SWEEP_IDS
+        end
+    end
+    return nil, #DO_NOW_SWEEP_IDS, #DO_NOW_SWEEP_IDS
+end
+
+local function resolveTargetMapForMapMode()
+    if oneShotMapIslandId and ISLAND_BY_ID[oneShotMapIslandId] then
+        return ISLAND_BY_ID[oneShotMapIslandId]
+    end
+    local sel = tostring(_G.SelectedSecretIsland or "")
+    if ISLAND_BY_NAME[sel] then
+        lockedCurrentMapId = ISLAND_BY_NAME[sel].Id
+        return ISLAND_BY_NAME[sel]
+    end
+    -- Chế độ "Map Đang Đứng Hiện Tại" (hoặc để Auto khi bật "Auto Làm NV Theo Map")
+    if WorldSea == 1 then
+        local detected = detectNearestSecretIsland()
+        if not lockedCurrentMapId or not ISLAND_BY_ID[lockedCurrentMapId] then
+            lockedCurrentMapId = detected and detected.Id or "MiddleTown"
+        elseif sel == CURRENT_MAP_LABEL and detected and detected.Id ~= lockedCurrentMapId then
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local oldRef = getLiveSecretPoint(ISLAND_BY_ID[lockedCurrentMapId], 1)
+            if hrp and oldRef and (hrp.Position - oldRef).Magnitude > 1700 then
+                lockedCurrentMapId = detected.Id
+                islandRoutineCooldownUntil[detected.Id] = nil
+            end
+        end
+    end
+    return ISLAND_BY_ID[lockedCurrentMapId or "MiddleTown"] or SECRET_ISLANDS[1]
+end
+
 local function getCurrentOptimalIsland()
+    if _G.AutoSecret3000DoNow then
+        local nextNow = getNextDoNowSweepIsland()
+        if nextNow then return nextNow end
+    end
     local now = os.clock()
     local route = getActiveRouteList()
     local strat = tostring(_G.Secret3000Strategy or "")
 
     -- Ưu tiên tranh thủ Ban Đêm cho Lăn Tuyết Đảo Băng, Hầm mỏ Núi Lửa (11:26) & Cống ngầm Water 7 (14:08)
-    if strat ~= STRATEGY_OPTIONS[3] then
+    if strat ~= STRATEGY_OPTIONS[3] and not _G.AutoSecret3000DoNow then
         local gh = 12
         pcall(function() gh = Lighting.ClockTime end)
         if gh >= 18.2 or gh < 5.5 then
@@ -11939,27 +12088,55 @@ Secret3000.GetLiveTaskBoxText = function()
     local lvl = getPlayerLevel()
     local secretLv = lvl >= 2800 and math.clamp(lvl - 2800, 0, 200) or 0
     local starsEst = math.floor(secretLv / 5)
+    local modeDesc = getSecretModeBadge()
+    if not isSecret3000Enabled() then
+        modeDesc = "Đang tắt (Bật Auto Toàn Bộ / Auto Làm Ngay / Auto Theo Map bên dưới)"
+    end
     return table.concat({
         string.format("• Tiến độ: Cấp %d / 3000 (%d/40 Bí mật • Phiên này: +%d cấp)", lvl, starsEst, sessionLevelsGained),
+        "• Chế độ chạy: " .. modeDesc,
         "• Lịch Janus & Boss Giờ: " .. getScheduleClockSummary(),
-        "• Lộ trình: " .. tostring(_G.Secret3000Strategy or STRATEGY_OPTIONS[1]),
-        "• Đảo hiện tại: " .. tostring(activeIslandLabel),
+        "• Map hiện tại: " .. tostring(activeIslandLabel),
         "• ĐANG LÀM: " .. tostring(activeQuestName),
         "• Bước thực thi: " .. tostring(activeStepDetail),
         "• CÁCH LÀM: " .. tostring(activeHowToGuide),
     }, "\n")
 end
 
+local trackedIslandId = nil
+local trackedIslandStartLevel = getPlayerLevel()
+
 Secret3000.SkipCurrentIsland = function()
     local route = getActiveRouteList()
-    local curId = route[((patrolIslandIdx - 1) % #route) + 1]
+    local curId = trackedIslandId or route[((patrolIslandIdx - 1) % #route) + 1]
     if curId then
         islandDoneUntil[curId] = os.clock() + 300
+        if _G.AutoSecret3000DoNow then
+            doNowSweepDone[curId] = true
+        end
     end
     if priorityIslandId then
         priorityIslandId = nil
         priorityReason = nil
         priorityUntil = 0
+    end
+    if _G.AutoSecret3000ByMap then
+        -- Khi đang ở chế độ Theo Map, bấm "Đảo kế" sẽ nhảy sang Map kế tiếp trong 13 đảo!
+        local curIdx = 1
+        for i, isl in ipairs(SECRET_ISLANDS) do
+            if isl.Id == curId then curIdx = i; break end
+        end
+        local nextMap = SECRET_ISLANDS[(curIdx % #SECRET_ISLANDS) + 1]
+        if nextMap then
+            lockedCurrentMapId = nextMap.Id
+            _G.SelectedSecretIsland = nextMap.Name
+            islandRoutineCooldownUntil[nextMap.Id] = nil
+            notifyUiStateSync()
+            local def = ISLAND_DEFAULT_QUEST_INFO[nextMap.Id]
+            setQuestState(nextMap, def and def.Quest or nextMap.Name, "Đã chuyển sang Map kế tiếp: " .. nextMap.Name, def and def.HowTo or "")
+            notify("⏭ Đã chuyển sang Map kế tiếp", "Map mới: " .. nextMap.Name, 5)
+            return
+        end
     end
     patrolSubIdx = 1
     patrolIslandIdx = (patrolIslandIdx % #route) + 1
@@ -12027,11 +12204,8 @@ Secret3000.InspectCurrentIsland = function()
     notify("🔬 Chẩn đoán Đảo Bí mật (950m)", summary, 11)
 end
 
-local trackedIslandId = nil
-local trackedIslandStartLevel = getPlayerLevel()
-
 Secret3000.Step = function()
-    if not _G.AutoSecret3000 then
+    if not isSecret3000Enabled() then
         if secretHudGui then destroyLiveQuestHud() end
         return
     end
@@ -12041,12 +12215,13 @@ Secret3000.Step = function()
     if lvl >= 3000 then
         clearFarmTarget()
         stopFarmMovement()
+        oneShotMapIslandId = nil
         setQuestState(nil, "🎉 HOÀN TẤT MAX LEVEL 3000!", "Đã đạt 40/40 Bí mật Đảo!", "Bạn đã mở khóa tối đa cấp 3000 và nhận đủ điểm chỉ số!")
         return
     end
 
     if WorldSea ~= 1 then
-        if _G.AutoSecret3000Patrol then
+        if _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow then
             setQuestState(
                 nil,
                 "Chuyển vùng về Biển 1 (First Sea)",
@@ -12056,7 +12231,7 @@ Secret3000.Step = function()
             if (os.clock() - lastTravelSea1At) >= 15 then
                 lastTravelSea1At = os.clock()
                 saveTeleportState()
-                notify("🌊 Auto NV Level 3000", "Đang tự động quay về Biển 1 để cày 40 Bí mật lên 3000...", 5)
+                notify("🌊 Auto NV Level 3000", "Đang tự động quay về Biển 1 để làm nhiệm vụ Bí mật Lv 3000...", 5)
                 safeCommF("TravelMain")
             end
         else
@@ -12082,69 +12257,85 @@ Secret3000.Step = function()
     end
 
     local now = os.clock()
-
-    -- ƯU TIÊN 0: Tự động canh & kiểm tra phòng JANUS đúng phút :00 hoặc :30 UTC (theo đúng hướng dẫn 01:30 video NoopBF!)
     local strat = tostring(_G.Secret3000Strategy or STRATEGY_OPTIONS[1])
-    local liveJanusNpc, _, liveJanusPos = findNpcAnywhereSea1({"janus"}, 9500)
-    if liveJanusNpc and liveJanusPos then
-        local cdJ = interactedCooldowns[liveJanusNpc]
-        if not cdJ or now >= cdJ then
-            priorityIslandId = "MiddleTown"
-            priorityReason = "🚨 JANUS ĐANG CÓ MẶT TẠI MIDDLE TOWN!"
-            priorityUntil = now + 180
-        end
-    elseif strat == STRATEGY_OPTIONS[1] or strat == STRATEGY_OPTIONS[3] then
-        local okUtc, utc = pcall(function() return os.date("!*t") end)
-        if okUtc and type(utc) == "table" then
-            local m = utc.min or 0
-            if m <= 3 or (m >= 30 and m <= 33) then
-                local wKey = string.format("%d_%02d_%s", utc.yday or 0, utc.hour or 0, m >= 30 and "30" or "00")
-                if lastJanusWindowKey ~= wKey then
-                    lastJanusWindowKey = wKey
-                    priorityIslandId = "MiddleTown"
-                    priorityReason = "🚨 Kiểm tra gara Janus mốc :" .. (m >= 30 and "30" or "00") .. " UTC"
-                    priorityUntil = now + 35
-                    patrolSubIdx = 2 -- Điểm 2 MiddleTown = (-688, 22, 1588) ngay trong phòng gara Janus!
-                    notify("🚨 ĐẾN KHUNG GIỜ JANUS (:" .. (m >= 30 and "30" or "00") .. " UTC)!", "Đang tự động ghé vào gara Middle Town kiểm tra xem Janus có xuất hiện không!", 7)
+    local selIslandStr = tostring(_G.SelectedSecretIsland or "")
+    local hasExplicitMapSelected = (ISLAND_BY_NAME[selIslandStr] ~= nil or selIslandStr == CURRENT_MAP_LABEL)
+    local isMapLocked = (_G.AutoSecret3000ByMap == true) or (oneShotMapIslandId ~= nil)
+        or (not _G.AutoSecret3000DoNow and hasExplicitMapSelected)
+    local isDoNowOnly = (_G.AutoSecret3000DoNow == true)
+        or (not isMapLocked and strat == STRATEGY_OPTIONS[2])
+
+    -- ƯU TIÊN 0: Canh phòng JANUS (:00/:30 UTC) — TẮT KHI ĐANG CHẠY "THEO MAP" HOẶC "LÀM NGAY KHÔNG ĐỢI" ĐỂ KHÔNG BỊ KÉO LỆCH MAP!
+    if not isMapLocked and not isDoNowOnly then
+        local liveJanusNpc, _, liveJanusPos = findNpcAnywhereSea1({"janus"}, 9500)
+        if liveJanusNpc and liveJanusPos then
+            local cdJ = interactedCooldowns[liveJanusNpc]
+            if not cdJ or now >= cdJ then
+                priorityIslandId = "MiddleTown"
+                priorityReason = "🚨 JANUS ĐANG CÓ MẶT TẠI MIDDLE TOWN!"
+                priorityUntil = now + 180
+            end
+        elseif strat == STRATEGY_OPTIONS[1] or strat == STRATEGY_OPTIONS[3] then
+            local okUtc, utc = pcall(function() return os.date("!*t") end)
+            if okUtc and type(utc) == "table" then
+                local m = utc.min or 0
+                if m <= 3 or (m >= 30 and m <= 33) then
+                    local wKey = string.format("%d_%02d_%s", utc.yday or 0, utc.hour or 0, m >= 30 and "30" or "00")
+                    if lastJanusWindowKey ~= wKey then
+                        lastJanusWindowKey = wKey
+                        priorityIslandId = "MiddleTown"
+                        priorityReason = "🚨 Kiểm tra gara Janus mốc :" .. (m >= 30 and "30" or "00") .. " UTC"
+                        priorityUntil = now + 35
+                        patrolSubIdx = 2
+                        notify("🚨 ĐẾN KHUNG GIỜ JANUS (:" .. (m >= 30 and "30" or "00") .. " UTC)!", "Đang tự động ghé vào gara Middle Town kiểm tra xem Janus có xuất hiện không!", 7)
+                    end
                 end
             end
         end
     end
 
-    -- ƯU TIÊN 1: Boss Thức Tỉnh đang xuất hiện trực tiếp ở Biển 1 -> bay tới hạ ngay!
-    local globalAwk = findGlobalAwakenedBossSea1()
-    if globalAwk and globalAwk.Parent then
-        local bRoot = globalAwk:FindFirstChild("HumanoidRootPart")
-        if bRoot then
-            local qTitle, qHow = resolveSpecificQuestAndHowTo(nil, "awakened", globalAwk.Name)
-            setQuestState(nil, qTitle, "Đang bay tới & tấn công Boss Thức Tỉnh: " .. globalAwk.Name, qHow)
-            if globalAwk.Parent == ReplicatedStorage then
-                if bRoot.Position.Y > 4500 and (os.clock() - lastEntranceCallAt) >= 4 then
-                    lastEntranceCallAt = os.clock()
-                    safeCommF("requestEntrance", Vector3.new(-7894.618, 5547.142, -380.291))
-                    task.wait(0.5)
-                elseif bRoot.Position.X > 50000 and (os.clock() - lastEntranceCallAt) >= 4 then
-                    lastEntranceCallAt = os.clock()
-                    safeCommF("requestEntrance", Vector3.new(61163.852, 11.680, 1819.785))
-                    task.wait(0.5)
-                end
-                toTarget(CFrame.new(bRoot.Position + Vector3.new(0, 16, 0)))
+    -- Xác định Đảo/Map mục tiêu trước để kiểm soát chặt chế độ Theo Map & Làm Ngay
+    local targetIsland = nil
+    if isMapLocked then
+        targetIsland = resolveTargetMapForMapMode()
+    elseif _G.AutoSecret3000DoNow then
+        local nextNowIsl = getNextDoNowSweepIsland()
+        if not nextNowIsl then
+            -- Đã càn quét xong 100% cả 13 đảo Làm Ngay (Không Phải Đợi)!
+            table.clear(doNowSweepDone)
+            table.clear(islandRoutineCooldownUntil)
+            clearFarmTarget()
+            stopFarmMovement()
+            if _G.AutoSecret3000Hop and (now - lastHopCycleAt) >= 60 then
+                lastHopCycleAt = now
+                setQuestState(nil, "Đổi server tiếp tục làm NV Làm Ngay", "Đã quét hết 13/13 đảo Làm Ngay -> đang đổi server Biển 1...", "Đổi máy chủ mới để làm tiếp các sự kiện có sẵn hoặc Boss.")
+                notify("🔄 Đã quét xong 13 đảo Làm Ngay", "Đang đổi server Biển 1 theo cấu hình!", 5)
+                serverHop(true, _G.LowServerMaxPlayers)
                 return
             end
-            engageTarget(globalAwk, globalAwk.Name, _G.SelectWeapon, false)
-            checkSecretLevelGain(nil)
-            return
+            if not _G.AutoSecret3000 then
+                _G.AutoSecret3000DoNow = false
+                RuntimeEnv._modeCacheAt = 0
+                notifyUiStateSync()
+                setQuestState(
+                    nil,
+                    "✅ ĐÃ HOÀN TẤT TOÀN BỘ NV LÀM NGAY (13/13 ĐẢO)!",
+                    string.format("Phiên này đã tăng +%d cấp (hiện Cấp %d / 3000) — không tốn giây nào chờ sự kiện!", sessionLevelsGained, getPlayerLevel()),
+                    "Các nhiệm vụ Làm Ngay trên cả 13 đảo đã được xử lý xong. Bật 'Auto Toàn Bộ' hoặc 'Theo Map' nếu muốn săn thêm Boss giờ & Sự kiện thời tiết."
+                )
+                notify("✅ Hoàn tất NV Làm Ngay (13/13 Đảo)!", string.format("Đã quét xong toàn bộ nhiệm vụ Làm Ngay không phải đợi! (Phiên này: +%d cấp -> Lv.%d)", sessionLevelsGained, getPlayerLevel()), 9)
+                return
+            else
+                _G.AutoSecret3000DoNow = false
+                notifyUiStateSync()
+                notify("✅ Đã xong lượt NV Làm Ngay!", "Chuyển tiếp sang chế độ tuần tra Boss Thức Tỉnh & Sự kiện!", 6)
+                targetIsland = getCurrentOptimalIsland()
+            end
+        else
+            targetIsland = nextNowIsl
         end
-    end
-
-    -- ƯU TIÊN 2: Chọn đảo theo lộ trình 3 nhóm NoopBF + Hỏi Secrets Master đúng khung phút :30..:58!
-    local targetIsland = nil
-    local isFullPatrol = (_G.SelectedSecretIsland == nil or _G.SelectedSecretIsland == "" or _G.SelectedSecretIsland == AUTO_PATROL_LABEL)
-
-    if priorityIslandId and now < priorityUntil and ISLAND_BY_ID[priorityIslandId] then
+    elseif priorityIslandId and now < priorityUntil and ISLAND_BY_ID[priorityIslandId] then
         targetIsland = ISLAND_BY_ID[priorityIslandId]
-    elseif not isFullPatrol and ISLAND_BY_NAME[_G.SelectedSecretIsland] then
-        targetIsland = ISLAND_BY_NAME[_G.SelectedSecretIsland]
     elseif _G.AutoSecret3000Patrol then
         local okU, utcNow = pcall(function() return os.date("!*t") end)
         local curMin = (okU and type(utcNow) == "table" and utcNow.min) or -1
@@ -12165,6 +12356,43 @@ Secret3000.Step = function()
             lastSecretsMasterCheckAt = now
         end
         targetIsland = getCurrentOptimalIsland()
+    else
+        targetIsland = detectNearestSecretIsland()
+    end
+
+    -- ƯU TIÊN 1: Boss Thức Tỉnh đang xuất hiện trực tiếp (nếu đang khóa Theo Map thì CHỈ đánh Boss thuộc đúng Map đó, không bay lệch đảo!)
+    local globalAwk = findGlobalAwakenedBossSea1()
+    if globalAwk and globalAwk.Parent then
+        local bRoot = globalAwk:FindFirstChild("HumanoidRootPart")
+        if bRoot then
+            local allowEngageBoss = true
+            if isMapLocked and targetIsland then
+                local mapRef = getLiveSecretPoint(targetIsland, 1) or targetIsland.Pos
+                local bLow = string.lower(globalAwk.Name)
+                local matchKw = type(targetIsland.BossKeywords) == "table" and matchKeywordList(bLow, targetIsland.BossKeywords)
+                allowEngageBoss = matchKw or ((bRoot.Position - mapRef).Magnitude <= 1650)
+            end
+            if allowEngageBoss then
+                local qTitle, qHow = resolveSpecificQuestAndHowTo(targetIsland, "awakened", globalAwk.Name)
+                setQuestState(targetIsland, qTitle, "Đang bay tới & tấn công Boss Thức Tỉnh: " .. globalAwk.Name, qHow)
+                if globalAwk.Parent == ReplicatedStorage then
+                    if bRoot.Position.Y > 4500 and (os.clock() - lastEntranceCallAt) >= 4 then
+                        lastEntranceCallAt = os.clock()
+                        safeCommF("requestEntrance", Vector3.new(-7894.618, 5547.142, -380.291))
+                        task.wait(0.5)
+                    elseif bRoot.Position.X > 50000 and (os.clock() - lastEntranceCallAt) >= 4 then
+                        lastEntranceCallAt = os.clock()
+                        safeCommF("requestEntrance", Vector3.new(61163.852, 11.680, 1819.785))
+                        task.wait(0.5)
+                    end
+                    toTarget(CFrame.new(bRoot.Position + Vector3.new(0, 16, 0)))
+                    return
+                end
+                engageTarget(globalAwk, globalAwk.Name, _G.SelectWeapon, false)
+                checkSecretLevelGain(nil)
+                return
+            end
+        end
     end
 
     local defInfo = (targetIsland and ISLAND_DEFAULT_QUEST_INFO[targetIsland.Id]) or nil
@@ -12187,7 +12415,7 @@ Secret3000.Step = function()
             setQuestState(
                 targetIsland,
                 defInfo and defInfo.Quest or targetIsland.Name,
-                string.format("Đang bay tới tọa độ thực đảo U30 (Điểm %d/%d • còn %dm)...", patrolSubIdx, math.max(#pts, 1), distM),
+                string.format("Đang bay tới tọa độ thực Map U30 (Điểm %d/%d • còn %dm)...", patrolSubIdx, math.max(#pts, 1), distM),
                 defInfo and defInfo.HowTo or targetIsland.Guide
             )
             moveToSecretIsland(targetIsland, patrolSubIdx)
@@ -12197,14 +12425,69 @@ Secret3000.Step = function()
         end
     end
 
-    -- ƯU TIÊN 3A: Chạy quy trình giải trọn gói đầu-cuối cho đảo hiện tại (nhận NPC -> giải toàn bộ dây/bia đá/băng/đợt quái -> trả NPC!)
-    if targetIsland and runDedicatedIslandSolver(targetIsland) then
+    -- ƯU TIÊN 3A: Chạy quy trình giải trọn gói đầu-cuối cho Map hiện tại
+    if targetIsland and runDedicatedIslandSolver(targetIsland, isDoNowOnly, isMapLocked) then
         patrolIslandEnteredAt = os.clock()
         checkSecretLevelGain(nil)
+        local gainedOnMap = math.max(0, getPlayerLevel() - trackedIslandStartLevel)
+
+        -- 1) Nếu bấm nút "▶️ Chạy Ngay NV Map Đang Chọn (1 Lượt)": hoàn tất ngay sau khi giải xong Map!
+        if oneShotMapIslandId and targetIsland.Id == oneShotMapIslandId then
+            oneShotMapIslandId = nil
+            RuntimeEnv._modeCacheAt = 0
+            clearFarmTarget()
+            stopFarmMovement()
+            setQuestState(
+                targetIsland,
+                "✅ Đã chạy xong 1 lượt Map: " .. targetIsland.Name,
+                string.format("Kết quả trên Map này: +%d cấp (Hiện Cấp %d / 3000)", gainedOnMap, getPlayerLevel()),
+                defInfo and defInfo.HowTo or targetIsland.Guide
+            )
+            notify("✅ Đã làm xong lượt NV Map!", string.format("%s -> +%d cấp (Lv.%d)", targetIsland.Name, gainedOnMap, getPlayerLevel()), 7)
+            return
+        end
+
+        -- 2) Nếu bật CẢ "Theo Map" + "Làm Ngay Không Đợi": làm xong toàn bộ NV Làm Ngay của Map này thì dừng gọn ngay trên Map!
+        if isMapLocked and _G.AutoSecret3000DoNow then
+            _G.AutoSecret3000ByMap = false
+            _G.AutoSecret3000DoNow = false
+            RuntimeEnv._modeCacheAt = 0
+            clearFarmTarget()
+            stopFarmMovement()
+            notifyUiStateSync()
+            setQuestState(
+                targetIsland,
+                "✅ Hoàn tất NV Làm Ngay tại " .. targetIsland.Name,
+                string.format("Đã giải xong toàn bộ NV Làm Ngay của Map (+%d cấp) — không phải đợi!", gainedOnMap),
+                "Chọn Map khác trong danh sách rồi bật lại để làm tiếp theo từng Map."
+            )
+            notify("✅ Xong NV Làm Ngay của Map!", string.format("%s (+%d cấp). Hãy chọn Map tiếp theo nếu muốn!", targetIsland.Name, gainedOnMap), 7)
+            return
+        end
+
+        -- 3) Nếu đang chạy "Auto Làm Ngay Không Đợi" trên toàn bộ 13 đảo: chuyển NGAY LẬP TỨC sang đảo kế tiếp, không đứng nán lại!
+        if _G.AutoSecret3000DoNow and not isMapLocked then
+            doNowSweepDone[targetIsland.Id] = true
+            islandDoneUntil[targetIsland.Id] = os.clock() + 600
+            patrolSubIdx = 1
+            local nextNowIsl, nextIdx, totalNow = getNextDoNowSweepIsland()
+            if nextNowIsl then
+                islandRoutineCooldownUntil[nextNowIsl.Id] = nil
+                local nDef = ISLAND_DEFAULT_QUEST_INFO[nextNowIsl.Id]
+                setQuestState(
+                    nextNowIsl,
+                    nDef and nDef.Quest or nextNowIsl.Name,
+                    string.format("⚡ Xong %s (+%d cấp) -> chuyển ngay sang Đảo Làm Ngay %d/%d: %s", targetIsland.Id, gainedOnMap, nextIdx, totalNow, nextNowIsl.Name),
+                    nDef and nDef.HowTo or nextNowIsl.Guide
+                )
+            end
+            return
+        end
+
         return
     end
 
-    -- ƯU TIÊN 3B: Quét bổ sung 5 nhóm mục tiêu Bí mật còn sót quanh nhân vật
+    -- ƯU TIÊN 3B: Quét bổ sung 5 nhóm mục tiêu Bí mật còn sót quanh nhân vật (trên đúng Map hiện tại)
     local items = scanNearbySecretObjects(900)
 
     for _, item in ipairs(items) do
@@ -12219,7 +12502,7 @@ Secret3000.Step = function()
         end
     end
 
-    if (now - lastWaveCombatAt) < 7.0 then
+    if not isDoNowOnly and (now - lastWaveCombatAt) < 7.0 then
         setQuestState(
             targetIsland,
             activeQuestName,
@@ -12296,16 +12579,22 @@ Secret3000.Step = function()
         end
     end
 
-    -- ƯU TIÊN 4: Quét đủ toàn bộ điểm thực tế Update 30 trên đảo; báo rõ tăng bao nhiêu cấp (KHÔNG báo "xong" ảo khi +0 cấp!)
+    -- ƯU TIÊN 4: Điều phối chuyển điểm trên Map hoặc sang Map tiếp theo
     clearFarmTarget()
     if targetIsland then
+        if _G.AutoSecret3000DoNow and not isMapLocked then
+            doNowSweepDone[targetIsland.Id] = true
+            patrolSubIdx = 1
+            return
+        end
+
         local pts = resolveLiveIslandPoints(targetIsland)
         if patrolSubIdx < #pts then
             patrolSubIdx = patrolSubIdx + 1
             setQuestState(
                 targetIsland,
                 defInfo and defInfo.Quest or targetIsland.Name,
-                string.format("Đang sang khu vực thực tế %d/%d trên đảo để quét mục tiêu...", patrolSubIdx, #pts),
+                string.format("Đang sang khu vực thực tế %d/%d trên Map để quét mục tiêu...", patrolSubIdx, #pts),
                 defInfo and defInfo.HowTo or targetIsland.Guide
             )
             moveToSecretIsland(targetIsland, patrolSubIdx)
@@ -12319,8 +12608,8 @@ Secret3000.Step = function()
             priorityUntil = 0
         end
 
-        if isFullPatrol and _G.AutoSecret3000Patrol then
-            if strat == STRATEGY_OPTIONS[4] and (now - patrolIslandEnteredAt) < 35 then
+        if not isMapLocked and _G.AutoSecret3000Patrol then
+            if strat == STRATEGY_OPTIONS[4] and not isDoNowOnly and (now - patrolIslandEnteredAt) < 35 then
                 patrolSubIdx = 1
                 setQuestState(
                     targetIsland,
@@ -12355,7 +12644,9 @@ Secret3000.Step = function()
                     serverHop(true, _G.LowServerMaxPlayers)
                     return
                 end
-                Secret3000.AskSecretsMaster(true)
+                if not isDoNowOnly then
+                    Secret3000.AskSecretsMaster(true)
+                end
                 return
             end
             local nextIsl = getCurrentOptimalIsland()
@@ -12372,10 +12663,11 @@ Secret3000.Step = function()
             return
         else
             patrolSubIdx = 1
+            local remCd = math.max(0, math.ceil((islandRoutineCooldownUntil[targetIsland.Id] or now) - now))
             setQuestState(
                 targetIsland,
                 defInfo and defInfo.Quest or targetIsland.Name,
-                "Đang trực chờ sự kiện/quái mới trên đảo (bấm '⏭ Đảo kế' nếu đảo này bạn đã đủ 3/3 Sao).",
+                string.format("🗺️ Đang khóa tại Map %s (tự quét lại sau %ds • bấm '⏭ Đảo kế' để sang Map tiếp theo).", targetIsland.Id, remCd),
                 defInfo and defInfo.HowTo or targetIsland.Guide
             )
             task.wait(0.8)
@@ -12383,7 +12675,7 @@ Secret3000.Step = function()
         end
     end
 
-    setQuestState(nil, "Đang trực trên Biển 1", "Chọn đảo hoặc bật 'Tự về Biển 1 & tuần tra 13 đảo'", "Bật cả 2 công tắc đầu tiên để tự động chạy tuần tự 13 đảo tối ưu.")
+    setQuestState(nil, "Đang trực trên Biển 1", "Chọn Map hoặc bật 'Auto Làm Ngay' / 'Auto Theo Map'", "Bật 1 trong 3 chế độ Auto bên dưới để bắt đầu làm nhiệm vụ.")
 end
 
 Secret3000.InteractNearestNow = function()
@@ -12417,7 +12709,7 @@ Secret3000.TeleportToIsland = function(islandName)
     end
     local isl = ISLAND_BY_NAME[islandName]
     if not isl then
-        isl = getCurrentOptimalIsland()
+        isl = (islandName == CURRENT_MAP_LABEL) and detectNearestSecretIsland() or getCurrentOptimalIsland()
     end
     task.spawn(function()
         local def = isl and ISLAND_DEFAULT_QUEST_INFO[isl.Id]
@@ -12473,14 +12765,88 @@ end
 Secret3000.GetStrategyOptions = function() return STRATEGY_OPTIONS end
 Secret3000.GetIslandNames = function() return ISLAND_NAMES end
 Secret3000.GetGuide = function(name)
+    if name == CURRENT_MAP_LABEL then
+        local near = (WorldSea == 1) and detectNearestSecretIsland() or nil
+        if near then
+            return "📍 ĐANG NHẬN DIỆN MAP HIỆN TẠI: " .. near.Name .. "\n" .. tostring(near.Guide or "")
+        end
+        return "📍 TỰ NHẬN DIỆN MAP ĐANG ĐỨNG: Khi đứng ở bất kỳ đảo nào tại Biển 1 và bật '🗺️ Auto Làm Nhiệm Vụ Theo Map', hệ thống sẽ tự khóa đúng đảo bạn đang đứng và giải toàn bộ nhiệm vụ của đảo đó!"
+    end
     if name == AUTO_PATROL_LABEL then
-        return "• LỘ TRÌNH 3 NHÓM CHUẨN VIDEO NOOP BLOXFRUIT (v4.4.0):\n"
-            .. "1) [NHÓM 1 - ƯU TIÊN]: Tự mở màn Experienced Captain kích hoạt đếm giờ 8 tiếng (chặn nhầm sang Sea 2) • Tự ngó phòng gara canh JANUS đúng phút :00 & :30 UTC • Tự hỏi Secrets Master phút :30 để ghim đảo làm nghi thức gọi 10 Boss Thức Tỉnh phút :00 (+50 cấp).\n"
-            .. "2) [NHÓM 2 - LÀM NGAY]: Chạy liền mạch từ Đảo Khỉ -> Hải Tặc -> Sa Mạc -> Tuyết -> Tổng Bộ -> Nhà Tù -> Đấu Trường -> Núi Lửa -> Dưới Biển -> Đảo Trời -> Water 7 (tự tắt vũ khí khi xoay mạch đền/gương, tự đổi Võ/Kiếm/Súng đúng cơ chế).\n"
-            .. "3) [NHÓM 3 - CHỜ CHỮ ĐỎ TRÊN ĐẢO]: Đứng trực trên đảo để bắt dòng chữ đỏ cục bộ (Mây vàng, Két lâu đài, Tuyết rơi, Pháo Tổng bộ, Súng bắn cột Đấu trường, Bản đồ 5 điểm Middle Town) & ưu tiên Hầm mỏ/Cống ngầm khi trời tối!"
+        return "• 3 CHẾ ĐỘ CHẠY LINH HOẠT (v4.6.0):\n"
+            .. "1) [⚡ AUTO LÀM NGAY - KHÔNG PHẢI ĐỢI]: Càn quét liền mạch toàn bộ các nhiệm vụ làm được ngay lập tức trên 13 đảo (bỏ qua 100% thời gian chờ tuyết rơi, chờ đêm, chờ phút :00/:30 hay chờ dòng chữ đỏ) — làm xong tự dừng gọn!\n"
+            .. "2) [🗺️ AUTO LÀM NHIỆM VỤ THEO MAP]: Chọn 1 Map cụ thể (01..13) hoặc để '📍 Map Đang Đứng Hiện Tại' -> chỉ tập trung giải sạch nhiệm vụ của đúng Map đó, không bao giờ bị kéo sang đảo khác!\n"
+            .. "3) [🤖 AUTO TOÀN BỘ 40 BÍ MẬT]: Kết hợp mở đếm tàu 8h, canh Janus (:00/:30 UTC), hỏi Secrets Master săn 10 Boss Thức Tỉnh, nhiệm vụ Làm Ngay & trực Sự Kiện."
     end
     local isl = ISLAND_BY_NAME[name]
-    return isl and isl.Guide or "Chọn 1 trong 13 đảo Biển 1 để xem hướng dẫn chi tiết 3 bí mật của đảo đó."
+    return isl and isl.Guide or "Chọn 1 trong 13 Map Biển 1 để xem hướng dẫn chi tiết 3 bí mật của Map đó."
+end
+Secret3000.IsActive = isSecret3000Enabled
+Secret3000.BindUiSync = function(fn)
+    uiSyncCallback = fn
+end
+Secret3000.ResetModeState = function(modeName)
+    table.clear(islandRoutineCooldownUntil)
+    patrolSubIdx = 1
+    if modeName == "donow" then
+        table.clear(doNowSweepDone)
+        patrolIslandIdx = 1
+    elseif modeName == "bymap" then
+        local sel = tostring(_G.SelectedSecretIsland or "")
+        if ISLAND_BY_NAME[sel] then
+            lockedCurrentMapId = ISLAND_BY_NAME[sel].Id
+        elseif WorldSea == 1 then
+            local near = detectNearestSecretIsland()
+            lockedCurrentMapId = near and near.Id or "MiddleTown"
+        end
+    elseif modeName == "stop_all" then
+        oneShotMapIslandId = nil
+        lockedCurrentMapId = nil
+    end
+end
+Secret3000.OnMapSelectionChanged = function(newSelection)
+    local sel = tostring(newSelection or "")
+    table.clear(islandRoutineCooldownUntil)
+    patrolSubIdx = 1
+    if ISLAND_BY_NAME[sel] then
+        lockedCurrentMapId = ISLAND_BY_NAME[sel].Id
+    elseif sel == CURRENT_MAP_LABEL and WorldSea == 1 then
+        local near = detectNearestSecretIsland()
+        lockedCurrentMapId = near and near.Id or nil
+    else
+        lockedCurrentMapId = nil
+    end
+end
+Secret3000.DetectCurrentMapName = function()
+    if WorldSea ~= 1 then
+        return nil, "Chỉ nhận diện Map Bí mật Lv 3000 khi đang ở Biển 1!"
+    end
+    local near = detectNearestSecretIsland()
+    if near then
+        lockedCurrentMapId = near.Id
+        islandRoutineCooldownUntil[near.Id] = nil
+        return near.Name, near.Guide
+    end
+    return nil, "Không xác định được Map gần nhất."
+end
+Secret3000.RunSelectedMapOnce = function(islandName)
+    if WorldSea ~= 1 then
+        notify("🗺️ Làm NV Theo Map", "Bạn đang ở Biển " .. WorldSea .. " — hãy bấm nút 'Về Biển 1' trước!", 5)
+        return
+    end
+    local sel = tostring(islandName or _G.SelectedSecretIsland or "")
+    local isl = ISLAND_BY_NAME[sel]
+    if not isl then
+        isl = detectNearestSecretIsland()
+    end
+    if not isl then return end
+    lockedCurrentMapId = isl.Id
+    islandRoutineCooldownUntil[isl.Id] = nil
+    oneShotMapIslandId = isl.Id
+    patrolSubIdx = 1
+    RuntimeEnv._modeCacheAt = 0
+    updateLiveQuestHud()
+    notify("▶️ Bắt đầu làm NV Map (1 Lượt)", "Đang giải toàn bộ nhiệm vụ của Map: " .. isl.Name, 5)
 end
 Secret3000.GetStatus = function() return lastSecretStatus end
 Secret3000.ClearESP = clearSecretESP
@@ -15181,7 +15547,15 @@ do
             statusTitle = "⚡ Đang làm NV Electric V1"
             detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
         elseif mode == "secret3000" then
-            statusTitle = "🌟 Đang Auto NV Lv 3000"
+            if _G.AutoSecret3000DoNow and _G.AutoSecret3000ByMap then
+                statusTitle = "⚡🗺️ Đang làm NV Làm Ngay theo Map"
+            elseif _G.AutoSecret3000DoNow then
+                statusTitle = "⚡ Đang làm NV Làm Ngay (Không Đợi)"
+            elseif _G.AutoSecret3000ByMap then
+                statusTitle = "🗺️ Đang làm NV Lv 3000 theo Map"
+            else
+                statusTitle = "🌟 Đang Auto NV Lv 3000"
+            end
             detail = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetStatus and RuntimeEnv.HAOTOOL_SECRET3000.GetStatus()) or ""
         elseif mode == "obs" then
             statusTitle = "👁️ Đang luyện Haki Quan Sát"
@@ -15617,7 +15991,9 @@ local ObsTrainer = {}
 ;(function()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or _G.AutoSecret3000
+        local secret3000Active = _G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap
+            or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive())
+        local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or secret3000Active
         task.wait(anyQuestOn and 0.2 or 0.8)
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
@@ -15657,7 +16033,7 @@ task.spawn(function()
                     RuntimeEnv.HAOTOOL_ELECTRIC_V1.Step()
                 end
             end)
-        elseif _G.AutoSecret3000 and modeCanMove("secret3000") then
+        elseif secret3000Active and modeCanMove("secret3000") then
             runFeature("Auto NV Level 3000", function()
                 if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.Step then
                     RuntimeEnv.HAOTOOL_SECRET3000.Step()
@@ -21489,22 +21865,23 @@ task.spawn(function()
     end
 end)
 
-Secret3000Section:AddToggle("AutoSecret3000Toggle", {
-    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000 (Tối ưu nhất + Bảng HUD)",
-    Description = "Hiện bảng HUD trực tiếp trên màn hình báo rõ ĐANG LÀM NV GÌ + CÁCH LÀM từng bước; tự giải theo thứ tự dễ nhất trước!",
+local syncingSecret3000Ui = false
+
+local secretAutoAllToggle = Secret3000Section:AddToggle("AutoSecret3000Toggle", {
+    Title = "🤖 Bật AUTO Toàn Bộ NV Level 3000 (40 Bí mật + Bảng HUD)",
+    Description = "Chạy trọn bộ 40 Bí mật (Mở đếm tàu 8h + Canh Janus :00/:30 + 10 Boss Thức Tỉnh + Làm Ngay + Trực Sự Kiện) kèm bảng HUD trực tiếp trên màn hình.",
     Default = _G.AutoSecret3000,
     Callback = function(v)
         _G.AutoSecret3000 = v
         RuntimeEnv._modeCacheAt = 0
-        if not v then
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if not v and not _G.AutoSecret3000DoNow and not _G.AutoSecret3000ByMap then
             stopFarmMovement()
-            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD then
-                RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD()
-            end
-        else
-            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD then
-                RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD()
-            end
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        elseif v then
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
             if WorldSea ~= 1 and not _G.AutoSecret3000Patrol then
                 notify("🌟 Auto NV Lv 3000", "Hãy bật 'Tự về Biển 1 & tuần tra 13 đảo' hoặc bấm nút 'Về Biển 1' bên dưới!", 5)
             end
@@ -21512,9 +21889,154 @@ Secret3000Section:AddToggle("AutoSecret3000Toggle", {
     end,
 })
 
+local secretDoNowToggle = Secret3000Section:AddToggle("AutoSecret3000DoNowToggle", {
+    Title = "⚡ Auto Làm Các NV Có Thể Làm Ngay (Không Phải Đợi)",
+    Description = "Chỉ làm liền mạch các nhiệm vụ làm được ngay lập tức (bỏ qua 100% chờ tuyết rơi, chờ đêm, chờ Boss giờ :00/:30 & chờ chữ đỏ). Quét xong 13 đảo tự dừng gọn!",
+    Default = _G.AutoSecret3000DoNow,
+    Callback = function(v)
+        _G.AutoSecret3000DoNow = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if v then
+            if sec and sec.ResetModeState then sec.ResetModeState("donow") end
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
+            notify("⚡ Chế độ NV Làm Ngay (Không Đợi)", _G.AutoSecret3000ByMap
+                and "Đang giải toàn bộ nhiệm vụ Làm Ngay của đúng Map đang chọn (không phải đợi)!"
+                or "Đang càn quét toàn bộ nhiệm vụ Làm Ngay trên 13 đảo Biển 1 (0 giây chờ sự kiện)!", 5)
+        elseif not _G.AutoSecret3000 and not _G.AutoSecret3000ByMap then
+            stopFarmMovement()
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        end
+    end,
+})
+
+local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames())
+    or {"📍 Map Đang Đứng Hiện Tại (Tự nhận diện gần nhất)", "Auto (Tuần tra toàn bộ 13 đảo)"}
+local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or "Auto (Tuần tra toàn bộ 13 đảo)"
+if not table.find(secret3000Islands, selectedSecretIsland) then
+    selectedSecretIsland = secret3000Islands[1]
+end
+_G.SelectedSecretIsland = selectedSecretIsland
+
+local secretByMapToggle = Secret3000Section:AddToggle("AutoSecret3000ByMapToggle", {
+    Title = "🗺️ Auto Làm Nhiệm Vụ Theo Map (Khóa Map Đã Chọn / Đang Đứng)",
+    Description = "Chỉ làm nhiệm vụ của đúng 1 Map đã chọn ở mục dưới (hoặc tự nhận diện Map bạn đang đứng), không bao giờ bay lệch sang đảo khác!",
+    Default = _G.AutoSecret3000ByMap,
+    Callback = function(v)
+        _G.AutoSecret3000ByMap = v
+        RuntimeEnv._modeCacheAt = 0
+        if syncingSecret3000Ui then return end
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if v then
+            if sec and sec.ResetModeState then sec.ResetModeState("bymap") end
+            if sec and sec.RefreshHUD then sec.RefreshHUD() end
+            if WorldSea ~= 1 and not _G.AutoSecret3000Patrol and not _G.AutoSecret3000DoNow then
+                notify("🗺️ Auto NV Theo Map", "Bạn đang ở Biển " .. WorldSea .. " — hãy bấm nút 'Về Biển 1' hoặc bật 'Tự về Biển 1'!", 5)
+            else
+                notify("🗺️ Đã bật Làm NV Theo Map", "Map mục tiêu: " .. tostring(_G.SelectedSecretIsland or selectedSecretIsland), 5)
+            end
+        elseif not _G.AutoSecret3000 and not _G.AutoSecret3000DoNow then
+            stopFarmMovement()
+            if sec and sec.ResetModeState then sec.ResetModeState("stop_all") end
+            if sec and sec.CleanupHUD then sec.CleanupHUD() end
+        end
+    end,
+})
+
+local secretGuideParagraph = Secret3000Section:AddParagraph({
+    Title = "📖 Hướng dẫn 3 Bí mật của Map đang chọn (40 Bí mật = +200 Lv)",
+    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
+})
+
+local secretIslandDrop = Secret3000Section:AddDropdown("Secret3000IslandDrop", {
+    Title = "🗺️ Chọn Map Biển 1 (Theo Map Đang Đứng / Chọn Đảo Cụ Thể 01-13)",
+    Description = "Chọn '📍 Map Đang Đứng Hiện Tại' để tự làm đảo bạn đang đứng, hoặc chọn đích danh 1 trong 13 đảo để bay tới giải trọn gói đảo đó.",
+    Values = secret3000Islands,
+    Default = selectedSecretIsland,
+    Callback = function(v)
+        if type(v) == "string" and v ~= "" then
+            selectedSecretIsland = v
+            _G.SelectedSecretIsland = v
+            if not syncingSecret3000Ui and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.OnMapSelectionChanged then
+                RuntimeEnv.HAOTOOL_SECRET3000.OnMapSelectionChanged(v)
+            end
+            if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
+                pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
+            end
+        end
+    end,
+})
+
+if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.BindUiSync then
+    RuntimeEnv.HAOTOOL_SECRET3000.BindUiSync(function()
+        syncingSecret3000Ui = true
+        pcall(function()
+            if secretDoNowToggle and secretDoNowToggle.SetValue then
+                secretDoNowToggle:SetValue(_G.AutoSecret3000DoNow == true)
+            end
+            if secretByMapToggle and secretByMapToggle.SetValue then
+                secretByMapToggle:SetValue(_G.AutoSecret3000ByMap == true)
+            end
+            if secretAutoAllToggle and secretAutoAllToggle.SetValue then
+                secretAutoAllToggle:SetValue(_G.AutoSecret3000 == true)
+            end
+            if type(_G.SelectedSecretIsland) == "string" and _G.SelectedSecretIsland ~= "" then
+                selectedSecretIsland = _G.SelectedSecretIsland
+                if secretIslandDrop and secretIslandDrop.SetValue then
+                    secretIslandDrop:SetValue(_G.SelectedSecretIsland)
+                end
+                if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
+                    secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(_G.SelectedSecretIsland))
+                end
+            end
+        end)
+        syncingSecret3000Ui = false
+    end)
+end
+
 Secret3000Section:AddButton({
-    Title = "⏭ Bỏ qua Đảo hiện tại -> Chuyển sang nhiệm vụ kế tiếp",
-    Description = "Bấm nếu đảo này bạn đã đủ 3/3 Sao hoặc muốn chuyển ngay sang nhiệm vụ đảo tối ưu tiếp theo.",
+    Title = "▶️ Làm Ngay NV Của Map Đang Chọn (Chạy 1 Lượt Xong Nghỉ)",
+    Description = "Giải trọn gói các nhiệm vụ hiện có trên đúng Map đang chọn (hoặc Map bạn đang đứng), làm xong tự dừng ngay tại Map đó!",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.RunSelectedMapOnce then
+            RuntimeEnv.HAOTOOL_SECRET3000.RunSelectedMapOnce(selectedSecretIsland)
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "📍 Nhận diện & Gán đúng Map bạn đang đứng hiện tại",
+    Description = "Tự xác định bạn đang đứng ở đảo nào trên Biển 1 và gán thẳng vào mục Chọn Map + hiển thị hướng dẫn 3 Bí mật của Map đó.",
+    Callback = function()
+        local sec = RuntimeEnv.HAOTOOL_SECRET3000
+        if sec and sec.DetectCurrentMapName then
+            local mapName, msg = sec.DetectCurrentMapName()
+            if mapName then
+                selectedSecretIsland = mapName
+                _G.SelectedSecretIsland = mapName
+                syncingSecret3000Ui = true
+                pcall(function()
+                    if secretIslandDrop and secretIslandDrop.SetValue then
+                        secretIslandDrop:SetValue(mapName)
+                    end
+                    if secretGuideParagraph and secretGuideParagraph.SetDesc and sec.GetGuide then
+                        secretGuideParagraph:SetDesc(sec.GetGuide(mapName))
+                    end
+                end)
+                syncingSecret3000Ui = false
+                notify("📍 Đã khóa Map hiện tại", "Bạn đang ở: " .. mapName, 5)
+            else
+                notify("📍 Nhận diện Map", tostring(msg or "Hãy về Biển 1 trước!"), 5)
+            end
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⏭ Bỏ qua Map/Đảo hiện tại -> Chuyển sang Map kế tiếp",
+    Description = "Bấm nếu Map này bạn đã đủ 3/3 Sao hoặc muốn nhảy ngay sang Map kế tiếp trong danh sách 13 đảo.",
     Callback = function()
         if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland then
             RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland()
@@ -21565,37 +22087,13 @@ local selectedSecretStrategy = table.find(secretStrategyList, _G.Secret3000Strat
 _G.Secret3000Strategy = selectedSecretStrategy
 
 Secret3000Section:AddDropdown("Secret3000StrategyDrop", {
-    Title = "🎯 Chế độ 3 Nhóm Nhiệm Vụ (Chuẩn Noop BloxFruit)",
+    Title = "🎯 Lộ trình chi tiết (Khi chạy Auto Toàn Bộ 13 Đảo)",
     Description = "Chọn lộ trình tổng hợp tối ưu hoặc lọc riêng Nhóm 1 (10 Boss + Janus), Nhóm 2 (Làm Ngay), Nhóm 3 (Chờ Chữ Đỏ).",
     Values = secretStrategyList,
     Default = selectedSecretStrategy,
     Callback = function(v)
         if type(v) == "string" and v ~= "" then
             _G.Secret3000Strategy = v
-        end
-    end,
-})
-
-local secret3000Islands = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames and RuntimeEnv.HAOTOOL_SECRET3000.GetIslandNames()) or {"Auto (Tuần tra toàn bộ 13 đảo)"}
-local selectedSecretIsland = table.find(secret3000Islands, _G.SelectedSecretIsland) and _G.SelectedSecretIsland or secret3000Islands[1]
-_G.SelectedSecretIsland = selectedSecretIsland
-
-local secretGuideParagraph = Secret3000Section:AddParagraph({
-    Title = "📖 Hướng dẫn 3 Bí mật của Đảo đang chọn (40 Bí mật = +200 Lv)",
-    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(selectedSecretIsland)) or "",
-})
-
-Secret3000Section:AddDropdown("Secret3000IslandDrop", {
-    Title = "Chế độ / Đảo Biển 1 (13 Đảo có Bí mật)",
-    Values = secret3000Islands,
-    Default = selectedSecretIsland,
-    Callback = function(v)
-        if type(v) == "string" and v ~= "" then
-            selectedSecretIsland = v
-            _G.SelectedSecretIsland = v
-            if secretGuideParagraph and secretGuideParagraph.SetDesc and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetGuide then
-                pcall(function() secretGuideParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetGuide(v)) end)
-            end
         end
     end,
 })
@@ -22402,6 +22900,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",
         AutoSecret3000Toggle = "AutoSecret3000",
+        AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
+        AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",
         AutoSecret3000PatrolToggle = "AutoSecret3000Patrol",
         AutoSecret3000HopToggle = "AutoSecret3000Hop",
         Secret3000StrategyDrop = "Secret3000Strategy",
