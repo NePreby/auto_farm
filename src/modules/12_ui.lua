@@ -938,6 +938,10 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
     Default = _G.AutoFarmLevel,
     Callback = function(v)
         _G.AutoFarmLevel = v
+        RuntimeEnv._modeCacheAt = 0
+        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
         if v and not changingCoreFarmMode then
             changingCoreFarmMode = true
             disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")

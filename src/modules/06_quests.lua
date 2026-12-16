@@ -332,8 +332,31 @@ local function ensureQuestArea(quest)
         lastSubmergedTravel = tick()
 
         local arrivedTiki = toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
-        if not arrivedTiki then return false end
-        task.wait(0.45)
+        if not arrivedTiki then
+            lastSubmergedTravel = 0
+            return false
+        end
+        task.wait(0.35)
+
+        -- Nếu thấy NPC Submarine Worker trực tiếp trong workspace.NPCs -> lại sát NPC trước khi gọi remote/thoại
+        local npcsFolder = workspace:FindFirstChild("NPCs")
+        local subNpc, subPart = nil, nil
+        if npcsFolder then
+            for _, npc in ipairs(npcsFolder:GetChildren()) do
+                if string.lower(npc.Name):find("submarine worker", 1, true) then
+                    subNpc = npc
+                    subPart = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                    break
+                end
+            end
+        end
+        if subPart then
+            local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if curR and (curR.Position - subPart.Position).Magnitude > 14 then
+                toTarget(CFrame.new(subPart.Position + Vector3.new(0, 2.5, 3.5)))
+                task.wait(0.25)
+            end
+        end
 
         local modules = ReplicatedStorage:FindFirstChild("Modules")
         local net = modules and modules:FindFirstChild("Net")
@@ -345,7 +368,8 @@ local function ensureQuestArea(quest)
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
             end)
-            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; nếu chưa xuống được thì trả về false (không bay ngang ra biển!)
+            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; sau 2.5s chưa xuống thì thử kích hoạt thêm ProximityPrompt trên Submarine Worker
+            local promptTried = false
             local deadline = os.clock() + 7.5
             while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                 local c = Player.Character
@@ -353,6 +377,14 @@ local function ensureQuestArea(quest)
                 if r and r.Position.Y <= -1000 then
                     task.wait(0.4)
                     return true
+                end
+                if (not promptTried) and (deadline - os.clock()) <= 5.0 then
+                    promptTried = true
+                    pcall(function() submarineRemote:InvokeServer("TravelToSubmergedIsland") end)
+                    if subNpc and fireproximityprompt then
+                        local pp = subNpc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if pp then pcall(fireproximityprompt, pp) end
+                    end
                 end
                 task.wait(0.25)
             end
@@ -996,6 +1028,12 @@ local WorldResolver = {}
 end)()
 
 local function startQuest(quest)
+    local function isAnyQuestFarmActive()
+        return _G.AutoFarmLevel == true
+            or _G.AutoFarmFruitMastery == true
+            or _G.AutoFightingStyleQuest == true
+            or _G.AutoSwordQuest == true
+    end
     clearFarmTarget()
     if not ensureQuestArea(quest) then return false end
 
@@ -1012,7 +1050,7 @@ local function startQuest(quest)
         end
         if type(quest.AltQuestNames) == "table" then
             for _, altName in ipairs(quest.AltQuestNames) do
-                if not _G.AutoFarmLevel then return false end
+                if not isAnyQuestFarmActive() then return false end
                 safeCommF("StartQuest", altName, quest.QuestNumber)
                 task.wait(0.4)
                 if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
@@ -1040,7 +1078,7 @@ local function startQuest(quest)
     )
     if nearIsland then
         for _ = 1, 2 do
-            if not _G.AutoFarmLevel then return false end
+            if not isAnyQuestFarmActive() then return false end
             if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
                 acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
@@ -1062,7 +1100,7 @@ local function startQuest(quest)
     if not rootPart or (rootPart.Position - npcPos).Magnitude > 18 then
         if not toTarget(CFrame.new(npcPos)) then return false end
     end
-    if not _G.AutoFarmLevel then return false end
+    if not isAnyQuestFarmActive() then return false end
 
     if not isLiveNpc then
         local liveNpcAfter, foundAfter, modelAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island, sig)
@@ -1081,7 +1119,7 @@ local function startQuest(quest)
     end
 
     for _ = 1, 2 do
-        if not _G.AutoFarmLevel then return false end
+        if not isAnyQuestFarmActive() then return false end
         if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
             acceptedQuestSignature = sig
             if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end

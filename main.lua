@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.8"
+local RequestedScriptVersion = "4.8.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.8 — STICKY FRUIT EXECUTE LATCH (NEVER SWITCH BACK TO MELEE BEFORE KILL) + UNBLOCK X SKILL + ZERO UNWANTED M1
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.9 — FIX AUTOFARMLEVEL STALL (SUBMERGED ISLAND / GRAND DEVOTEE) & STARTQUEST MULTI-MODE GUARD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -3673,8 +3673,31 @@ local function ensureQuestArea(quest)
         lastSubmergedTravel = tick()
 
         local arrivedTiki = toTarget(CFrame.new(-16269.704, 25.229, 1373.660))
-        if not arrivedTiki then return false end
-        task.wait(0.45)
+        if not arrivedTiki then
+            lastSubmergedTravel = 0
+            return false
+        end
+        task.wait(0.35)
+
+        -- Nếu thấy NPC Submarine Worker trực tiếp trong workspace.NPCs -> lại sát NPC trước khi gọi remote/thoại
+        local npcsFolder = workspace:FindFirstChild("NPCs")
+        local subNpc, subPart = nil, nil
+        if npcsFolder then
+            for _, npc in ipairs(npcsFolder:GetChildren()) do
+                if string.lower(npc.Name):find("submarine worker", 1, true) then
+                    subNpc = npc
+                    subPart = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                    break
+                end
+            end
+        end
+        if subPart then
+            local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if curR and (curR.Position - subPart.Position).Magnitude > 14 then
+                toTarget(CFrame.new(subPart.Position + Vector3.new(0, 2.5, 3.5)))
+                task.wait(0.25)
+            end
+        end
 
         local modules = ReplicatedStorage:FindFirstChild("Modules")
         local net = modules and modules:FindFirstChild("Net")
@@ -3686,7 +3709,8 @@ local function ensureQuestArea(quest)
             pcall(function()
                 submarineRemote:InvokeServer("TravelToSubmergedIsland")
             end)
-            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; nếu chưa xuống được thì trả về false (không bay ngang ra biển!)
+            -- Chờ thực sự xuống tới Đảo Ngầm (Y <= -1000) mới cho phép tiếp tục; sau 2.5s chưa xuống thì thử kích hoạt thêm ProximityPrompt trên Submarine Worker
+            local promptTried = false
             local deadline = os.clock() + 7.5
             while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                 local c = Player.Character
@@ -3694,6 +3718,14 @@ local function ensureQuestArea(quest)
                 if r and r.Position.Y <= -1000 then
                     task.wait(0.4)
                     return true
+                end
+                if (not promptTried) and (deadline - os.clock()) <= 5.0 then
+                    promptTried = true
+                    pcall(function() submarineRemote:InvokeServer("TravelToSubmergedIsland") end)
+                    if subNpc and fireproximityprompt then
+                        local pp = subNpc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if pp then pcall(fireproximityprompt, pp) end
+                    end
                 end
                 task.wait(0.25)
             end
@@ -4337,6 +4369,12 @@ local WorldResolver = {}
 end)()
 
 local function startQuest(quest)
+    local function isAnyQuestFarmActive()
+        return _G.AutoFarmLevel == true
+            or _G.AutoFarmFruitMastery == true
+            or _G.AutoFightingStyleQuest == true
+            or _G.AutoSwordQuest == true
+    end
     clearFarmTarget()
     if not ensureQuestArea(quest) then return false end
 
@@ -4353,7 +4391,7 @@ local function startQuest(quest)
         end
         if type(quest.AltQuestNames) == "table" then
             for _, altName in ipairs(quest.AltQuestNames) do
-                if not _G.AutoFarmLevel then return false end
+                if not isAnyQuestFarmActive() then return false end
                 safeCommF("StartQuest", altName, quest.QuestNumber)
                 task.wait(0.4)
                 if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
@@ -4381,7 +4419,7 @@ local function startQuest(quest)
     )
     if nearIsland then
         for _ = 1, 2 do
-            if not _G.AutoFarmLevel then return false end
+            if not isAnyQuestFarmActive() then return false end
             if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
                 acceptedQuestSignature = sig
                 QuestTracker.OnAccepted(quest)
@@ -4403,7 +4441,7 @@ local function startQuest(quest)
     if not rootPart or (rootPart.Position - npcPos).Magnitude > 18 then
         if not toTarget(CFrame.new(npcPos)) then return false end
     end
-    if not _G.AutoFarmLevel then return false end
+    if not isAnyQuestFarmActive() then return false end
 
     if not isLiveNpc then
         local liveNpcAfter, foundAfter, modelAfter = WorldResolver.FindLiveNpcPos(quest.NpcName, quest.QuestNpc, isSubmerged, quest.Island, sig)
@@ -4422,7 +4460,7 @@ local function startQuest(quest)
     end
 
     for _ = 1, 2 do
-        if not _G.AutoFarmLevel then return false end
+        if not isAnyQuestFarmActive() then return false end
         if hasClassicQuestGuiVisible() or QuestTracker.ScanHudNow() == "active" then
             acceptedQuestSignature = sig
             if npcModel then WorldResolver.RememberVerifiedNpc(sig, npcModel) end
@@ -20155,6 +20193,7 @@ task.spawn(function()
                     if not hasActiveQuest() then
                         lastFarmStatus = (quest.IsBoss and "Phát hiện Boss " or "Vừa xong/chưa có nhiệm vụ → đang nhận ")
                             .. tostring(quest.MobName)
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if not startQuest(quest) then
                             if quest.IsBoss then
                                 bossCooldownUntil[quest.MobName] = os.clock() + 20
@@ -20238,8 +20277,10 @@ task.spawn(function()
                 if isSubmerged and method == "Quest" then
                     local charCheck = Player.Character
                     local hrpCheck = charCheck and charCheck:FindFirstChild("HumanoidRootPart")
-                    if hrpCheck and hrpCheck.Position.Y > -1000 then
+                    if not hrpCheck then return end
+                    if hrpCheck.Position.Y > -1000 then
                         lastFarmStatus = "Đang dùng tàu ngầm xuống Submerged Island..."
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if not ensureQuestArea(quest) then return end
                     end
                 end
@@ -20262,6 +20303,7 @@ task.spawn(function()
                     end
                     if method == "Quest" then
                         lastFarmStatus = "Đang kiểm tra bãi quái " .. tostring(quest.MobName) .. "..."
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if ensureQuestArea(quest) then
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -20318,26 +20360,28 @@ task.spawn(function()
                                 end
                                 task.wait(0.15)
                             else
-                                -- Nếu chưa có lastFarmSpotPos VÀ chưa đọc được EnemySpawns thật, mà người chơi ĐANG đứng trên đảo nhiệm vụ (trên đất liền) -> đứng chờ tại chỗ cho quái hồi sinh, TUYỆT ĐỐI không bay ra rìa ngoài đảo (<Đại Dương>)!
-                                local alreadyOnQuestIsland = (lastFarmSpotPos == nil or lastFarmSpotSig ~= currentSig)
+                                -- Chỉ đứng chờ tại chỗ nếu ĐÃ đứng sát tọa độ bãi quái (<= 85 studs của MobPosition) — TUYỆT ĐỐI không đứng chết tại NPC nhiệm vụ khi bãi quái cách 200-400 studs (như Grand Devotee trên Submerged Island)!
+                                local alreadyAtMobCamp = (lastFarmSpotPos == nil or lastFarmSpotSig ~= currentSig)
                                     and not isLiveVerified
-                                    and Vector3.new(rootPart.Position.X - quest.QuestNpc.X, 0, rootPart.Position.Z - quest.QuestNpc.Z).Magnitude <= 450
-                                    and math.abs(rootPart.Position.Y - quest.MobPosition.Y) <= 100
+                                    and Vector3.new(rootPart.Position.X - quest.MobPosition.X, 0, rootPart.Position.Z - quest.MobPosition.Z).Magnitude <= 85
+                                    and math.abs(rootPart.Position.Y - quest.MobPosition.Y) <= 80
                                     and (not (humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming))
                                     and (isSubmerged or WorldResolver.HasSolidGroundBelow(rootPart.Position))
 
-                                if alreadyOnQuestIsland then
+                                if alreadyAtMobCamp then
                                     if farmState ~= "waiting" then
                                         holdWaitHover(Vector3.new(rootPart.Position.X, rootPart.Position.Y, rootPart.Position.Z))
                                     end
                                     task.wait(0.15)
                                 else
-                                    -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì dùng liveMobPos (tâm cụm EnemySpawns thật!)
+                                    -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì bay thẳng tới liveMobPos / quest.MobPosition!
                                     local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
                                     local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
                                     local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                     local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
                                     if horizDist > 25 or vertDist > 30 then
+                                        lastFarmStatus = "Đang bay tới bãi quái " .. tostring(quest.MobName) .. "..."
+                                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                                         -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
                                         toTarget(CFrame.new(safeWaitPos), function()
                                             return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
@@ -26471,6 +26515,10 @@ FarmCoreSection:AddToggle("AutoFarmLevel", {
     Default = _G.AutoFarmLevel,
     Callback = function(v)
         _G.AutoFarmLevel = v
+        RuntimeEnv._modeCacheAt = 0
+        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
         if v and not changingCoreFarmMode then
             changingCoreFarmMode = true
             disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")

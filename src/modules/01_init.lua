@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.8"
+local RequestedScriptVersion = "4.8.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.8 — STICKY FRUIT EXECUTE LATCH (NEVER SWITCH BACK TO MELEE BEFORE KILL) + UNBLOCK X SKILL + ZERO UNWANTED M1
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.9 — FIX AUTOFARMLEVEL STALL (SUBMERGED ISLAND / GRAND DEVOTEE) & STARTQUEST MULTI-MODE GUARD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

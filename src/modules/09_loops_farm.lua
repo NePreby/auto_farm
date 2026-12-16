@@ -246,6 +246,7 @@ task.spawn(function()
                     if not hasActiveQuest() then
                         lastFarmStatus = (quest.IsBoss and "Phát hiện Boss " or "Vừa xong/chưa có nhiệm vụ → đang nhận ")
                             .. tostring(quest.MobName)
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if not startQuest(quest) then
                             if quest.IsBoss then
                                 bossCooldownUntil[quest.MobName] = os.clock() + 20
@@ -329,8 +330,10 @@ task.spawn(function()
                 if isSubmerged and method == "Quest" then
                     local charCheck = Player.Character
                     local hrpCheck = charCheck and charCheck:FindFirstChild("HumanoidRootPart")
-                    if hrpCheck and hrpCheck.Position.Y > -1000 then
+                    if not hrpCheck then return end
+                    if hrpCheck.Position.Y > -1000 then
                         lastFarmStatus = "Đang dùng tàu ngầm xuống Submerged Island..."
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if not ensureQuestArea(quest) then return end
                     end
                 end
@@ -353,6 +356,7 @@ task.spawn(function()
                     end
                     if method == "Quest" then
                         lastFarmStatus = "Đang kiểm tra bãi quái " .. tostring(quest.MobName) .. "..."
+                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                         if ensureQuestArea(quest) then
                             local char = Player.Character
                             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -409,26 +413,28 @@ task.spawn(function()
                                 end
                                 task.wait(0.15)
                             else
-                                -- Nếu chưa có lastFarmSpotPos VÀ chưa đọc được EnemySpawns thật, mà người chơi ĐANG đứng trên đảo nhiệm vụ (trên đất liền) -> đứng chờ tại chỗ cho quái hồi sinh, TUYỆT ĐỐI không bay ra rìa ngoài đảo (<Đại Dương>)!
-                                local alreadyOnQuestIsland = (lastFarmSpotPos == nil or lastFarmSpotSig ~= currentSig)
+                                -- Chỉ đứng chờ tại chỗ nếu ĐÃ đứng sát tọa độ bãi quái (<= 85 studs của MobPosition) — TUYỆT ĐỐI không đứng chết tại NPC nhiệm vụ khi bãi quái cách 200-400 studs (như Grand Devotee trên Submerged Island)!
+                                local alreadyAtMobCamp = (lastFarmSpotPos == nil or lastFarmSpotSig ~= currentSig)
                                     and not isLiveVerified
-                                    and Vector3.new(rootPart.Position.X - quest.QuestNpc.X, 0, rootPart.Position.Z - quest.QuestNpc.Z).Magnitude <= 450
-                                    and math.abs(rootPart.Position.Y - quest.MobPosition.Y) <= 100
+                                    and Vector3.new(rootPart.Position.X - quest.MobPosition.X, 0, rootPart.Position.Z - quest.MobPosition.Z).Magnitude <= 85
+                                    and math.abs(rootPart.Position.Y - quest.MobPosition.Y) <= 80
                                     and (not (humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming))
                                     and (isSubmerged or WorldResolver.HasSolidGroundBelow(rootPart.Position))
 
-                                if alreadyOnQuestIsland then
+                                if alreadyAtMobCamp then
                                     if farmState ~= "waiting" then
                                         holdWaitHover(Vector3.new(rootPart.Position.X, rootPart.Position.Y, rootPart.Position.Z))
                                     end
                                     task.wait(0.15)
                                 else
-                                    -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì dùng liveMobPos (tâm cụm EnemySpawns thật!)
+                                    -- Ưu tiên bãi quái thật đã từng đánh (lastFarmSpotPos); nếu chưa từng thấy quái thì bay thẳng tới liveMobPos / quest.MobPosition!
                                     local targetSpot = (lastFarmSpotPos and lastFarmSpotSig == currentSig) and lastFarmSpotPos or liveMobPos
                                     local safeWaitPos = WorldResolver.EnsureSafeAboveWater(targetSpot, isSubmerged, waitLift)
                                     local horizDist = Vector3.new(rootPart.Position.X - safeWaitPos.X, 0, rootPart.Position.Z - safeWaitPos.Z).Magnitude
                                     local vertDist = math.abs(rootPart.Position.Y - safeWaitPos.Y)
                                     if horizDist > 25 or vertDist > 30 then
+                                        lastFarmStatus = "Đang bay tới bãi quái " .. tostring(quest.MobName) .. "..."
+                                        RuntimeEnv.HAOTOOL_FARM_STATUS = lastFarmStatus
                                         -- Nếu trên đường bay ra bãi mà quái ĐÃ xuất hiện -> dừng ngay giữa đường đánh luôn, không bay vượt quá bãi!
                                         toTarget(CFrame.new(safeWaitPos), function()
                                             return (not _G.AutoFarmLevel) or (findMob(quest.MobName, false, liveMobPos) ~= nil)
