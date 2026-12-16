@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.4"
+local RequestedScriptVersion = "4.8.5"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.4 — AUTO FRUIT MASTERY (LOW-HP EXECUTE WITH FRUIT SKILLS Z/X/C/V/F) + SWORDS/CDK + BONE & ESSENCE
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.5 — COMBO FARM BONE/LEVEL/BOSS + FRUIT MASTERY FINISHER (Z/X/C/V/F) + SWORDS/CDK + ESSENCE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

@@ -15,6 +15,7 @@ setDefault("AutoFarmBossQuest", true)
 setDefault("AutoFarmMastery", false)
 setDefault("MasteryWeapon", "Melee")
 setDefault("AutoFarmFruitMastery", false)
+setDefault("FruitFinisherUniversal", false)
 setDefault("FruitMasteryHpPct", 25)
 setDefault("FruitMasteryPrepWeapon", "Melee")
 setDefault("FruitMasteryMode", "Quest")
@@ -181,7 +182,7 @@ local saveTeleportState, teleportReloadReady
 ;(function()
 local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
-    "AutoFarmFruitMastery", "FruitMasteryHpPct", "FruitMasteryPrepWeapon", "FruitMasteryMode",
+    "AutoFarmFruitMastery", "FruitFinisherUniversal", "FruitMasteryHpPct", "FruitMasteryPrepWeapon", "FruitMasteryMode",
     "FruitMasterySkillZ", "FruitMasterySkillX", "FruitMasterySkillC", "FruitMasterySkillV", "FruitMasterySkillF", "FruitMasteryAllowM1",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",

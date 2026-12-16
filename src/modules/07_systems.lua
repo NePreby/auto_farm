@@ -13056,14 +13056,21 @@ do
             statusTitle = "🔥 Đang cày Thông Thạo (" .. tostring(_G.MasteryWeapon or "Melee") .. ")"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
         elseif mode == "fruit_mastery" then
-            statusTitle = "🍎 Đang Farm Thông Thạo Trái (Kết liễu bằng Chiêu)"
+            statusTitle = (_G.AutoFarmBone or _G.FruitMasteryMode == "Bone")
+                and "🦴🍎 Đang vừa Farm Xương vừa Farm Level Trái"
+                or "🍎 Đang Farm Thông Thạo Trái (Kết liễu bằng Chiêu)"
             detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
         elseif mode == "sea_beast" then
             statusTitle = "🐉 Đang săn Sea Beast"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
         elseif mode == "bone" then
-            statusTitle = _G.AutoRandomBone and "🦴 Đang kiếm & Random Xương" or "🦴 Đang kiếm Xương"
-            detail = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+            if _G.FruitFinisherUniversal then
+                statusTitle = _G.AutoRandomBone and "🦴🍎🎲 Farm Xương + Level Trái + Random Xương" or "🦴🍎 Đang vừa Farm Xương vừa Farm Level Trái"
+                detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or RuntimeEnv.HAOTOOL_BONE_STATUS or "")
+            else
+                statusTitle = _G.AutoRandomBone and "🦴 Đang kiếm & Random Xương" or "🦴 Đang kiếm Xương"
+                detail = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+            end
         elseif mode == "fragment" then
             statusTitle = "💎 Đang Raid kiếm Mảnh"
             detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")

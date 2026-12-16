@@ -1004,7 +1004,7 @@ local function bringMobsNear(targetName, centerCFrame, force)
     end)
 end
 
-function engageTarget(target, targetName, weaponType, forceSkills)
+function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFinish)
     if not target or not target.Parent then
         clearFarmTarget()
         bringAnchorTarget = nil
@@ -1043,6 +1043,16 @@ function engageTarget(target, targetName, weaponType, forceSkills)
         bringMobsNear(activeBringName, bringAnchorCFrame, isNewTarget)
         lastPreparedTarget = target
         lastCombatMaintenance = now
+    end
+
+    if (not skipFruitFinish) and _G.FruitFinisherUniversal == true
+        and type(RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP) == "function" then
+        local curMode = getActiveMovementMode and getActiveMovementMode() or nil
+        if curMode ~= "fighting_style" and curMode ~= "sword_quest" and curMode ~= "obs" then
+            if RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP(target, weaponType or _G.SelectWeapon) then
+                return true
+            end
+        end
     end
 
     if now - lastEquipCheck >= 0.5 then

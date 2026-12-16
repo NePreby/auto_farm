@@ -1042,6 +1042,20 @@ do
         end,
     })
 
+    FruitMasterySection:AddToggle("FruitFinisherUniversalToggle", {
+        Title = "⚡ Kết liễu bằng Chiêu Trái cho MỌI chế độ Farm (Xương / Level / Boss / Cake)",
+        Description = "Bật nút này khi đang bật Tự động kiếm Xương, Farm Level, Săn Boss hoặc Cake Prince: hệ thống tự rút máu bằng vũ khí thường rồi đổi sang Trái dùng chiêu Z/X/C/V/F kết liễu để vừa farm Xương/Level vừa cày Thông thạo Trái!",
+        Default = _G.FruitFinisherUniversal,
+        Callback = function(v)
+            _G.FruitFinisherUniversal = v
+            if not v then
+                RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+            else
+                notify("⚡ Combo Farm + Level Trái", string.format("Đã bật Kết liễu Trái toàn cục (≤ %d%% HP)! Có thể bật chung với Farm Xương, Farm Level hoặc Săn Boss.", tonumber(_G.FruitMasteryHpPct) or 25), 6)
+            end
+        end,
+    })
+
     FruitMasterySection:AddSlider("FruitMasteryHpPctSlider", {
         Title = "🩸 Ngưỡng máu tử chuyển sang Trái kết liễu (%)",
         Description = "Mặc định 25% — khi quái tụt xuống dưới mức % máu này sẽ ngưng đánh thường Melee/Kiếm và đổi Trái tung chiêu kết liễu ngay.",
@@ -1062,9 +1076,17 @@ do
         Callback = function(v) _G.FruitMasteryPrepWeapon = prepToVal[v] or "Melee" end,
     })
 
-    local fmModeLabels = { "Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)", "Quái gần nhân vật (Bãi đang đứng)" }
-    local fmModeToVal = { ["Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)"] = "Quest", ["Quái gần nhân vật (Bãi đang đứng)"] = "Nearest" }
-    local valToFmMode = { Quest = fmModeLabels[1], Nearest = fmModeLabels[2] }
+    local fmModeLabels = {
+        "Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)",
+        "Lâu đài ma — Vừa Farm Xương vừa Farm Trái (Biển 3)",
+        "Quái gần nhân vật (Bãi đang đứng)",
+    }
+    local fmModeToVal = {
+        ["Theo Nhiệm Vụ theo cấp (Nhiều EXP nhất)"] = "Quest",
+        ["Lâu đài ma — Vừa Farm Xương vừa Farm Trái (Biển 3)"] = "Bone",
+        ["Quái gần nhân vật (Bãi đang đứng)"] = "Nearest",
+    }
+    local valToFmMode = { Quest = fmModeLabels[1], Bone = fmModeLabels[2], Nearest = fmModeLabels[3] }
     FruitMasterySection:AddDropdown("FruitMasteryModeDrop", {
         Title = "📍 Chế độ chọn bãi quái",
         Values = fmModeLabels,
@@ -3878,6 +3900,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmMastery = "AutoFarmMastery",
         MasteryWeaponDrop = "MasteryWeapon",
         AutoFarmFruitMasteryToggle = "AutoFarmFruitMastery",
+        FruitFinisherUniversalToggle = "FruitFinisherUniversal",
         FruitMasteryHpPctSlider = "FruitMasteryHpPct",
         FruitMasteryPrepWeaponDrop = "FruitMasteryPrepWeapon",
         FruitMasteryModeDrop = "FruitMasteryMode",

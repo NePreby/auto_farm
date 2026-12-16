@@ -683,14 +683,60 @@ do
         return minPct, (sumPos / count), count
     end
 
+    local BONE_MOB_SET = {
+        ["reborn skeleton"] = true,
+        ["living zombie"] = true,
+        ["demonic soul"] = true,
+        ["posessed mummy"] = true,
+        ["evil wraith"] = true,
+    }
+    local lastBoneComboWarnAt = 0
+
+    local function pickBoneMobForCombo()
+        if WorldSea ~= 3 then
+            if os.clock() - lastBoneComboWarnAt >= 12 then
+                lastBoneComboWarnAt = os.clock()
+                notify("🦴🍎 Farm Xương + Trái", "Bãi Xương Lâu đài ma (Haunted Castle) chỉ có tại Biển 3.", 5)
+            end
+            setFruitMasteryStatus("🦴🍎 Cần ở Biển 3 (Lâu đài ma) để vừa Farm Xương vừa Farm Level Trái.")
+            return nil
+        end
+        local target = nil
+        local nearest = math.huge
+        local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                local h = mob:FindFirstChildOfClass("Humanoid")
+                local r = mob:FindFirstChild("HumanoidRootPart")
+                if BONE_MOB_SET[normalizeMobName(mob.Name)] and h and h.Health > 0 and r then
+                    local dist = rootPart and (r.Position - rootPart.Position).Magnitude or 0
+                    if dist < nearest then
+                        nearest = dist
+                        target = mob
+                    end
+                end
+            end
+        end
+        if target then return target end
+        clearFarmTarget()
+        setFruitMasteryStatus("🦴🍎 Đang bay tới Lâu đài ma (Haunted Castle) tìm quái Xương...")
+        toTarget(CFrame.new(IslandsSea3["Haunted Castle"]))
+        return nil
+    end
+
     local function pickFruitMasteryTarget()
         local mode = _G.FruitMasteryMode or "Quest"
+        -- Nếu người dùng bật đồng thời AutoFarmBone + AutoFarmFruitMastery -> tự động ưu tiên bãi Xương Lâu đài ma!
+        if mode == "Bone" or _G.AutoFarmBone == true then
+            return pickBoneMobForCombo(), "🦴[Xương+Trái] "
+        end
         if mode == "Nearest" then
             local near = findMob("", true)
             if not near then
                 setFruitMasteryStatus("🍎 Chưa thấy quái quanh vị trí hiện tại — đang chờ quái hồi sinh...")
             end
-            return near
+            return near, ""
         end
 
         local lv = getPlayerLevel()
@@ -771,18 +817,82 @@ do
         return nil
     end
 
+    -- Hàm kết liễu dùng chung cho CẢ AutoFarmFruitMastery lẫn chế độ Kết liễu Trái Toàn Cục (Bone / Level / Boss / Cake Prince...)
+    local function tryExecuteFruitFinish(targetMob, prepWeapon, tagPrefix)
+        local fruitTool, _, fruitName, fruitMas = getFruitToolAndMastery()
+        if not fruitTool then
+            RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+            return false
+        end
+
+        local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 60)
+        local minHpPct, stackCenter, stackCount = analyzeMobCluster(targetMob)
+        local tag = tagPrefix or ""
+
+        if minHpPct > thresholdPct then
+            RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+            setFruitMasteryStatus(string.format(
+                "🍎 %s (Mas %d) • %s⚔️ Rút máu %d quái (%d%% > %d%%) bằng %s",
+                fruitName, fruitMas, tag, stackCount, math.ceil(minHpPct), thresholdPct, tostring(prepWeapon or "Melee")
+            ))
+            return false
+        end
+
+        -- Ngưỡng máu tử -> khóa đánh thường Melee/Sword, chuyển Trái xoay hướng & tung chiêu kết liễu!
+        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = true
+        checkHaki()
+        holdFarmTarget(targetMob)
+        equipWeapon("Blox Fruit")
+
+        local char = Player.Character
+        local eqTool = char and char:FindFirstChildOfClass("Tool")
+        if not eqTool or eqTool ~= fruitTool then
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and fruitTool.Parent then
+                pcall(function() hum:EquipTool(fruitTool) end)
+            end
+            task.wait(0.06)
+        end
+
+        local now = os.clock()
+        local castKey = nil
+        if (now - lastSkillCastAt) >= 0.24 then
+            for _, kDef in ipairs(KEY_DEFS) do
+                if _G[kDef.Flag] == true and now >= (skillNextReadyAt[kDef.Key] or 0) then
+                    if aimAndCastFruitSkill(kDef, fruitName, stackCenter) then
+                        castKey = kDef.Key
+                        break
+                    end
+                end
+            end
+        end
+
+        setFruitMasteryStatus(string.format(
+            "🍎 %s (Mas %d) • %s✨ Kết liễu %d quái (%d%% ≤ %d%%) bằng Trái%s",
+            fruitName,
+            fruitMas,
+            tag,
+            stackCount,
+            math.ceil(minHpPct),
+            thresholdPct,
+            castKey and (" [Chiêu " .. castKey .. "]") or " [Đang xoay chiêu]"
+        ))
+        return true
+    end
+    RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP = tryExecuteFruitFinish
+
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeFM = _G.AutoFarmFruitMastery and modeCanMove("fruit_mastery")
             task.wait(activeFM and 0.04 or 0.6)
 
             if not activeFM then
-                if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
+                if (not _G.FruitFinisherUniversal) and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
                     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
                 end
             else
                 runFeature("Auto Farm Fruit Mastery", function()
-                    local fruitTool, _, fruitName, fruitMas = getFruitToolAndMastery()
+                    local fruitTool = getFruitToolAndMastery()
                     if not fruitTool then
                         RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
                         setFruitMasteryStatus("⚠️ Không tìm thấy Trái Ác Quỷ đã ăn trong túi (Backpack)!")
@@ -793,64 +903,16 @@ do
                         return
                     end
 
-                    local targetMob = pickFruitMasteryTarget()
+                    local targetMob, tagPrefix = pickFruitMasteryTarget()
                     if not targetMob then
                         RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
                         return
                     end
 
-                    local thresholdPct = math.clamp(tonumber(_G.FruitMasteryHpPct) or 25, 10, 60)
-                    local minHpPct, stackCenter, stackCount = analyzeMobCluster(targetMob)
                     local prepWeapon = _G.FruitMasteryPrepWeapon or "Melee"
-
-                    if minHpPct > thresholdPct then
-                        -- PHA 1: Đánh rút máu quái bằng Melee / Sword tới ngưỡng máu tử
-                        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
-                        setFruitMasteryStatus(string.format(
-                            "🍎 %s (Mas %d) • ⚔️ Rút máu %d quái (%d%% > %d%%) bằng %s",
-                            fruitName, fruitMas, stackCount, math.ceil(minHpPct), thresholdPct, prepWeapon
-                        ))
-                        engageTarget(targetMob, targetMob.Name, prepWeapon)
-                    else
-                        -- PHA 2: Ngưỡng máu tử -> khóa M1 Melee/Sword, chuyển sang Trái Ác Quỷ và tung chiêu kết liễu!
-                        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = true
-                        checkHaki()
-                        holdFarmTarget(targetMob)
-                        equipWeapon("Blox Fruit")
-
-                        -- Đảm bảo đã chuyển tay cầm sang Trái trước khi tung chiêu
-                        local char = Player.Character
-                        local eqTool = char and char:FindFirstChildOfClass("Tool")
-                        if not eqTool or eqTool ~= fruitTool then
-                            local hum = char and char:FindFirstChildOfClass("Humanoid")
-                            if hum and fruitTool.Parent then
-                                pcall(function() hum:EquipTool(fruitTool) end)
-                            end
-                            task.wait(0.06)
-                        end
-
-                        local now = os.clock()
-                        local castKey = nil
-                        if (now - lastSkillCastAt) >= 0.24 then
-                            for _, kDef in ipairs(KEY_DEFS) do
-                                if _G[kDef.Flag] == true and now >= (skillNextReadyAt[kDef.Key] or 0) then
-                                    if aimAndCastFruitSkill(kDef, fruitName, stackCenter) then
-                                        castKey = kDef.Key
-                                        break
-                                    end
-                                end
-                            end
-                        end
-
-                        setFruitMasteryStatus(string.format(
-                            "🍎 %s (Mas %d) • ✨ Kết liễu %d quái (%d%% ≤ %d%%) bằng Trái%s",
-                            fruitName,
-                            fruitMas,
-                            stackCount,
-                            math.ceil(minHpPct),
-                            thresholdPct,
-                            castKey and (" [Chiêu " .. castKey .. "]") or " [Đang xoay chiêu]"
-                        ))
+                    local finishedHandled = tryExecuteFruitFinish(targetMob, prepWeapon, tagPrefix)
+                    if not finishedHandled then
+                        engageTarget(targetMob, targetMob.Name, prepWeapon, false, true)
                     end
                 end)
             end
