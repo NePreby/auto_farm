@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.7.1"
+local RequestedScriptVersion = "4.7.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.7.1 — STRICT EXACT ISLAND/NPC ISOLATION + ANTI-STATIC BLENDER MESH FILTER + PHYSICAL MAP GATE
+    ⚡ HAOTOOL | BLOX FRUITS V4.7.2 — DESERT SPIKY CACTUS (THORNS + DIRT MOUND) & EXHAUSTIVE 8-STONE BLACK DUST M1 CLEANER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
