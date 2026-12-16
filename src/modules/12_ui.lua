@@ -2586,6 +2586,16 @@ Secret3000Section:AddButton({
     end,
 })
 
+Secret3000Section:AddButton({
+    Title = "🗑️ Xóa sổ nhớ NV đã hoàn thành (Ép quét kiểm tra lại từ đầu)",
+    Description = "Mặc định nhiệm vụ nào đã làm xong sẽ được lưu vĩnh viễn theo tài khoản để KHÔNG làm lại. Chỉ bấm nút này nếu bạn muốn ép quét kiểm tra lại toàn bộ.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.ResetCompletedLedger then
+            RuntimeEnv.HAOTOOL_SECRET3000.ResetCompletedLedger(true)
+        end
+    end,
+})
+
 Secret3000Section:AddToggle("AutoSecret3000PatrolToggle", {
     Title = "🧭 Tự về Biển 1 & tuần tra toàn bộ 13 đảo",
     Description = "Nếu đang ở Biển 2/3 sẽ tự lưu cấu hình về Biển 1, tự ghé Secrets Master và quét lần lượt toàn bộ 13 đảo có bí mật.",
