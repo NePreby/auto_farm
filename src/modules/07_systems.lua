@@ -2635,6 +2635,7 @@ local AUTO_PATROL_LABEL = "Auto (Tuần tra toàn bộ 13 đảo)"
 local SECRET_ISLANDS = {
     {
         Id = "MiddleTown",
+        LocationName = "Middle Town",
         Name = "01. Middle Town (Trung tâm & The Finale)",
         Pos = Vector3.new(-655, 36, 1550),
         SubPoints = {
@@ -2644,10 +2645,11 @@ local SECRET_ISLANDS = {
         },
         NpcNames = {"Secrets Master", "Secret Master", "Janus"},
         BossKeywords = {"middle town"},
-        Guide = "• Secrets Master (tầng 2 nhà trung tâm): xem đảo còn thiếu sao & Boss Thức Tỉnh theo giờ.\n• Bí mật 1 (Early Access): Mở cửa kính trên xe hỏng cạnh Experienced Captain -> gặp Janus -> lấy chìa ở Robotmega cạnh Aura Editor -> mở phòng sau đọc dữ liệu máy tính -> về Janus.\n• Bí mật 2 (Look Out Duty): Quan sát & khớp nhiệm vụ tháp canh.\n• Bí mật 3 (Hidden Treasure) & Bí mật 40 (The Finale): Xong 39 bí mật kia rồi mở cổng dịch chuyển trung tâm Middle Town để lên Max 3000.",
+        Guide = "• Secrets Master (tầng 2 nhà trung tâm): chọn 'Which boss stirs next?' (30 phút cuối giờ) để xem Boss Thức Tỉnh sắp mở.\n• Bí mật 1 (Tester Room / Early Access): Phá kính trên xe hỏng cạnh Experienced Captain -> chờ Janus (xuất hiện 1 lần/ngày/server trong 30p) -> lấy Rear Door Key cạnh Aura Editor tại Robotmega -> mở cửa sau xem máy tính -> về Janus.\n• Bí mật 2 (Lookout Duty): Gặp Experienced Captain chọn mục 2 ('Keep lookout') -> nhớ màu cờ 4 đợt tàu chạy qua và trả lời đúng.\n• Bí mật 3 (Hidden Treasure) & Bí mật 40 (The Finale): Sau khi đủ 39 bí mật kia, mở cổng dịch chuyển trung tâm Middle Town và bấm chọn đúng thứ tự 13 đảo (Starter -> Jungle -> Pirate -> Desert -> Frozen -> Marine Fortress -> Lower Sky -> Prison -> Colosseum -> Magma -> Underwater -> Upper Sky -> Fountain) không dịch chuyển để chốt Max 3000!",
     },
     {
         Id = "Jungle",
+        LocationName = "Jungle",
         Name = "02. Jungle (Đảo Khỉ — 3 Sao)",
         Pos = Vector3.new(-1598, 42, 153),
         SubPoints = {
@@ -2661,6 +2663,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "PirateVillage",
+        LocationName = "Pirate Village",
         Name = "03. Pirate Village (Làng Hải Tặc — 3 Sao)",
         Pos = Vector3.new(-1141, 28, 3831),
         SubPoints = {
@@ -2674,6 +2677,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "Desert",
+        LocationName = "Desert",
         Name = "04. Desert (Sa Mạc — 3 Sao)",
         Pos = Vector3.new(944, 28, 4373),
         SubPoints = {
@@ -2687,6 +2691,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "FrozenVillage",
+        LocationName = "Frozen Village",
         Name = "05. Frozen Village (Làng Tuyết — 3 Sao)",
         Pos = Vector3.new(1389, 95, -1298),
         SubPoints = {
@@ -2700,6 +2705,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "MarineFortress",
+        LocationName = "Marine Fortress",
         Name = "06. Marine Fortress (Pháo Đài Hải Quân — 3 Sao)",
         Pos = Vector3.new(-5036, 36, 4317),
         SubPoints = {
@@ -2713,6 +2719,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "Prison",
+        LocationName = "Prison",
         Name = "07. Prison (Nhà Tù Impel — 3 Sao)",
         Pos = Vector3.new(5308, 28, 475),
         SubPoints = {
@@ -2726,6 +2733,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "Colosseum",
+        LocationName = "Colosseum",
         Name = "08. Colosseum (Đấu Trường La Mã — 3 Sao)",
         Pos = Vector3.new(-1580, 28, -2986),
         SubPoints = {
@@ -2739,6 +2747,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "MagmaVillage",
+        LocationName = "Magma Village",
         Name = "09. Magma Village (Làng Dung Nham — 3 Sao)",
         Pos = Vector3.new(-5313, 28, 8515),
         SubPoints = {
@@ -2752,6 +2761,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "LowerSkylands",
+        LocationName = "Skylands",
         Name = "10. Lower Skylands (Đảo Trời Thấp — 3 Sao)",
         Pos = Vector3.new(-4839, 725, -2620),
         SubPoints = {
@@ -2765,6 +2775,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "UpperSkylands",
+        LocationName = nil,
         Name = "11. Upper Skylands (Đảo Trời Cao — 3 Sao)",
         Pos = Vector3.new(-7894, 5556, -380),
         Entrance = Vector3.new(-7894.618, 5547.142, -380.291),
@@ -2779,6 +2790,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "UnderwaterCity",
+        LocationName = nil,
         Name = "12. Underwater City (Thành Phố Dưới Nước — 3 Sao)",
         Pos = Vector3.new(61163, 28, 1819),
         Entrance = Vector3.new(61163.852, 11.680, 1819.785),
@@ -2793,6 +2805,7 @@ local SECRET_ISLANDS = {
     },
     {
         Id = "FountainCity",
+        LocationName = "Fountain City",
         Name = "13. Fountain City (Đài Phun Nước — 3 Sao)",
         Pos = Vector3.new(5259, 42, 4050),
         SubPoints = {
@@ -3535,14 +3548,65 @@ local function strikeBreakableObject(item)
     return true
 end
 
+local function secretHasSolidGround(pos)
+    if not pos then return false, nil end
+    local ok, hit = pcall(function()
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = Player.Character and { Player.Character } or {}
+        return workspace:Raycast(pos + Vector3.new(0, 12, 0), Vector3.new(0, -65, 0), params)
+    end)
+    if ok and hit and hit.Instance and hit.Material ~= Enum.Material.Water and hit.Position.Y >= 6 then
+        return true, hit.Position
+    end
+    return false, nil
+end
+
+local function rescueSecretFromWater()
+    local char = Player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health <= 0 then return false end
+    local okSt, st = pcall(function() return hum:GetState() end)
+    if (okSt and st == Enum.HumanoidStateType.Swimming) or (hrp.Position.Y < 14 and not secretHasSolidGround(hrp.Position)) then
+        local safePos = Vector3.new(hrp.Position.X, 110, hrp.Position.Z)
+        pcall(function()
+            hrp.CFrame = CFrame.new(safePos)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+        holdWaitHover(safePos)
+        return true
+    end
+    return false
+end
+
+local function getLiveSecretPoint(isl, subIdx)
+    if not isl then return nil end
+    local pts = (type(isl.SubPoints) == "table" and #isl.SubPoints > 0) and isl.SubPoints or { isl.Pos }
+    local rawPt = pts[math.clamp(subIdx or 1, 1, #pts)] or isl.Pos
+    if isl.LocationName and WorldResolver and WorldResolver.GetLiveIslandPos then
+        local liveBase = WorldResolver.GetLiveIslandPos(isl.LocationName)
+        if liveBase then
+            if (subIdx or 1) == 1 then
+                return Vector3.new(liveBase.X, math.max(liveBase.Y + 25, rawPt.Y, 65), liveBase.Z)
+            end
+            local shift = Vector3.new(liveBase.X - isl.Pos.X, 0, liveBase.Z - isl.Pos.Z)
+            if shift.Magnitude > 80 and shift.Magnitude < 2500 then
+                return Vector3.new(rawPt.X + shift.X, math.max(rawPt.Y, 65), rawPt.Z + shift.Z)
+            end
+        end
+    end
+    return Vector3.new(rawPt.X, math.max(rawPt.Y, 65), rawPt.Z)
+end
+
 local function moveToSecretIsland(isl, subIdx)
     if not isl then return false end
     local char = Player.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
 
-    local pts = (type(isl.SubPoints) == "table" and #isl.SubPoints > 0) and isl.SubPoints or { isl.Pos }
-    local targetVec = pts[math.clamp(subIdx or 1, 1, #pts)] or isl.Pos
+    local targetVec = getLiveSecretPoint(isl, subIdx) or isl.Pos
 
     if isl.Entrance and (hrp.Position - targetVec).Magnitude > 2500 and (os.clock() - lastEntranceCallAt) >= 4 then
         lastEntranceCallAt = os.clock()
@@ -3552,6 +3616,11 @@ local function moveToSecretIsland(isl, subIdx)
 
     if (hrp.Position - targetVec).Magnitude > 45 then
         toTarget(CFrame.new(targetVec + Vector3.new(0, 8, 0)))
+        local c2 = Player.Character
+        local r2 = c2 and c2:FindFirstChild("HumanoidRootPart")
+        if r2 and not secretHasSolidGround(r2.Position) then
+            holdWaitHover(Vector3.new(r2.Position.X, math.max(r2.Position.Y, 85), r2.Position.Z))
+        end
         return false
     end
     return true
@@ -3655,6 +3724,12 @@ Secret3000.Step = function()
 
     if not _G.AutoSecret3000 or not modeCanMove("secret3000") then return end
 
+    if rescueSecretFromWater() then
+        lastSecretStatus = "Đang nâng lên độ cao an toàn (chống rơi biển)..."
+        task.wait(0.15)
+        return
+    end
+
     local now = os.clock()
     local starsDone = lvl >= 2800 and math.clamp(math.floor((lvl - 2800) / 5), 0, 40) or 0
     local tagPrefix = string.format("[%d/40★] ", starsDone)
@@ -3701,12 +3776,12 @@ Secret3000.Step = function()
         targetIsland = SECRET_ISLANDS[patrolIslandIdx] or SECRET_ISLANDS[1]
     end
 
-    -- Nếu có đảo mục tiêu và nhân vật đang cách quá xa -> bay thẳng tới đảo/SubPoint hiện tại
+    -- Nếu có đảo mục tiêu và nhân vật đang cách quá xa -> bay thẳng tới đảo/SubPoint hiện tại (định vị sống U30 + chống rơi nước)
     if targetIsland then
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local pts = (type(targetIsland.SubPoints) == "table" and #targetIsland.SubPoints > 0) and targetIsland.SubPoints or { targetIsland.Pos }
-        local activePt = pts[math.clamp(patrolSubIdx, 1, #pts)] or targetIsland.Pos
+        local activePt = getLiveSecretPoint(targetIsland, patrolSubIdx) or targetIsland.Pos
         if hrp and (hrp.Position - activePt).Magnitude > 380 then
             lastSecretStatus = tagPrefix .. "Đang bay tới " .. targetIsland.Name .. string.format(" (Điểm %d/%d)", patrolSubIdx, #pts)
             moveToSecretIsland(targetIsland, patrolSubIdx)
@@ -3858,7 +3933,8 @@ Secret3000.TeleportToIsland = function(islandName)
             safeCommF("requestEntrance", isl.Entrance)
             task.wait(0.6)
         end
-        manualTeleportTo(CFrame.new(isl.Pos))
+        local dest = getLiveSecretPoint(isl, 1) or isl.Pos
+        manualTeleportTo(CFrame.new(dest))
         notify("✅ Đã tới Đảo", isl.Name .. "\nMẹo: Bật Auto NV Lv 3000 + Radar ESP để tự dọn quái & vật giải đố!", 5)
     end)
 end

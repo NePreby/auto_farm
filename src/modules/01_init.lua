@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.1.1"
+local RequestedScriptVersion = "4.1.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.1.1 — FIX ELECTRIC V1 ANTI-WATER + LIVE NPC RESOLVER + AUTO LV 3000
+    ⚡ HAOTOOL | BLOX FRUITS V4.1.2 — HARDEN AUTO LV 3000 (LIVE ISLAND RESOLVER + ANTI-WATER + EXACT U30.1.7)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
