@@ -753,31 +753,84 @@ ServerSection:AddToggle("AutoHopAdminToggle", {
 
 ServerSection:AddButton({
     Title = "Chuyển sang máy chủ ít người",
-    Description = "Quét tối đa 300 máy chủ và chọn máy có ít người nhất.",
+    Description = "Ưu tiên __ServerBrowser gốc Blox Fruits (không lỗi 429) và tự thử máy chủ kế tiếp nếu đầy.",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ ít người...", 3)
-        local ok, message = serverHop(true, _G.LowServerMaxPlayers)
-        if not ok then notify("Không thể đổi máy chủ", tostring(message), 5) end
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang quét máy chủ ít người...", 3)
+            local ok, res = serverHop(true, _G.LowServerMaxPlayers)
+            if ok and type(res) == "table" then
+                notify("Đổi máy chủ", string.format("Đang kết nối máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end,
 })
 
 ServerSection:AddButton({
     Title = "Vào lại máy chủ",
-    Description = "Kết nối lại đúng máy chủ hiện tại.",
+    Description = "Lưu cấu hình và kết nối lại đúng máy chủ hiện tại.",
     Callback = function()
-        pcall(function()
+        task.spawn(function()
+            notify("Vào lại máy chủ", "Đang lưu cấu hình & kết nối lại...", 3)
+            saveTeleportState()
             local targetPlaceId = getCurrentSeaPlaceId()
-            game:GetService("TeleportService"):TeleportToPlaceInstance(targetPlaceId, game.JobId, Player)
+            local rejoinFailed, rejoinErr = false, nil
+            local rjConn = nil
+            pcall(function()
+                rjConn = trackConnection(TeleportService.TeleportInitFailed:Connect(function(plr, tpResult, errMsg)
+                    if plr == Player and tpResult ~= Enum.TeleportResult.IsTeleporting then
+                        rejoinFailed = true
+                        rejoinErr = tostring((errMsg and errMsg ~= "" and errMsg) or tpResult or "TeleportInitFailed")
+                    end
+                end))
+            end)
+            local okTp, errTp = pcall(function()
+                if type(game.JobId) == "string" and game.JobId ~= "" then
+                    TeleportService:TeleportToPlaceInstance(targetPlaceId, game.JobId, Player)
+                else
+                    TeleportService:Teleport(targetPlaceId, Player)
+                end
+            end)
+            if not okTp then
+                rejoinFailed = true
+                rejoinErr = tostring(errTp)
+            else
+                local waitEnd = os.clock() + 2.5
+                while os.clock() < waitEnd and not rejoinFailed and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.2)
+                end
+            end
+            if rjConn then pcall(function() rjConn:Disconnect() end) end
+            if rejoinFailed then
+                local sb = ReplicatedStorage:FindFirstChild("__ServerBrowser")
+                if sb and sb:IsA("RemoteFunction") and type(game.JobId) == "string" and game.JobId ~= "" then
+                    local okNative = pcall(function() sb:InvokeServer("teleport", game.JobId) end)
+                    if okNative then return end
+                end
+                notify("Lỗi vào lại máy chủ", tostring(rejoinErr or "Không thể kết nối lại máy chủ hiện tại."), 6)
+            end
         end)
     end
 })
 
 ServerSection:AddButton({
     Title = "Chuyển máy chủ ngẫu nhiên",
-    Description = "Chuyển sang một máy chủ công khai khác.",
+    Description = "Chuyển sang máy chủ công khai khác (tự thử lại nếu máy chủ bị đầy).",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ...", 3)
-        serverHop()
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang tìm máy chủ công khai khác...", 3)
+            local ok, res = serverHop(false)
+            if ok and type(res) == "table" then
+                if res.fallbackAuto then
+                    notify("Đổi máy chủ", "Đang ghép tự động vào máy chủ mới...", 5)
+                else
+                    notify("Đổi máy chủ", string.format("Đang chuyển sang máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+                end
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end
 })
 ServerSection:AddButton({
@@ -2890,10 +2943,21 @@ local MiscServerSection = MiscTab:AddSection("Tự động đổi máy chủ")
 
 MiscServerSection:AddButton({
     Title = "Đổi máy chủ ngay",
-    Description = "Chuyển sang máy chủ công khai khác",
+    Description = "Chuyển sang máy chủ công khai khác (tự thử lại nếu đầy)",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ...", 2)
-        serverHop()
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang tìm máy chủ công khai khác...", 3)
+            local ok, res = serverHop(false)
+            if ok and type(res) == "table" then
+                if res.fallbackAuto then
+                    notify("Đổi máy chủ", "Đang ghép tự động vào máy chủ mới...", 5)
+                else
+                    notify("Đổi máy chủ", string.format("Đang chuyển sang máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+                end
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end
 })
 

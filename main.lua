@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.0.2"
+local RequestedScriptVersion = "4.0.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.0.2 — LV 2800-3000 SECRET ASSISTANT (RADAR ESP, AUTO SECRET HELPER, 15-ISLAND GUIDE)
+    ⚡ HAOTOOL | BLOX FRUITS V4.0.3 — FIX SERVER HOP (__SERVERBROWSER NATIVE + SAFE HTTP + TELEPORT RETRY)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -4762,65 +4762,287 @@ local function getBossStatusList(bossNames)
     return labels, labelToName, nameToLabel, summary, table.concat(labels, "\n")
 end
 
--- ====== Chuyển máy chủ, ưu tiên máy chủ ít người ======
+-- ====== Chuyển máy chủ ổn định (ưu tiên __ServerBrowser nội bộ Blox Fruits -> dự phòng API Roblox + tự thử lại nếu đầy) ======
 local serverHopBusy = false
 local function serverHop(preferLowPopulation, wantedMaximum)
-    if serverHopBusy then return false, "Hệ thống đang tìm máy chủ." end
+    if serverHopBusy then return false, "Hệ thống đang tìm máy chủ, vui lòng chờ giây lát..." end
     serverHopBusy = true
 
     local targetPlaceId = getCurrentSeaPlaceId()
 
+    local function fetchUrlSafe(url)
+        local okGet, body = pcall(function() return game:HttpGet(url, true) end)
+        if okGet and type(body) == "string" and #body > 2 then
+            return true, body
+        end
+        local reqFn = (type(http_request) == "function" and http_request)
+            or (type(request) == "function" and request)
+            or (getgenv and (type(getgenv().http_request) == "function" and getgenv().http_request or type(getgenv().request) == "function" and getgenv().request))
+            or (syn and type(syn.request) == "function" and syn.request)
+        if type(reqFn) == "function" then
+            local okReq, resp = pcall(function()
+                return reqFn({Url = url, Method = "GET"})
+            end)
+            if okReq and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 2 then
+                local code = tonumber(resp.StatusCode) or 200
+                if code >= 200 and code < 300 then
+                    return true, resp.Body
+                end
+                return false, "HTTP " .. tostring(code)
+            end
+        end
+        return false, tostring(body or "Không tải được danh sách máy chủ")
+    end
+
     local ok, result = pcall(function()
         local available, visitedFallback = {}, {}
+        local seenIds = {}
         local visited = RuntimeEnv.HAOTOOL_VISITED_SERVERS or {}
         RuntimeEnv.HAOTOOL_VISITED_SERVERS = visited
-        local cursor = nil
 
-        -- Đọc tối đa 300 máy chủ công khai rồi sắp theo số người và độ trễ.
-        for _ = 1, 3 do
-            local url = "https://games.roblox.com/v1/games/" .. targetPlaceId
-                .. "/servers/Public?sortOrder=Asc&limit=100"
-            if cursor and cursor ~= "" then
-                url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
-            end
+        local function addServerCandidate(jobId, playing, maxPlayers, ping)
+            if type(jobId) ~= "string" or jobId == "" or jobId == game.JobId or seenIds[jobId] then return end
+            local p = tonumber(playing)
+            local m = tonumber(maxPlayers) or 12
+            if not p or p < 1 or p >= m then return end
+            seenIds[jobId] = true
+            local entry = {id = jobId, playing = p, maxPlayers = m, ping = tonumber(ping) or 9999}
+            table.insert(visited[jobId] and visitedFallback or available, entry)
+        end
 
-            local data = HttpService:JSONDecode(game:HttpGet(url, true))
-            for _, server in ipairs(data.data or {}) do
-                if server.id ~= game.JobId and server.playing < server.maxPlayers then
-                    table.insert(visited[server.id] and visitedFallback or available, server)
+        -- TẦNG 1: Dùng __ServerBrowser gốc của Blox Fruits (0 lỗi HTTP 429, tương thích 100% Roblox VNG & Sea 2/3!)
+        local serverBrowser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
+        if serverBrowser and serverBrowser:IsA("RemoteFunction") then
+            for page = 1, 6 do
+                local okPage, pageData = pcall(function()
+                    return serverBrowser:InvokeServer(page)
+                end)
+                if okPage and type(pageData) == "table" then
+                    local pageCount = 0
+                    for jobId, info in pairs(pageData) do
+                        pageCount = pageCount + 1
+                        if type(info) == "table" then
+                            local resolvedId = type(jobId) == "string" and jobId or (info.Job or info.JobId or info.id)
+                            addServerCandidate(
+                                resolvedId,
+                                info.Count or info.Players or info.playing,
+                                info.MaxPlayers or info.maxPlayers or 12,
+                                info.Ping or info.ping
+                            )
+                        end
+                    end
+                    if pageCount == 0 or #available >= 18 then break end
+                else
+                    break
                 end
+                task.wait(0.1)
             end
-            cursor = data.nextPageCursor
-            if not cursor or cursor == "" then break end
+        end
+
+        -- TẦNG 2 (Dự phòng): API công khai của Roblox với excludeFullGames=true & chống crash HTTP 429 / nil playing
+        local lastHttpErr = nil
+        if #available == 0 and #visitedFallback == 0 then
+            local cursor = nil
+            local sortOrder = preferLowPopulation and "Asc" or "Desc"
+            for page = 1, 2 do
+                local url = "https://games.roblox.com/v1/games/" .. tostring(targetPlaceId)
+                    .. "/servers/Public?sortOrder=" .. sortOrder .. "&limit=100&excludeFullGames=true"
+                if cursor and cursor ~= "" then
+                    url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+                end
+
+                local okHttp, bodyOrErr = fetchUrlSafe(url)
+                if not okHttp then
+                    lastHttpErr = bodyOrErr
+                    break
+                end
+                local okJson, data = pcall(function() return HttpService:JSONDecode(bodyOrErr) end)
+                if okJson and type(data) == "table" then
+                    if type(data.errors) == "table" and data.errors[1] then
+                        lastHttpErr = tostring(data.errors[1].message or data.errors[1].code or "API Error")
+                        break
+                    end
+                    if type(data.data) == "table" then
+                        for _, server in ipairs(data.data) do
+                            if type(server) == "table" then
+                                addServerCandidate(server.id, server.playing, server.maxPlayers, server.ping)
+                            end
+                        end
+                        cursor = data.nextPageCursor
+                        if not cursor or cursor == "" or #available >= 12 then break end
+                    else
+                        break
+                    end
+                else
+                    lastHttpErr = "Phản hồi JSON danh sách server không hợp lệ"
+                    break
+                end
+                if page < 2 then task.wait(0.35) end
+            end
         end
 
         local candidates = #available > 0 and available or visitedFallback
+        if #candidates == 0 then
+            -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
+            if not preferLowPopulation then
+                saveTeleportState()
+                local fallbackFailed, fallbackErr = false, nil
+                local fbConn = nil
+                pcall(function()
+                    fbConn = trackConnection(TeleportService.TeleportInitFailed:Connect(function(plr, tpResult, errMsg)
+                        if plr == Player and tpResult ~= Enum.TeleportResult.IsTeleporting then
+                            fallbackFailed = true
+                            fallbackErr = tostring((errMsg and errMsg ~= "" and errMsg) or tpResult or "TeleportInitFailed")
+                        end
+                    end))
+                end)
+                local okFb, callErr = pcall(function()
+                    TeleportService:Teleport(targetPlaceId, Player)
+                end)
+                if not okFb then
+                    fallbackFailed = true
+                    fallbackErr = tostring(callErr)
+                else
+                    local fbEnd = os.clock() + 2.5
+                    while os.clock() < fbEnd and not fallbackFailed and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                        task.wait(0.2)
+                    end
+                end
+                if fbConn then pcall(function() fbConn:Disconnect() end) end
+                if not fallbackFailed then
+                    return { id = "auto", playing = 0, maxPlayers = 12, fallbackAuto = true }
+                end
+                error("Không lấy được danh sách server & ghép ngẫu nhiên thất bại (" .. tostring(fallbackErr or lastHttpErr or "Lỗi kết nối") .. ").")
+            end
+            error("Không lấy được máy chủ ít người tại Biển " .. tostring(WorldSea) .. (lastHttpErr and (" (" .. tostring(lastHttpErr) .. ")") or "."))
+        end
+
         table.sort(candidates, function(a, b)
+            -- Ưu tiên máy chủ còn ít nhất 2 chỗ trống để tránh vừa nhảy qua thì bị đầy (Lỗi 772)
+            local aRoomy = (a.maxPlayers - a.playing) >= 2
+            local bRoomy = (b.maxPlayers - b.playing) >= 2
+            if aRoomy ~= bRoomy then return aRoomy end
             if a.playing == b.playing then
-                return (tonumber(a.ping) or math.huge) < (tonumber(b.ping) or math.huge)
+                return a.ping < b.ping
             end
             return a.playing < b.playing
         end)
-        if #candidates == 0 then error("Không tìm thấy máy chủ còn chỗ trống tại Biển " .. WorldSea .. ".") end
 
-        local chosen = nil
+        -- Lập danh sách tối đa 3 máy chủ ứng viên để tự động thử tiếp nếu máy đầu tiên bị đầy/từ chối!
+        local pickQueue = {}
+        local pickedSet = {}
+        local function enqueueServer(s)
+            if s and not pickedSet[s.id] then
+                pickedSet[s.id] = true
+                table.insert(pickQueue, s)
+            end
+        end
+
         if preferLowPopulation then
             local maximum = math.clamp(tonumber(wantedMaximum) or 5, 1, 12)
             for _, server in ipairs(candidates) do
                 if server.playing <= maximum then
-                    chosen = server
-                    break
+                    enqueueServer(server)
+                    if #pickQueue >= 3 then break end
                 end
             end
-            chosen = chosen or candidates[1]
+            for _, server in ipairs(candidates) do
+                enqueueServer(server)
+                if #pickQueue >= 3 then break end
+            end
         else
-            chosen = candidates[math.random(1, math.min(#candidates, 20))]
+            local poolSize = math.min(#candidates, 25)
+            for _ = 1, 6 do
+                if #pickQueue >= 3 then break end
+                enqueueServer(candidates[math.random(1, poolSize)])
+            end
+            for _, server in ipairs(candidates) do
+                enqueueServer(server)
+                if #pickQueue >= 3 then break end
+            end
         end
 
-        visited[chosen.id] = true
+        -- Thực thi dịch chuyển (ưu tiên __ServerBrowser("teleport", id) -> dự phòng TeleportToPlaceInstance chỉ khi chưa bắt đầu dịch chuyển)
         saveTeleportState()
-        TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
-        return chosen
+        local lastFailReason = nil
+        for attempt, chosen in ipairs(pickQueue) do
+            visited[chosen.id] = true
+            local failedThisTry = false
+            local tpStarted = false
+            local failConn, stateConn = nil, nil
+            pcall(function()
+                stateConn = trackConnection(Player.OnTeleport:Connect(function(tpState)
+                    if tpState == Enum.TeleportState.Started
+                        or tpState == Enum.TeleportState.InProgress
+                        or tpState == Enum.TeleportState.WaitingForServer then
+                        tpStarted = true
+                    elseif tpState == Enum.TeleportState.Failed then
+                        failedThisTry = true
+                        lastFailReason = lastFailReason or "TeleportState.Failed"
+                    end
+                end))
+            end)
+            pcall(function()
+                failConn = trackConnection(TeleportService.TeleportInitFailed:Connect(function(plr, tpResult, errMsg)
+                    if plr ~= Player then return end
+                    if tpResult == Enum.TeleportResult.IsTeleporting then
+                        tpStarted = true
+                        return
+                    end
+                    failedThisTry = true
+                    lastFailReason = tostring((errMsg and errMsg ~= "" and errMsg) or tpResult or "TeleportInitFailed")
+                end))
+            end)
+
+            local sentNative = false
+            if serverBrowser and serverBrowser:IsA("RemoteFunction") then
+                local nativeDone = false
+                task.spawn(function()
+                    local okNative, nativeRes = pcall(function()
+                        return serverBrowser:InvokeServer("teleport", chosen.id)
+                    end)
+                    if okNative and nativeRes ~= false then
+                        sentNative = true
+                    end
+                    nativeDone = true
+                end)
+                local nativeWaitEnd = os.clock() + 1.8
+                while os.clock() < nativeWaitEnd and not tpStarted and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    if nativeDone and not sentNative then break end
+                    task.wait(0.15)
+                end
+            end
+
+            -- Chỉ gọi TeleportToPlaceInstance nếu __ServerBrowser chưa kích hoạt dịch chuyển & chưa lỗi (tránh đụng lỗi 770 IsTeleporting!)
+            local okTpCall = false
+            if not tpStarted and not failedThisTry then
+                local okCall, tpErr = pcall(function()
+                    TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
+                end)
+                okTpCall = okCall
+                if not okCall then
+                    failedThisTry = true
+                    lastFailReason = tostring(tpErr or "TeleportToPlaceInstance lỗi")
+                end
+            end
+
+            local waitEnd = os.clock() + (tpStarted and 3.5 or 2.8)
+            while os.clock() < waitEnd and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                task.wait(0.2)
+            end
+
+            if failConn then pcall(function() failConn:Disconnect() end) end
+            if stateConn then pcall(function() stateConn:Disconnect() end) end
+
+            if not failedThisTry and (tpStarted or sentNative or okTpCall) then
+                return chosen
+            end
+            if attempt < #pickQueue then
+                task.wait(0.6)
+            end
+        end
+
+        error("Không thể vào máy chủ mới (" .. tostring(lastFailReason or "Máy chủ vừa đầy hoặc từ chối kết nối") .. ").")
     end)
 
     serverHopBusy = false
@@ -15156,31 +15378,84 @@ ServerSection:AddToggle("AutoHopAdminToggle", {
 
 ServerSection:AddButton({
     Title = "Chuyển sang máy chủ ít người",
-    Description = "Quét tối đa 300 máy chủ và chọn máy có ít người nhất.",
+    Description = "Ưu tiên __ServerBrowser gốc Blox Fruits (không lỗi 429) và tự thử máy chủ kế tiếp nếu đầy.",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ ít người...", 3)
-        local ok, message = serverHop(true, _G.LowServerMaxPlayers)
-        if not ok then notify("Không thể đổi máy chủ", tostring(message), 5) end
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang quét máy chủ ít người...", 3)
+            local ok, res = serverHop(true, _G.LowServerMaxPlayers)
+            if ok and type(res) == "table" then
+                notify("Đổi máy chủ", string.format("Đang kết nối máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end,
 })
 
 ServerSection:AddButton({
     Title = "Vào lại máy chủ",
-    Description = "Kết nối lại đúng máy chủ hiện tại.",
+    Description = "Lưu cấu hình và kết nối lại đúng máy chủ hiện tại.",
     Callback = function()
-        pcall(function()
+        task.spawn(function()
+            notify("Vào lại máy chủ", "Đang lưu cấu hình & kết nối lại...", 3)
+            saveTeleportState()
             local targetPlaceId = getCurrentSeaPlaceId()
-            game:GetService("TeleportService"):TeleportToPlaceInstance(targetPlaceId, game.JobId, Player)
+            local rejoinFailed, rejoinErr = false, nil
+            local rjConn = nil
+            pcall(function()
+                rjConn = trackConnection(TeleportService.TeleportInitFailed:Connect(function(plr, tpResult, errMsg)
+                    if plr == Player and tpResult ~= Enum.TeleportResult.IsTeleporting then
+                        rejoinFailed = true
+                        rejoinErr = tostring((errMsg and errMsg ~= "" and errMsg) or tpResult or "TeleportInitFailed")
+                    end
+                end))
+            end)
+            local okTp, errTp = pcall(function()
+                if type(game.JobId) == "string" and game.JobId ~= "" then
+                    TeleportService:TeleportToPlaceInstance(targetPlaceId, game.JobId, Player)
+                else
+                    TeleportService:Teleport(targetPlaceId, Player)
+                end
+            end)
+            if not okTp then
+                rejoinFailed = true
+                rejoinErr = tostring(errTp)
+            else
+                local waitEnd = os.clock() + 2.5
+                while os.clock() < waitEnd and not rejoinFailed and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.2)
+                end
+            end
+            if rjConn then pcall(function() rjConn:Disconnect() end) end
+            if rejoinFailed then
+                local sb = ReplicatedStorage:FindFirstChild("__ServerBrowser")
+                if sb and sb:IsA("RemoteFunction") and type(game.JobId) == "string" and game.JobId ~= "" then
+                    local okNative = pcall(function() sb:InvokeServer("teleport", game.JobId) end)
+                    if okNative then return end
+                end
+                notify("Lỗi vào lại máy chủ", tostring(rejoinErr or "Không thể kết nối lại máy chủ hiện tại."), 6)
+            end
         end)
     end
 })
 
 ServerSection:AddButton({
     Title = "Chuyển máy chủ ngẫu nhiên",
-    Description = "Chuyển sang một máy chủ công khai khác.",
+    Description = "Chuyển sang máy chủ công khai khác (tự thử lại nếu máy chủ bị đầy).",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ...", 3)
-        serverHop()
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang tìm máy chủ công khai khác...", 3)
+            local ok, res = serverHop(false)
+            if ok and type(res) == "table" then
+                if res.fallbackAuto then
+                    notify("Đổi máy chủ", "Đang ghép tự động vào máy chủ mới...", 5)
+                else
+                    notify("Đổi máy chủ", string.format("Đang chuyển sang máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+                end
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end
 })
 ServerSection:AddButton({
@@ -17293,10 +17568,21 @@ local MiscServerSection = MiscTab:AddSection("Tự động đổi máy chủ")
 
 MiscServerSection:AddButton({
     Title = "Đổi máy chủ ngay",
-    Description = "Chuyển sang máy chủ công khai khác",
+    Description = "Chuyển sang máy chủ công khai khác (tự thử lại nếu đầy)",
     Callback = function()
-        notify("Đổi máy chủ", "Đang tìm máy chủ...", 2)
-        serverHop()
+        task.spawn(function()
+            notify("Đổi máy chủ", "Đang tìm máy chủ công khai khác...", 3)
+            local ok, res = serverHop(false)
+            if ok and type(res) == "table" then
+                if res.fallbackAuto then
+                    notify("Đổi máy chủ", "Đang ghép tự động vào máy chủ mới...", 5)
+                else
+                    notify("Đổi máy chủ", string.format("Đang chuyển sang máy chủ (%d/%d người)...", tonumber(res.playing) or 0, tonumber(res.maxPlayers) or 12), 5)
+                end
+            elseif not ok then
+                notify("Không thể đổi máy chủ", tostring(res), 6)
+            end
+        end)
     end
 })
 
