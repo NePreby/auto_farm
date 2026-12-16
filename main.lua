@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.1"
+local RequestedScriptVersion = "4.8.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.1 — AUTO RANDOM BONE (DEATH KING 50 BONES/ROLL) + FULL AUTO V1 & V2 FIGHTING STYLES
+    ⚡ HAOTOOL | BLOX FRUITS V4.8.2 — AUTO RANDOM BONE + AUTO BOSS SUMMON & MELEE UNLOCK ITEMS (HALLOW/FIRE ESSENCE, FIST, CHALICE, KEYS)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -709,6 +709,8 @@ setDefault("EventNotifier", true)
 setDefault("AutoFarmObs", false)
 setDefault("AutoFarmBone", false)
 setDefault("AutoRandomBone", false)
+setDefault("AutoSummonBossItems", false)
+setDefault("AutoUnlockMeleeItems", false)
 setDefault("AutoFarmFragment", false)
 setDefault("AutoFarmChest", false)
 setDefault("SelectWeapon", "Melee")
@@ -842,7 +844,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
-    "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoFarmFragment", "AutoFarmChest",
+    "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
@@ -1484,48 +1486,55 @@ local function getActiveMovementMode(forceRefresh)
     elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
         resolved = "factory"
     else
-        local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
-        if eventMode then
-            resolved = eventMode
+        local specialMode = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
+            and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() or nil
+        if specialMode then
+            resolved = specialMode
         else
-            local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
-            if raceMode then
-                resolved = raceMode
-            elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
-                and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
-                resolved = "secret3000"
-            elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
-                resolved = "sea2"
-            elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
-                resolved = "sea3"
-            elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
-                resolved = "saber"
-            elseif _G.AutoFightingStyleQuest then
-                resolved = "fighting_style"
-            elseif _G.AutoElectricV1Quest then
-                resolved = "electric_v1"
-            elseif _G.AutoFarmFragment then
-                resolved = "fragment"
-            elseif _G.AutoLawRaid and WorldSea == 2 then
-                resolved = "law_raid"
-            elseif _G.AutoRaid then
-                resolved = "raid"
-            elseif _G.AutoFarmObs then
-                resolved = "obs"
-            elseif _G.AutoFarmLevel then
-                resolved = "level"
-            elseif _G.AutoFarmBoss then
-                resolved = "boss"
-            elseif _G.AutoFarmMastery then
-                resolved = "mastery"
-            elseif _G.AutoFarmSeaBeast then
-                resolved = "sea_beast"
-            elseif _G.AutoFarmBone then
-                resolved = "bone"
-            elseif _G.AutoRaidFarm then
-                resolved = "raid"
-            elseif _G.AutoFarmChest then
-                resolved = "chest"
+            local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
+            if eventMode then
+                resolved = eventMode
+            else
+                local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
+                if raceMode then
+                    resolved = raceMode
+                elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
+                    and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
+                    resolved = "secret3000"
+                elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
+                    resolved = "sea2"
+                elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
+                    resolved = "sea3"
+                elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
+                    resolved = "saber"
+                elseif _G.AutoFightingStyleQuest then
+                    resolved = "fighting_style"
+                elseif _G.AutoElectricV1Quest then
+                    resolved = "electric_v1"
+                elseif _G.AutoFarmFragment then
+                    resolved = "fragment"
+                elseif _G.AutoLawRaid and WorldSea == 2 then
+                    resolved = "law_raid"
+                elseif _G.AutoRaid then
+                    resolved = "raid"
+                elseif _G.AutoFarmObs then
+                    resolved = "obs"
+                elseif _G.AutoFarmLevel then
+                    resolved = "level"
+                elseif _G.AutoFarmBoss then
+                    resolved = "boss"
+                elseif _G.AutoFarmMastery then
+                    resolved = "mastery"
+                elseif _G.AutoFarmSeaBeast then
+                    resolved = "sea_beast"
+                elseif _G.AutoFarmBone then
+                    resolved = "bone"
+                elseif _G.AutoRaidFarm then
+                    resolved = "raid"
+                elseif _G.AutoFarmChest then
+                    resolved = "chest"
+                end
             end
         end
     end
@@ -9034,7 +9043,7 @@ local function solveSingleStyleGoalStep(targetId, isSingleTargetMode)
         if not travelToSeaStep(3, "làm NV Fire Essence lấy Dragon Talon") then return false end
 
         if not FSLedger.Store.QuestUnlocked["Dragon Talon"] then
-            local hasEssence, essenceTool = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, false)
+            local hasEssence, essenceTool = findKeyOrMaterial({ "fire essence", "tinh hoa lửa", "tinh chất lửa" }, false)
             if hasEssence then
                 setFsStatus("🔥 Đã có Fire Essence! Đang bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) nộp & mở khóa Dragon Talon!", "turn_fire_essence")
                 local uzNpc, uzPart, uzStreamed = findLiveNpcByKeywords({ "uzoth" })
@@ -9068,7 +9077,7 @@ local function solveSingleStyleGoalStep(targetId, isSingleTargetMode)
                 safeCommF("BuyDragonTalon", true)
                 triggerNpcDialogueAndBuy(uzNpc, uzPart)
                 task.wait(0.35)
-                local stillEssence = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, true)
+                local stillEssence = findKeyOrMaterial({ "fire essence", "tinh hoa lửa", "tinh chất lửa" }, true)
                 if not stillEssence then
                     FSLedger.MarkQuestUnlocked("Dragon Talon")
                 end
@@ -18062,6 +18071,12 @@ do
             detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_STATUS or "")
         elseif mode == "factory" then
             statusTitle = "🏭 Đang đánh Nhà Máy (Factory)"
+        elseif mode == "special_item_boss" then
+            statusTitle = "👻 Đang triệu hồi & đánh Boss từ vật phẩm hiếm"
+            detail = tostring(RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS or "")
+        elseif mode == "special_item_melee" then
+            statusTitle = "🔥 Đang nộp vật phẩm mở khóa Võ (Melee)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS or "")
         elseif mode == "event_darkbeard" then
             statusTitle = "☠️ Đang săn Boss Râu Đen"
         elseif mode == "event_cursed_captain" then
@@ -20028,11 +20043,15 @@ do
 
                 for _, tName in ipairs(gainedTools) do
                     local lowT = string.lower(tName)
-                    if lowT:find("fire essence", 1, true) then
-                        rareDropTitle = "🔥 TRÚNG FIRE ESSENCE!"
+                    if lowT:find("fire essence", 1, true)
+                        or lowT:find("tinh chất lửa", 1, true)
+                        or lowT:find("tinh hoa lửa", 1, true) then
+                        rareDropTitle = "🔥 TRÚNG FIRE ESSENCE (TINH CHẤT LỬA)!"
                         table.insert(rewards, "🔥 Fire Essence (Mở khóa Dragon Talon)")
-                    elseif lowT:find("hallow essence", 1, true) then
-                        rareDropTitle = "👻 TRÚNG HALLOW ESSENCE!"
+                    elseif lowT:find("hallow essence", 1, true)
+                        or lowT:find("tinh chất linh thiêng", 1, true)
+                        or lowT:find("linh thiêng", 1, true) then
+                        rareDropTitle = "👻 TRÚNG HALLOW ESSENCE (TINH CHẤT LINH THIÊNG)!"
                         table.insert(rewards, "👻 Hallow Essence (Triệu hồi Soul Reaper)")
                     else
                         table.insert(rewards, "🎁 " .. tName)
@@ -20062,9 +20081,19 @@ do
                 updateBoneStatus()
 
                 if rareDropTitle then
+                    local autoHint = ""
+                    if rareDropTitle:find("FIRE ESSENCE", 1, true) then
+                        autoHint = _G.AutoUnlockMeleeItems
+                            and "\n⚡ Tự động mang tới Uzoth (Hydra Island) mở Dragon Talon!"
+                            or "\n💡 Bật 'Tự động nộp Vật phẩm mở Võ' hoặc bấm nút Nộp Fire Essence ngay!"
+                    elseif rareDropTitle:find("HALLOW ESSENCE", 1, true) then
+                        autoHint = _G.AutoSummonBossItems
+                            and "\n⚡ Tự động mang tới Bệ thờ Haunted Castle triệu hồi & đánh Soul Reaper!"
+                            or "\n💡 Bật 'Tự động dùng Vật phẩm mở Boss' hoặc bấm nút Triệu hồi Soul Reaper ngay!"
+                    end
                     notify(
                         rareDropTitle,
-                        string.format("Quay ra: %s\nCòn: %d Xương • Lượt còn: %s", lastRewardStr, afterInfo.bones, afterInfo.rollsLeft ~= nil and string.format("%d/%d", afterInfo.rollsLeft, afterInfo.maxRolls) or "?/10"),
+                        string.format("Quay ra: %s\nCòn: %d Xương • Lượt còn: %s%s", lastRewardStr, afterInfo.bones, afterInfo.rollsLeft ~= nil and string.format("%d/%d", afterInfo.rollsLeft, afterInfo.maxRolls) or "?/10", autoHint),
                         10
                     )
                 elseif not suppressNormalNotify then
@@ -20164,6 +20193,788 @@ do
                         BoneRandomizer.RollOnce(false, false)
                     end)
                 end
+            end
+        end
+    end)
+end
+
+-- ====== LOOP 6C: Auto Dùng Vật Phẩm Mở Boss & Mở Võ (Hallow Essence, Fire Essence, Fist of Darkness, Chalice, Water/Library Key) ======
+do
+    local HALLOW_ALTAR_FALLBACK = Vector3.new(-8932.32, 146.83, 6062.55)
+    local SOUL_REAPER_SPAWN_POS = Vector3.new(-9516, 316, 6691)
+    local UZOTH_DOJO_POS = Vector3.new(5661, 1210, 863)
+    local HYDRA_PORTAL_POS = Vector3.new(5749, 612, -276)
+    local DARKBEARD_ALTAR_POS = Vector3.new(3779, 15, -3498)
+    local DARKBEARD_BOSS_POS = Vector3.new(3876, 28, -3820)
+    local INDRA_ALTAR_POS = Vector3.new(-5561, 314, -2663)
+    local INDRA_BOSS_POS = Vector3.new(-5359, 424, -2735)
+    local DRIP_MAMA_POS = Vector3.new(-2021, 38, -12028)
+    local DOUGH_KING_POS = Vector3.new(-2021, 45, -12028)
+    local DAIGROCK_POS = Vector3.new(-2604, 239, -10315)
+    local LIBRARY_DOOR_POS = Vector3.new(6371, 297, -6842)
+
+    local ITEM_DEFS = {
+        hallow = {
+            Id = "hallow",
+            Category = "boss",
+            Sea = 3,
+            Label = "👻 Hallow Essence (Tinh Chất Linh Thiêng)",
+            BossName = "Soul Reaper",
+            BossPos = SOUL_REAPER_SPAWN_POS,
+            Keywords = { "hallow essence", "tinh chất linh thiêng", "tinh chat linh thieng", "linh thiêng", "linh thieng" },
+        },
+        fire = {
+            Id = "fire",
+            Category = "melee",
+            Sea = 3,
+            Label = "🔥 Fire Essence (Tinh Chất Lửa -> Dragon Talon)",
+            Keywords = { "fire essence", "tinh chất lửa", "tinh chat lua", "tinh hoa lửa", "tinh hoa lua" },
+        },
+        fist = {
+            Id = "fist",
+            Category = "boss",
+            Sea = 2,
+            Label = "☠️ Fist of Darkness (Nắm Đấm Bóng Tối -> Darkbeard)",
+            BossName = "Darkbeard",
+            BossPos = DARKBEARD_BOSS_POS,
+            Keywords = { "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi", "nắm đấm đen", "nam dam den" },
+        },
+        sweet_chalice = {
+            Id = "sweet_chalice",
+            Category = "boss",
+            Sea = 3,
+            Label = "🍰 Sweet Chalice (Chén Thánh Ngọt -> Dough King)",
+            BossName = "Dough King",
+            BossPos = DOUGH_KING_POS,
+            Keywords = { "sweet chalice", "chén thánh ngọt", "chen thanh ngot" },
+        },
+        gods_chalice = {
+            Id = "gods_chalice",
+            Category = "boss",
+            Sea = 3,
+            Label = "🏆 God's Chalice (Chén Thánh -> rip_indra)",
+            BossName = "rip_indra True Form",
+            BossPos = INDRA_BOSS_POS,
+            Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh" },
+            Exclude = { "sweet", "ngọt", "ngot" },
+        },
+        water_key = {
+            Id = "water_key",
+            Category = "melee",
+            Sea = 2,
+            Label = "🔑 Water Key (Chìa Khóa Nước -> Sharkman Karate)",
+            Keywords = { "water key", "chìa khóa nước", "chia khoa nuoc" },
+        },
+        library_key = {
+            Id = "library_key",
+            Category = "melee",
+            Sea = 2,
+            Label = "🗝️ Library Key (Chìa Khóa Thư Viện -> Death Step)",
+            Keywords = { "library key", "chìa khóa thư viện", "chia khoa thu vien" },
+        },
+    }
+
+    local ITEM_ORDER_BOSS = { "hallow", "fist", "sweet_chalice", "gods_chalice" }
+    local ITEM_ORDER_MELEE = { "fire", "water_key", "library_key" }
+    local ITEM_ORDER_ALL = { "hallow", "fire", "fist", "sweet_chalice", "gods_chalice", "water_key", "library_key" }
+
+    local specialStatusText = "Chưa có vật phẩm mở Boss / Mở Võ trong túi."
+    RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS = specialStatusText
+
+    local itemRetryBlockedUntil = {}
+    local itemFailCount = {}
+    local summonedBossWatch = {}
+    local activeOneShotKind = nil
+    local activeOneShotUntil = 0
+    local lastAlertAt = {}
+    local lastScanAt = 0
+    local cachedHeldById = {}
+
+    local function setSpecialStatus(msg)
+        specialStatusText = msg
+        RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS = msg
+    end
+
+    local function notifyThrottled(key, title, msg, duration, interval)
+        local now = os.clock()
+        if (now - (lastAlertAt[key] or 0)) >= (interval or 12) then
+            lastAlertAt[key] = now
+            notify(title, msg, duration or 6)
+        end
+    end
+
+    local function toolMatchesDef(tool, def)
+        if not tool or not tool:IsA("Tool") then return false end
+        local raw = string.lower(tostring(tool.Name or "") .. " " .. tostring(tool.ToolTip or ""))
+        if def.Exclude then
+            for _, ex in ipairs(def.Exclude) do
+                if raw:find(ex, 1, true) then
+                    return false
+                end
+            end
+        end
+        for _, kw in ipairs(def.Keywords) do
+            if raw:find(kw, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function scanHeldSpecialItems(forceNow)
+        local now = os.clock()
+        if (not forceNow) and (now - lastScanAt) < 0.6 then
+            return cachedHeldById
+        end
+        lastScanAt = now
+        local found = {}
+        local containers = { Player.Character, Player:FindFirstChild("Backpack") }
+        for _, cont in ipairs(containers) do
+            if cont then
+                for _, child in ipairs(cont:GetChildren()) do
+                    if child:IsA("Tool") then
+                        for _, id in ipairs(ITEM_ORDER_ALL) do
+                            if not found[id] and toolMatchesDef(child, ITEM_DEFS[id]) then
+                                found[id] = child
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        cachedHeldById = found
+        return found
+    end
+
+    local function findSpecialBossEntity(bossName)
+        local lowTarget = string.lower(bossName)
+        local shortTarget = lowTarget:gsub(" true form", "")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                local lname = string.lower(mob.Name)
+                if lname:find(lowTarget, 1, true) or lname:find(shortTarget, 1, true) then
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    local hrp = mob:FindFirstChild("HumanoidRootPart")
+                    if hum and hum.Health > 0 and hrp then
+                        return mob, false
+                    end
+                end
+            end
+        end
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            local lname = string.lower(obj.Name)
+            if lname:find(lowTarget, 1, true) or lname:find(shortTarget, 1, true) then
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health > 0 then
+                    return obj, true
+                end
+            end
+        end
+        return nil, false
+    end
+
+    local function equipSpecialTool(tool)
+        if not tool or not tool.Parent then return false end
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not hum then return false end
+        if tool.Parent == char then return true end
+        pcall(function() hum:EquipTool(tool) end)
+        task.wait(0.2)
+        return tool.Parent == char
+    end
+
+    local function findBasePartIn(inst)
+        if not inst then return nil end
+        if inst:IsA("BasePart") then return inst end
+        if inst:IsA("Model") and inst.PrimaryPart then return inst.PrimaryPart end
+        return inst:FindFirstChild("Detection")
+            or inst:FindFirstChild("Hitbox")
+            or inst:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    local function findPedestalPart(mapFolderNames, centerFallback, searchRadius)
+        local mapFolder = workspace:FindFirstChild("Map")
+        if mapFolder then
+            for _, fname in ipairs(mapFolderNames) do
+                local area = mapFolder:FindFirstChild(fname)
+                if area then
+                    local summoner = area:FindFirstChild("Summoner")
+                    if summoner then
+                        local det = summoner:FindFirstChild("Detection") or findBasePartIn(summoner)
+                        if det then return det end
+                    end
+                    for _, desc in ipairs(area:GetDescendants()) do
+                        if desc:IsA("BasePart") then
+                            local lname = string.lower(desc.Name)
+                            if (lname == "detection" or lname:find("summoner", 1, true) or lname:find("pedestal", 1, true) or lname:find("altar", 1, true))
+                                and (desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChild("TouchInterest") or desc:FindFirstChildOfClass("ProximityPrompt")) then
+                                return desc
+                            end
+                        end
+                    end
+                end
+            end
+            -- Fallback scan gần tọa độ chuẩn nếu bản update đổi tên folder Map
+            if centerFallback and searchRadius then
+                local bestPart, bestDist = nil, searchRadius
+                for _, area in ipairs(mapFolder:GetChildren()) do
+                    local summoner = area:FindFirstChild("Summoner")
+                    if summoner then
+                        local det = summoner:FindFirstChild("Detection") or findBasePartIn(summoner)
+                        if det then
+                            local d = (det.Position - centerFallback).Magnitude
+                            if d < bestDist then
+                                bestDist = d
+                                bestPart = det
+                            end
+                        end
+                    end
+                end
+                if bestPart then return bestPart end
+            end
+        end
+        return nil
+    end
+
+    local function findNpcModelByKeywords(keywords)
+        local roots = { workspace:FindFirstChild("NPCs"), ReplicatedStorage:FindFirstChild("NPCs") }
+        for _, root in ipairs(roots) do
+            if root then
+                for _, npc in ipairs(root:GetChildren()) do
+                    local lname = string.lower(npc.Name)
+                    for _, kw in ipairs(keywords) do
+                        if lname:find(kw, 1, true) then
+                            local part = npc:FindFirstChild("HumanoidRootPart")
+                                or npc:FindFirstChild("Head")
+                                or (npc:IsA("Model") and npc.PrimaryPart)
+                                or npc:FindFirstChildWhichIsA("BasePart")
+                            if part then
+                                return npc, part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil, nil
+    end
+
+    local function interactNpcDialogueKeywords(npc, part, extraKeywords)
+        if npc then
+            pcall(function()
+                for _, desc in ipairs(npc:GetDescendants()) do
+                    if desc:IsA("ProximityPrompt") and fireproximityprompt then
+                        fireproximityprompt(desc)
+                    elseif desc:IsA("ClickDetector") and fireclickdetector then
+                        fireclickdetector(desc)
+                    end
+                end
+            end)
+        elseif part then
+            pcall(function()
+                local pp = part:FindFirstChildOfClass("ProximityPrompt")
+                if pp and fireproximityprompt then fireproximityprompt(pp) end
+                local cd = part:FindFirstChildOfClass("ClickDetector")
+                if cd and fireclickdetector then fireclickdetector(cd) end
+            end)
+        end
+        task.wait(0.25)
+        local fireSig = getgenv and getgenv().firesignal
+        local pgui = Player:FindFirstChild("PlayerGui")
+        local mainGui = pgui and pgui:FindFirstChild("Main")
+        local dialogue = mainGui and mainGui:FindFirstChild("Dialogue")
+        if dialogue and dialogue.Visible and fireSig then
+            local kws = extraKeywords or { "yes", "buy", "learn", "confirm", "unlock", "summon", "có", "mua", "học", "đồng ý", "triệu hồi", "mở", "ok" }
+            for _ = 1, 4 do
+                if not dialogue.Visible then break end
+                local clicked = false
+                for _, desc in ipairs(dialogue:GetDescendants()) do
+                    if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
+                        local txt = string.lower(tostring(desc.Text or desc.Name or ""))
+                        for _, kw in ipairs(kws) do
+                            if txt:find(kw, 1, true) then
+                                pcall(fireSig, desc.MouseButton1Click)
+                                pcall(fireSig, desc.Activated)
+                                clicked = true
+                                break
+                            end
+                        end
+                        if clicked then break end
+                    end
+                end
+                if not clicked then break end
+                task.wait(0.25)
+            end
+        end
+    end
+
+    local function touchPedestalWithTool(pedestalPart, fallbackPos, tool)
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hrp then return false end
+
+        local targetPos = (pedestalPart and pedestalPart.Position) or fallbackPos
+        if (hrp.Position - targetPos).Magnitude > 14 then
+            toTarget(CFrame.new(targetPos + Vector3.new(0, 2.5, 0)))
+            return false
+        end
+
+        stopFarmMovement()
+        equipSpecialTool(tool)
+
+        -- Chạm trực tiếp vật lý + firetouchinterest (cả HRP lẫn Handle của tool) + ProximityPrompt
+        pcall(function()
+            hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.8, 0))
+        end)
+        if pedestalPart then
+            local handle = tool and tool:FindFirstChild("Handle")
+            if firetouchinterest then
+                pcall(function()
+                    firetouchinterest(hrp, pedestalPart, 0)
+                    if handle and handle:IsA("BasePart") then
+                        firetouchinterest(handle, pedestalPart, 0)
+                    end
+                end)
+                task.wait(0.18)
+                pcall(function()
+                    firetouchinterest(hrp, pedestalPart, 1)
+                    if handle and handle:IsA("BasePart") then
+                        firetouchinterest(handle, pedestalPart, 1)
+                    end
+                end)
+            end
+            pcall(function()
+                for _, desc in ipairs(pedestalPart:GetDescendants()) do
+                    if desc:IsA("ProximityPrompt") and fireproximityprompt then
+                        fireproximityprompt(desc)
+                    elseif desc:IsA("ClickDetector") and fireclickdetector then
+                        fireclickdetector(desc)
+                    end
+                end
+                local parentModel = pedestalPart.Parent
+                if parentModel then
+                    for _, desc in ipairs(parentModel:GetDescendants()) do
+                        if desc:IsA("ProximityPrompt") and fireproximityprompt then
+                            fireproximityprompt(desc)
+                        elseif desc:IsA("ClickDetector") and fireclickdetector then
+                            fireclickdetector(desc)
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(0.35)
+        return true
+    end
+
+    local function fightSpecialBoss(bossName, fallbackPos)
+        local boss, inRS = findSpecialBossEntity(bossName)
+        if not boss then
+            return false
+        end
+        setSpecialStatus(string.format("⚔️ Đang đánh Boss %s...", bossName))
+        if inRS then
+            local bRoot = boss:FindFirstChild("HumanoidRootPart")
+            local dest = (bRoot and bRoot.Position) or fallbackPos
+            toTarget(CFrame.new(dest + Vector3.new(0, 14, 0)))
+        else
+            engageTarget(boss, boss.Name, _G.SelectWeapon)
+        end
+        return true
+    end
+
+    local function resolveActiveSpecialTask()
+        local now = os.clock()
+        if activeOneShotKind and now >= activeOneShotUntil then
+            activeOneShotKind = nil
+        end
+
+        local held = scanHeldSpecialItems(false)
+        local allowBoss = (_G.AutoSummonBossItems == true) or (activeOneShotKind == "hallow") or (activeOneShotKind == "any")
+        local allowMelee = (_G.AutoUnlockMeleeItems == true) or (activeOneShotKind == "fire") or (activeOneShotKind == "any")
+
+        -- 1. Ưu tiên xử lý vật phẩm đang cầm trong tay/túi (tránh mất khi chết/rời server!)
+        if activeOneShotKind == "hallow" then
+            if WorldSea == 3 and held.hallow then
+                return "special_item_boss", "item", "hallow", held.hallow
+            end
+            if WorldSea == 3 and findSpecialBossEntity("Soul Reaper") then
+                return "special_item_boss", "boss", "Soul Reaper", SOUL_REAPER_SPAWN_POS
+            end
+            return nil
+        elseif activeOneShotKind == "fire" then
+            if WorldSea == 3 and held.fire then
+                return "special_item_melee", "item", "fire", held.fire
+            end
+            return nil
+        end
+
+        if allowMelee then
+            for _, id in ipairs(ITEM_ORDER_MELEE) do
+                local def = ITEM_DEFS[id]
+                if held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
+                    return "special_item_melee", "item", id, held[id]
+                end
+            end
+        end
+
+        if allowBoss then
+            for _, id in ipairs(ITEM_ORDER_BOSS) do
+                local def = ITEM_DEFS[id]
+                if held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
+                    return "special_item_boss", "item", id, held[id]
+                end
+            end
+
+            -- 2. Nếu vừa triệu hồi Boss (hoặc Soul Reaper đang sống ở Sea 3 khi bật AutoSummonBossItems) -> đánh hạ Boss ngay!
+            for bossName, watchUntil in pairs(summonedBossWatch) do
+                if now <= watchUntil then
+                    local boss = findSpecialBossEntity(bossName)
+                    if boss then
+                        local pos = (bossName == "Soul Reaper" and SOUL_REAPER_SPAWN_POS)
+                            or (bossName == "Darkbeard" and DARKBEARD_BOSS_POS)
+                            or (bossName == "Dough King" and DOUGH_KING_POS)
+                            or INDRA_BOSS_POS
+                        return "special_item_boss", "boss", bossName, pos
+                    end
+                else
+                    summonedBossWatch[bossName] = nil
+                end
+            end
+
+            if WorldSea == 3 and findSpecialBossEntity("Soul Reaper") then
+                return "special_item_boss", "boss", "Soul Reaper", SOUL_REAPER_SPAWN_POS
+            end
+        end
+
+        return nil
+    end
+
+    local function stepSpecialItem(id, tool)
+        local def = ITEM_DEFS[id]
+        if not def then return end
+
+        if id == "hallow" then
+            local pedPart = findPedestalPart({ "HauntedCastle", "Haunted Castle" }, HALLOW_ALTAR_FALLBACK, 900)
+            local pedPos = (pedPart and pedPart.Position) or HALLOW_ALTAR_FALLBACK
+            setSpecialStatus("👻 Đang mang Tinh Chất Linh Thiêng (Hallow Essence) tới Bệ thờ Haunted Castle triệu hồi Soul Reaper...")
+            if touchPedestalWithTool(pedPart, pedPos, tool) then
+                task.wait(0.45)
+                local stillHeld = scanHeldSpecialItems(true).hallow
+                local bossAlive = findSpecialBossEntity("Soul Reaper")
+                if (not stillHeld) or bossAlive then
+                    itemFailCount.hallow = 0
+                    summonedBossWatch["Soul Reaper"] = os.clock() + 360
+                    setSpecialStatus("👻 Đã triệu hồi Soul Reaper! Đang bay tới phòng Boss đánh hạ...")
+                    notify("👻 ĐÃ TRIỆU HỒI SOUL REAPER!", "Đã dùng Tinh Chất Linh Thiêng thành công — đang tự động đánh Boss Soul Reaper!", 8)
+                else
+                    itemFailCount.hallow = (itemFailCount.hallow or 0) + 1
+                    if itemFailCount.hallow >= 6 then
+                        itemFailCount.hallow = 0
+                        itemRetryBlockedUntil.hallow = os.clock() + 15
+                        notifyThrottled("hallow_retry", "👻 Triệu hồi Soul Reaper", "Chưa tiêu thụ được Hallow Essence tại bệ thờ (có thể Soul Reaper đang hồi hoặc đang có mặt). Sẽ thử lại sau 15s.", 5, 20)
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "fire" then
+            setSpecialStatus("🔥 Đang mang Tinh Chất Lửa (Fire Essence) tới Uzoth (Hydra Island) mở khóa Võ Dragon Talon...")
+            local uzNpc, uzPart = findNpcModelByKeywords({ "uzoth" })
+            local uzPos = (uzPart and uzPart.Position) or UZOTH_DOJO_POS
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return end
+
+            if (not uzPart) and (hrp.Position - uzPos).Magnitude > 2500 then
+                safeCommF("requestEntrance", HYDRA_PORTAL_POS)
+                task.wait(0.75)
+                uzNpc, uzPart = findNpcModelByKeywords({ "uzoth" })
+                if uzPart then uzPos = uzPart.Position end
+            end
+
+            char = Player.Character
+            hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - uzPos).Magnitude > 14 then
+                toTarget(CFrame.new(uzPos + Vector3.new(0, 2.5, 3.5)))
+                return
+            end
+
+            stopFarmMovement()
+            equipSpecialTool(tool)
+            safeCommF("BuyDragonTalon", true)
+            interactNpcDialogueKeywords(uzNpc, uzPart)
+            task.wait(0.45)
+
+            local stillFire = scanHeldSpecialItems(true).fire
+            if not stillFire then
+                itemFailCount.fire = 0
+                -- Thử mua luôn Dragon Talon nếu đã đủ 400 Dragon Breath + 3M Beli + 5000 Fragments
+                safeCommF("BuyDragonTalon")
+                if activeOneShotKind == "fire" then activeOneShotKind = nil end
+                setSpecialStatus("🔥 Đã nộp Fire Essence cho Uzoth — Mở khóa vĩnh viễn Võ Dragon Talon!")
+                notify("🔥 ĐÃ NỘP FIRE ESSENCE!", "Đã nộp Tinh Chất Lửa cho Uzoth (Hydra Island) mở khóa vĩnh viễn Dragon Talon & tự thử mua Võ!", 9)
+            else
+                itemFailCount.fire = (itemFailCount.fire or 0) + 1
+                if itemFailCount.fire >= 4 then
+                    itemFailCount.fire = 0
+                    itemRetryBlockedUntil.fire = os.clock() + 25
+                    notifyThrottled("fire_retry", "🔥 Nộp Fire Essence", "Đã nói chuyện với Uzoth nhưng Fire Essence vẫn còn (có thể đã mở khóa Dragon Talon trước đó). Sẽ kiểm tra lại sau 25s.", 6, 30)
+                end
+            end
+            return
+        end
+
+        if id == "fist" then
+            local pedPart = findPedestalPart({ "DarkbeardArena", "Dark Arena" }, DARKBEARD_ALTAR_POS, 900)
+            local pedPos = (pedPart and pedPart.Position) or DARKBEARD_ALTAR_POS
+            setSpecialStatus("☠️ Đang mang Fist of Darkness tới Dark Arena triệu hồi Râu Đen (Darkbeard)...")
+            if touchPedestalWithTool(pedPart, pedPos, tool) then
+                task.wait(0.45)
+                local stillFist = scanHeldSpecialItems(true).fist
+                if (not stillFist) or findSpecialBossEntity("Darkbeard") then
+                    itemFailCount.fist = 0
+                    summonedBossWatch["Darkbeard"] = os.clock() + 360
+                    notify("☠️ ĐÃ TRIỆU HỒI DARKBEARD!", "Đã dùng Fist of Darkness — đang tự động đánh Boss Râu Đen!", 8)
+                else
+                    itemFailCount.fist = (itemFailCount.fist or 0) + 1
+                    if itemFailCount.fist >= 5 then
+                        itemFailCount.fist = 0
+                        itemRetryBlockedUntil.fist = os.clock() + 20
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "sweet_chalice" then
+            setSpecialStatus("🍰 Đang mang Sweet Chalice tới drip_mama (Cake Land) triệu hồi Dough King...")
+            local npc, part = findNpcModelByKeywords({ "drip_mama", "cake" })
+            local targetPos = (part and part.Position) or DRIP_MAMA_POS
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - targetPos).Magnitude > 16 then
+                toTarget(CFrame.new(targetPos + Vector3.new(0, 2.5, 3.5)))
+                return
+            end
+            stopFarmMovement()
+            equipSpecialTool(tool)
+            local _, spawnerRes = safeCommF("CakePrinceSpawner", true)
+            interactNpcDialogueKeywords(npc, part)
+            task.wait(0.45)
+            local stillSweet = scanHeldSpecialItems(true).sweet_chalice
+            if (not stillSweet) or findSpecialBossEntity("Dough King") then
+                itemFailCount.sweet_chalice = 0
+                summonedBossWatch["Dough King"] = os.clock() + 360
+                notify("🍰 ĐÃ TRIỆU HỒI DOUGH KING!", "Đã dùng Sweet Chalice triệu hồi Dough King — đang vào đánh!", 8)
+            else
+                itemRetryBlockedUntil.sweet_chalice = os.clock() + 35
+                local infoStr = type(spawnerRes) == "string" and ("\n" .. spawnerRes) or ""
+                notifyThrottled("sweet_wait", "🍰 Chờ đủ 500 quái Cake Land", "Chưa đủ 500 kill Cake Land để mở Dough King — giữ an toàn Sweet Chalice, sẽ kiểm tra lại sau 35s." .. infoStr, 6, 40)
+            end
+            return
+        end
+
+        if id == "gods_chalice" then
+            local pedPart = findPedestalPart({ "Boat Castle", "Castle on the Sea", "FloatingTurtle" }, INDRA_ALTAR_POS, 900)
+            local pedPos = (pedPart and pedPart.Position) or INDRA_ALTAR_POS
+            setSpecialStatus("🏆 Đang mang God's Chalice tới bệ thờ Castle on the Sea triệu hồi rip_indra...")
+            if touchPedestalWithTool(pedPart, pedPos, tool) then
+                task.wait(0.45)
+                local stillChalice = scanHeldSpecialItems(true).gods_chalice
+                if (not stillChalice) or findSpecialBossEntity("rip_indra True Form") then
+                    itemFailCount.gods_chalice = 0
+                    summonedBossWatch["rip_indra True Form"] = os.clock() + 360
+                    notify("🏆 ĐÃ TRIỆU HỒI RIP_INDRA!", "Đã đặt God's Chalice thành công — đang bay đánh rip_indra True Form!", 8)
+                else
+                    itemFailCount.gods_chalice = (itemFailCount.gods_chalice or 0) + 1
+                    if itemFailCount.gods_chalice >= 3 then
+                        itemFailCount.gods_chalice = 0
+                        itemRetryBlockedUntil.gods_chalice = os.clock() + 45
+                        notifyThrottled("indra_haki", "🏆 Chưa bật đủ 3 màu Haki huyền thoại", "Chén Thánh chưa được tiêu thụ (cần kích hoạt 3 nút Haki Snow White / Pure Red / Winter Sky ở Castle on the Sea). Sẽ thử lại sau 45s.", 7, 50)
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "water_key" then
+            setSpecialStatus("🔑 Đang mang Water Key tới Daigrock (Forgotten Island) mở khóa Võ Sharkman Karate...")
+            local npc, part = findNpcModelByKeywords({ "daigrock", "sharkman" })
+            local targetPos = (part and part.Position) or DAIGROCK_POS
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - targetPos).Magnitude > 14 then
+                toTarget(CFrame.new(targetPos + Vector3.new(0, 2.5, 3.5)))
+                return
+            end
+            stopFarmMovement()
+            equipSpecialTool(tool)
+            safeCommF("BuySharkmanKarate", true)
+            interactNpcDialogueKeywords(npc, part)
+            task.wait(0.45)
+            local stillKey = scanHeldSpecialItems(true).water_key
+            if not stillKey then
+                itemFailCount.water_key = 0
+                safeCommF("BuySharkmanKarate")
+                setSpecialStatus("🔑 Đã nộp Water Key cho Daigrock — Mở khóa vĩnh viễn Sharkman Karate!")
+                notify("🔑 ĐÃ NỘP WATER KEY!", "Đã nộp Chìa Khóa Nước cho Daigrock mở khóa vĩnh viễn Võ Sharkman Karate!", 8)
+            else
+                itemRetryBlockedUntil.water_key = os.clock() + 25
+            end
+            return
+        end
+
+        if id == "library_key" then
+            setSpecialStatus("🗝️ Đang mang Library Key tới cửa Thư viện (Ice Castle) mở phòng Võ Death Step...")
+            local doorPart = findPedestalPart({ "IceCastle", "Ice Castle" }, LIBRARY_DOOR_POS, 500)
+            local doorPos = (doorPart and doorPart.Position) or LIBRARY_DOOR_POS
+            if touchPedestalWithTool(doorPart, doorPos, tool) then
+                task.wait(0.45)
+                local stillKey = scanHeldSpecialItems(true).library_key
+                if not stillKey then
+                    itemFailCount.library_key = 0
+                    safeCommF("BuyDeathStep")
+                    setSpecialStatus("🗝️ Đã mở cửa Thư viện Ice Castle — Mở khóa phòng Võ Death Step!")
+                    notify("🗝️ ĐÃ MỞ THƯ VIỆN DEATH STEP!", "Đã dùng Library Key mở khóa vĩnh viễn phòng Phoeyu (Death Step)!", 8)
+                else
+                    itemRetryBlockedUntil.library_key = os.clock() + 20
+                end
+            end
+            return
+        end
+    end
+
+    local SpecialItems = {}
+
+    SpecialItems.GetPriorityMode = function()
+        local mode = resolveActiveSpecialTask()
+        return mode
+    end
+
+    SpecialItems.GetHeldSummary = function()
+        local held = scanHeldSpecialItems(false)
+        local names = {}
+        for _, id in ipairs(ITEM_ORDER_ALL) do
+            if held[id] then
+                table.insert(names, ITEM_DEFS[id].Label)
+            end
+        end
+        local bossNote = ""
+        if WorldSea == 3 and findSpecialBossEntity("Soul Reaper") then
+            bossNote = " • ⚔️ Boss Soul Reaper đang xuất hiện!"
+        end
+        if #names > 0 then
+            return "Đang giữ: " .. table.concat(names, ", ") .. bossNote
+        end
+        return "Đang giữ: Chưa có vật phẩm mở Boss / Mở Võ trong túi" .. bossNote
+    end
+
+    SpecialItems.GetStatus = function()
+        local heldLine = SpecialItems.GetHeldSummary()
+        if specialStatusText and specialStatusText ~= "" and not specialStatusText:find("Chưa có vật phẩm", 1, true) then
+            return heldLine .. "\n" .. specialStatusText
+        end
+        return heldLine
+    end
+
+    SpecialItems.ClearBackoff = function()
+        table.clear(itemRetryBlockedUntil)
+        table.clear(itemFailCount)
+    end
+
+    SpecialItems.RunOneShot = function(kind)
+        SpecialItems.ClearBackoff()
+        local held = scanHeldSpecialItems(true)
+
+        if kind == "hallow" then
+            if WorldSea ~= 3 then
+                notify("👻 Hallow Essence", "Triệu hồi & đánh Soul Reaper chỉ hoạt động tại Biển 3 (Haunted Castle).", 5)
+                return
+            end
+            if (not held.hallow) and (not findSpecialBossEntity("Soul Reaper")) then
+                notify("👻 Chưa có Hallow Essence", "Không tìm thấy Tinh Chất Linh Thiêng (Hallow Essence) trong túi và Boss Soul Reaper chưa xuất hiện.", 6)
+                return
+            end
+            activeOneShotKind = "hallow"
+            activeOneShotUntil = os.clock() + 240
+            RuntimeEnv._modeCacheAt = 0
+            notify("👻 Bắt đầu xử lý Hallow Essence", held.hallow and "Đang bay tới Bệ thờ Haunted Castle triệu hồi & đánh Boss Soul Reaper!" or "Phát hiện Boss Soul Reaper đang có mặt — đang bay tới đánh ngay!", 6)
+            return
+        end
+
+        if kind == "fire" then
+            if WorldSea ~= 3 then
+                notify("🔥 Fire Essence", "Nộp Tinh Chất Lửa cho Uzoth mở Dragon Talon chỉ hoạt động tại Biển 3 (Hydra Island).", 5)
+                return
+            end
+            if not held.fire then
+                notify("🔥 Chưa có Fire Essence", "Không tìm thấy Tinh Chất Lửa (Fire Essence) trong túi. Hãy quay Xương tại Death King trước!", 6)
+                return
+            end
+            activeOneShotKind = "fire"
+            activeOneShotUntil = os.clock() + 180
+            RuntimeEnv._modeCacheAt = 0
+            notify("🔥 Bắt đầu nộp Fire Essence", "Đang bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) để mở khóa vĩnh viễn Võ Dragon Talon!", 6)
+            return
+        end
+
+        -- kind == "any": tự phát hiện bất kỳ vật phẩm mở Boss / Mở Võ nào đang có ở Biển hiện tại
+        local pickedLabel = nil
+        for _, id in ipairs(ITEM_ORDER_ALL) do
+            if held[id] and ITEM_DEFS[id].Sea == WorldSea then
+                pickedLabel = ITEM_DEFS[id].Label
+                break
+            end
+        end
+        if (not pickedLabel) and WorldSea == 3 and findSpecialBossEntity("Soul Reaper") then
+            pickedLabel = "⚔️ Boss Soul Reaper đang xuất hiện"
+        end
+        if not pickedLabel then
+            notify("⚡ Kiểm tra vật phẩm Boss / Võ", "Không có vật phẩm mở Boss / Mở Võ phù hợp tại Biển " .. tostring(WorldSea) .. " trong túi hiện tại.", 5)
+            return
+        end
+        activeOneShotKind = "any"
+        activeOneShotUntil = os.clock() + 240
+        RuntimeEnv._modeCacheAt = 0
+        notify("⚡ Tự động dùng vật phẩm ngay", "Phát hiện: " .. pickedLabel .. "\nĐang tự động bay tới điểm kích hoạt!", 6)
+    end
+
+    SpecialItems.StopOneShot = function()
+        activeOneShotKind = nil
+        activeOneShotUntil = 0
+        RuntimeEnv._modeCacheAt = 0
+    end
+
+    RuntimeEnv.HAOTOOL_SPECIAL_ITEMS = SpecialItems
+
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            local mode, taskType, targetKey, payload = resolveActiveSpecialTask()
+            local canRun = mode ~= nil and modeCanMove(mode)
+            task.wait(canRun and 0.1 or 0.7)
+            if canRun then
+                runFeature("Auto Vật Phẩm Boss/Võ", function()
+                    if taskType == "item" then
+                        stepSpecialItem(targetKey, payload)
+                    elseif taskType == "boss" then
+                        local stillAlive = fightSpecialBoss(targetKey, payload)
+                        if not stillAlive then
+                            summonedBossWatch[targetKey] = nil
+                            clearFarmTarget()
+                            stopFarmMovement()
+                            if activeOneShotKind == "hallow" or activeOneShotKind == "any" then
+                                activeOneShotKind = nil
+                            end
+                            setSpecialStatus("✅ Đã hạ gục Boss " .. tostring(targetKey) .. "!")
+                            notify("🏆 HẠ GỤC BOSS!", "Đã tiêu diệt thành công Boss " .. tostring(targetKey) .. "!", 7)
+                        end
+                    end
+                end)
+            elseif activeOneShotKind and not mode then
+                activeOneShotKind = nil
             end
         end
     end)
@@ -23865,6 +24676,97 @@ do
             end)
         end,
     })
+
+    local specialItemParagraph = FarmResourceSection:AddParagraph({
+        Title = "✨ Vật phẩm Mở Boss & Mở Võ đang giữ (Hallow / Fire Essence, Fist, Chalice, Keys)",
+        Content = (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus())
+            or "Đang kiểm tra túi vật phẩm mở Boss / Mở Võ...",
+    })
+
+    local lastSpecialRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(2.5)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and specialItemParagraph and specialItemParagraph.SetDesc then
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                local txt = (sp and sp.GetStatus and sp.GetStatus()) or ""
+                if txt ~= "" and txt ~= lastSpecialRendered then
+                    lastSpecialRendered = txt
+                    pcall(function() specialItemParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    FarmResourceSection:AddToggle("AutoSummonBossItemsToggle", {
+        Title = "👻 Tự động dùng Vật phẩm mở & đánh Boss",
+        Description = "Tự ưu tiên dùng Hallow Essence (Tinh Chất Linh Thiêng -> Soul Reaper), Fist of Darkness (-> Darkbeard), God's/Sweet Chalice (-> rip_indra / Dough King) và đánh hạ Boss ngay.",
+        Default = _G.AutoSummonBossItems,
+        Callback = function(v)
+            _G.AutoSummonBossItems = v
+            local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            if v then
+                if sp and sp.ClearBackoff then sp.ClearBackoff() end
+                RuntimeEnv._modeCacheAt = 0
+                notify("👻 Auto Vật Phẩm Mở Boss", "Đã bật: vừa có Hallow Essence / Fist of Darkness / Chalice sẽ tự mang triệu hồi & đánh hạ Boss!", 6)
+            else
+                if sp and sp.StopOneShot then sp.StopOneShot() end
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmResourceSection:AddToggle("AutoUnlockMeleeItemsToggle", {
+        Title = "🔥 Tự động nộp Vật phẩm mở Võ (Melee)",
+        Description = "Vừa có Fire Essence (Tinh Chất Lửa -> Uzoth mở Dragon Talon), Water Key (-> Daigrock mở Sharkman Karate) hoặc Library Key (-> Ice Castle mở Death Step) sẽ tự bay nộp ngay để không bị mất!",
+        Default = _G.AutoUnlockMeleeItems,
+        Callback = function(v)
+            _G.AutoUnlockMeleeItems = v
+            local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            if v then
+                if sp and sp.ClearBackoff then sp.ClearBackoff() end
+                RuntimeEnv._modeCacheAt = 0
+                notify("🔥 Auto Nộp Vật Phẩm Mở Võ", "Đã bật: vừa quay/nhặt ra Fire Essence / Water Key / Library Key sẽ tự bay nộp mở khóa Võ ngay!", 6)
+            else
+                if sp and sp.StopOneShot then sp.StopOneShot() end
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "👻 Dùng Hallow Essence triệu hồi & đánh Soul Reaper ngay",
+        Description = "Dùng ngay Tinh Chất Linh Thiêng (Hallow Essence) đang giữ tại Bệ thờ Haunted Castle rồi tự đánh Boss Soul Reaper.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("hallow") end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "🔥 Nộp Fire Essence cho Uzoth (Mở Dragon Talon) ngay",
+        Description = "Bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) nộp Tinh Chất Lửa mở khóa vĩnh viễn Võ Dragon Talon.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("fire") end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "⚡ Tự động kích hoạt vật phẩm Boss / Mở Võ đang cầm",
+        Description = "Quét túi (Hallow/Fire Essence, Fist of Darkness, Chalice, Water/Library Key) và tự bay đi kích hoạt ngay 1 lượt.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("any") end
+            end)
+        end,
+    })
 end
 
 FarmResourceSection:AddToggle("AutoFarmFragment", {
@@ -26225,6 +27127,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmObs = "AutoFarmObs",
         AutoFarmBone = "AutoFarmBone",
         AutoRandomBoneToggle = "AutoRandomBone",
+        AutoSummonBossItemsToggle = "AutoSummonBossItems",
+        AutoUnlockMeleeItemsToggle = "AutoUnlockMeleeItems",
         AutoFarmFragment = "AutoFarmFragment",
         AutoFarmChest = "AutoFarmChest",
         AutoRaidToggle = "AutoRaid",

@@ -3942,7 +3942,7 @@ local function solveSingleStyleGoalStep(targetId, isSingleTargetMode)
         if not travelToSeaStep(3, "làm NV Fire Essence lấy Dragon Talon") then return false end
 
         if not FSLedger.Store.QuestUnlocked["Dragon Talon"] then
-            local hasEssence, essenceTool = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, false)
+            local hasEssence, essenceTool = findKeyOrMaterial({ "fire essence", "tinh hoa lửa", "tinh chất lửa" }, false)
             if hasEssence then
                 setFsStatus("🔥 Đã có Fire Essence! Đang bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) nộp & mở khóa Dragon Talon!", "turn_fire_essence")
                 local uzNpc, uzPart, uzStreamed = findLiveNpcByKeywords({ "uzoth" })
@@ -3976,7 +3976,7 @@ local function solveSingleStyleGoalStep(targetId, isSingleTargetMode)
                 safeCommF("BuyDragonTalon", true)
                 triggerNpcDialogueAndBuy(uzNpc, uzPart)
                 task.wait(0.35)
-                local stillEssence = findKeyOrMaterial({ "fire essence", "tinh hoa lửa" }, true)
+                local stillEssence = findKeyOrMaterial({ "fire essence", "tinh hoa lửa", "tinh chất lửa" }, true)
                 if not stillEssence then
                     FSLedger.MarkQuestUnlocked("Dragon Talon")
                 end
@@ -12970,6 +12970,12 @@ do
             detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_STATUS or "")
         elseif mode == "factory" then
             statusTitle = "🏭 Đang đánh Nhà Máy (Factory)"
+        elseif mode == "special_item_boss" then
+            statusTitle = "👻 Đang triệu hồi & đánh Boss từ vật phẩm hiếm"
+            detail = tostring(RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS or "")
+        elseif mode == "special_item_melee" then
+            statusTitle = "🔥 Đang nộp vật phẩm mở khóa Võ (Melee)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS or "")
         elseif mode == "event_darkbeard" then
             statusTitle = "☠️ Đang săn Boss Râu Đen"
         elseif mode == "event_cursed_captain" then

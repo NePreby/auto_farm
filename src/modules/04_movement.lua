@@ -159,48 +159,55 @@ local function getActiveMovementMode(forceRefresh)
     elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
         resolved = "factory"
     else
-        local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
-        if eventMode then
-            resolved = eventMode
+        local specialMode = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
+            and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() or nil
+        if specialMode then
+            resolved = specialMode
         else
-            local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
-            if raceMode then
-                resolved = raceMode
-            elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
-                and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
-                resolved = "secret3000"
-            elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
-                resolved = "sea2"
-            elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
-                resolved = "sea3"
-            elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
-                resolved = "saber"
-            elseif _G.AutoFightingStyleQuest then
-                resolved = "fighting_style"
-            elseif _G.AutoElectricV1Quest then
-                resolved = "electric_v1"
-            elseif _G.AutoFarmFragment then
-                resolved = "fragment"
-            elseif _G.AutoLawRaid and WorldSea == 2 then
-                resolved = "law_raid"
-            elseif _G.AutoRaid then
-                resolved = "raid"
-            elseif _G.AutoFarmObs then
-                resolved = "obs"
-            elseif _G.AutoFarmLevel then
-                resolved = "level"
-            elseif _G.AutoFarmBoss then
-                resolved = "boss"
-            elseif _G.AutoFarmMastery then
-                resolved = "mastery"
-            elseif _G.AutoFarmSeaBeast then
-                resolved = "sea_beast"
-            elseif _G.AutoFarmBone then
-                resolved = "bone"
-            elseif _G.AutoRaidFarm then
-                resolved = "raid"
-            elseif _G.AutoFarmChest then
-                resolved = "chest"
+            local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
+            if eventMode then
+                resolved = eventMode
+            else
+                local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
+                if raceMode then
+                    resolved = raceMode
+                elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
+                    and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
+                    resolved = "secret3000"
+                elseif _G.AutoSea2Quest and WorldSea == 1 and getPlayerLevel() >= 700 then
+                    resolved = "sea2"
+                elseif _G.AutoSea3Quest and WorldSea == 2 and getPlayerLevel() >= 1500 then
+                    resolved = "sea3"
+                elseif _G.AutoSaberQuest and WorldSea == 1 and getPlayerLevel() >= 200 then
+                    resolved = "saber"
+                elseif _G.AutoFightingStyleQuest then
+                    resolved = "fighting_style"
+                elseif _G.AutoElectricV1Quest then
+                    resolved = "electric_v1"
+                elseif _G.AutoFarmFragment then
+                    resolved = "fragment"
+                elseif _G.AutoLawRaid and WorldSea == 2 then
+                    resolved = "law_raid"
+                elseif _G.AutoRaid then
+                    resolved = "raid"
+                elseif _G.AutoFarmObs then
+                    resolved = "obs"
+                elseif _G.AutoFarmLevel then
+                    resolved = "level"
+                elseif _G.AutoFarmBoss then
+                    resolved = "boss"
+                elseif _G.AutoFarmMastery then
+                    resolved = "mastery"
+                elseif _G.AutoFarmSeaBeast then
+                    resolved = "sea_beast"
+                elseif _G.AutoFarmBone then
+                    resolved = "bone"
+                elseif _G.AutoRaidFarm then
+                    resolved = "raid"
+                elseif _G.AutoFarmChest then
+                    resolved = "chest"
+                end
             end
         end
     end

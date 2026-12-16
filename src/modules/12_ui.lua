@@ -1256,6 +1256,97 @@ do
             end)
         end,
     })
+
+    local specialItemParagraph = FarmResourceSection:AddParagraph({
+        Title = "✨ Vật phẩm Mở Boss & Mở Võ đang giữ (Hallow / Fire Essence, Fist, Chalice, Keys)",
+        Content = (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus())
+            or "Đang kiểm tra túi vật phẩm mở Boss / Mở Võ...",
+    })
+
+    local lastSpecialRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(2.5)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and specialItemParagraph and specialItemParagraph.SetDesc then
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                local txt = (sp and sp.GetStatus and sp.GetStatus()) or ""
+                if txt ~= "" and txt ~= lastSpecialRendered then
+                    lastSpecialRendered = txt
+                    pcall(function() specialItemParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    FarmResourceSection:AddToggle("AutoSummonBossItemsToggle", {
+        Title = "👻 Tự động dùng Vật phẩm mở & đánh Boss",
+        Description = "Tự ưu tiên dùng Hallow Essence (Tinh Chất Linh Thiêng -> Soul Reaper), Fist of Darkness (-> Darkbeard), God's/Sweet Chalice (-> rip_indra / Dough King) và đánh hạ Boss ngay.",
+        Default = _G.AutoSummonBossItems,
+        Callback = function(v)
+            _G.AutoSummonBossItems = v
+            local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            if v then
+                if sp and sp.ClearBackoff then sp.ClearBackoff() end
+                RuntimeEnv._modeCacheAt = 0
+                notify("👻 Auto Vật Phẩm Mở Boss", "Đã bật: vừa có Hallow Essence / Fist of Darkness / Chalice sẽ tự mang triệu hồi & đánh hạ Boss!", 6)
+            else
+                if sp and sp.StopOneShot then sp.StopOneShot() end
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmResourceSection:AddToggle("AutoUnlockMeleeItemsToggle", {
+        Title = "🔥 Tự động nộp Vật phẩm mở Võ (Melee)",
+        Description = "Vừa có Fire Essence (Tinh Chất Lửa -> Uzoth mở Dragon Talon), Water Key (-> Daigrock mở Sharkman Karate) hoặc Library Key (-> Ice Castle mở Death Step) sẽ tự bay nộp ngay để không bị mất!",
+        Default = _G.AutoUnlockMeleeItems,
+        Callback = function(v)
+            _G.AutoUnlockMeleeItems = v
+            local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+            if v then
+                if sp and sp.ClearBackoff then sp.ClearBackoff() end
+                RuntimeEnv._modeCacheAt = 0
+                notify("🔥 Auto Nộp Vật Phẩm Mở Võ", "Đã bật: vừa quay/nhặt ra Fire Essence / Water Key / Library Key sẽ tự bay nộp mở khóa Võ ngay!", 6)
+            else
+                if sp and sp.StopOneShot then sp.StopOneShot() end
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "👻 Dùng Hallow Essence triệu hồi & đánh Soul Reaper ngay",
+        Description = "Dùng ngay Tinh Chất Linh Thiêng (Hallow Essence) đang giữ tại Bệ thờ Haunted Castle rồi tự đánh Boss Soul Reaper.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("hallow") end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "🔥 Nộp Fire Essence cho Uzoth (Mở Dragon Talon) ngay",
+        Description = "Bay thẳng tới Uzoth (Hydra Island — Dragon Dojo) nộp Tinh Chất Lửa mở khóa vĩnh viễn Võ Dragon Talon.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("fire") end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "⚡ Tự động kích hoạt vật phẩm Boss / Mở Võ đang cầm",
+        Description = "Quét túi (Hallow/Fire Essence, Fist of Darkness, Chalice, Water/Library Key) và tự bay đi kích hoạt ngay 1 lượt.",
+        Callback = function()
+            task.spawn(function()
+                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+                if sp and sp.RunOneShot then sp.RunOneShot("any") end
+            end)
+        end,
+    })
 end
 
 FarmResourceSection:AddToggle("AutoFarmFragment", {
@@ -3616,6 +3707,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmObs = "AutoFarmObs",
         AutoFarmBone = "AutoFarmBone",
         AutoRandomBoneToggle = "AutoRandomBone",
+        AutoSummonBossItemsToggle = "AutoSummonBossItems",
+        AutoUnlockMeleeItemsToggle = "AutoUnlockMeleeItems",
         AutoFarmFragment = "AutoFarmFragment",
         AutoFarmChest = "AutoFarmChest",
         AutoRaidToggle = "AutoRaid",
