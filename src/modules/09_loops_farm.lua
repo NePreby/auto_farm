@@ -1004,7 +1004,7 @@ local lastBoneWarning = 0
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        local activeBone = _G.AutoFarmBone and modeCanMove("bone")
+        local activeBone = _G.AutoFarmBone and modeCanMove("bone") and (not RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC)
         task.wait(activeBone and 0.08 or 0.7)
         if activeBone then
             runFeature("Auto Farm Bone", function()
@@ -1045,6 +1045,587 @@ task.spawn(function()
         end
     end
 end)
+
+-- ====== LOOP 6B: Auto Random Bone (Death King — Haunted Castle Sea 3, 50 Xương/lượt, tối đa 10 lượt/2 giờ) ======
+do
+    local DEATH_KING_POS = Vector3.new(-9516, 172, 6078)
+    local BONE_ROLL_COST = 50
+    local isRollingBone = false
+    local lastBonesCount = nil
+    local lastRollsLeft = nil
+    local lastMaxRolls = 10
+    local lastCooldownStr = ""
+    local lastRewardStr = "Chưa quay lượt nào"
+    local sessionBoneRolls = 0
+    local nextBoneRollAt = 0
+    local lastCooldownNotifyAt = 0
+    local lastSea3WarnAt = 0
+    local lastBoneStatusText = (WorldSea == 3)
+        and "Sẵn sàng Random Xương tại Death King (50 Xương/lượt — tối đa 10 lượt/2 giờ)"
+        or "Chỉ hoạt động tại Biển 3 (Haunted Castle — Death King)"
+    RuntimeEnv.HAOTOOL_BONE_STATUS = lastBoneStatusText
+    RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC = false
+
+    local function formatCommaInt(n)
+        local num = math.floor(tonumber(n) or 0)
+        local s = tostring(num)
+        for _ = 1, 10 do
+            local replaced, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+            s = replaced
+            if k == 0 then break end
+        end
+        return s
+    end
+
+    local function getPlayerFragmentsSafe()
+        local data = Player:FindFirstChild("Data")
+        local frags = data and data:FindFirstChild("Fragments")
+        return tonumber(frags and frags.Value) or 0
+    end
+
+    local function invokeBonesPack(...)
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if not commF or not commF:IsA("RemoteFunction") then
+            return false, { n = 0 }
+        end
+        local args = { ... }
+        local packed = nil
+        local ok = pcall(function()
+            packed = table.pack(commF:InvokeServer(table.unpack(args)))
+        end)
+        return ok, packed or { n = 0 }
+    end
+
+    local function getBonesFromInventory()
+        local ok, inv = safeCommF("getInventory")
+        if ok and type(inv) == "table" then
+            for _, item in ipairs(inv) do
+                if type(item) == "table" and item.Name then
+                    local lname = string.lower(tostring(item.Name))
+                    if lname == "bones" or lname == "bone" or lname == "xương"
+                        or (tostring(item.Type or "") == "Material" and lname:find("bone", 1, true)) then
+                        return math.floor(tonumber(item.Count) or 0)
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function snapshotOwnedTools()
+        local counts = {}
+        local function scanContainer(container)
+            if not container then return end
+            for _, child in ipairs(container:GetChildren()) do
+                if child:IsA("Tool") then
+                    counts[child.Name] = (counts[child.Name] or 0) + 1
+                end
+            end
+        end
+        scanContainer(Player:FindFirstChild("Backpack"))
+        scanContainer(Player.Character)
+        return counts
+    end
+
+    local function diffNewTools(beforeCounts)
+        local afterCounts = snapshotOwnedTools()
+        local gained = {}
+        for name, cnt in pairs(afterCounts) do
+            local prev = beforeCounts[name] or 0
+            if cnt > prev then
+                table.insert(gained, name)
+            end
+        end
+        return gained
+    end
+
+    local function findLiveDeathKingNpc()
+        local roots = { workspace:FindFirstChild("NPCs"), ReplicatedStorage:FindFirstChild("NPCs") }
+        for _, root in ipairs(roots) do
+            if root then
+                for _, npc in ipairs(root:GetChildren()) do
+                    if string.lower(npc.Name):find("death king", 1, true) then
+                        local part = npc:FindFirstChild("HumanoidRootPart")
+                            or npc:FindFirstChild("Head")
+                            or (npc:IsA("Model") and npc.PrimaryPart)
+                            or npc:FindFirstChildWhichIsA("BasePart")
+                        if part then
+                            return npc, part
+                        end
+                    end
+                end
+            end
+        end
+        return nil, nil
+    end
+
+    local function triggerDeathKingDialogue(npc, part)
+        if npc then
+            pcall(function()
+                for _, desc in ipairs(npc:GetDescendants()) do
+                    if desc:IsA("ProximityPrompt") and fireproximityprompt then
+                        fireproximityprompt(desc)
+                    elseif desc:IsA("ClickDetector") and fireclickdetector then
+                        fireclickdetector(desc)
+                    end
+                end
+            end)
+        elseif part then
+            pcall(function()
+                local pp = part:FindFirstChildOfClass("ProximityPrompt")
+                if pp and fireproximityprompt then fireproximityprompt(pp) end
+                local cd = part:FindFirstChildOfClass("ClickDetector")
+                if cd and fireclickdetector then fireclickdetector(cd) end
+            end)
+        end
+        task.wait(0.25)
+        local fireSig = getgenv and getgenv().firesignal
+        local pgui = Player:FindFirstChild("PlayerGui")
+        local mainGui = pgui and pgui:FindFirstChild("Main")
+        local dialogue = mainGui and mainGui:FindFirstChild("Dialogue")
+        if dialogue and dialogue.Visible and fireSig then
+            local keywords = { "random", "surprise", "buy", "yes", "ngẫu nhiên", "bất ngờ", "mua", "có", "ok" }
+            for _ = 1, 3 do
+                if not dialogue.Visible then break end
+                local clicked = false
+                for _, desc in ipairs(dialogue:GetDescendants()) do
+                    if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
+                        local txt = string.lower(tostring(desc.Text or desc.Name or ""))
+                        for _, kw in ipairs(keywords) do
+                            if txt:find(kw, 1, true) then
+                                pcall(fireSig, desc.MouseButton1Click)
+                                pcall(fireSig, desc.Activated)
+                                clicked = true
+                                break
+                            end
+                        end
+                        if clicked then break end
+                    end
+                end
+                if not clicked then break end
+                task.wait(0.25)
+            end
+        end
+    end
+
+    local function formatBoneStatusText()
+        if WorldSea ~= 3 then
+            return "Chỉ hoạt động tại Biển 3 (Haunted Castle — Death King)"
+        end
+        local boneStr = lastBonesCount ~= nil and tostring(lastBonesCount) or "?"
+        local rollStr = lastRollsLeft ~= nil
+            and string.format("%d/%d", lastRollsLeft, lastMaxRolls)
+            or "?/10"
+        local cdPart = ""
+        if lastRollsLeft == 0 then
+            cdPart = (lastCooldownStr ~= "")
+                and (" • Hồi: " .. lastCooldownStr)
+                or " • Đang hồi lượt 2h"
+        elseif nextBoneRollAt > os.clock() + 10 then
+            cdPart = string.format(" • Chờ: %ds", math.ceil(nextBoneRollAt - os.clock()))
+        end
+        return string.format(
+            "Xương: %s • Lượt còn: %s%s\nGần nhất: %s (Phiên này: %d lượt)",
+            boneStr,
+            rollStr,
+            cdPart,
+            lastRewardStr,
+            sessionBoneRolls
+        )
+    end
+
+    local function updateBoneStatus(customText)
+        lastBoneStatusText = customText or formatBoneStatusText()
+        RuntimeEnv.HAOTOOL_BONE_STATUS = lastBoneStatusText
+    end
+
+    local function extractRemoteReplyString(packed)
+        if type(packed) ~= "table" then return "" end
+        local parts = {}
+        for i = 1, (packed.n or #packed) do
+            local v = packed[i]
+            if type(v) == "string" and v ~= "" then
+                table.insert(parts, v)
+            elseif type(v) == "table" then
+                for _, tv in pairs(v) do
+                    if type(tv) == "string" and tv ~= "" then
+                        table.insert(parts, tv)
+                        break
+                    end
+                end
+            end
+        end
+        return table.concat(parts, " | ")
+    end
+
+    local function isCooldownMessage(text)
+        if type(text) ~= "string" or text == "" then return false end
+        local low = string.lower(text)
+        return low:find("wait", 1, true) ~= nil
+            or low:find("come back", 1, true) ~= nil
+            or low:find("limit", 1, true) ~= nil
+            or low:find("cooldown", 1, true) ~= nil
+            or low:find("hour", 1, true) ~= nil
+            or low:find("minute", 1, true) ~= nil
+            or low:find("max", 1, true) ~= nil
+            or low:find("quay lại", 1, true) ~= nil
+            or low:find("hồi", 1, true) ~= nil
+    end
+
+    local BoneRandomizer = {}
+
+    BoneRandomizer.CheckStatus = function(showNotify)
+        if WorldSea ~= 3 then
+            updateBoneStatus("Chỉ hoạt động tại Biển 3 (Haunted Castle — Death King)")
+            if showNotify then
+                notify("🦴 Kiểm tra Xương", "Random Xương (Death King) chỉ hoạt động tại Biển 3 (Haunted Castle).", 5)
+            end
+            return { ok = false, sea3 = false, bones = 0, rollsLeft = 0, maxRolls = 10, cooldown = "" }
+        end
+
+        local ok, pack = invokeBonesPack("Bones", "Check")
+        local bones = nil
+        local rollsLeft = nil
+        local cooldown = ""
+        local maxRolls = lastMaxRolls or 10
+
+        if ok and pack then
+            if type(pack[1]) == "number" then
+                bones = math.floor(pack[1])
+            end
+            if type(pack[2]) == "number" then
+                rollsLeft = math.floor(pack[2])
+            end
+            if type(pack[3]) == "string" then
+                cooldown = pack[3]
+            elseif type(pack[3]) == "number" and pack[3] > 0 then
+                cooldown = string.format("%dm %ds", math.floor(pack[3] / 60), math.floor(pack[3] % 60))
+            end
+            if type(pack[4]) == "number" and pack[4] > 0 then
+                maxRolls = math.floor(pack[4])
+            end
+        end
+
+        if bones == nil then
+            bones = getBonesFromInventory() or (lastBonesCount or 0)
+        end
+
+        lastBonesCount = bones
+        if rollsLeft ~= nil then
+            lastRollsLeft = rollsLeft
+            if rollsLeft > 0 and nextBoneRollAt > os.clock() + 10 then
+                nextBoneRollAt = 0
+            end
+        end
+        lastMaxRolls = maxRolls
+        lastCooldownStr = cooldown
+        updateBoneStatus()
+
+        if showNotify then
+            notify("🦴 Trạng thái Death King", lastBoneStatusText, 6)
+        end
+        return {
+            ok = true,
+            sea3 = true,
+            bones = bones,
+            rollsLeft = rollsLeft,
+            maxRolls = maxRolls,
+            cooldown = cooldown,
+        }
+    end
+
+    BoneRandomizer.GetStatus = function()
+        return lastBoneStatusText
+    end
+
+    BoneRandomizer.ResetCooldown = function()
+        nextBoneRollAt = 0
+        lastCooldownNotifyAt = 0
+    end
+
+    BoneRandomizer.RollOnce = function(isManual, suppressNormalNotify)
+        if isRollingBone then
+            return false, "Đang thực hiện lượt Random Xương khác..."
+        end
+        if WorldSea ~= 3 then
+            updateBoneStatus("Chỉ hoạt động tại Biển 3 (Haunted Castle — Death King)")
+            if isManual or (os.clock() - lastSea3WarnAt >= 30) then
+                lastSea3WarnAt = os.clock()
+                notify("🎲 Random Xương", "Chỉ có thể Random Xương (Death King) tại Biển 3 — Haunted Castle.", 5)
+            end
+            return false, lastBoneStatusText
+        end
+        if (not isManual) and os.clock() < nextBoneRollAt then
+            return false, lastBoneStatusText
+        end
+
+        isRollingBone = true
+        local resultOk, resultMsg = false, ""
+
+        local execOk, execErr = pcall(function()
+            local info = BoneRandomizer.CheckStatus(false)
+            local bonesBefore = info.bones or 0
+            local rollsBefore = info.rollsLeft
+
+            if bonesBefore < BONE_ROLL_COST then
+                updateBoneStatus(string.format(
+                    "Xương: %d/50 (thiếu %d Xương) • Lượt còn: %s\nGần nhất: %s (Phiên này: %d lượt)",
+                    bonesBefore,
+                    BONE_ROLL_COST - bonesBefore,
+                    rollsBefore ~= nil and string.format("%d/%d", rollsBefore, info.maxRolls) or "?/10",
+                    lastRewardStr,
+                    sessionBoneRolls
+                ))
+                if not isManual then
+                    nextBoneRollAt = os.clock() + 5
+                elseif not suppressNormalNotify then
+                    notify(
+                        "🦴 Không đủ Xương",
+                        string.format("Hiện có %d Xương — cần 50 Xương/lượt. Hãy bật Tự động kiếm Xương tại Haunted Castle.", bonesBefore),
+                        5
+                    )
+                end
+                resultOk, resultMsg = false, lastBoneStatusText
+                return
+            end
+
+            if rollsBefore ~= nil and rollsBefore <= 0 then
+                nextBoneRollAt = os.clock() + 90
+                updateBoneStatus()
+                if isManual or (os.clock() - lastCooldownNotifyAt >= 180) then
+                    lastCooldownNotifyAt = os.clock()
+                    if not suppressNormalNotify then
+                        local cdInfo = (info.cooldown and info.cooldown ~= "")
+                            and ("Hồi sau: " .. info.cooldown)
+                            or "Chờ hồi 2 giờ (tự kiểm tra lại mỗi 90s)"
+                        notify(
+                            "⏳ Hết lượt Random Xương",
+                            string.format("Đã dùng hết %d/%d lượt Death King • %s\nHiện có %d Xương — sẽ tự quay tiếp ngay khi hồi!", info.maxRolls, info.maxRolls, cdInfo, bonesBefore),
+                            6
+                        )
+                    end
+                end
+                resultOk, resultMsg = false, lastBoneStatusText
+                return
+            end
+
+            local beforeBeli = getPlayerBeli()
+            local beforeFrags = getPlayerFragmentsSafe()
+            local beforeTools = snapshotOwnedTools()
+
+            -- Bước 1: Thử quay trực tiếp từ xa (không cắt ngang di chuyển khi đang farm)
+            local _, buyPack = invokeBonesPack("Bones", "Buy", 1, 1)
+            local replyStr = extractRemoteReplyString(buyPack)
+            task.wait(0.35)
+
+            local afterInfo = BoneRandomizer.CheckStatus(false)
+            local afterBeli = getPlayerBeli()
+            local afterFrags = getPlayerFragmentsSafe()
+            local gainedTools = diffNewTools(beforeTools)
+
+            local rolled = (afterInfo.bones < bonesBefore)
+                or (rollsBefore ~= nil and afterInfo.rollsLeft ~= nil and afterInfo.rollsLeft < rollsBefore)
+                or (#gainedTools > 0)
+                or (afterBeli > beforeBeli)
+                or (afterFrags > beforeFrags)
+
+            local hitCooldown = (not rolled) and (isCooldownMessage(replyStr) or (afterInfo.rollsLeft ~= nil and afterInfo.rollsLeft <= 0))
+
+            -- Bước 2: Nếu bản update yêu cầu đứng gần NPC Death King -> chỉ bay lại gần khi an toàn (không Raid/Boss/Fruit)
+            if (not rolled) and (not hitCooldown) then
+                local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+                local curMode = getActiveMovementMode()
+                local canApproachNpc = (not inRaidNow) and (isManual or curMode == nil or curMode == "bone")
+                if canApproachNpc then
+                    RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC = true
+                    local dkNpc, dkPart = findLiveDeathKingNpc()
+                    local targetPos = (dkPart and dkPart.Position) or DEATH_KING_POS
+                    local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp and (hrp.Position - targetPos).Magnitude > 22 then
+                        if isManual and not suppressNormalNotify then
+                            notify("🎲 Đang bay tới Death King", "Đứng sát Death King tại Haunted Castle để quay Xương...", 4)
+                        end
+                        if isManual and manualTeleportTo then
+                            manualTeleportTo(CFrame.new(targetPos + Vector3.new(0, 2.5, 3.5)))
+                        else
+                            toTarget(CFrame.new(targetPos + Vector3.new(0, 2.5, 3.5)), function()
+                                local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                                return (not _G.AutoRandomBone) or (r and (r.Position - targetPos).Magnitude <= 18)
+                            end)
+                        end
+                        task.wait(0.25)
+                        dkNpc, dkPart = findLiveDeathKingNpc()
+                    end
+
+                    local _, buyPack2 = invokeBonesPack("Bones", "Buy", 1, 1)
+                    local replyStr2 = extractRemoteReplyString(buyPack2)
+                    if replyStr2 ~= "" then replyStr = replyStr2 end
+                    triggerDeathKingDialogue(dkNpc, dkPart)
+                    task.wait(0.45)
+                    RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC = false
+
+                    afterInfo = BoneRandomizer.CheckStatus(false)
+                    afterBeli = getPlayerBeli()
+                    afterFrags = getPlayerFragmentsSafe()
+                    gainedTools = diffNewTools(beforeTools)
+
+                    rolled = (afterInfo.bones < bonesBefore)
+                        or (rollsBefore ~= nil and afterInfo.rollsLeft ~= nil and afterInfo.rollsLeft < rollsBefore)
+                        or (#gainedTools > 0)
+                        or (afterBeli > beforeBeli)
+                        or (afterFrags > beforeFrags)
+                    hitCooldown = (not rolled) and (isCooldownMessage(replyStr) or (afterInfo.rollsLeft ~= nil and afterInfo.rollsLeft <= 0))
+                end
+            end
+
+            if rolled then
+                sessionBoneRolls = sessionBoneRolls + 1
+                local rewards = {}
+                local rareDropTitle = nil
+
+                for _, tName in ipairs(gainedTools) do
+                    local lowT = string.lower(tName)
+                    if lowT:find("fire essence", 1, true) then
+                        rareDropTitle = "🔥 TRÚNG FIRE ESSENCE!"
+                        table.insert(rewards, "🔥 Fire Essence (Mở khóa Dragon Talon)")
+                    elseif lowT:find("hallow essence", 1, true) then
+                        rareDropTitle = "👻 TRÚNG HALLOW ESSENCE!"
+                        table.insert(rewards, "👻 Hallow Essence (Triệu hồi Soul Reaper)")
+                    else
+                        table.insert(rewards, "🎁 " .. tName)
+                    end
+                end
+
+                local diffFrags = afterFrags - beforeFrags
+                if diffFrags > 0 then
+                    table.insert(rewards, string.format("+%s Fragments", formatCommaInt(diffFrags)))
+                end
+
+                local diffBeli = afterBeli - beforeBeli
+                if diffBeli > 0 then
+                    table.insert(rewards, string.format("+%s Beli", formatCommaInt(diffBeli)))
+                end
+
+                if #rewards == 0 then
+                    if replyStr ~= "" and replyStr ~= "1" and replyStr ~= "0" and string.lower(replyStr) ~= "true" then
+                        table.insert(rewards, replyStr)
+                    else
+                        table.insert(rewards, "⚡ 2x EXP (10 phút) hoặc phần thưởng ngẫu nhiên")
+                    end
+                end
+
+                lastRewardStr = table.concat(rewards, " • ")
+                nextBoneRollAt = os.clock() + 1.2
+                updateBoneStatus()
+
+                if rareDropTitle then
+                    notify(
+                        rareDropTitle,
+                        string.format("Quay ra: %s\nCòn: %d Xương • Lượt còn: %s", lastRewardStr, afterInfo.bones, afterInfo.rollsLeft ~= nil and string.format("%d/%d", afterInfo.rollsLeft, afterInfo.maxRolls) or "?/10"),
+                        10
+                    )
+                elseif not suppressNormalNotify then
+                    notify(
+                        string.format("🎲 Random Xương (#%d)", sessionBoneRolls),
+                        string.format("Nhận: %s\nCòn: %d Xương • Lượt còn: %s", lastRewardStr, afterInfo.bones, afterInfo.rollsLeft ~= nil and string.format("%d/%d", afterInfo.rollsLeft, afterInfo.maxRolls) or "?/10"),
+                        5
+                    )
+                end
+
+                resultOk, resultMsg = true, lastRewardStr
+                return
+            end
+
+            -- Không trừ Xương -> tránh spam remote bằng hồi chờ 90-120s
+            nextBoneRollAt = os.clock() + (hitCooldown and 90 or 120)
+            updateBoneStatus()
+            if isManual and not suppressNormalNotify then
+                local reason = hitCooldown
+                    and (replyStr ~= "" and replyStr or "Đã hết 10/10 lượt quay Death King trong 2 giờ.")
+                    or "Server không trừ Xương (có thể đã hết lượt quay 2 giờ hoặc cần đứng gần Death King tại Haunted Castle)."
+                notify("🎲 Chưa quay được Xương", reason, 6)
+            end
+            resultOk, resultMsg = false, lastBoneStatusText
+        end)
+
+        RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC = false
+        isRollingBone = false
+        if not execOk then
+            nextBoneRollAt = os.clock() + 15
+            return false, tostring(execErr)
+        end
+        return resultOk, resultMsg
+    end
+
+    BoneRandomizer.RollAllNow = function()
+        if isRollingBone then
+            notify("🎲 Random Xương", "Đang quay Xương, vui lòng chờ hoàn tất lượt hiện tại.", 4)
+            return
+        end
+        if WorldSea ~= 3 then
+            notify("🎲 Random Xương", "Chỉ hoạt động tại Biển 3 (Haunted Castle — Death King).", 5)
+            return
+        end
+
+        local startInfo = BoneRandomizer.CheckStatus(false)
+        if (startInfo.bones or 0) < BONE_ROLL_COST then
+            notify("🦴 Không đủ Xương", string.format("Hiện có %d Xương — cần tối thiểu 50 Xương để quay.", startInfo.bones or 0), 5)
+            return
+        end
+        if startInfo.rollsLeft ~= nil and startInfo.rollsLeft <= 0 then
+            notify("⏳ Hết lượt Random Xương", string.format("Đã hết %d/%d lượt Death King (%s).", startInfo.maxRolls, startInfo.maxRolls, startInfo.cooldown ~= "" and ("hồi sau " .. startInfo.cooldown) or "chờ hồi 2 giờ"), 6)
+            return
+        end
+
+        BoneRandomizer.ResetCooldown()
+        local maxTries = math.min(math.floor((startInfo.bones or 0) / BONE_ROLL_COST), startInfo.rollsLeft or 10, 10)
+        local rolledCount = 0
+        local rewardLog = {}
+
+        for _ = 1, maxTries do
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+            local okRoll, reward = BoneRandomizer.RollOnce(true, true)
+            if not okRoll then break end
+            rolledCount = rolledCount + 1
+            table.insert(rewardLog, tostring(reward))
+            task.wait(0.35)
+        end
+
+        local endInfo = BoneRandomizer.CheckStatus(false)
+        if rolledCount > 0 then
+            notify(
+                string.format("🔥 Đã xả xong %d lượt Xương!", rolledCount),
+                string.format(
+                    "Còn: %d Xương • Lượt còn: %s\nKết quả gần nhất: %s",
+                    endInfo.bones or 0,
+                    endInfo.rollsLeft ~= nil and string.format("%d/%d", endInfo.rollsLeft, endInfo.maxRolls) or "?/10",
+                    rewardLog[#rewardLog] or lastRewardStr
+                ),
+                8
+            )
+        else
+            notify("🎲 Xả Xương", "Không thể quay thêm lượt nào (hết Xương hoặc hết 10/10 lượt 2 giờ).", 5)
+        end
+    end
+
+    RuntimeEnv.HAOTOOL_BONE_RANDOMIZER = BoneRandomizer
+
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            local enabled = _G.AutoRandomBone == true
+            task.wait(enabled and 2.2 or 3.5)
+            if enabled then
+                local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+                if (not inRaidNow) and (not isRollingBone) and os.clock() >= nextBoneRollAt then
+                    runFeature("Auto Random Bone", function()
+                        BoneRandomizer.RollOnce(false, false)
+                    end)
+                end
+            end
+        end
+    end)
+end
 
 -- ====== LOOP 7: Auto Fruit Finder & Collector ======
 local announcedFruits = setmetatable({}, {__mode = "k"})

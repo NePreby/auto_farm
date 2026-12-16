@@ -30,6 +30,7 @@ setDefault("AutoHolidayEvent", false)
 setDefault("EventNotifier", true)
 setDefault("AutoFarmObs", false)
 setDefault("AutoFarmBone", false)
+setDefault("AutoRandomBone", false)
 setDefault("AutoFarmFragment", false)
 setDefault("AutoFarmChest", false)
 setDefault("SelectWeapon", "Melee")
@@ -163,7 +164,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
-    "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
+    "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",

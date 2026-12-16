@@ -1161,9 +1161,102 @@ FarmResourceSection:AddToggle("AutoFarmObs", {
 
 FarmResourceSection:AddToggle("AutoFarmBone", {
     Title = "Tự động kiếm Xương",
+    Description = "Tự động đánh quái tại Lâu đài ma (Haunted Castle — Biển 3) để tích Xương; kết hợp mượt với Tự động Random Xương bên dưới.",
     Default = _G.AutoFarmBone,
     Callback = function(v) _G.AutoFarmBone = v end,
 })
+
+do
+    local boneStatusParagraph = FarmResourceSection:AddParagraph({
+        Title = "🦴 Trạng thái Xương & Death King (Biển 3)",
+        Content = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "Sẵn sàng kiểm tra số Xương & lượt quay Death King"),
+    })
+
+    local lastBoneRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(3.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and boneStatusParagraph and boneStatusParagraph.SetDesc then
+                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+                local txt = (br and br.GetStatus and br.GetStatus()) or tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
+                if txt ~= "" and txt ~= lastBoneRendered then
+                    lastBoneRendered = txt
+                    pcall(function() boneStatusParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    FarmResourceSection:AddToggle("AutoRandomBoneToggle", {
+        Title = "🎲 Tự động Random Xương (Death King)",
+        Description = "Tự quay Random Surprise (50 Xương/lượt, tối đa 10 lượt/2 giờ) tại Biển 3 song song khi đang farm. Tự tránh spam khi hết lượt & tự báo Fire Essence / Hallow Essence / Beli / Fragments.",
+        Default = _G.AutoRandomBone,
+        Callback = function(v)
+            _G.AutoRandomBone = v
+            local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+            if v then
+                if br and br.ResetCooldown then br.ResetCooldown() end
+                task.spawn(function()
+                    if br and br.CheckStatus then
+                        br.CheckStatus(true)
+                    end
+                end)
+            else
+                notify("🎲 Tự động Random Xương", "Đã tắt tự động Random Xương.", 4)
+            end
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "🎲 Random Xương ngay (1 lượt — 50 Xương)",
+        Description = "Quay ngay 1 lượt Random Surprise tại Death King (Biển 3) và hiển thị phần thưởng.",
+        Callback = function()
+            task.spawn(function()
+                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+                if br and br.RollOnce then
+                    br.ResetCooldown()
+                    br.RollOnce(true, false)
+                    if boneStatusParagraph and boneStatusParagraph.SetDesc and br.GetStatus then
+                        pcall(function() boneStatusParagraph:SetDesc(br.GetStatus()) end)
+                    end
+                end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "🔥 Xả hết Xương đang có (Tối đa 10 lượt)",
+        Description = "Tự động quay liên tiếp toàn bộ Xương hiện có cho tới khi hết Xương hoặc hết 10/10 lượt 2 giờ.",
+        Callback = function()
+            task.spawn(function()
+                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+                if br and br.RollAllNow then
+                    br.RollAllNow()
+                    if boneStatusParagraph and boneStatusParagraph.SetDesc and br.GetStatus then
+                        pcall(function() boneStatusParagraph:SetDesc(br.GetStatus()) end)
+                    end
+                end
+            end)
+        end,
+    })
+
+    FarmResourceSection:AddButton({
+        Title = "🦴 Kiểm tra số Xương & lượt quay Death King",
+        Description = "Cập nhật chính xác số Xương đang có, số lượt còn lại (/10) và thời gian hồi chiêu.",
+        Callback = function()
+            task.spawn(function()
+                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+                if br and br.CheckStatus then
+                    br.CheckStatus(true)
+                    if boneStatusParagraph and boneStatusParagraph.SetDesc and br.GetStatus then
+                        pcall(function() boneStatusParagraph:SetDesc(br.GetStatus()) end)
+                    end
+                end
+            end)
+        end,
+    })
+end
 
 FarmResourceSection:AddToggle("AutoFarmFragment", {
     Title = "Tự động kiếm Mảnh qua đột kích",
@@ -3522,6 +3615,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         GitUrlInput = "HAOTOOL_GIT_URL",
         AutoFarmObs = "AutoFarmObs",
         AutoFarmBone = "AutoFarmBone",
+        AutoRandomBoneToggle = "AutoRandomBone",
         AutoFarmFragment = "AutoFarmFragment",
         AutoFarmChest = "AutoFarmChest",
         AutoRaidToggle = "AutoRaid",

@@ -13050,8 +13050,8 @@ do
             statusTitle = "🐉 Đang săn Sea Beast"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
         elseif mode == "bone" then
-            statusTitle = "🦴 Đang kiếm Xương"
-            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+            statusTitle = _G.AutoRandomBone and "🦴 Đang kiếm & Random Xương" or "🦴 Đang kiếm Xương"
+            detail = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or RuntimeEnv.HAOTOOL_FARM_STATUS or "")
         elseif mode == "fragment" then
             statusTitle = "💎 Đang Raid kiếm Mảnh"
             detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")
@@ -13066,6 +13066,9 @@ do
         elseif isInRaid and isInRaid() then
             statusTitle = "⚡ Đang trong khu Đột kích"
             detail = tostring(RuntimeEnv.HAOTOOL_RAID_STATUS or "")
+        elseif _G.AutoRandomBone and WorldSea == 3 then
+            statusTitle = "🎲 Đang tự Random Xương (Death King)"
+            detail = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
         end
 
         return statusTitle, detail
