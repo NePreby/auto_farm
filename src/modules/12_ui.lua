@@ -311,6 +311,9 @@ RuntimeEnv.HAOTOOL_DESTROY_UI = function()
         if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
             RuntimeEnv.HAOTOOL_PERF.Cleanup()
         end
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD then
+            RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD()
+        end
     end)
     pcall(disconnectAllTrackedConnections)
     for _, conn in ipairs(launcherConnections) do
@@ -494,11 +497,17 @@ local function applyHackerTerminalSkin()
                     local perf = RuntimeEnv.HAOTOOL_PERF
                     local fpsNow = perf and perf.GetFPS and perf.GetFPS() or 60
                     local pingNow = perf and perf.GetPingMs and perf.GetPingMs() or 0
-                    local statusTitle = (perf and perf.GetActivityInfo and perf.GetActivityInfo())
-                        or tostring(getActiveMovementMode() or "Đang chờ")
+                    local statusTitle, statusDetail = nil, nil
+                    if perf and perf.GetActivityInfo then
+                        statusTitle, statusDetail = perf.GetActivityInfo()
+                    end
+                    statusTitle = statusTitle or tostring(getActiveMovementMode() or "Đang chờ")
+                    local statusDisplay = (type(statusDetail) == "string" and statusDetail ~= "" and statusDetail ~= statusTitle)
+                        and (statusTitle .. " • " .. statusDetail)
+                        or statusTitle
                     fText.Text = string.format(
                         "[●] %s  |  SEA-%d  |  LV.%d  |  %d FPS  |  %dms",
-                        statusTitle,
+                        statusDisplay,
                         WorldSea,
                         getPlayerLevel(),
                         fpsNow,
@@ -2379,17 +2388,54 @@ ElectricV1Section:AddButton({
 
 local Secret3000Section = UITabs.RaceQuest:AddSection("🌟 AUTO NV LEVEL 3000 (40 Bí mật Biển 1 — U30.1.7)")
 
+local secretLiveTaskParagraph = Secret3000Section:AddParagraph({
+    Title = "📌 NHIỆM VỤ ĐANG LÀM & CÁCH LÀM (TRỰC TIẾP)",
+    Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
+        or "Chưa bật Auto NV Level 3000 — bật công tắc bên dưới để hiện bảng theo dõi nhiệm vụ & cách làm trực tiếp trên màn hình!",
+})
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(1.2)
+        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and secretLiveTaskParagraph and secretLiveTaskParagraph.SetDesc
+            and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText then
+            pcall(function()
+                secretLiveTaskParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
+            end)
+        end
+    end
+end)
+
 Secret3000Section:AddToggle("AutoSecret3000Toggle", {
-    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000 (Tối ưu nhất)",
-    Description = "Ưu tiên làm các bí mật nhanh nhất trước (Frozen Ice -> Pirate Windmill -> Desert Hasan/Runes/Cactus -> Colosseum 3 đợt & Tượng -> Prison -> Magma -> Fountain) + tự sửa lỗi NPC chỉ cộng +2 cấp!",
+    Title = "🤖 Bật AUTO Làm Nhiệm Vụ Level 3000 (Tối ưu nhất + Bảng HUD)",
+    Description = "Hiện bảng HUD trực tiếp trên màn hình báo rõ ĐANG LÀM NV GÌ + CÁCH LÀM từng bước; tự giải theo thứ tự dễ nhất trước!",
     Default = _G.AutoSecret3000,
     Callback = function(v)
         _G.AutoSecret3000 = v
         RuntimeEnv._modeCacheAt = 0
         if not v then
             stopFarmMovement()
-        elseif WorldSea ~= 1 and not _G.AutoSecret3000Patrol then
-            notify("🌟 Auto NV Lv 3000", "Hãy bật 'Tự về Biển 1 & tuần tra 13 đảo' hoặc bấm nút 'Về Biển 1' bên dưới!", 5)
+            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD then
+                RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD()
+            end
+        else
+            if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD then
+                RuntimeEnv.HAOTOOL_SECRET3000.RefreshHUD()
+            end
+            if WorldSea ~= 1 and not _G.AutoSecret3000Patrol then
+                notify("🌟 Auto NV Lv 3000", "Hãy bật 'Tự về Biển 1 & tuần tra 13 đảo' hoặc bấm nút 'Về Biển 1' bên dưới!", 5)
+            end
+        end
+    end,
+})
+
+Secret3000Section:AddButton({
+    Title = "⏭ Bỏ qua Đảo hiện tại -> Chuyển sang nhiệm vụ kế tiếp",
+    Description = "Bấm nếu đảo này bạn đã đủ 3/3 Sao hoặc muốn chuyển ngay sang nhiệm vụ đảo tối ưu tiếp theo.",
+    Callback = function()
+        if RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland then
+            RuntimeEnv.HAOTOOL_SECRET3000.SkipCurrentIsland()
         end
     end,
 })
