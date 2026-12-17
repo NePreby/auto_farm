@@ -3,6 +3,7 @@ local storageFolder = "HaoToolHub"
 local storageFile = storageFolder .. "/autoload.lua"
 local fluentFile = storageFolder .. "/fluent.lua"
 local sourceSaved = false
+RuntimeEnv.HAOTOOL_BOOTSTRAPPING = true
 
 -- ====== TỰ CHỌN PHE TRƯỚC KHI NẠP LOADSCRIPT CHÍNH (HỖ TRỢ getgenv().Team = "Pirates" / "Marines") ======
 do
@@ -54,7 +55,7 @@ do
         local validPendingHop = (savedPref.PendingHopResume == true)
             and (savedPref.UserActivatedSession == true)
             and (type(savedPref.HopArmedAtUnix) == "number")
-            and (math.abs(os.time() - savedPref.HopArmedAtUnix) <= 150)
+            and (math.abs(os.time() - savedPref.HopArmedAtUnix) <= 300)
         autoPick = (savedPref.AutoChooseTeam ~= false) or validPendingHop
     end
 
@@ -368,14 +369,14 @@ do
     end
 end
 
--- Chuyển ghi đĩa 1.8 MB (autoload.lua + fluent.lua) ra nền sau 2.5s để không làm đơ luồng khởi động!
-sourceSaved = (type(writefile) == "function")
-RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
+-- Chuyển ghi đĩa 1.7 MB (autoload.lua + fluent.lua) ra nền sau 1.2s để không làm đơ luồng khởi động!
+sourceSaved = false
+RuntimeEnv.HAOTOOL_SOURCE_SAVED = false
 RuntimeEnv.HAOTOOL_CACHED_SOURCE = HAOTOOL_SOURCE
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = HAOTOOL_FLUENT_SOURCE
 
 if type(writefile) == "function" then
-    task.delay(2.5, function()
+    task.delay(1.2, function()
         if makefolder then
             pcall(function()
                 if not isfolder or not isfolder(storageFolder) then makefolder(storageFolder) end
@@ -385,7 +386,7 @@ if type(writefile) == "function" then
             local needWrite = true
             if type(readfile) == "function" then
                 local okR, old = pcall(readfile, path)
-                if okR and type(old) == "string" and #old == #content and old:sub(1, 256) == content:sub(1, 256) then
+                if okR and type(old) == "string" and old == content then
                     needWrite = false
                 end
             end
@@ -395,13 +396,15 @@ if type(writefile) == "function" then
             return true
         end
         local okSrc = writeIfChanged(storageFile, HAOTOOL_SOURCE)
-        RuntimeEnv.HAOTOOL_SOURCE_SAVED = okSrc == true
+        sourceSaved = okSrc == true
+        RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
         task.wait(0.25)
         writeIfChanged(fluentFile, HAOTOOL_FLUENT_SOURCE)
     end)
 end
 
 local function failStartup(message)
+    RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
     RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
     RuntimeEnv.HAOTOOL_RUNNING = nil
     RuntimeEnv.HAOTOOL_UI_READY = false
@@ -429,6 +432,7 @@ if not runner then
     failStartup(compileError)
     warn("[HAOTOOL] Không biên dịch được tool: " .. tostring(compileError))
 else
+    RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
     local ok, runError = pcall(runner)
     if not ok then
         failStartup(runError)

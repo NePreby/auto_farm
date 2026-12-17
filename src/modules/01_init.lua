@@ -1,6 +1,11 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.8"
+local RequestedScriptVersion = "5.2.9"
+RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
+    -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
+    if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
+        pcall(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD)
+    end
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
         pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)
@@ -26,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.8 — ULTRA-SMOOTH FAST-BOOT & LAZY UI ENGINE
+    HAOTOOL | BLOX FRUITS v5.2.9 — ULTRA-SMOOTH FAST-BOOT & RELIABLE HOP ENGINE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -98,7 +103,7 @@ local safeCommF
         local isSeaTravelCall = (a1Guard == "TravelMain" or a1Guard == "TravelDressrosa" or a1Guard == "TravelZou")
         if isSeaTravelCall then
             if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
             end
         else
             if RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED ~= true
@@ -182,15 +187,29 @@ do
         end)
     end
     -- CHỈ khôi phục session.json từ đĩa khi có vé Hop 1-lần hợp lệ do chính phiên trước đóng dấu lúc chuyển server (lần đầu vào game LUÔN bỏ qua!)
+    local curJobIdStr = tostring(game.JobId or "")
     if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(savedDiskPref) == "table" then
         local validTicket = (savedDiskPref.PendingHopResume == true)
             and (savedDiskPref.UserActivatedSession == true)
             and (type(savedDiskPref.HopArmedAtUnix) == "number")
-            and (math.abs(os.time() - savedDiskPref.HopArmedAtUnix) <= 150)
+            and (math.abs(os.time() - savedDiskPref.HopArmedAtUnix) <= 300)
             and (tostring(savedDiskPref.SourceJobId or "") ~= "")
-            and (tostring(savedDiskPref.SourceJobId) ~= tostring(game.JobId or "") or savedDiskPref.AllowSameJobRejoin == true)
+            and (curJobIdStr == "" or tostring(savedDiskPref.SourceJobId) ~= curJobIdStr or savedDiskPref.AllowSameJobRejoin == true)
         if validTicket then
             RuntimeEnv.HAOTOOL_TELEPORT_STATE = savedDiskPref
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = {
+                JobId = curJobIdStr,
+                State = savedDiskPref,
+                ConsumedAt = os.clock(),
+            }
+        end
+    end
+    if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE) == "table" then
+        local hopCache = RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE
+        if curJobIdStr ~= "" and hopCache.JobId == curJobIdStr
+            and type(hopCache.State) == "table"
+            and (os.clock() - (tonumber(hopCache.ConsumedAt) or 0)) <= 30 then
+            RuntimeEnv.HAOTOOL_TELEPORT_STATE = hopCache.State
         end
     end
 

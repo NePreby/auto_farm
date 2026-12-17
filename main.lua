@@ -1,7 +1,11 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.8"
+local RequestedScriptVersion = "5.2.9"
+RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
+    if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
+        pcall(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD)
+    end
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
         pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)
     end
@@ -25,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.8 — ULTRA-SMOOTH FAST-BOOT & LAZY UI ENGINE
+    HAOTOOL | BLOX FRUITS v5.2.9 — ULTRA-SMOOTH FAST-BOOT & RELIABLE HOP ENGINE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -88,7 +92,7 @@ local safeCommF
         local isSeaTravelCall = (a1Guard == "TravelMain" or a1Guard == "TravelDressrosa" or a1Guard == "TravelZou")
         if isSeaTravelCall then
             if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
             end
         else
             if RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED ~= true
@@ -157,15 +161,29 @@ do
             end
         end)
     end
+    local curJobIdStr = tostring(game.JobId or "")
     if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(savedDiskPref) == "table" then
         local validTicket = (savedDiskPref.PendingHopResume == true)
             and (savedDiskPref.UserActivatedSession == true)
             and (type(savedDiskPref.HopArmedAtUnix) == "number")
-            and (math.abs(os.time() - savedDiskPref.HopArmedAtUnix) <= 150)
+            and (math.abs(os.time() - savedDiskPref.HopArmedAtUnix) <= 300)
             and (tostring(savedDiskPref.SourceJobId or "") ~= "")
-            and (tostring(savedDiskPref.SourceJobId) ~= tostring(game.JobId or "") or savedDiskPref.AllowSameJobRejoin == true)
+            and (curJobIdStr == "" or tostring(savedDiskPref.SourceJobId) ~= curJobIdStr or savedDiskPref.AllowSameJobRejoin == true)
         if validTicket then
             RuntimeEnv.HAOTOOL_TELEPORT_STATE = savedDiskPref
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = {
+                JobId = curJobIdStr,
+                State = savedDiskPref,
+                ConsumedAt = os.clock(),
+            }
+        end
+    end
+    if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE) == "table" then
+        local hopCache = RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE
+        if curJobIdStr ~= "" and hopCache.JobId == curJobIdStr
+            and type(hopCache.State) == "table"
+            and (os.clock() - (tonumber(hopCache.ConsumedAt) or 0)) <= 30 then
+            RuntimeEnv.HAOTOOL_TELEPORT_STATE = hopCache.State
         end
     end
     local function normalizeStartupTeam(v)
@@ -1076,7 +1094,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         and teleportState.PendingHopResume == true
         and teleportState.UserActivatedSession == true
         and (teleportState.ForceManualReload == true
-            or (type(teleportState.HopArmedAtUnix) == "number" and math.abs(os.time() - teleportState.HopArmedAtUnix) <= 180))
+            or (type(teleportState.HopArmedAtUnix) == "number" and math.abs(os.time() - teleportState.HopArmedAtUnix) <= 300))
     if isValidHopResume then
         local hadV524 = teleportState.TeamDefaultV524 == true
         for key, value in pairs(teleportState) do
@@ -1090,7 +1108,19 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         if not hadV524 then
             _G.AutoChooseTeam = true
         end
+        if _G.ServerHopNoFruit == true then
+            _G.AutoCollectFruit = true
+            _G.AutoStoreFruit = true
+        end
         RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
+        local curJobId = tostring(game.JobId or "")
+        if curJobId ~= "" and type(RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE) ~= "table" then
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = {
+                JobId = curJobId,
+                State = teleportState,
+                ConsumedAt = os.clock(),
+            }
+        end
     else
         teleportState = nil
         RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
@@ -1143,6 +1173,9 @@ local TELEPORT_STATE_KEYS = {
 }
 local TELEPORT_FOLDER = "HaoToolHub"
 local lastTeleportStateJson = ""
+local hopTicketArmedUntil = 0
+local hopTicketArmedUnix = 0
+local hopTicketAllowSameJob = false
 local function collectTeleportState(markPendingHop, allowSameJob)
     local state = {}
     for _, key in ipairs(TELEPORT_STATE_KEYS) do
@@ -1166,11 +1199,13 @@ local function collectTeleportState(markPendingHop, allowSameJob)
     state.TeamDefaultV524 = true
     state.SavedAtUnix = os.time()
     state.SourceJobId = tostring(game.JobId or "")
-    if markPendingHop == true and RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and hasActiveAuto then
+    local ticketArmed = (markPendingHop == true) or (hopTicketArmedUntil > os.clock())
+    local sessionActivated = (RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true) or (RuntimeEnv.HAOTOOL_UI_READY == true and hasActiveAuto)
+    if ticketArmed and sessionActivated and hasActiveAuto then
         state.PendingHopResume = true
         state.UserActivatedSession = true
-        state.HopArmedAtUnix = os.time()
-        if allowSameJob == true then
+        state.HopArmedAtUnix = (hopTicketArmedUnix > 0 and hopTicketArmedUnix or os.time())
+        if allowSameJob == true or hopTicketAllowSameJob then
             state.AllowSameJobRejoin = true
         end
     else
@@ -1188,6 +1223,15 @@ local function ensureTeleportFolder()
     end)
 end
 function saveTeleportState(markPendingHop, allowSameJob)
+    if markPendingHop == true then
+        hopTicketArmedUntil = os.clock() + 60
+        hopTicketArmedUnix = os.time()
+        hopTicketAllowSameJob = (allowSameJob == true) or hopTicketAllowSameJob
+    elseif markPendingHop == false then
+        hopTicketArmedUntil = 0
+        hopTicketArmedUnix = 0
+        hopTicketAllowSameJob = false
+    end
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
     local ok, encoded = pcall(function()
@@ -1201,19 +1245,39 @@ function saveTeleportState(markPendingHop, allowSameJob)
     if saved then lastTeleportStateJson = encoded end
     return saved
 end
-local function ensureAutoloadScriptOnDisk()
+RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD = function()
+    if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO ~= true then return false end
+    local snap = collectTeleportState(true, true)
+    if snap.PendingHopResume == true then
+        snap.ForceManualReload = true
+        RuntimeEnv.HAOTOOL_TELEPORT_STATE = snap
+        return true
+    end
+    return false
+end
+local function ensureAutoloadScriptOnDisk(requireFreshWrite)
     if RuntimeEnv.HAOTOOL_SOURCE_SAVED == true then
         return true
     end
-    if type(isfile) == "function" then
-        local okF, exists = pcall(isfile, TELEPORT_SCRIPT_FILE)
-        if okF and exists == true then
+    local hasCached = type(RuntimeEnv.HAOTOOL_CACHED_SOURCE) == "string" and #RuntimeEnv.HAOTOOL_CACHED_SOURCE > 100
+    if requireFreshWrite == true and hasCached and type(writefile) == "function" then
+        ensureTeleportFolder()
+        local okW = pcall(writefile, TELEPORT_SCRIPT_FILE, RuntimeEnv.HAOTOOL_CACHED_SOURCE)
+        if okW then
             RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
             return true
         end
     end
-    if type(writefile) == "function" and type(RuntimeEnv.HAOTOOL_CACHED_SOURCE) == "string"
-        and #RuntimeEnv.HAOTOOL_CACHED_SOURCE > 100 then
+    if type(isfile) == "function" then
+        local okF, exists = pcall(isfile, TELEPORT_SCRIPT_FILE)
+        if okF and exists == true then
+            if not hasCached then
+                RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
+            end
+            return true
+        end
+    end
+    if type(writefile) == "function" and hasCached then
         ensureTeleportFolder()
         local okW = pcall(writefile, TELEPORT_SCRIPT_FILE, RuntimeEnv.HAOTOOL_CACHED_SOURCE)
         if okW then
@@ -1223,7 +1287,7 @@ local function ensureAutoloadScriptOnDisk()
     end
     return false
 end
-local function setupTeleportReload(forceRequeue)
+local function setupTeleportReload(forceRequeue, requireFreshWrite)
     local fluxusEnv = RuntimeEnv.fluxus
     local queueTeleport = queue_on_teleport or queueonteleport
         or (syn and syn.queue_on_teleport)
@@ -1232,7 +1296,7 @@ local function setupTeleportReload(forceRequeue)
     if type(queueTeleport) ~= "function" or type(readfile) ~= "function" then
         return false
     end
-    if not ensureAutoloadScriptOnDisk() then
+    if not ensureAutoloadScriptOnDisk(requireFreshWrite == true) then
         return false
     end
     if forceRequeue == true then
@@ -1242,7 +1306,7 @@ local function setupTeleportReload(forceRequeue)
     local queuedLoader = [==[
 task.spawn(function()
     local env = getgenv and getgenv() or _G
-    if env.HAOTOOL_TELEPORT_BOOTING or env.HAOTOOL_RUNNING then return end
+    if env.HAOTOOL_TELEPORT_BOOTING or env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then return end
     env.HAOTOOL_TELEPORT_BOOTING = true
     env.HAOTOOL_TOGGLE_MENU = nil
     env.HAOTOOL_TELEPORT_QUEUED = nil
@@ -1303,7 +1367,7 @@ task.spawn(function()
         and savedState.PendingHopResume == true
         and savedState.UserActivatedSession == true
         and type(savedState.HopArmedAtUnix) == "number"
-        and math.abs(os.time() - savedState.HopArmedAtUnix) <= 180
+        and math.abs(os.time() - savedState.HopArmedAtUnix) <= 300
     local autoPick = true
     if explicitTeam ~= nil then
         autoPick = true
@@ -1538,7 +1602,7 @@ task.spawn(function()
     local lastSetTeamAt = 0
 
     while not isInGameNow() do
-        if env.HAOTOOL_RUNNING then
+        if env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then
             releaseAndExit()
             return
         end
@@ -1606,12 +1670,17 @@ task.spawn(function()
         end
     end)
     destroyBanner()
-    if env.HAOTOOL_RUNNING then
+    if env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then
         env.HAOTOOL_TELEPORT_BOOTING = nil
         return
     end
 
     env.HAOTOOL_TELEPORT_STATE = validResume and savedState or nil
+    env.HAOTOOL_SERVER_HOP_CACHE = validResume and {
+        JobId = tostring(game.JobId or ""),
+        State = savedState,
+        ConsumedAt = os.clock(),
+    } or nil
     env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
     env.HAOTOOL_PREBOOT_SETTLED = true
     env.HAOTOOL_TELEPORT_BOOTING = nil
@@ -1646,9 +1715,9 @@ end)
 end
 RuntimeEnv.HAOTOOL_PREPARE_TELEPORT = function(forceRequeue, allowSameJob)
     saveTeleportState(true, allowSameJob == true)
-    return setupTeleportReload(forceRequeue == true)
+    return setupTeleportReload(forceRequeue == true, true)
 end
-teleportReloadReady = setupTeleportReload(false)
+teleportReloadReady = setupTeleportReload(false, false)
 saveTeleportState(false)
 pcall(function()
     trackConnection(Player.OnTeleport:Connect(function(tpState)
@@ -1657,8 +1726,9 @@ pcall(function()
             or tpState == Enum.TeleportState.InProgress
             or tpState == Enum.TeleportState.WaitingForServer then
             saveTeleportState(true, false)
+            ensureAutoloadScriptOnDisk(true)
         elseif tpState == Enum.TeleportState.Failed then
-            setupTeleportReload(true)
+            setupTeleportReload(true, true)
         end
     end))
 end)
@@ -6365,9 +6435,9 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         local candidates = #available > 0 and available or visitedFallback
         if #candidates == 0 then
             if not preferLowPopulation then
-                saveTeleportState(true)
+                saveTeleportState(true, true)
                 if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false, true)
                 end
                 pcall(stopFarmMovement)
                 pcall(function() setNoclip(false) end)
@@ -6535,7 +6605,10 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         error("Không thể vào máy chủ mới (" .. tostring(lastFailReason or "Máy chủ vừa đầy hoặc từ chối kết nối") .. ").")
     end)
     serverHopBusy = false
-    if not ok then return false, tostring(result) end
+    if not ok then
+        pcall(saveTeleportState, false)
+        return false, tostring(result)
+    end
     return true, result
 end
 local function notify(title, content, duration)
@@ -23251,7 +23324,9 @@ task.spawn(function()
         "core brain", "lõi não", "loi nao",
         "hallow essence", "fire essence",
     }
-    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Chưa bật Hop Server Nhặt Trái."
+    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = _G.ServerHopNoFruit
+        and "🔍 Đã vào Server mới — đang quét bản đồ tìm Trái Ác Quỷ..."
+        or "Chưa bật Hop Server Nhặt Trái."
     RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER = function()
         fruitHopScanStart = os.clock()
         lastHopAttemptAt = 0
@@ -28566,6 +28641,7 @@ runFeature("Giao diện Tổng quan", function()
                 end
             end
             RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
             RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
             RuntimeEnv._modeCacheAt = 0
             stopFarmMovement()
@@ -29814,6 +29890,7 @@ runFeature("Giao diện Trái ác quỷ", function()
             RuntimeEnv._modeCacheAt = 0
             if uiInitializing then return end
             if v then
+                RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
                 _G.AutoCollectFruit = true
                 _G.AutoStoreFruit = true
                 local optCol = Fluent and Fluent.Options and Fluent.Options.AutoCollectFruitToggle
@@ -32121,7 +32198,25 @@ if Fluent and Fluent.Options then
                 if (not uiInitializing) and (not suppressUserAutoMark) and v == true then
                     RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
                 end
-                return origCb(v)
+                local res = origCb(v)
+                if (not uiInitializing) and (not suppressUserAutoMark) and v == false then
+                    local anyStillActive = false
+                    local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+                    if type(actionKeys) == "table" then
+                        for _, k in ipairs(actionKeys) do
+                            if _G[k] == true then
+                                anyStillActive = true
+                                break
+                            end
+                        end
+                    end
+                    if not anyStillActive then
+                        RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
+                        RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+                        pcall(saveTeleportState, false)
+                    end
+                end
+                return res
             end
         end
     end
@@ -32129,6 +32224,18 @@ end
 pcall(saveTeleportState, false)
 if type(teleportState) == "table" then
     local resumedMode = getActiveMovementMode(true)
+    if not resumedMode then
+        if _G.ServerHopNoFruit then
+            resumedMode = "Hop Server Nhặt Trái"
+        elseif type(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) == "table" then
+            for _, k in ipairs(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) do
+                if _G[k] == true then
+                    resumedMode = k
+                    break
+                end
+            end
+        end
+    end
     if resumedMode then
         notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end
@@ -32167,6 +32274,7 @@ local storageFolder = "HaoToolHub"
 local storageFile = storageFolder .. "/autoload.lua"
 local fluentFile = storageFolder .. "/fluent.lua"
 local sourceSaved = false
+RuntimeEnv.HAOTOOL_BOOTSTRAPPING = true
 
 -- ====== TỰ CHỌN PHE TRƯỚC KHI NẠP LOADSCRIPT CHÍNH (HỖ TRỢ getgenv().Team = "Pirates" / "Marines") ======
 do
@@ -32218,7 +32326,7 @@ do
         local validPendingHop = (savedPref.PendingHopResume == true)
             and (savedPref.UserActivatedSession == true)
             and (type(savedPref.HopArmedAtUnix) == "number")
-            and (math.abs(os.time() - savedPref.HopArmedAtUnix) <= 150)
+            and (math.abs(os.time() - savedPref.HopArmedAtUnix) <= 300)
         autoPick = (savedPref.AutoChooseTeam ~= false) or validPendingHop
     end
 
@@ -32532,14 +32640,14 @@ do
     end
 end
 
--- Chuyển ghi đĩa 1.8 MB (autoload.lua + fluent.lua) ra nền sau 2.5s để không làm đơ luồng khởi động!
-sourceSaved = (type(writefile) == "function")
-RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
+-- Chuyển ghi đĩa 1.7 MB (autoload.lua + fluent.lua) ra nền sau 1.2s để không làm đơ luồng khởi động!
+sourceSaved = false
+RuntimeEnv.HAOTOOL_SOURCE_SAVED = false
 RuntimeEnv.HAOTOOL_CACHED_SOURCE = HAOTOOL_SOURCE
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = HAOTOOL_FLUENT_SOURCE
 
 if type(writefile) == "function" then
-    task.delay(2.5, function()
+    task.delay(1.2, function()
         if makefolder then
             pcall(function()
                 if not isfolder or not isfolder(storageFolder) then makefolder(storageFolder) end
@@ -32549,7 +32657,7 @@ if type(writefile) == "function" then
             local needWrite = true
             if type(readfile) == "function" then
                 local okR, old = pcall(readfile, path)
-                if okR and type(old) == "string" and #old == #content and old:sub(1, 256) == content:sub(1, 256) then
+                if okR and type(old) == "string" and old == content then
                     needWrite = false
                 end
             end
@@ -32559,13 +32667,15 @@ if type(writefile) == "function" then
             return true
         end
         local okSrc = writeIfChanged(storageFile, HAOTOOL_SOURCE)
-        RuntimeEnv.HAOTOOL_SOURCE_SAVED = okSrc == true
+        sourceSaved = okSrc == true
+        RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
         task.wait(0.25)
         writeIfChanged(fluentFile, HAOTOOL_FLUENT_SOURCE)
     end)
 end
 
 local function failStartup(message)
+    RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
     RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
     RuntimeEnv.HAOTOOL_RUNNING = nil
     RuntimeEnv.HAOTOOL_UI_READY = false
@@ -32593,6 +32703,7 @@ if not runner then
     failStartup(compileError)
     warn("[HAOTOOL] Không biên dịch được tool: " .. tostring(compileError))
 else
+    RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
     local ok, runError = pcall(runner)
     if not ok then
         failStartup(runError)

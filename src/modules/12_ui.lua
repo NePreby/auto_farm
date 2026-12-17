@@ -765,6 +765,7 @@ runFeature("Giao diện Tổng quan", function()
                 end
             end
             RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
             RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
             RuntimeEnv._modeCacheAt = 0
             stopFarmMovement()
@@ -2162,6 +2163,7 @@ runFeature("Giao diện Trái ác quỷ", function()
             RuntimeEnv._modeCacheAt = 0
             if uiInitializing then return end
             if v then
+                RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
                 _G.AutoCollectFruit = true
                 _G.AutoStoreFruit = true
                 local optCol = Fluent and Fluent.Options and Fluent.Options.AutoCollectFruitToggle
@@ -4703,7 +4705,25 @@ if Fluent and Fluent.Options then
                 if (not uiInitializing) and (not suppressUserAutoMark) and v == true then
                     RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
                 end
-                return origCb(v)
+                local res = origCb(v)
+                if (not uiInitializing) and (not suppressUserAutoMark) and v == false then
+                    local anyStillActive = false
+                    local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+                    if type(actionKeys) == "table" then
+                        for _, k in ipairs(actionKeys) do
+                            if _G[k] == true then
+                                anyStillActive = true
+                                break
+                            end
+                        end
+                    end
+                    if not anyStillActive then
+                        RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
+                        RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+                        pcall(saveTeleportState, false)
+                    end
+                end
+                return res
             end
         end
     end
@@ -4714,6 +4734,18 @@ pcall(saveTeleportState, false)
 
 if type(teleportState) == "table" then
     local resumedMode = getActiveMovementMode(true)
+    if not resumedMode then
+        if _G.ServerHopNoFruit then
+            resumedMode = "Hop Server Nhặt Trái"
+        elseif type(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) == "table" then
+            for _, k in ipairs(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) do
+                if _G[k] == true then
+                    resumedMode = k
+                    break
+                end
+            end
+        end
+    end
     if resumedMode then
         notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end

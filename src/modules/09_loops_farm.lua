@@ -3269,7 +3269,9 @@ task.spawn(function()
         "hallow essence", "fire essence",
     }
 
-    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Chưa bật Hop Server Nhặt Trái."
+    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = _G.ServerHopNoFruit
+        and "🔍 Đã vào Server mới — đang quét bản đồ tìm Trái Ác Quỷ..."
+        or "Chưa bật Hop Server Nhặt Trái."
     RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER = function()
         fruitHopScanStart = os.clock()
         lastHopAttemptAt = 0

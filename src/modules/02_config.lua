@@ -224,7 +224,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         and teleportState.PendingHopResume == true
         and teleportState.UserActivatedSession == true
         and (teleportState.ForceManualReload == true
-            or (type(teleportState.HopArmedAtUnix) == "number" and math.abs(os.time() - teleportState.HopArmedAtUnix) <= 180))
+            or (type(teleportState.HopArmedAtUnix) == "number" and math.abs(os.time() - teleportState.HopArmedAtUnix) <= 300))
 
     if isValidHopResume then
         local hadV524 = teleportState.TeamDefaultV524 == true
@@ -239,7 +239,19 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         if not hadV524 then
             _G.AutoChooseTeam = true
         end
+        if _G.ServerHopNoFruit == true then
+            _G.AutoCollectFruit = true
+            _G.AutoStoreFruit = true
+        end
         RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
+        local curJobId = tostring(game.JobId or "")
+        if curJobId ~= "" and type(RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE) ~= "table" then
+            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = {
+                JobId = curJobId,
+                State = teleportState,
+                ConsumedAt = os.clock(),
+            }
+        end
     else
         teleportState = nil
         RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
@@ -296,6 +308,9 @@ local TELEPORT_STATE_KEYS = {
 
 local TELEPORT_FOLDER = "HaoToolHub"
 local lastTeleportStateJson = ""
+local hopTicketArmedUntil = 0
+local hopTicketArmedUnix = 0
+local hopTicketAllowSameJob = false
 
 local function collectTeleportState(markPendingHop, allowSameJob)
     local state = {}
@@ -320,12 +335,14 @@ local function collectTeleportState(markPendingHop, allowSameJob)
     state.TeamDefaultV524 = true
     state.SavedAtUnix = os.time()
     state.SourceJobId = tostring(game.JobId or "")
-    -- CHỈ đóng dấu vé Hop 1-lần khi chính tay người dùng đã bật Auto trong phiên này VÀ đang thực hiện chuyển server!
-    if markPendingHop == true and RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and hasActiveAuto then
+    -- CHỈ đóng dấu vé Hop 1-lần khi chính tay người dùng đã bật Auto trong phiên này VÀ đang thực hiện chuyển server; giữ chốt trong lúc teleport đang bắt tay!
+    local ticketArmed = (markPendingHop == true) or (hopTicketArmedUntil > os.clock())
+    local sessionActivated = (RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true) or (RuntimeEnv.HAOTOOL_UI_READY == true and hasActiveAuto)
+    if ticketArmed and sessionActivated and hasActiveAuto then
         state.PendingHopResume = true
         state.UserActivatedSession = true
-        state.HopArmedAtUnix = os.time()
-        if allowSameJob == true then
+        state.HopArmedAtUnix = (hopTicketArmedUnix > 0 and hopTicketArmedUnix or os.time())
+        if allowSameJob == true or hopTicketAllowSameJob then
             state.AllowSameJobRejoin = true
         end
     else
@@ -345,6 +362,15 @@ local function ensureTeleportFolder()
 end
 
 function saveTeleportState(markPendingHop, allowSameJob)
+    if markPendingHop == true then
+        hopTicketArmedUntil = os.clock() + 60
+        hopTicketArmedUnix = os.time()
+        hopTicketAllowSameJob = (allowSameJob == true) or hopTicketAllowSameJob
+    elseif markPendingHop == false then
+        hopTicketArmedUntil = 0
+        hopTicketArmedUnix = 0
+        hopTicketAllowSameJob = false
+    end
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
@@ -361,19 +387,40 @@ function saveTeleportState(markPendingHop, allowSameJob)
     return saved
 end
 
-local function ensureAutoloadScriptOnDisk()
+RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD = function()
+    if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO ~= true then return false end
+    local snap = collectTeleportState(true, true)
+    if snap.PendingHopResume == true then
+        snap.ForceManualReload = true
+        RuntimeEnv.HAOTOOL_TELEPORT_STATE = snap
+        return true
+    end
+    return false
+end
+
+local function ensureAutoloadScriptOnDisk(requireFreshWrite)
     if RuntimeEnv.HAOTOOL_SOURCE_SAVED == true then
         return true
     end
-    if type(isfile) == "function" then
-        local okF, exists = pcall(isfile, TELEPORT_SCRIPT_FILE)
-        if okF and exists == true then
+    local hasCached = type(RuntimeEnv.HAOTOOL_CACHED_SOURCE) == "string" and #RuntimeEnv.HAOTOOL_CACHED_SOURCE > 100
+    if requireFreshWrite == true and hasCached and type(writefile) == "function" then
+        ensureTeleportFolder()
+        local okW = pcall(writefile, TELEPORT_SCRIPT_FILE, RuntimeEnv.HAOTOOL_CACHED_SOURCE)
+        if okW then
             RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
             return true
         end
     end
-    if type(writefile) == "function" and type(RuntimeEnv.HAOTOOL_CACHED_SOURCE) == "string"
-        and #RuntimeEnv.HAOTOOL_CACHED_SOURCE > 100 then
+    if type(isfile) == "function" then
+        local okF, exists = pcall(isfile, TELEPORT_SCRIPT_FILE)
+        if okF and exists == true then
+            if not hasCached then
+                RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
+            end
+            return true
+        end
+    end
+    if type(writefile) == "function" and hasCached then
         ensureTeleportFolder()
         local okW = pcall(writefile, TELEPORT_SCRIPT_FILE, RuntimeEnv.HAOTOOL_CACHED_SOURCE)
         if okW then
@@ -384,7 +431,7 @@ local function ensureAutoloadScriptOnDisk()
     return false
 end
 
-local function setupTeleportReload(forceRequeue)
+local function setupTeleportReload(forceRequeue, requireFreshWrite)
     local fluxusEnv = RuntimeEnv.fluxus
     local queueTeleport = queue_on_teleport or queueonteleport
         or (syn and syn.queue_on_teleport)
@@ -393,7 +440,7 @@ local function setupTeleportReload(forceRequeue)
     if type(queueTeleport) ~= "function" or type(readfile) ~= "function" then
         return false
     end
-    if not ensureAutoloadScriptOnDisk() then
+    if not ensureAutoloadScriptOnDisk(requireFreshWrite == true) then
         return false
     end
     if forceRequeue == true then
@@ -404,7 +451,7 @@ local function setupTeleportReload(forceRequeue)
     local queuedLoader = [==[
 task.spawn(function()
     local env = getgenv and getgenv() or _G
-    if env.HAOTOOL_TELEPORT_BOOTING or env.HAOTOOL_RUNNING then return end
+    if env.HAOTOOL_TELEPORT_BOOTING or env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then return end
     env.HAOTOOL_TELEPORT_BOOTING = true
     env.HAOTOOL_TOGGLE_MENU = nil
     env.HAOTOOL_TELEPORT_QUEUED = nil
@@ -465,7 +512,7 @@ task.spawn(function()
         and savedState.PendingHopResume == true
         and savedState.UserActivatedSession == true
         and type(savedState.HopArmedAtUnix) == "number"
-        and math.abs(os.time() - savedState.HopArmedAtUnix) <= 180
+        and math.abs(os.time() - savedState.HopArmedAtUnix) <= 300
     local autoPick = true
     if explicitTeam ~= nil then
         autoPick = true
@@ -700,7 +747,7 @@ task.spawn(function()
     local lastSetTeamAt = 0
 
     while not isInGameNow() do
-        if env.HAOTOOL_RUNNING then
+        if env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then
             releaseAndExit()
             return
         end
@@ -768,12 +815,17 @@ task.spawn(function()
         end
     end)
     destroyBanner()
-    if env.HAOTOOL_RUNNING then
+    if env.HAOTOOL_RUNNING or env.HAOTOOL_BOOTSTRAPPING then
         env.HAOTOOL_TELEPORT_BOOTING = nil
         return
     end
 
     env.HAOTOOL_TELEPORT_STATE = validResume and savedState or nil
+    env.HAOTOOL_SERVER_HOP_CACHE = validResume and {
+        JobId = tostring(game.JobId or ""),
+        State = savedState,
+        ConsumedAt = os.clock(),
+    } or nil
     env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
     env.HAOTOOL_PREBOOT_SETTLED = true
     env.HAOTOOL_TELEPORT_BOOTING = nil
@@ -810,10 +862,10 @@ end
 
 RuntimeEnv.HAOTOOL_PREPARE_TELEPORT = function(forceRequeue, allowSameJob)
     saveTeleportState(true, allowSameJob == true)
-    return setupTeleportReload(forceRequeue == true)
+    return setupTeleportReload(forceRequeue == true, true)
 end
 
-teleportReloadReady = setupTeleportReload(false)
+teleportReloadReady = setupTeleportReload(false, false)
 saveTeleportState(false)
 pcall(function()
     trackConnection(Player.OnTeleport:Connect(function(tpState)
@@ -822,8 +874,9 @@ pcall(function()
             or tpState == Enum.TeleportState.InProgress
             or tpState == Enum.TeleportState.WaitingForServer then
             saveTeleportState(true, false)
+            ensureAutoloadScriptOnDisk(true)
         elseif tpState == Enum.TeleportState.Failed then
-            setupTeleportReload(true)
+            setupTeleportReload(true, true)
         end
     end))
 end)
