@@ -108,6 +108,7 @@ setDefault("RaidMaxFruitPrice", 600000)
 setDefault("AutoFruitFinder", false)
 setDefault("AutoCollectFruit", false)
 setDefault("AutoStoreFruit", true)
+setDefault("AutoBuyChipOnDupFruit", true)
 setDefault("FruitESP", false)
 setDefault("AutoGachaFruit", false)
 
@@ -294,7 +295,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
-    "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
+    "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "AutoBuyChipOnDupFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
     "ESPIsland", "ESPDistance", "ESPTeamCheck",
     "WalkSpeedHack", "WalkSpeedVal", "JumpPowerHack", "JumpPowerVal",

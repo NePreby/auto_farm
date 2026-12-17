@@ -10520,26 +10520,160 @@ local function unequipPhysicalFruitAndRestoreWeapon(tool)
     end
 end
 
-local function lockToolAsDuplicate(tool, state)
+local DUP_CHIP_UNDER_1M_BASES = {
+    rocket = true, spin = true, blade = true, spring = true,
+    bomb = true, smoke = true, spike = true, flame = true,
+    eagle = true, ice = true, sand = true, dark = true,
+    diamond = true, light = true, rubber = true, creation = true,
+    ghost = true, magma = true,
+}
+
+local function findSpecialMicrochipTool()
+    for _, container in ipairs({Player.Character, Player:FindFirstChildOfClass("Backpack")}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local low = string.lower(item.Name or "")
+                    if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
+                        return item
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function isFruitUnder1MForDupChip(tool, toolBase)
+    if type(toolBase) == "string" and DUP_CHIP_UNDER_1M_BASES[toolBase] then
+        return true
+    end
+    for _, val in ipairs(fruitToolIdentityValues(tool)) do
+        local b = fruitBaseName(val)
+        if b ~= "" and DUP_CHIP_UNDER_1M_BASES[b] then
+            return true
+        end
+    end
+    return false
+end
+
+local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
+    if _G.AutoBuyChipOnDupFruit ~= true then return false end
+    if os.clock() < (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then return false end
+    if WorldSea ~= 2 and WorldSea ~= 3 then return false end
+    if getPlayerLevel() < 1100 then return false end
+    if not isOwnedPhysicalFruitTool(tool) then return false end
+    if state and state.chipAttempted then return false end
+
+    if not isFruitUnder1MForDupChip(tool, toolBase) then
+        if state then state.chipSkippedValuable = true end
+        return false
+    end
+
+    if findSpecialMicrochipTool() ~= nil then
+        if state then state.chipDeferredHasChip = true end
+        return false
+    end
+
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not char or not hum or hum.Health <= 0 then return false end
+
+    if state then
+        state.chipAttempted = true
+        state.chipDeferredHasChip = false
+    end
+
+    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+
+    -- Bắt buộc cầm trái vật lý trên tay trước khi gọi RaidsNpc để game đổi trái (0 Beli), TUYỆT ĐỐI không trừ nhầm 100k Beli!
+    if tool.Parent ~= char then
+        pcall(function() hum:EquipTool(tool) end)
+        task.wait(0.28)
+    end
+    if tool.Parent ~= char then
+        return false
+    end
+
+    local toolName = tostring(tool.Name or "Fruit")
+    local wantedChip = (type(_G.RaidChip) == "string" and _G.RaidChip ~= "") and _G.RaidChip or "Flame"
+
+    safeCommF("RaidsNpc", "Check")
+    safeCommF("RaidsNpc", "Select", wantedChip)
+    task.wait(0.35)
+
+    -- Nếu đang chọn Chip nâng cao (Dough / Phoenix) mà chưa mở khóa Raid nâng cao -> fallback sang Flame 1 lần để không phí trái trùng
+    if findSpecialMicrochipTool() == nil and tool.Parent == char and (wantedChip == "Dough" or wantedChip == "Phoenix") then
+        wantedChip = "Flame"
+        safeCommF("RaidsNpc", "Select", "Flame")
+        task.wait(0.35)
+    end
+
+    local bpNow = Player:FindFirstChildOfClass("Backpack")
+    local consumed = (not tool.Parent) or (tool.Parent ~= char and tool.Parent ~= bpNow)
+    local chipNow = findSpecialMicrochipTool()
+    if chipNow ~= nil or consumed then
+        if chipNow and chipNow.Parent == char then
+            pcall(function() hum:UnequipTools() end)
+            task.wait(0.1)
+            if equipWeapon and getActiveMovementMode() ~= nil then
+                pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+            end
+        elseif consumed and equipWeapon and getActiveMovementMode() ~= nil then
+            pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+        end
+        if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+        lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ")"
+        notify(
+            "⚡ Đổi Trái trùng → Chip Raid",
+            toolName .. " đã có trong Kho → đã tự đổi lấy Special Microchip (" .. wantedChip .. ")!",
+            5
+        )
+        return true
+    end
+
+    return false
+end
+
+local function lockToolAsDuplicate(tool, state, toolBase)
     state.lockedDuplicate = true
     state.nextAttempt = math.huge
+    if tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase) then
+        state.duplicateNotified = true
+        return true
+    end
     unequipPhysicalFruitAndRestoreWeapon(tool)
-    lastFruitStoreStatus = tool.Name .. " đã có trong túi — đã cất xuống balo & bỏ qua (không spam)"
+    local extraReason = "đã cất xuống balo & bỏ qua (không spam)"
+    if _G.AutoBuyChipOnDupFruit == true then
+        if state.chipSkippedValuable then
+            extraReason = "trái quý ≥ 1M Beli — giữ an toàn trên balo (không đổi Chip)"
+        elseif state.chipDeferredHasChip then
+            extraReason = "đang có sẵn Chip Raid trên người — chờ dùng xong sẽ tự đổi tiếp"
+        elseif WorldSea == 1 then
+            extraReason = "đang ở Biển 1 (chưa có Raid Lab) — giữ trên balo"
+        end
+    end
+    lastFruitStoreStatus = tool.Name .. " đã có trong túi — " .. extraReason
     if not state.duplicateNotified then
         state.duplicateNotified = true
         notify(
             "📦 Trái đã có trong túi",
-            tool.Name .. " đã có sẵn trong túi đồ. Đã bỏ cầm tay, chuyển lại vũ khí và ngừng spam cất lại.",
+            tool.Name .. " đã có sẵn trong Kho (" .. extraReason .. ").",
             5
         )
     end
+    return false
 end
 
 local function storeOwnedFruitTool(tool, force)
     if not isOwnedPhysicalFruitTool(tool) then return "ignored" end
     local state = fruitStoreState[tool]
     if not state then
-        state = {nextAttempt = 0, duplicateNotified = false, lockedDuplicate = false, lockedFailed = false, failCount = 0}
+        state = {
+            nextAttempt = 0, duplicateNotified = false, lockedDuplicate = false,
+            lockedFailed = false, failCount = 0, chipAttempted = false,
+            chipDeferredHasChip = false, chipSkippedValuable = false,
+        }
         fruitStoreState[tool] = state
     end
 
@@ -10553,6 +10687,9 @@ local function storeOwnedFruitTool(tool, force)
         state.lockedFailed = false
         state.failCount = 0
         state.duplicateNotified = false
+        state.chipAttempted = false
+        state.chipDeferredHasChip = false
+        state.chipSkippedValuable = false
     end
 
     state.nextAttempt = os.clock() + 6
@@ -10576,7 +10713,7 @@ local function storeOwnedFruitTool(tool, force)
     local commF = getFruitRemote()
     if not internalName or not commF then
         if alreadyInBag then
-            lockToolAsDuplicate(tool, state)
+            lockToolAsDuplicate(tool, state, toolBase)
             return "duplicate"
         end
         state.failCount = (state.failCount or 0) + 1
@@ -10591,7 +10728,7 @@ local function storeOwnedFruitTool(tool, force)
     end)
     if not ok then
         if alreadyInBag then
-            lockToolAsDuplicate(tool, state)
+            lockToolAsDuplicate(tool, state, toolBase)
             return "duplicate"
         end
         state.failCount = (state.failCount or 0) + 1
@@ -10608,15 +10745,29 @@ local function storeOwnedFruitTool(tool, force)
         return "stored"
     end
 
-    local resultText = string.lower(tostring(result or ""))
+    local inPvpCombat = false
+    pcall(function()
+        local pg = Player:FindFirstChildOfClass("PlayerGui")
+        local mainGui = pg and pg:FindFirstChild("Main")
+        local ic = mainGui and mainGui:FindFirstChild("InCombat")
+        if ic and ic:IsA("GuiObject") and ic.Visible then
+            inPvpCombat = true
+        end
+    end)
+
+    local resultText = (type(result) == "string") and string.lower(result) or ""
     if alreadyInBag
+        or (result == false and not inPvpCombat)
         or string.find(resultText, "already", 1, true)
         or string.find(resultText, "đã có", 1, true)
+        or string.find(resultText, "sở hữu", 1, true)
+        or string.find(resultText, "đầy", 1, true)
+        or string.find(resultText, "tối đa", 1, true)
         or string.find(resultText, "max", 1, true)
         or string.find(resultText, "full", 1, true)
         or string.find(resultText, "storage", 1, true)
         or string.find(resultText, "limit", 1, true) then
-        lockToolAsDuplicate(tool, state)
+        lockToolAsDuplicate(tool, state, toolBase)
         return "duplicate"
     end
 
@@ -10672,6 +10823,36 @@ local function storeOwnedFruitsNow(force)
     return stored, duplicates, failed
 end
 
+local function exchangeHeldDuplicatesNow(allowRetryLocked)
+    if storeMutexBusy then return 0 end
+    if _G.AutoBuyChipOnDupFruit ~= true then return 0 end
+    if WorldSea ~= 2 and WorldSea ~= 3 then return 0 end
+    if getPlayerLevel() < 1100 then return 0 end
+    if findSpecialMicrochipTool() ~= nil then return 0 end
+
+    storeMutexBusy = true
+    local bought = 0
+    local okEx, errEx = pcall(function()
+        for _, tool in ipairs(getOwnedFruitTools()) do
+            local st = fruitStoreState[tool]
+            if st and st.lockedDuplicate and (not st.chipSkippedValuable) then
+                if allowRetryLocked == true or (st.chipDeferredHasChip and not st.chipAttempted) then
+                    st.chipAttempted = false
+                    if tryExchangeDuplicateFruitForRaidChip(tool, st) then
+                        bought = bought + 1
+                        break
+                    end
+                end
+            end
+        end
+    end)
+    storeMutexBusy = false
+    if not okEx then
+        warn("[HAOTOOL] DupFruit->Chip error: " .. tostring(errEx))
+    end
+    return bought
+end
+
 task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -10700,6 +10881,22 @@ task.spawn(function()
             end
         end
 
+        -- Nếu còn trái trùng đang chờ trong balo từ lúc trước (khi trên người đã có sẵn Chip) và nay Chip cũ đã dùng xong -> tự đổi tiếp ngay!
+        if _G.AutoBuyChipOnDupFruit and storeAllowed and (not storeMutexBusy)
+            and (WorldSea == 2 or WorldSea == 3) and findSpecialMicrochipTool() == nil then
+            local hasDeferred = false
+            for _, tool in ipairs(getOwnedFruitTools()) do
+                local st = fruitStoreState[tool]
+                if st and st.lockedDuplicate and st.chipDeferredHasChip and not st.chipAttempted and not st.chipSkippedValuable then
+                    hasDeferred = true
+                    break
+                end
+            end
+            if hasDeferred then
+                runFeature("Đổi trái trùng lấy Chip", function() exchangeHeldDuplicatesNow(false) end)
+            end
+        end
+
         -- Chỉ bỏ cầm trái vật lý trên tay SAU KHI đã chờ ổn định >= 0.55s và trái không còn chờ cất kho (ví dụ trái trùng hoặc tắt AutoStoreFruit)
         if getActiveMovementMode() ~= nil and storeAllowed and not storeMutexBusy then
             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
@@ -10721,6 +10918,7 @@ task.spawn(function()
 end)
 
 FruitStorage.StoreNow = storeOwnedFruitsNow
+FruitStorage.ExchangeHeldDuplicatesNow = exchangeHeldDuplicatesNow
 FruitStorage.GetStatus = function() return lastFruitStoreStatus end
 FruitStorage.CountHeldFruits = function() return #getOwnedFruitTools() end
 FruitStorage.FlushBeforeHop = function()
@@ -11714,8 +11912,9 @@ local CHEAP_RAID_FRUITS = {
     {Key = "dark",    Names = {"dark"},                    Price = 500000, Label = "Dark (500k)"},
     {Key = "diamond", Names = {"diamond"},                 Price = 600000, Label = "Diamond (600k)"},
     {Key = "light",   Names = {"light"},                   Price = 650000, Label = "Light (650k)"},
-    {Key = "rubber",  Names = {"rubber"},                  Price = 750000, Label = "Rubber (750k)"},
-    {Key = "ghost",   Names = {"ghost", "revive"},         Price = 940000, Label = "Ghost (940k)"},
+    {Key = "rubber",   Names = {"rubber"},                  Price = 750000, Label = "Rubber (750k)"},
+    {Key = "creation", Names = {"creation", "barrier"},     Price = 800000, Label = "Creation/Barrier (800k)"},
+    {Key = "ghost",    Names = {"ghost", "revive"},         Price = 940000, Label = "Ghost (940k)"},
     {Key = "magma",   Names = {"magma"},                   Price = 960000, Label = "Magma (960k)"},
 }
 
@@ -12101,6 +12300,7 @@ end
 local function hasRaidChip()
     return findRaidChipTool() ~= nil
 end
+RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN = hasRaidChip
 
 local function findLawMicrochipTool()
     for _, container in ipairs({Player.Character, Player:FindFirstChild("Backpack")}) do

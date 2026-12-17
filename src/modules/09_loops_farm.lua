@@ -3402,7 +3402,8 @@ task.spawn(function()
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                             if shouldStore and FruitStorage and FruitStorage.FlushBeforeHop then
                                 FruitStorage.FlushBeforeHop()
-                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "✅ Đã nhặt & xử lý kho: " .. fruitDisplayName .. " (tổng phòng này: " .. pickedThisServer .. ")"
+                                local postStatus = (FruitStorage.GetStatus and FruitStorage.GetStatus()) or ("Đã nhặt & xử lý kho: " .. fruitDisplayName)
+                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "✅ " .. tostring(postStatus) .. " (tổng phòng này: " .. pickedThisServer .. ")"
                             elseif shouldStore and FruitStorage and FruitStorage.StoreNow then
                                 task.delay(0.45, function()
                                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
@@ -3443,6 +3444,12 @@ task.spawn(function()
                 if _G.ServerHopNoFruit == true and #getSpawnedFruits(false) == 0 then
                     if type(isInRaid) == "function" and isInRaid() then
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đang trong Đột kích (Raid) — tạm hoãn Hop Server tìm Trái."
+                        return
+                    end
+                    if (_G.AutoRaid or _G.AutoFarmFragment)
+                        and type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function"
+                        and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN() then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đã có Chip Raid & đang bật Auto Đột kích — chờ chạy xong Raid rồi mới Hop Server."
                         return
                     end
                     local precious = findPreciousHeldItem()

@@ -2257,6 +2257,18 @@ runFeature("Giao diện Trái ác quỷ", function()
         end,
     })
 
+    FruitAutoSection:AddToggle("AutoBuyChipOnDupFruitToggle", {
+        Title = "Tự đổi Trái bị trùng (đã có trong Kho) lấy Chip Raid",
+        Description = "Mặc định BẬT — tại Biển 2/3 (Cấp ≥ 1100), khi nhặt hoặc random trúng Trái đã đầy Kho (< 1M Beli) sẽ tự đổi lấy Special Microchip theo loại Chip ở tab Đột kích.",
+        Default = _G.AutoBuyChipOnDupFruit,
+        Callback = function(v)
+            _G.AutoBuyChipOnDupFruit = v
+            if v and FruitStorage and FruitStorage.ExchangeHeldDuplicatesNow then
+                task.spawn(function() FruitStorage.ExchangeHeldDuplicatesNow(true) end)
+            end
+        end,
+    })
+
     FruitAutoSection:AddToggle("FruitESPToggle", {
         Title = "Đánh dấu vị trí Trái (Toàn bản đồ)",
         Default = _G.FruitESP,
@@ -4533,6 +4545,7 @@ local teleportOptionMap = {
         AutoFindFruitToggle = "AutoFruitFinder",
         AutoCollectFruitToggle = "AutoCollectFruit",
         AutoStoreFruitToggle = "AutoStoreFruit",
+        AutoBuyChipOnDupFruitToggle = "AutoBuyChipOnDupFruit",
         FruitESPToggle = "FruitESP",
         AutoGachaToggle = "AutoGachaFruit",
         ESPPlayerToggle = "ESPPlayer",
