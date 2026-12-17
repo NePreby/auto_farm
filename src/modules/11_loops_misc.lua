@@ -317,23 +317,6 @@ task.spawn(function()
         end
     end
 end)
--- ====== LOOP 18: Server Hop khi hết mob/trái ======
-task.spawn(function()
-    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(30)
-        if _G.ServerHopNoFruit then
-            runFeature("Server Hop Fruit", function()
-                local hasFruit = #getSpawnedFruits() > 0
-                if not hasFruit then
-                    notify("Đổi máy chủ", "Không có Trái, đang chuyển máy chủ ít người...", 3)
-                    task.wait(2)
-                    serverHop(true, _G.LowServerMaxPlayers)
-                end
-            end)
-        end
-    end
-end)
-
 -- ====== Sự kiện khi chết → thông báo + tiếp tục farm ======
 trackConnection(Player.CharacterAdded:Connect(function(char)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end

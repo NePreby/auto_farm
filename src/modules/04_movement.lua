@@ -157,7 +157,7 @@ local function getActiveMovementMode(forceRefresh)
     elseif inRaidNow and _G.AutoRaidFarm then
         resolved = "raid"
     -- Trái đang tồn tại được nhặt trước, sau đó tự trả quyền di chuyển cho sự kiện / nâng tộc / farm.
-    elseif _G.AutoCollectFruit and activeFruitTarget and activeFruitTarget.Parent then
+    elseif (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget and activeFruitTarget.Parent then
         resolved = "fruit"
     elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
         resolved = "factory"

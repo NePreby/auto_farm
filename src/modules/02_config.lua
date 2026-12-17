@@ -175,6 +175,8 @@ setDefault("AntiAFK", true)
 setDefault("AutoStats", false)
 setDefault("StatToUpgrade", "Melee")
 setDefault("ServerHopNoFruit", false)
+setDefault("FruitHopDelay", 4)
+setDefault("FruitHopPreferLow", false)
 setDefault("LowServerMaxPlayers", 5)
 setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
@@ -251,7 +253,7 @@ local TELEPORT_STATE_KEYS = {
     "ESPIsland", "ESPDistance", "ESPTeamCheck",
     "WalkSpeedHack", "WalkSpeedVal", "JumpPowerHack", "JumpPowerVal",
     "InfiniteJump", "InfiniteEnergy", "AntiAFK",
-    "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "LowServerMaxPlayers",
+    "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "FruitHopDelay", "FruitHopPreferLow", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     "AutoChooseTeam", "PreferredTeam",
     "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",

@@ -10719,6 +10719,62 @@ end)
 
 FruitStorage.StoreNow = storeOwnedFruitsNow
 FruitStorage.GetStatus = function() return lastFruitStoreStatus end
+FruitStorage.CountHeldFruits = function() return #getOwnedFruitTools() end
+FruitStorage.FlushBeforeHop = function()
+    local tools = getOwnedFruitTools()
+    if #tools == 0 then return 0, 0, 0 end
+
+    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+
+    -- Đợi tối đa 3.5s nếu vòng nền FruitStorage đang cất dở
+    local waitUntil = os.clock() + 3.5
+    while storeMutexBusy and os.clock() < waitUntil and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.15)
+    end
+
+    -- Đảm bảo mọi trái vật lý vừa nhặt ổn định >= 0.45s (chống crash RightGrip trên Mobile)
+    local now = os.clock()
+    local needWait = 0
+    for _, tool in ipairs(getOwnedFruitTools()) do
+        if not fruitFirstSeenAt[tool] then
+            fruitFirstSeenAt[tool] = now
+        end
+        local rem = 0.45 - (now - fruitFirstSeenAt[tool])
+        if rem > needWait then needWait = rem end
+    end
+    if needWait > 0 then
+        task.wait(needWait)
+    end
+
+    local s1, d1, f1 = storeOwnedFruitsNow(false)
+
+    -- Thử lại 1 lượt nếu vẫn còn trái chưa bị đánh dấu trùng / khóa lỗi
+    local hasRetryable = false
+    for _, tool in ipairs(getOwnedFruitTools()) do
+        local st = fruitStoreState[tool]
+        if not st or (not st.lockedDuplicate and not st.lockedFailed) then
+            hasRetryable = true
+            break
+        end
+    end
+    if hasRetryable and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+        task.wait(0.40)
+        local s2, d2, f2 = storeOwnedFruitsNow(true)
+        s1 = (s1 or 0) + (s2 or 0)
+        d1 = (d1 or 0) + (d2 or 0)
+        f1 = (f1 or 0) + (f2 or 0)
+    end
+
+    -- Nếu vẫn còn trái trùng kho đang cầm trên tay -> hạ xuống Balo an toàn
+    local char = Player.Character
+    local equipped = char and char:FindFirstChildOfClass("Tool")
+    if equipped and isOwnedPhysicalFruitTool(equipped) then
+        unequipPhysicalFruitAndRestoreWeapon(equipped)
+    end
+    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+
+    return s1, d1, f1
+end
 end
 
 -- ====== HỆ THỐNG RANDOM TRÁI ÁC QUỶ (GACHA 2 GIỜ/LẦN — KIỂM TRA CẤP, BELI, TÚI ĐỒ & ZIOLES) ======

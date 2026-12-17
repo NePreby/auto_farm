@@ -3255,70 +3255,166 @@ do
     end)
 end
 
--- ====== LOOP 7: Auto Fruit Finder & Collector ======
+-- ====== LOOP 7: Auto Fruit Finder, Collector & Fast Server Hopper ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
 local fruitFailCounts = setmetatable({}, {__mode = "k"})
 task.spawn(function()
-    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        local fruitActive = _G.AutoFruitFinder or _G.AutoCollectFruit
-        task.wait(fruitActive and 0.55 or 1.5)
+    local fruitHopScanStart = os.clock()
+    local lastHopAttemptAt = 0
+    local pickedThisServer = 0
+    local PRECIOUS_KEEP_KEYWORDS = {
+        "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi",
+        "god's chalice", "sweet chalice", "chén thánh", "chen thanh",
+        "core brain", "lõi não", "loi nao",
+        "hallow essence", "fire essence",
+    }
 
-        if not _G.AutoCollectFruit then activeFruitTarget = nil end
+    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Chưa bật Hop Server Nhặt Trái."
+    RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER = function()
+        fruitHopScanStart = os.clock()
+        lastHopAttemptAt = 0
+    end
+
+    local function findPreciousHeldItem()
+        local char = Player.Character
+        local bp = Player:FindFirstChildOfClass("Backpack")
+        for _, cont in ipairs({ char, bp }) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
+                    if item:IsA("Tool") then
+                        local low = string.lower(tostring(item.Name or ""))
+                        for _, kw in ipairs(PRECIOUS_KEEP_KEYWORDS) do
+                            if low:find(kw, 1, true) then
+                                return tostring(item.Name)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function getFruitDistPos(fruit)
+        local handle = getFruitHandle(fruit)
+        if handle and handle:IsDescendantOf(workspace) then
+            return handle.Position, false
+        end
+        if type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" then
+            local pos, _, isStreamed = RuntimeEnv.HAOTOOL_GET_FRUIT_POS(fruit)
+            if pos then return pos, isStreamed == true end
+        end
+        return nil, false
+    end
+
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        local shouldCollect = (_G.AutoCollectFruit == true) or (_G.ServerHopNoFruit == true)
+        local shouldStore = (_G.AutoStoreFruit == true) or (_G.ServerHopNoFruit == true)
+        local fruitActive = _G.AutoFruitFinder or shouldCollect
+        task.wait(fruitActive and 0.45 or 1.4)
+
+        if not shouldCollect then
+            activeFruitTarget = nil
+        end
+        if not _G.ServerHopNoFruit then
+            fruitHopScanStart = os.clock()
+        end
+
         if fruitActive then
-            runFeature("Theo dõi trái", function()
+            runFeature("Theo dõi & Hop Trái", function()
                 local fruits = getSpawnedFruits(false)
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 lastFruitStatus = #fruits > 0 and ("Tìm thấy " .. #fruits .. " trái") or "Không có trái trên bản đồ"
 
-                if _G.AutoFruitFinder then
+                if _G.AutoFruitFinder or _G.ServerHopNoFruit then
                     for _, fruit in ipairs(fruits) do
                         if not announcedFruits[fruit] then
                             announcedFruits[fruit] = true
-                            local handle = getFruitHandle(fruit)
-                            local distance = rootPart and handle
-                                and math.floor((handle.Position - rootPart.Position).Magnitude) or 0
-                            notify("🍎 Phát hiện trái", fruit.Name .. " [" .. distance .. "m]", 6)
+                            local pos, isStreamed = getFruitDistPos(fruit)
+                            local distance = (rootPart and pos) and math.floor((pos - rootPart.Position).Magnitude) or 0
+                            local distTag = isStreamed and (" [" .. distance .. "m · đảo xa]") or (" [" .. distance .. "m]")
+                            notify("🍎 Phát hiện trái", fruit.Name .. distTag, 6)
                         end
                     end
                 end
 
-                if _G.AutoCollectFruit then
+                if shouldCollect then
                     local fruit = findNearestFruit()
                     if activeFruitTarget ~= fruit then
                         activeFruitTarget = fruit
                         RuntimeEnv._modeCacheAt = 0
                     end
-                    local handle = getFruitHandle(fruit)
-                    if fruit and handle and modeCanMove("fruit") then
+                    local fruitPos, isStreamed = fruit and getFruitDistPos(fruit) or nil, false
+                    if fruit and fruitPos and modeCanMove("fruit") then
+                        fruitHopScanStart = os.clock()
                         local fruitDisplayName = tostring(fruit.Name)
                         local isPickedFn = RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE
+                        local heldBefore = (FruitStorage and FruitStorage.CountHeldFruits and FruitStorage.CountHeldFruits()) or 0
+                        local distNow = rootPart and math.floor((fruitPos - rootPart.Position).Magnitude) or 0
+
                         lastFruitStatus = "Đang nhặt " .. fruitDisplayName
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format(
+                            "🍎 Phát hiện %s [%dm%s] — đang bay nhặt...",
+                            fruitDisplayName,
+                            distNow,
+                            isStreamed and " · đảo xa" or ""
+                        )
+
                         local arrived = moveToFruitSafely(fruit, false, function(status)
                             lastFruitStatus = status
+                            if _G.ServerHopNoFruit then
+                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🍎 " .. tostring(status)
+                            end
                         end)
-                        local alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+
+                        local goneNow = (type(isPickedFn) == "function" and isPickedFn(fruit))
                             or (not fruit.Parent)
-                            or (not getFruitHandle(fruit))
-                        local pickedUp = alreadyPicked
-                        if (not pickedUp) and arrived then
+                            or (ignoredFruits[fruit] == true)
+                        if (not goneNow) and arrived then
                             task.wait(0.08)
-                            alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                            goneNow = (type(isPickedFn) == "function" and isPickedFn(fruit))
                                 or (not fruit.Parent)
-                                or (not getFruitHandle(fruit))
-                            pickedUp = alreadyPicked or touchFruit(fruit)
+                                or (ignoredFruits[fruit] == true)
+                            if not goneNow then
+                                touchFruit(fruit)
+                                goneNow = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                                    or (not fruit.Parent)
+                                    or (ignoredFruits[fruit] == true)
+                            end
                         end
-                        if pickedUp or (type(isPickedFn) == "function" and isPickedFn(fruit)) or not fruit.Parent or not getFruitHandle(fruit) then
+
+                        local charNow = Player.Character
+                        local bpNow = Player:FindFirstChildOfClass("Backpack")
+                        local heldAfter = (FruitStorage and FruitStorage.CountHeldFruits and FruitStorage.CountHeldFruits()) or 0
+                        local genuinelyInBag = (charNow and fruit:IsDescendantOf(charNow))
+                            or (bpNow and fruit:IsDescendantOf(bpNow))
+                            or (heldAfter > heldBefore)
+
+                        if genuinelyInBag then
                             activeFruitTarget = nil
                             RuntimeEnv._modeCacheAt = 0
+                            pickedThisServer = pickedThisServer + 1
                             lastFruitStatus = "Đã nhặt " .. fruitDisplayName
-                            notify("Đã nhặt Trái", fruitDisplayName, 4)
+                            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "📦 Đã nhặt " .. fruitDisplayName .. " — đang cất vào Kho..."
+                            notify("🍎 Đã nhặt Trái", fruitDisplayName, 4)
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                            if shouldStore and FruitStorage and FruitStorage.FlushBeforeHop then
+                                FruitStorage.FlushBeforeHop()
+                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "✅ Đã nhặt & xử lý kho: " .. fruitDisplayName .. " (tổng phòng này: " .. pickedThisServer .. ")"
+                            elseif shouldStore and FruitStorage and FruitStorage.StoreNow then
                                 task.delay(0.45, function()
                                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
                                     if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                                     FruitStorage.StoreNow(false)
                                 end)
+                            end
+                            fruitHopScanStart = os.clock()
+                        elseif goneNow then
+                            activeFruitTarget = nil
+                            RuntimeEnv._modeCacheAt = 0
+                            lastFruitStatus = "Trái đã biến mất hoặc người khác nhặt: " .. fruitDisplayName
+                            if _G.ServerHopNoFruit then
+                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔍 " .. fruitDisplayName .. " không còn trên đảo — đang kiểm tra trái tiếp theo..."
                             end
                         else
                             local fails = (fruitFailCounts[fruit] or 0) + 1
@@ -3327,16 +3423,79 @@ task.spawn(function()
                                 ignoredFruits[fruit] = true
                                 activeFruitTarget = nil
                                 RuntimeEnv._modeCacheAt = 0
-                                lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruit.Name
+                                lastFruitStatus = "Bỏ qua trái không nhặt được: " .. fruitDisplayName
                             else
-                                lastFruitStatus = "Đang thử nhặt lại " .. fruit.Name .. " (" .. fails .. "/3)"
+                                lastFruitStatus = "Đang thử nhặt lại " .. fruitDisplayName .. " (" .. fails .. "/3)"
                             end
                         end
+                        return
                     elseif not fruit then
                         if activeFruitTarget ~= nil then
                             activeFruitTarget = nil
                             RuntimeEnv._modeCacheAt = 0
                         end
+                    end
+                end
+
+                -- Pha Hop Server Nhặt Trái khi bản đồ không còn Trái nào
+                if _G.ServerHopNoFruit == true and #getSpawnedFruits(false) == 0 then
+                    if type(isInRaid) == "function" and isInRaid() then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đang trong Đột kích (Raid) — tạm hoãn Hop Server tìm Trái."
+                        return
+                    end
+                    local precious = findPreciousHeldItem()
+                    if precious then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚠️ Đang giữ " .. precious .. " — tạm dừng Hop để không mất vật phẩm quý!"
+                        return
+                    end
+
+                    local hopDelay = math.clamp(tonumber(_G.FruitHopDelay) or 4, 2, 15)
+                    local elapsed = os.clock() - fruitHopScanStart
+                    if elapsed < hopDelay then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format(
+                            "🔍 Đang quét bản đồ tìm Trái (%.1fs/%ds) · Đã nhặt: %d",
+                            elapsed,
+                            hopDelay,
+                            pickedThisServer
+                        )
+                        return
+                    end
+
+                    if (os.clock() - lastHopAttemptAt) < 4.5 then
+                        return
+                    end
+
+                    if FruitStorage and FruitStorage.FlushBeforeHop then
+                        if FruitStorage.CountHeldFruits and FruitStorage.CountHeldFruits() > 0 then
+                            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "📦 Đang cất Trái an toàn vào Kho trước khi Hop..."
+                        end
+                        FruitStorage.FlushBeforeHop()
+                    end
+
+                    -- Nếu bật kèm Auto Random Trái và đã hồi 2 giờ -> quay & cất trước khi rời phòng
+                    if _G.AutoGachaFruit == true and FruitStorage and FruitStorage.RollGacha
+                        and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🎲 Đang Random Trái (Gacha) trước khi Hop Server..."
+                        FruitStorage.RollGacha(false)
+                        if FruitStorage.FlushBeforeHop then
+                            FruitStorage.FlushBeforeHop()
+                        end
+                    end
+
+                    -- Kiểm tra lần cuối trước khi rời server
+                    if not _G.ServerHopNoFruit or #getSpawnedFruits(false) > 0 then
+                        return
+                    end
+
+                    lastHopAttemptAt = os.clock()
+                    local preferLow = (_G.FruitHopPreferLow == true)
+                    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = preferLow
+                        and "🔄 Không còn Trái — đang Hop sang Server ít người..."
+                        or "🔄 Không còn Trái — đang Hop sang Server mới tìm Trái..."
+                    notify("🍎 Hop Server Săn Trái", RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS, 4)
+                    local okHop, hopRes = serverHop(preferLow, _G.LowServerMaxPlayers)
+                    if not okHop then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚠️ Đổi phòng tạm lỗi (" .. tostring(hopRes) .. ") — tự thử lại sau 4.5s..."
                     end
                 end
             end)

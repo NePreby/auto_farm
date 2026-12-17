@@ -734,8 +734,12 @@ runFeature("Giao diện Tổng quan", function()
                 {"AutoSea3QuestToggle", "AutoSea3Quest"},
                 {"AutoRaceV2Toggle", "AutoRaceV2"},
                 {"AutoRaceV3Toggle", "AutoRaceV3"},
+                {"AutoCyborgRaceToggle", "AutoCyborgRace"},
+                {"AutoFistOfDarknessToggle", "AutoFistOfDarkness"},
                 {"AutoMirageGearToggle", "AutoMirageGear"},
                 {"AutoRaceTrialToggle", "AutoRaceTrial"},
+                {"AutoCollectFruitToggle", "AutoCollectFruit"},
+                {"ServerHopNoFruitToggle", "ServerHopNoFruit"},
             }
             for _, pair in ipairs(stopToggles) do
                 _G[pair[2]] = false
@@ -2101,6 +2105,98 @@ end)
 -- ==================== TAB 8: TRÁI ÁC QUỶ ====================
 local FruitTab = UITabs.Fruit
 runFeature("Giao diện Trái ác quỷ", function()
+    local FruitHopSection = FruitTab:AddSection("Hop Server Nhặt Trái Tự Động (Săn Trái Liên Tục)")
+
+    local fruitHopStatusParagraph = FruitHopSection:AddParagraph({
+        Title = "Trạng thái Săn & Hop Trái",
+        Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or "Bật công tắc bên dưới để tự quét bản đồ, nhặt & cất Trái rồi đổi Server liên tục."),
+    })
+
+    local lastFruitHopRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.2 or 5.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and fruitHopStatusParagraph and fruitHopStatusParagraph.SetDesc then
+                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or lastFruitStatus or "")
+                if txt ~= "" and txt ~= lastFruitHopRendered then
+                    lastFruitHopRendered = txt
+                    pcall(function() fruitHopStatusParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    FruitHopSection:AddToggle("ServerHopNoFruitToggle", {
+        Title = "Tự động Hop Server Nhặt & Cất Trái liên tục",
+        Description = "Quét toàn bản đồ (kể cả đảo xa), có Trái tự bay nhặt & cất an toàn vào Kho xong mới nhảy phòng; hết Trái tự Hop Server mới.",
+        Default = _G.ServerHopNoFruit,
+        Callback = function(v)
+            local wasFruitMode = getActiveMovementMode(true) == "fruit"
+            _G.ServerHopNoFruit = v
+            RuntimeEnv._modeCacheAt = 0
+            if uiInitializing then return end
+            if v then
+                _G.AutoCollectFruit = true
+                _G.AutoStoreFruit = true
+                local optCol = Fluent and Fluent.Options and Fluent.Options.AutoCollectFruitToggle
+                if optCol and optCol.Value ~= true and optCol.SetValue then
+                    pcall(function() optCol:SetValue(true) end)
+                end
+                local optStore = Fluent and Fluent.Options and Fluent.Options.AutoStoreFruitToggle
+                if optStore and optStore.Value ~= true and optStore.SetValue then
+                    pcall(function() optStore:SetValue(true) end)
+                end
+                if type(RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER) == "function" then
+                    RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER()
+                end
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔍 Đang quét bản đồ tìm Trái Ác Quỷ..."
+                notify("🍎 Hop Server Nhặt Trái", "Đã bật chế độ tự nhặt, cất Kho và tự Hop Server liên tục!", 5)
+            else
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Đã tắt Hop Server Nhặt Trái."
+                if not _G.AutoCollectFruit then
+                    activeFruitTarget = nil
+                    if wasFruitMode then stopFarmMovement() end
+                end
+            end
+        end,
+    })
+
+    FruitHopSection:AddSlider("FruitHopDelaySlider", {
+        Title = "Thời gian quét bản đồ trước khi Hop (giây)",
+        Description = "Mặc định 4 giây để map tải đủ Trái ở xa rồi nhảy phòng ngay nếu không có Trái.",
+        Min = 2,
+        Max = 15,
+        Default = _G.FruitHopDelay,
+        Rounding = 0,
+        Callback = function(v) _G.FruitHopDelay = v end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopPreferLowToggle", {
+        Title = "Ưu tiên nhảy vào phòng ít người khi săn Trái",
+        Description = "Tắt (mặc định): vào phòng ngẫu nhiên/lâu năm dễ có sẵn Trái · Bật: vào phòng vắng tránh bị tranh.",
+        Default = _G.FruitHopPreferLow,
+        Callback = function(v) _G.FruitHopPreferLow = v end,
+    })
+
+    FruitHopSection:AddButton({
+        Title = "Hop Server tìm Trái ngay lập tức",
+        Description = "Cất sạch Trái đang giữ vào Kho rồi đổi sang máy chủ mới ngay.",
+        Callback = function()
+            task.spawn(function()
+                if FruitStorage and FruitStorage.FlushBeforeHop then
+                    FruitStorage.FlushBeforeHop()
+                end
+                local preferLow = (_G.FruitHopPreferLow == true)
+                notify("🍎 Hop Server Săn Trái", preferLow and "Đang tìm phòng ít người..." or "Đang tìm phòng mới...", 3)
+                local ok, res = serverHop(preferLow, _G.LowServerMaxPlayers)
+                if not ok then
+                    notify("Không thể đổi máy chủ", tostring(res), 6)
+                end
+            end)
+        end,
+    })
+
     local FruitAutoSection = FruitTab:AddSection("Săn Trái & Cất kho tự động")
 
     FruitAutoSection:AddToggle("AutoFindFruitToggle", {
@@ -2116,7 +2212,7 @@ runFeature("Giao diện Trái ác quỷ", function()
             local wasFruitMode = getActiveMovementMode(true) == "fruit"
             _G.AutoCollectFruit = v
             RuntimeEnv._modeCacheAt = 0
-            if not v then
+            if not v and not _G.ServerHopNoFruit then
                 activeFruitTarget = nil
                 if wasFruitMode then stopFarmMovement() end
             end
@@ -2147,12 +2243,6 @@ runFeature("Giao diện Trái ác quỷ", function()
         Title = "Tự động random Trái (mỗi 2 giờ)",
         Default = _G.AutoGachaFruit,
         Callback = function(v) _G.AutoGachaFruit = v end,
-    })
-
-    FruitAutoSection:AddToggle("ServerHopNoFruitToggle", {
-        Title = "Tự đổi phòng khi không tìm thấy Trái",
-        Default = _G.ServerHopNoFruit,
-        Callback = function(v) _G.ServerHopNoFruit = v end,
     })
 
     local FruitActionSection = FruitTab:AddSection("Thao tác nhanh")
@@ -2203,7 +2293,9 @@ runFeature("Giao diện Trái ác quỷ", function()
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             for index, fruit in ipairs(fruits) do
                 local handle = getFruitHandle(fruit)
-                local distStr = (hrp and handle) and (" [" .. math.floor((handle.Position - hrp.Position).Magnitude) .. "m]") or ""
+                local fPos = (handle and handle.Position)
+                    or (type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" and (RuntimeEnv.HAOTOOL_GET_FRUIT_POS(fruit)))
+                local distStr = (hrp and fPos) and (" [" .. math.floor((fPos - hrp.Position).Magnitude) .. "m" .. (handle == nil and " · đảo xa]" or "]")) or ""
                 notify("Trái #" .. index, fruit.Name .. distStr, 5)
             end
         end,
@@ -3515,7 +3607,9 @@ runFeature("Giao diện Dịch chuyển", function()
         Callback = function()
             local closestFruit = findNearestFruit()
             local handle = getFruitHandle(closestFruit)
-            if closestFruit and handle then
+            local fPos = (handle and handle.Position)
+                or (closestFruit and type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" and (RuntimeEnv.HAOTOOL_GET_FRUIT_POS(closestFruit)))
+            if closestFruit and fPos then
                 notify("Dịch chuyển Trái", "Đang bay tới " .. closestFruit.Name, 3)
                 task.spawn(function()
                     local arrived = moveToFruitSafely(closestFruit, true)
@@ -4439,6 +4533,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         StatDropdown = "StatToUpgrade",
         AntiAFKToggle = "AntiAFK",
         ServerHopNoFruitToggle = "ServerHopNoFruit",
+        FruitHopDelaySlider = "FruitHopDelay",
+        FruitHopPreferLowToggle = "FruitHopPreferLow",
         LowServerMaxPlayersSlider = "LowServerMaxPlayers",
         AutoRedeemExpCodesToggle = "AutoRedeemExpCodes",
         AutoRedeemResetCodesToggle = "AutoRedeemResetCodes",

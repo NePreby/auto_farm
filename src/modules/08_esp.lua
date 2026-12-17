@@ -39,7 +39,9 @@ end))
 function createESP(target, kind, color, baseText)
     if not target or not target.Parent then return nil end
     local adornee = target:FindFirstChild("HumanoidRootPart")
-        or target:FindFirstChild("Handle")
+        or target:FindFirstChild("Handle", true)
+        or (target:IsA("Model") and target.PrimaryPart)
+        or target:FindFirstChildWhichIsA("BasePart", true)
         or (target:IsA("BasePart") and target)
     if not adornee or not adornee:IsA("BasePart") then return nil end
 

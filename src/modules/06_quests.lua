@@ -1221,7 +1221,15 @@ local function isFruitObject(obj)
     if not hasFruitName then return false end
 
     local handle = getFruitHandle(obj)
-    if not handle or not handle:IsDescendantOf(workspace) then return false end
+    if not handle or not handle:IsDescendantOf(workspace) then
+        if type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" then
+            local sPos, _, isStreamed = RuntimeEnv.HAOTOOL_GET_FRUIT_POS(obj)
+            if isStreamed and sPos then
+                return true
+            end
+        end
+        return false
+    end
     if not hasVisibleFruitPart(obj, handle) then return false end
 
     -- Tool rơi trực tiếp trong workspace (hoặc có EatRemote) là trái thật
@@ -1267,8 +1275,10 @@ local function findNearestFruit()
     local closest, closestDistance = nil, math.huge
     for _, fruit in ipairs(getSpawnedFruits(false)) do
         local handle = getFruitHandle(fruit)
-        if handle then
-            local distance = rootPart and (handle.Position - rootPart.Position).Magnitude or 0
+        local pos = (handle and handle.Position)
+            or (type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" and (RuntimeEnv.HAOTOOL_GET_FRUIT_POS(fruit)))
+        if pos then
+            local distance = rootPart and (pos - rootPart.Position).Magnitude or 0
             if distance < closestDistance then
                 closest, closestDistance = fruit, distance
             end
@@ -1279,6 +1289,50 @@ end
 
 local touchFruit, moveToFruitSafely
 do
+local streamedEmptyFruits = setmetatable({}, {__mode = "k"})
+local function getFruitPositionSafe(obj)
+    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then
+        return nil, nil, false
+    end
+    local h = getFruitHandle(obj)
+    if h and h:IsDescendantOf(workspace) then
+        return h.Position, h, false
+    end
+    if streamedEmptyFruits[obj] or not obj:IsA("Model") then
+        return nil, nil, false
+    end
+    local p = obj.Parent
+    local validContainer = (p == workspace) or (p.Name == "Fruit") or (p.Name == "Fruits") or (p.Name == "SpawnedFruits")
+    if not validContainer then
+        return nil, nil, false
+    end
+    if obj:FindFirstChildOfClass("Humanoid") or p:FindFirstChildOfClass("Humanoid") or Players:GetPlayerFromCharacter(obj) then
+        return nil, nil, false
+    end
+    local lowerName = string.lower(obj.Name)
+    for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
+        if lowerName:find(bad, 1, true) then
+            return nil, nil, false
+        end
+    end
+    local trimmed = lowerName:gsub("^%s+", ""):gsub("%s+$", "")
+    local isFruitModelName = (trimmed == "fruit")
+        or (trimmed:sub(-5) == "fruit")
+        or (string.find(trimmed, "trái", 1, true) ~= nil)
+    if not isFruitModelName then
+        return nil, nil, false
+    end
+    local okP, cf = pcall(function() return obj:GetPivot() end)
+    if okP and typeof(cf) == "CFrame" then
+        local pos = cf.Position
+        if pos.Magnitude > 5 and pos.Y > -500 and pos.Y < 10000 then
+            return pos, nil, true
+        end
+    end
+    return nil, nil, false
+end
+RuntimeEnv.HAOTOOL_GET_FRUIT_POS = getFruitPositionSafe
+
 local function isFruitPickedOrGone(fruit)
     if not fruit or not fruit.Parent then return true end
     local char = Player.Character
@@ -1294,6 +1348,12 @@ local function isFruitPickedOrGone(fruit)
     end
     local h = getFruitHandle(fruit)
     if not h or not h:IsDescendantOf(workspace) then
+        if not streamedEmptyFruits[fruit] then
+            local sPos, _, isStreamed = getFruitPositionSafe(fruit)
+            if isStreamed and sPos then
+                return false
+            end
+        end
         return true
     end
     return false
@@ -1454,32 +1514,73 @@ end
 local function fruitTravelIsActive(fruit, manual)
     if isFruitPickedOrGone(fruit) then return false end
     if manual then return true end
-    return _G.AutoCollectFruit and activeFruitTarget == fruit and modeCanMove("fruit")
+    return (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget == fruit and modeCanMove("fruit")
 end
 
 moveToFruitSafely = function(fruit, manual, statusCallback)
-    local handle = getFruitHandle(fruit)
+    local targetPos, handle, isStreamedOut = getFruitPositionSafe(fruit)
     local character = Player.Character
     local rootPart = character and character:FindFirstChild("HumanoidRootPart")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if isFruitPickedOrGone(fruit) or not handle or not rootPart or not humanoid then return false end
+    if isFruitPickedOrGone(fruit) or (not handle and not targetPos) or not rootPart or not humanoid then return false end
 
     local function report(message)
         if type(statusCallback) == "function" then
             pcall(statusCallback, message)
         end
     end
-    local function travel(targetCFrame)
+    local function travel(targetCFrame, extraStopFn)
         if not fruitTravelIsActive(fruit, manual) then return isFruitPickedOrGone(fruit) end
         if manual then return manualTeleportTo(targetCFrame) end
         local done = toTarget(targetCFrame, function()
-            return isFruitPickedOrGone(fruit) or (not _G.AutoCollectFruit) or (activeFruitTarget ~= fruit)
+            if isFruitPickedOrGone(fruit) or (not (_G.AutoCollectFruit or _G.ServerHopNoFruit)) or (activeFruitTarget ~= fruit) then
+                return true
+            end
+            return type(extraStopFn) == "function" and extraStopFn() == true
         end)
         return done or isFruitPickedOrGone(fruit)
     end
 
+    -- Nếu Trái nằm ở đảo xa chưa kịp stream Handle (StreamingEnabled) -> bay áp sát tọa độ Pivot để map tự stream vào!
+    if (not handle) and isStreamedOut and targetPos then
+        report("Đang bay tới đảo xa kiểm tra " .. tostring(fruit.Name) .. "...")
+        pcall(function()
+            if Player.RequestStreamAroundAsync then
+                task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, targetPos, 2) end)
+            end
+        end)
+        travel(CFrame.new(targetPos + Vector3.new(0, 18, 0)), function()
+            return getFruitHandle(fruit) ~= nil
+        end)
+        handle = getFruitHandle(fruit)
+        if not handle then
+            for _ = 1, 5 do
+                if isFruitPickedOrGone(fruit) or (not fruitTravelIsActive(fruit, manual)) then break end
+                task.wait(0.17)
+                handle = getFruitHandle(fruit)
+                if handle then break end
+            end
+        end
+        if not handle then
+            streamedEmptyFruits[fruit] = true
+            ignoredFruits[fruit] = true
+            return false
+        end
+        targetPos = handle.Position
+    end
+
+    if isFruitPickedOrGone(fruit) then return true end
+    if not fruitTravelIsActive(fruit, manual) then return false end
+    handle = getFruitHandle(fruit)
+    if not handle then return isFruitPickedOrGone(fruit) end
+
     -- Nếu đang ở trong Đảo Ngầm (Submerged Island, Y < -1000) -> KHÔNG bơi thẳng lên xuyên trần hang!
     -- Để toTarget() tự thoát Đảo Ngầm an toàn qua TravelToTikiOutpost / cổng Castle on the Sea rồi bay tới trái.
+    character = Player.Character
+    rootPart = character and character:FindFirstChild("HumanoidRootPart")
+    humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not rootPart or not humanoid then return false end
+
     if rootPart.Position.Y >= -1000 then
         local underwater, surfaceY = characterIsUnderwater(rootPart, humanoid, fruit)
         local fruitIsAboveWater = surfaceY and handle.Position.Y > surfaceY + 2
