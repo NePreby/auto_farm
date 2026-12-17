@@ -413,11 +413,30 @@ task.spawn(function()
         end
     end)
 
+    local function normTeam(v)
+        if type(v) ~= "string" or v == "" then return nil end
+        local low = string.lower(v)
+        if low:find("marine", 1, true) or low:find("hải quân", 1, true) or low:find("hai quan", 1, true) then
+            return "Marines"
+        end
+        if low:find("pirate", 1, true) or low:find("hải tặc", 1, true) or low:find("hai tac", 1, true) then
+            return "Pirates"
+        end
+        return nil
+    end
+
+    local explicitTeam = normTeam(env.Team) or normTeam(_G.Team)
     local autoPick = true
-    if type(savedState) == "table" and savedState.TeamDefaultV524 == true then
+    if explicitTeam ~= nil then
+        autoPick = true
+    elseif type(savedState) == "table" and savedState.TeamDefaultV524 == true then
         autoPick = (savedState.AutoChooseTeam ~= false) or (savedState.PendingHopResume == true)
     end
-    local prefTeam = (type(savedState) == "table" and savedState.PreferredTeam == "Marines") and "Marines" or "Pirates"
+    local prefTeam = explicitTeam
+        or (type(savedState) == "table" and normTeam(savedState.PreferredTeam))
+        or normTeam(env.PreferredTeam)
+        or normTeam(_G.PreferredTeam)
+        or "Pirates"
 
     local function updateBanner(txt)
         pcall(function()
@@ -526,14 +545,21 @@ task.spawn(function()
             local anyBtn = teamNode:FindFirstChildWhichIsA("TextButton", true) or teamNode:FindFirstChildWhichIsA("GuiButton", true)
             if anyBtn and isGuiChainVis(anyBtn, pg) then return anyBtn end
         end
-        local keywords = prefTeam == "Marines" and {"marine", "hải quân"} or {"pirate", "hải tặc"}
+        local keywords = prefTeam == "Marines" and {"marine", "hải quân", "hai quan"} or {"pirate", "hải tặc", "hai tac"}
         for _, obj in ipairs(cg:GetDescendants()) do
             if obj:IsA("GuiButton") and isGuiChainVis(obj, pg) then
                 local parts = {obj.Name}
-                if obj:IsA("TextButton") then table.insert(parts, obj.Text) end
+                if obj:IsA("TextButton") and type(obj.Text) == "string" then
+                    table.insert(parts, obj.Text)
+                end
+                for _, child in ipairs(obj:GetDescendants()) do
+                    if child:IsA("TextLabel") and type(child.Text) == "string" and child.Text ~= "" then
+                        table.insert(parts, child.Text)
+                    end
+                end
                 local anc = obj.Parent
                 for _ = 1, 4 do
-                    if not anc then break end
+                    if not anc or anc == cg then break end
                     table.insert(parts, anc.Name)
                     anc = anc.Parent
                 end
@@ -585,36 +611,33 @@ task.spawn(function()
     local fireSig = env.firesignal or _G.firesignal
     local getConns = (type(getconnections) == "function" and getconnections) or env.getconnections
 
-    local function activateTeamBtn(btn, attemptIdx)
-        if not btn or not btn.Parent then return false end
-        if btn.AbsoluteSize.X <= 10 or btn.AbsoluteSize.Y <= 10 then return false end
-        if attemptIdx % 2 == 1 then
-            if type(getConns) == "function" then
-                for _, sig in ipairs({ btn.Activated, btn.MouseButton1Click, btn.MouseButton1Up }) do
-                    local okC, conns = pcall(getConns, sig)
-                    if okC and type(conns) == "table" and #conns > 0 then
-                        if type(fireSig) == "function" then
-                            if pcall(fireSig, sig) then return true end
+    local function fireSigClean(sig)
+        if type(getConns) == "function" then
+            local okC, conns = pcall(getConns, sig)
+            if okC and type(conns) == "table" then
+                for _, c in ipairs(conns) do
+                    pcall(function()
+                        if c.Enabled ~= false and c.Function ~= nil then
+                            c:Fire()
                         end
-                        local fired = false
-                        for _, c in ipairs(conns) do
-                            local okE = pcall(function()
-                                if c.Enabled ~= false and c.Function ~= nil then
-                                    c:Fire()
-                                    fired = true
-                                end
-                            end)
-                            if okE and fired then break end
-                        end
-                        if fired then return true end
-                    end
-                end
-            elseif type(fireSig) == "function" then
-                if pcall(fireSig, attemptIdx == 1 and btn.Activated or btn.MouseButton1Click) then
-                    return true
+                    end)
                 end
             end
         end
+        if type(fireSig) == "function" then
+            pcall(fireSig, sig)
+        end
+    end
+
+    local function activateTeamBtn(btn)
+        if not btn or not btn.Parent then return false end
+        fireSigClean(btn.Activated)
+        task.wait(0.25)
+        if plr.Team ~= nil and plr.Neutral == false then return true end
+        fireSigClean(btn.MouseButton1Click)
+        task.wait(0.15)
+        if plr.Team ~= nil and plr.Neutral == false then return true end
+        if btn.AbsoluteSize.X <= 10 or btn.AbsoluteSize.Y <= 10 then return false end
         local ancSg = btn:FindFirstAncestorWhichIsA("ScreenGui")
         local inset = Vector2.zero
         if not (ancSg and ancSg.IgnoreGuiInset == true) then
@@ -630,9 +653,11 @@ task.spawn(function()
         end)
     end
 
+    local waitStartAt = os.clock()
     local chooseVisSince = nil
-    local lastAutoAt = 0
-    local autoClicks = 0
+    local uiTriedAt = 0
+    local setTeamTries = 0
+    local lastSetTeamAt = 0
 
     while not isInGameNow() do
         if env.HAOTOOL_RUNNING then
@@ -644,44 +669,64 @@ task.spawn(function()
             updateBanner("HAOTOOL • Đã vào phe, đang chờ nhân vật & HUD tải xong...")
         else
             local cg = findChooseGui()
-            if cg then
-                if not chooseVisSince then chooseVisSince = os.clock() end
-                if autoPick and autoClicks < 5 then
-                    local elapsedGui = os.clock() - chooseVisSince
-                    if autoClicks == 4 and elapsedGui >= 11.5 and (os.clock() - lastAutoAt) >= 2.5 then
-                        autoClicks = autoClicks + 1
-                        lastAutoAt = os.clock()
-                        updateBanner("HAOTOOL • Tự chọn phe " .. prefTeam .. " (dự phòng SetTeam)...")
+            if cg and not chooseVisSince then
+                chooseVisSince = os.clock()
+            end
+            if pg then
+                if autoPick then
+                    local elapsedWait = os.clock() - waitStartAt
+                    local elapsedGui = chooseVisSince and (os.clock() - chooseVisSince) or 0
+                    if cg and uiTriedAt == 0 and elapsedGui >= 1.8 then
+                        local btn = findTeamBtn(cg, pg)
+                        uiTriedAt = os.clock()
+                        if btn then
+                            updateBanner("HAOTOOL • Tự chọn phe " .. prefTeam .. " & khôi phục Auto...")
+                            activateTeamBtn(btn)
+                        end
+                    elseif setTeamTries < 4
+                        and ((uiTriedAt > 0 and (os.clock() - uiTriedAt) >= 1.0) or elapsedWait >= 3.2)
+                        and (os.clock() - lastSetTeamAt) >= 2.0 then
+                        setTeamTries = setTeamTries + 1
+                        lastSetTeamAt = os.clock()
+                        updateBanner("HAOTOOL • Đang tự vào phe " .. prefTeam .. " (" .. setTeamTries .. "/4)...")
                         local remotes = rs:FindFirstChild("Remotes")
                         local commF = remotes and remotes:FindFirstChild("CommF_")
                         if commF and commF:IsA("RemoteFunction") then
                             pcall(function() commF:InvokeServer("SetTeam", prefTeam) end)
                             pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
                         end
-                    elseif autoClicks < 4 and elapsedGui >= 3.0 and (os.clock() - lastAutoAt) >= 2.5 then
-                        local btn = findTeamBtn(cg, pg)
-                        if btn then
-                            autoClicks = autoClicks + 1
-                            lastAutoAt = os.clock()
-                            updateBanner("HAOTOOL • Tự chọn phe " .. prefTeam .. " & khôi phục Auto (" .. autoClicks .. "/4)...")
-                            activateTeamBtn(btn, autoClicks)
-                        else
-                            updateBanner("HAOTOOL • Đang chờ nút " .. prefTeam .. " sẵn sàng...")
-                        end
-                    else
-                        updateBanner("HAOTOOL • Đang đợi UI game ổn định rồi tự chọn " .. prefTeam .. "...")
+                    elseif cg or elapsedWait >= 1.5 then
+                        updateBanner("HAOTOOL • Đang chuẩn bị tự chọn phe " .. prefTeam .. "...")
                     end
-                else
+                elseif cg then
                     updateBanner("HAOTOOL • Hãy chạm chọn Hải Tặc / Hải Quân để khôi phục Auto")
                 end
             end
         end
-        task.wait(0.35)
+        task.wait(0.30)
     end
 
-    -- Chờ 3.2s sau khi vào nhân vật để Blox Fruits khởi tạo 100% Kho Vật Phẩm, Shop Trái & Cửa Hàng trước khi nạp HAOTOOL!
+    -- Chờ 2.8s sau khi vào nhân vật để Blox Fruits khởi tạo 100% Kho Vật Phẩm, Shop Trái & Cửa Hàng trước khi nạp HAOTOOL!
+    pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
     updateBanner("HAOTOOL • Đã vào game, đang khởi động lại Auto...")
-    task.wait(3.2)
+    task.wait(2.8)
+    pcall(function()
+        local pg = plr:FindFirstChildOfClass("PlayerGui")
+        local minG = pg and pg:FindFirstChild("Main (minimal)")
+        local minC = minG and minG:FindFirstChild("ChooseTeam")
+        if minC and minC:IsA("GuiObject") and minC.Visible then minC.Visible = false end
+        if minG and minG:IsA("ScreenGui") and minG.Enabled and pg:FindFirstChild("Main") then minG.Enabled = false end
+        local mainG = pg and pg:FindFirstChild("Main")
+        local mainC = mainG and mainG:FindFirstChild("ChooseTeam")
+        if mainC and mainC:IsA("GuiObject") and mainC.Visible then mainC.Visible = false end
+        local cam = workspace.CurrentCamera
+        local ch = plr.Character
+        local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+        if cam and hm and cam.CameraType == Enum.CameraType.Scriptable then
+            cam.CameraSubject = hm
+            cam.CameraType = Enum.CameraType.Custom
+        end
+    end)
     destroyBanner()
     if env.HAOTOOL_RUNNING then
         env.HAOTOOL_TELEPORT_BOOTING = nil
@@ -690,6 +735,7 @@ task.spawn(function()
 
     env.HAOTOOL_TELEPORT_STATE = savedState
     env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
+    env.HAOTOOL_PREBOOT_SETTLED = true
     env.HAOTOOL_TELEPORT_BOOTING = nil
 
     local okRead, source = pcall(readfile, "HaoToolHub/autoload.lua")
