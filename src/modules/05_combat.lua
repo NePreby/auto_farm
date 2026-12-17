@@ -499,8 +499,11 @@ local function isBossEntity(mob)
     local cached = bossEntityCache[mob]
     if cached ~= nil then return cached end
     local name = tostring(mob.Name or "")
+    local humForTag = mob:FindFirstChildOfClass("Humanoid")
+    local dispTag = humForTag and tostring(humForTag.DisplayName or "") or ""
     local result = false
-    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then
+    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) or name:find("[Trùm", 1, true)
+        or dispTag:find("[Boss]", 1, true) or dispTag:find("[Raid Boss]", 1, true) or dispTag:find("[Trùm", 1, true) then
         result = true
     else
         local low = string.lower(name)
@@ -512,7 +515,8 @@ local function isBossEntity(mob)
             or low:find("captain elephant", 1, true) or low:find("island empress", 1, true) or low:find("hydra leader", 1, true)
             or low:find("soul reaper", 1, true) or low:find("dough king", 1, true) or low:find("cake prince", 1, true)
             or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) or low:find("terrorshark", 1, true)
-            or low:find("terror shark", 1, true) or low:find("leviathan", 1, true) then
+            or low:find("terror shark", 1, true) or low:find("cá mập kinh hoàng", 1, true)
+            or low:find("seabeast", 1, true) or low:find("sea beast", 1, true) or low:find("leviathan", 1, true) then
             result = true
         else
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
@@ -593,6 +597,13 @@ function attack()
 
     checkHaki()
 
+    if RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE == true then
+        RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = false
+        if _G.AutoKen then
+            pcall(activateObservation, false)
+        end
+    end
+
     if safeEvadingLowHP then
         lastAttackMethod = "Đang né (máu thấp)"
         return false
@@ -617,7 +628,9 @@ function attack()
     if not char then return false end
     local charRoot = char:FindFirstChild("HumanoidRootPart")
     if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 75 then
-        lastAttackMethod = "Đang bay áp sát mục tiêu"
+        lastAttackMethod = (RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "skill_evade")
+            and "Đang né chiêu Boss"
+            or "Đang bay áp sát mục tiêu"
         return false
     end
 
@@ -820,6 +833,7 @@ function useSkills(_force)
             for _, key in ipairs(keys) do
                 if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
                 if userPointerActive or UserInputService:GetFocusedTextBox() then break end
+                RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT = os.clock()
                 VirtualInputManager:SendKeyEvent(true, key, false, game)
                 task.wait(0.05)
                 VirtualInputManager:SendKeyEvent(false, key, false, game)
@@ -1307,15 +1321,27 @@ do
         return bestPart or fallbackRoot or model:FindFirstChildWhichIsA("BasePart", true)
     end
 
-    local function computeSeaBeastOrbitPose(hitPart, opts)
+    local function computeSeaBeastOrbitPose(hitPart, opts, targetModel)
         local rawPos = hitPart.Position
         local aimPos = Vector3.new(rawPos.X, math.max(rawPos.Y + 6, 14), rawPos.Z)
-        local radius = (opts and tonumber(opts.orbitRadius)) or 20
-        local height = (opts and tonumber(opts.hoverHeight)) or 22
-        local angle = os.clock() * 1.15
+        local radius = (opts and tonumber(opts.orbitRadius)) or 24
+        local height = (opts and tonumber(opts.hoverHeight)) or 25
+        if type(RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE) == "function" then
+            local ch = Player.Character
+            local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+            local ds = RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE(targetModel or hitPart.Parent, hitPart, hm, height)
+            if ds then
+                RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE = ds.mode
+                RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON = ds.reason
+                if (ds.mode == "low_hp" or ds.mode == "skill_evade") and ds.position then
+                    return ds.position, aimPos, CFrame.lookAt(ds.position, aimPos)
+                end
+            end
+        end
+        local angle = os.clock() * 1.25
         local hoverPos = Vector3.new(
             aimPos.X + math.cos(angle) * radius,
-            math.max(aimPos.Y + height, 34),
+            math.max(aimPos.Y + height, 36),
             aimPos.Z + math.sin(angle) * radius
         )
         return hoverPos, aimPos, CFrame.lookAt(hoverPos, aimPos)
@@ -1536,7 +1562,7 @@ do
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
 
-        local hoverPos, aimPos, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        local hoverPos, aimPos, hoverCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
         holdWaitHover(hoverCF)
 
         pcall(function()
@@ -1545,6 +1571,7 @@ do
         end)
 
         local tappedPos = nil
+        RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT = os.clock()
         pcall(function()
             VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
 
@@ -1585,7 +1612,7 @@ do
 
         task.wait(0.08)
         if hitPart and hitPart.Parent and isSeaBeastEntityAlive(targetModel) then
-            local _, _, midCF = computeSeaBeastOrbitPose(hitPart, opts)
+            local _, _, midCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
             holdWaitHover(midCF)
             pcall(function()
                 local cam = Workspace.CurrentCamera
@@ -1650,35 +1677,20 @@ do
             end)
             task.wait(0.08)
         end
-        -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
-    local myChar = Player.Character
-    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
-        pcall(function()
-            local sp = myHum.SeatPart
-            local sw = sp and sp:FindFirstChild("SeatWeld")
-            if sw then sw:Destroy() end
-            myHum.Sit = false
-            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
-            if myRoot then
-                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
-            end
-        end)
-    end
 
-    checkHaki()
+        checkHaki()
 
         local hitPart = resolveSeaBeastHitPart(targetModel, targetRoot)
         if not hitPart or not hitPart.Parent then
             return false
         end
 
-        local hoverPos, _, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        local hoverPos, _, hoverCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
+        local dodgeActiveNow = (RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "low_hp" or RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "skill_evade")
         local dist3D = (hrp.Position - hoverPos).Magnitude
         local horizDist = Vector3.new(hrp.Position.X - hitPart.Position.X, 0, hrp.Position.Z - hitPart.Position.Z).Magnitude
 
-        if horizDist > 75 or dist3D > 68 then
+        if (not dodgeActiveNow) and (horizDist > 75 or dist3D > 68) then
             toTarget(CFrame.new(hoverPos), function()
                 return (not isSeaBeastEntityAlive(targetModel))
                     or (hrp.Parent and (hrp.Position - hitPart.Position).Magnitude <= 52)
@@ -1689,7 +1701,7 @@ do
         setNoclip(true)
         holdWaitHover(hoverCF)
 
-        if sbBusyCasting then
+        if RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "low_hp" or sbBusyCasting then
             return true
         end
 
@@ -1752,7 +1764,7 @@ do
             if opts and opts.allowM1 and isSeaBeastEntityAlive(targetModel) then
                 attack()
             elseif firedCount == 0 and isSeaBeastEntityAlive(targetModel) then
-                local _, _, latestCF = computeSeaBeastOrbitPose(hitPart, opts)
+                local _, _, latestCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
                 holdWaitHover(latestCF)
             end
         end)

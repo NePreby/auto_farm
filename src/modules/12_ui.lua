@@ -3793,8 +3793,16 @@ runFeature("Giao diện Chiến đấu", function()
             Callback = function(v) _G.AutoObsV2 = v; if v then activateObservation(true) end end,
         })
 
+        CombatAutoSection:AddToggle("AutoDodgeBossToggle", {
+            Title = "Tự động né chiêu Boss & thoát vùng AOE",
+            Description = "Mặc định BẬT — lách vòng quanh Boss, bật thoát xoáy nước/vùng nổ AOE (Terrorshark, Sea Beast, Raid Boss) và bay cao hồi máu khi HP < 32%.",
+            Default = _G.AutoDodgeBoss,
+            Callback = function(v) _G.AutoDodgeBoss = v end,
+        })
+
         CombatAutoSection:AddToggle("AutoDodgeToggle", {
-            Title = "Tự động né đòn",
+            Title = "Tự động né đòn khi đi tự do",
+            Description = "Né hiệu ứng đòn đánh khi di chuyển thủ công (tự nhường khi bật Auto Farm).",
             Default = _G.AutoDodge,
             Callback = function(v) _G.AutoDodge = v end,
         })
@@ -4123,6 +4131,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoBusoToggle = "AutoHaki",
         AutoKenToggle = "AutoKen",
         AutoObsV2Toggle = "AutoObsV2",
+        AutoDodgeBossToggle = "AutoDodgeBoss",
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",

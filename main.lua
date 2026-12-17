@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.5"
+local RequestedScriptVersion = "5.1.6"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.5 — DIRECT SHARK/SEAMOB COMBAT, CANNON SEAT LOCK & REBOARD FIX
+    HAOTOOL | BLOX FRUITS v5.1.6 — REAL-TIME BOSS SKILL DODGE, AOE ESCAPE & SURVIVAL ENGINE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -848,6 +848,7 @@ setDefault("ESPTeamCheck", true)
 setDefault("AutoHaki", true)
 setDefault("AutoKen", true)
 setDefault("AutoObsV2", false)
+setDefault("AutoDodgeBoss", true)
 setDefault("AutoDodge", false)
 setDefault("AutoSaberQuest", false)
 setDefault("AutoElectricV1Quest", false)
@@ -945,7 +946,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
@@ -1737,6 +1738,9 @@ function clearFarmTarget()
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
     RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
+    RuntimeEnv.HAOTOOL_BOSS_SNAP_DODGE = false
+    RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE = "none"
+    RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON = ""
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -1773,19 +1777,279 @@ end
 local function isBossHoverTarget(targetModel, targetHum)
     if not targetModel then return false end
     local name = tostring(targetModel.Name or "")
-    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then return true end
-    -- Quái thường Sea 3 (Lv 2000–2725 như Grand Devotee) có ~16.000–30.000 HP; chỉ tính Boss theo HP khi >= 65.000 HP!
-    if targetHum and targetHum.MaxHealth >= 65000 then return true end
+    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) or name:find("[Trùm", 1, true) then
+        return true
+    end
+    if targetHum then
+        -- Quái thường Sea 3 (Lv 2000–2725 như Grand Devotee) có ~16.000–30.000 HP; chỉ tính Boss theo HP khi >= 65.000 HP!
+        if targetHum.MaxHealth >= 65000 then return true end
+        local dName = tostring(targetHum.DisplayName or "")
+        if dName:find("[Boss]", 1, true) or dName:find("[Raid Boss]", 1, true) or dName:find("[Trùm", 1, true) then
+            return true
+        end
+    else
+        local hpVal = targetModel:FindFirstChild("Health")
+        if hpVal and (hpVal:IsA("NumberValue") or hpVal:IsA("IntValue")) and (tonumber(hpVal.Value) or 0) >= 35000 then
+            return true
+        end
+    end
     local low = string.lower(name)
     if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
         or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
         or low:find("hydra leader", 1, true) or low:find("island empress", 1, true) or low:find("cake queen", 1, true)
         or low:find("dough king", 1, true) or low:find("cake prince", 1, true) or low:find("soul reaper", 1, true)
-        or low:find("tyrant", 1, true) or low:find("seabeast", 1, true) or low:find("terrorshark", 1, true)
+        or low:find("tyrant", 1, true) or low:find("seabeast", 1, true) or low:find("sea beast", 1, true)
+        or low:find("terrorshark", 1, true) or low:find("terror shark", 1, true) or low:find("cá mập kinh hoàng", 1, true)
+        or low:find("leviathan", 1, true) or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true)
+        or low:find("fajita", 1, true) or low:find("longma", 1, true) or low:find("beautiful pirate", 1, true)
+        or low:find("captain elephant", 1, true) or low:find("cursed skeleton", 1, true)
         or low:find("diablo", 1, true) or low:find("deandre", 1, true) or low:find("urban", 1, true) then
         return true
     end
     return false
+end
+
+local evaluateBossDodgeState
+do
+    local seenHazardSpawnAt = setmetatable({}, { __mode = "k" })
+    local trackedBossRef = nil
+    local bossEngageAt = 0
+    local bossSkillEvadeUntil = 0
+    local bossEvadeReason = ""
+    local lastHazardScanAt = 0
+    local nextLungeDodgeAt = 0
+    local nextPullDodgeAt = 0
+    local hpTrackChar = nil
+    local hpWindowVal = nil
+    local hpWindowAt = 0
+
+    local IGNORED_HAZARD_KEYWORDS = {
+        "foam", "locations", "playerspawns", "enemyspawns", "safezones",
+        "damage", "counter", "indicator", "slash", "spark", "trail",
+        "afterimage", "soru", "geppo", "cloud", "rain", "drop", "sound",
+    }
+
+    local function isIgnoredHazardName(rawName)
+        local low = string.lower(tostring(rawName or ""))
+        for i = 1, #IGNORED_HAZARD_KEYWORDS do
+            if low:find(IGNORED_HAZARD_KEYWORDS[i], 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function extractHazardPart(obj)
+        if obj:IsA("BasePart") then
+            return obj
+        elseif obj:IsA("Model") then
+            return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+        end
+        return nil
+    end
+
+    local function seedContainerChildren(folder, now)
+        if not folder then return end
+        for _, obj in ipairs(folder:GetChildren()) do
+            local prev = seenHazardSpawnAt[obj]
+            if not (type(prev) == "number" and prev > 0 and (now - prev) <= 2.6) then
+                seenHazardSpawnAt[obj] = -1
+            end
+        end
+    end
+
+    local function scanContainerForBossAoe(folder, now, charPos, bossPos, selfCastRecent)
+        if not folder then return false end
+        local minHazardSize = selfCastRecent and 32 or 18
+        for _, obj in ipairs(folder:GetChildren()) do
+            local ts = seenHazardSpawnAt[obj]
+            if ts == nil then
+                ts = now
+                seenHazardSpawnAt[obj] = now
+            end
+            if ts > 0 and (now - ts) <= 2.6 then
+                if isIgnoredHazardName(obj.Name) then
+                    seenHazardSpawnAt[obj] = -1
+                else
+                    local part = extractHazardPart(obj)
+                    if part and part.Parent and part.Transparency < 0.98 then
+                        local sz = part.Size
+                        local maxDim = math.max(sz.X, sz.Y, sz.Z)
+                        local minDim = math.min(sz.X, sz.Y, sz.Z)
+                        if maxDim >= minHazardSize and (minDim >= 1.2 or maxDim >= 36) then
+                            local dChar = (part.Position - charPos).Magnitude
+                            local dBoss = (part.Position - bossPos).Magnitude
+                            local dangerRadius = math.clamp(maxDim * 0.65 + 12, 26, 62)
+                            local hitZone = selfCastRecent and (dBoss <= 20 and dChar <= dangerRadius)
+                                or (dChar <= dangerRadius or dBoss <= 30)
+                            if hitZone then
+                                -- Đánh dấu đã xử lý để vòm hiệu ứng kéo dài (Room/Arena) không khóa né vĩnh viễn!
+                                seenHazardSpawnAt[obj] = -2
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    evaluateBossDodgeState = function(targetModel, targetRoot, humanoid, baseHeight)
+        local now = os.clock()
+        if not targetRoot then
+            return { active = false, mode = "none", snap = false, reason = "" }
+        end
+
+        local char = Player.Character
+        local charRoot = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = humanoid or (char and char:FindFirstChildOfClass("Humanoid"))
+        local targetHum = targetModel and targetModel:FindFirstChildOfClass("Humanoid") or nil
+        local isBoss = isBossHoverTarget(targetModel, targetHum)
+        local bossDodgeOn = (_G.AutoDodgeBoss ~= false)
+        local activeMode = RuntimeEnv._modeCacheVal
+        local onSeaMode = (activeMode == "sea_hunt" or activeMode == "sea_beast")
+
+        if char ~= hpTrackChar then
+            hpTrackChar = char
+            hpWindowVal = hum and hum.Health or nil
+            hpWindowAt = now
+            safeEvadingLowHP = false
+            bossSkillEvadeUntil = 0
+        end
+
+        -- 1. Khiên sinh tồn HP thấp + Phản xạ thoát ngay ở nhịp sát thương đầu tiên của chiêu Boss đa nhịp (Whirlpool / Dome / Beam)
+        local lowHpShieldOn = (_G.SafetyMode == true) or (bossDodgeOn and (isBoss or onSeaMode))
+        if hum and hum.MaxHealth > 0 then
+            local curHp = hum.Health
+            local maxHp = hum.MaxHealth
+            local hpRatio = curHp / maxHp
+
+            if lowHpShieldOn then
+                local lowEnter = isBoss and 0.32 or 0.27
+                local lowExit = isBoss and 0.55 or 0.48
+                if hpRatio < lowEnter then
+                    safeEvadingLowHP = true
+                elseif hpRatio >= lowExit then
+                    safeEvadingLowHP = false
+                end
+            else
+                safeEvadingLowHP = false
+            end
+
+            if bossDodgeOn and isBoss then
+                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.42 then
+                    hpWindowVal = curHp
+                    hpWindowAt = now
+                elseif (hpWindowVal - curHp) / maxHp >= 0.035 then
+                    hpWindowVal = curHp
+                    hpWindowAt = now
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.25)
+                    bossEvadeReason = "Thoát sát thương chiêu Boss"
+                    RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = true
+                end
+            end
+        else
+            safeEvadingLowHP = false
+        end
+
+        -- 2. Quét tín hiệu Boss tung AOE / lao vọt lên / xoáy nước hút nhân vật vào tâm
+        if bossDodgeOn and isBoss and charRoot then
+            if targetModel ~= trackedBossRef then
+                trackedBossRef = targetModel
+                bossEngageAt = now
+                seedContainerChildren(workspace:FindFirstChild("_WorldOrigin"), now)
+                seedContainerChildren(workspace:FindFirstChild("Effects"), now)
+            end
+
+            local bPos = targetRoot.Position
+            local cPos = charRoot.Position
+            local horizDist = Vector3.new(bPos.X - cPos.X, 0, bPos.Z - cPos.Z).Magnitude
+            local dist3D = (bPos - cPos).Magnitude
+
+            if targetRoot.AssemblyLinearVelocity.Y > 18 and horizDist < 30 and now >= nextLungeDodgeAt then
+                nextLungeDodgeAt = now + 1.80
+                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
+                bossEvadeReason = "Né Boss lao vọt lên"
+            elseif (now - bossEngageAt) >= 0.45 and dist3D < 14.5
+                and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true
+                and now >= nextPullDodgeAt then
+                nextPullDodgeAt = now + 1.90
+                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.25)
+                bossEvadeReason = "Thoát xoáy hút của Boss"
+            end
+
+            if (now - lastHazardScanAt) >= 0.06 then
+                lastHazardScanAt = now
+                local selfCastRecent = (now - (RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT or 0)) <= 0.55
+                local hitOrigin = scanContainerForBossAoe(workspace:FindFirstChild("_WorldOrigin"), now, cPos, bPos, selfCastRecent)
+                local hitEffects = (not hitOrigin) and scanContainerForBossAoe(workspace:FindFirstChild("Effects"), now, cPos, bPos, selfCastRecent)
+                if hitOrigin or hitEffects then
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.20)
+                    bossEvadeReason = "Né vùng AOE chiêu Boss"
+                end
+            end
+        end
+
+        local tPos = targetRoot.Position
+        local hBase = tonumber(baseHeight) or 24
+        local overWater = onSeaMode or (WorldSea ~= 1 and tPos.Y < 26)
+
+        if safeEvadingLowHP then
+            local angle = now * 1.85
+            local r = isBoss and 52 or 16
+            local y = math.max(tPos.Y + math.max(hBase + 60, 84), overWater and 92 or (tPos.Y + 75))
+            local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
+            return {
+                active = true,
+                mode = "low_hp",
+                position = pos,
+                cframe = CFrame.new(pos),
+                lookCFrame = CFrame.lookAt(pos, tPos),
+                snap = true,
+                reason = "Bay cao hồi máu an toàn",
+            }
+        end
+
+        if bossDodgeOn and isBoss and now < bossSkillEvadeUntil then
+            local angle = now * 2.65
+            local r = 48
+            local y = math.max(tPos.Y + math.max(hBase + 34, 58), overWater and 74 or (tPos.Y + 54))
+            local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
+            return {
+                active = true,
+                mode = "skill_evade",
+                position = pos,
+                cframe = CFrame.new(pos),
+                lookCFrame = CFrame.lookAt(pos, tPos),
+                snap = true,
+                reason = (bossEvadeReason ~= "" and bossEvadeReason or "Đang né chiêu Boss"),
+            }
+        end
+
+        if bossDodgeOn and isBoss and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true then
+            local angle = now * 2.05
+            local r = (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true) and 6.5 or 11.0
+            local y = tPos.Y + hBase
+            if onSeaMode then
+                y = math.max(y, 22)
+            end
+            local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
+            return {
+                active = true,
+                mode = "strafe",
+                position = pos,
+                cframe = CFrame.new(pos),
+                lookCFrame = CFrame.lookAt(pos, tPos),
+                snap = false,
+                reason = "Lách vòng quanh Boss",
+            }
+        end
+
+        return { active = false, mode = "none", snap = false, reason = "" }
+    end
+
+    RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE = evaluateBossDodgeState
 end
 
 local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
@@ -1804,19 +2068,16 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     else
         effectiveHeight = height
     end
-    if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
-        local hpRatio = humanoid.Health / humanoid.MaxHealth
-        if hpRatio < 0.25 then
-            safeEvadingLowHP = true
-        elseif hpRatio >= 0.45 then
-            safeEvadingLowHP = false
-        end
-        if safeEvadingLowHP then
-            return CFrame.new(targetRoot.Position + Vector3.new(0, math.max(effectiveHeight + 50, 75), 0))
-        end
-    else
-        safeEvadingLowHP = false
+
+    local dodgeState = evaluateBossDodgeState(targetModel, targetRoot, humanoid, effectiveHeight)
+    RuntimeEnv.HAOTOOL_BOSS_SNAP_DODGE = (dodgeState.snap == true)
+    RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE = dodgeState.mode
+    RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON = dodgeState.reason
+
+    if dodgeState.mode == "low_hp" or dodgeState.mode == "skill_evade" then
+        return dodgeState.cframe
     end
+
     -- Khi đang kết liễu bằng chiêu Trái Ác Quỷ:
     -- Trái cận chiến/lướt (Portal Z, Dark, Rubber, Leopard, Kitsune...) hạ thấp xuống ngang tầm quái để lướt xuyên cụm quái trúng 100%!
     if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
@@ -1829,6 +2090,11 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
         local hoverPos = targetRoot.Position + Vector3.new(0, aimHeight, aimDist)
         return CFrame.lookAt(hoverPos, targetRoot.Position)
     end
+
+    if dodgeState.mode == "strafe" and dodgeState.cframe then
+        return dodgeState.cframe
+    end
+
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
     local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)
     local activeMode = RuntimeEnv._modeCacheVal
@@ -1953,19 +2219,24 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
 
         local clampedDt = math.clamp(dt or 0.016, 0.001, 0.08)
         local goalCFrame = getFarmCFrame(targetRoot, humanoid, activeFarmTarget, targetHumanoid)
-        local offset = goalCFrame.Position - rootPart.Position
-        local dist = offset.Magnitude
-
-        if dist > 20 then
-            -- Bay tiếp cận mượt thẳng trục đứng (không nghiêng thân gây lệch/vượt quá quái!)
-            local approachSpeed = _G.SafetyMode and 265 or 330
-            local step = math.min(dist, approachSpeed * clampedDt)
-            local nextPos = rootPart.Position + offset.Unit * step
-            rootPart.CFrame = CFrame.new(nextPos)
+        if RuntimeEnv.HAOTOOL_BOSS_SNAP_DODGE == true then
+            -- Bật thoát tức thì khỏi xoáy hút / vùng nổ AOE của Boss (không bị lực hút giữ chân trong khung hình nào!)
+            rootPart.CFrame = goalCFrame
         else
-            -- Lơ lửng chính xác ngay trên đỉnh quái/Boss (bám nhanh khi Boss nhảy lên, không để Boss chạm tới!)
-            local alpha = 1 - math.exp(-26 * clampedDt)
-            rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
+            local offset = goalCFrame.Position - rootPart.Position
+            local dist = offset.Magnitude
+
+            if dist > 20 then
+                -- Bay tiếp cận mượt thẳng trục đứng (không nghiêng thân gây lệch/vượt quá quái!)
+                local approachSpeed = _G.SafetyMode and 265 or 330
+                local step = math.min(dist, approachSpeed * clampedDt)
+                local nextPos = rootPart.Position + offset.Unit * step
+                rootPart.CFrame = CFrame.new(nextPos)
+            else
+                -- Lơ lửng chính xác / lách vòng mượt trên đỉnh quái hoặc Boss
+                local alpha = 1 - math.exp(-26 * clampedDt)
+                rootPart.CFrame = rootPart.CFrame:Lerp(goalCFrame, alpha)
+            end
         end
 
         local bv = rootPart:FindFirstChild("HAOTOOL_FlightBV")
@@ -2831,8 +3102,11 @@ local function isBossEntity(mob)
     local cached = bossEntityCache[mob]
     if cached ~= nil then return cached end
     local name = tostring(mob.Name or "")
+    local humForTag = mob:FindFirstChildOfClass("Humanoid")
+    local dispTag = humForTag and tostring(humForTag.DisplayName or "") or ""
     local result = false
-    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) then
+    if name:find("[Boss]", 1, true) or name:find("[Raid Boss]", 1, true) or name:find("[Trùm", 1, true)
+        or dispTag:find("[Boss]", 1, true) or dispTag:find("[Raid Boss]", 1, true) or dispTag:find("[Trùm", 1, true) then
         result = true
     else
         local low = string.lower(name)
@@ -2844,7 +3118,8 @@ local function isBossEntity(mob)
             or low:find("captain elephant", 1, true) or low:find("island empress", 1, true) or low:find("hydra leader", 1, true)
             or low:find("soul reaper", 1, true) or low:find("dough king", 1, true) or low:find("cake prince", 1, true)
             or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) or low:find("terrorshark", 1, true)
-            or low:find("terror shark", 1, true) or low:find("leviathan", 1, true) then
+            or low:find("terror shark", 1, true) or low:find("cá mập kinh hoàng", 1, true)
+            or low:find("seabeast", 1, true) or low:find("sea beast", 1, true) or low:find("leviathan", 1, true) then
             result = true
         else
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
@@ -2925,6 +3200,13 @@ function attack()
 
     checkHaki()
 
+    if RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE == true then
+        RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = false
+        if _G.AutoKen then
+            pcall(activateObservation, false)
+        end
+    end
+
     if safeEvadingLowHP then
         lastAttackMethod = "Đang né (máu thấp)"
         return false
@@ -2949,7 +3231,9 @@ function attack()
     if not char then return false end
     local charRoot = char:FindFirstChild("HumanoidRootPart")
     if targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude > 75 then
-        lastAttackMethod = "Đang bay áp sát mục tiêu"
+        lastAttackMethod = (RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "skill_evade")
+            and "Đang né chiêu Boss"
+            or "Đang bay áp sát mục tiêu"
         return false
     end
 
@@ -3152,6 +3436,7 @@ function useSkills(_force)
             for _, key in ipairs(keys) do
                 if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
                 if userPointerActive or UserInputService:GetFocusedTextBox() then break end
+                RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT = os.clock()
                 VirtualInputManager:SendKeyEvent(true, key, false, game)
                 task.wait(0.05)
                 VirtualInputManager:SendKeyEvent(false, key, false, game)
@@ -3639,15 +3924,27 @@ do
         return bestPart or fallbackRoot or model:FindFirstChildWhichIsA("BasePart", true)
     end
 
-    local function computeSeaBeastOrbitPose(hitPart, opts)
+    local function computeSeaBeastOrbitPose(hitPart, opts, targetModel)
         local rawPos = hitPart.Position
         local aimPos = Vector3.new(rawPos.X, math.max(rawPos.Y + 6, 14), rawPos.Z)
-        local radius = (opts and tonumber(opts.orbitRadius)) or 20
-        local height = (opts and tonumber(opts.hoverHeight)) or 22
-        local angle = os.clock() * 1.15
+        local radius = (opts and tonumber(opts.orbitRadius)) or 24
+        local height = (opts and tonumber(opts.hoverHeight)) or 25
+        if type(RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE) == "function" then
+            local ch = Player.Character
+            local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+            local ds = RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE(targetModel or hitPart.Parent, hitPart, hm, height)
+            if ds then
+                RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE = ds.mode
+                RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON = ds.reason
+                if (ds.mode == "low_hp" or ds.mode == "skill_evade") and ds.position then
+                    return ds.position, aimPos, CFrame.lookAt(ds.position, aimPos)
+                end
+            end
+        end
+        local angle = os.clock() * 1.25
         local hoverPos = Vector3.new(
             aimPos.X + math.cos(angle) * radius,
-            math.max(aimPos.Y + height, 34),
+            math.max(aimPos.Y + height, 36),
             aimPos.Z + math.sin(angle) * radius
         )
         return hoverPos, aimPos, CFrame.lookAt(hoverPos, aimPos)
@@ -3868,7 +4165,7 @@ do
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
 
-        local hoverPos, aimPos, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        local hoverPos, aimPos, hoverCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
         holdWaitHover(hoverCF)
 
         pcall(function()
@@ -3877,6 +4174,7 @@ do
         end)
 
         local tappedPos = nil
+        RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT = os.clock()
         pcall(function()
             VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
 
@@ -3917,7 +4215,7 @@ do
 
         task.wait(0.08)
         if hitPart and hitPart.Parent and isSeaBeastEntityAlive(targetModel) then
-            local _, _, midCF = computeSeaBeastOrbitPose(hitPart, opts)
+            local _, _, midCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
             holdWaitHover(midCF)
             pcall(function()
                 local cam = Workspace.CurrentCamera
@@ -3982,35 +4280,20 @@ do
             end)
             task.wait(0.08)
         end
-        -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
-    local myChar = Player.Character
-    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
-        pcall(function()
-            local sp = myHum.SeatPart
-            local sw = sp and sp:FindFirstChild("SeatWeld")
-            if sw then sw:Destroy() end
-            myHum.Sit = false
-            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
-            if myRoot then
-                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
-            end
-        end)
-    end
 
-    checkHaki()
+        checkHaki()
 
         local hitPart = resolveSeaBeastHitPart(targetModel, targetRoot)
         if not hitPart or not hitPart.Parent then
             return false
         end
 
-        local hoverPos, _, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        local hoverPos, _, hoverCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
+        local dodgeActiveNow = (RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "low_hp" or RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "skill_evade")
         local dist3D = (hrp.Position - hoverPos).Magnitude
         local horizDist = Vector3.new(hrp.Position.X - hitPart.Position.X, 0, hrp.Position.Z - hitPart.Position.Z).Magnitude
 
-        if horizDist > 75 or dist3D > 68 then
+        if (not dodgeActiveNow) and (horizDist > 75 or dist3D > 68) then
             toTarget(CFrame.new(hoverPos), function()
                 return (not isSeaBeastEntityAlive(targetModel))
                     or (hrp.Parent and (hrp.Position - hitPart.Position).Magnitude <= 52)
@@ -4021,7 +4304,7 @@ do
         setNoclip(true)
         holdWaitHover(hoverCF)
 
-        if sbBusyCasting then
+        if RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE == "low_hp" or sbBusyCasting then
             return true
         end
 
@@ -4084,7 +4367,7 @@ do
             if opts and opts.allowM1 and isSeaBeastEntityAlive(targetModel) then
                 attack()
             elseif firedCount == 0 and isSeaBeastEntityAlive(targetModel) then
-                local _, _, latestCF = computeSeaBeastOrbitPose(hitPart, opts)
+                local _, _, latestCF = computeSeaBeastOrbitPose(hitPart, opts, targetModel)
                 holdWaitHover(latestCF)
             end
         end)
@@ -27642,10 +27925,15 @@ end)()
         end
 
         if kind == "seabeast" then
-            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
-            setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
             if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
                 RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot)
+            end
+            local dMode = RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE
+            if dMode == "skill_evade" or dMode == "low_hp" then
+                setSeaStatus("⚡ " .. tostring(RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON or "Đang né chiêu Boss") .. " · " .. tostring(target.Name))
+            else
+                local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
+                setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
             end
             return
         end
@@ -27695,29 +27983,45 @@ end)()
         end
 
         local tPos = targetRoot.Position
-        local hoverPos = Vector3.new(tPos.X, math.max(tPos.Y + 20, 22), tPos.Z)
+        local myHum = char:FindFirstChildOfClass("Humanoid")
+        local dodgeFn = RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE
+        local ds = (type(dodgeFn) == "function") and dodgeFn(target, targetRoot, myHum, kind == "terrorshark" and 24 or 20) or nil
+        if ds and (ds.mode == "low_hp" or ds.mode == "skill_evade") and ds.lookCFrame then
+            setNoclip(true)
+            holdWaitHover(ds.lookCFrame)
+            setSeaStatus("⚡ " .. tostring(ds.reason or "Đang né chiêu Boss") .. " (" .. tostring(target.Name) .. ")...")
+            return
+        end
+
+        local hoverPos = (ds and ds.mode == "strafe" and ds.position)
+            or Vector3.new(tPos.X, math.max(tPos.Y + (kind == "terrorshark" and 24 or 20), 22), tPos.Z)
         local distToHover = (hrp.Position - hoverPos).Magnitude
 
-        if distToHover > 62 then
+        if distToHover > 65 then
             setSeaStatus(string.format("Đang bay tới diệt %s (%dm)...", tostring(target.Name), math.floor(distToHover)))
             toTarget(CFrame.new(hoverPos), function()
                 return (not _G.AutoSailSeaEvent)
                     or (not target.Parent)
                     or (targetHum.Health <= 0)
-                    or (hrp.Parent and (hrp.Position - targetRoot.Position).Magnitude <= 36)
+                    or (hrp.Parent and (hrp.Position - targetRoot.Position).Magnitude <= 38)
             end)
             return
         end
 
         -- Nếu sau 1.2s đòn M1 chưa rút máu (do cá lặn sâu hoặc đang cầm vũ khí tầm hẹp) -> tự xả kết hợp cả M1 + Full Chiêu đa vũ khí!
         if noDropSecs >= 1.2 and type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
-            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
-            setSeaStatus(string.format("Đang diệt %s · M1 + %s", tostring(target.Name), lastSkill))
             RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot, {
                 allowM1 = true,
-                hoverHeight = 19,
-                orbitRadius = 8,
+                hoverHeight = (kind == "terrorshark") and 24 or 19,
+                orbitRadius = (kind == "terrorshark") and 15 or 8,
             })
+            local dMode = RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE
+            if dMode == "skill_evade" or dMode == "low_hp" then
+                setSeaStatus("⚡ " .. tostring(RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON or "Đang né chiêu Boss") .. " · " .. tostring(target.Name))
+            else
+                local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+                setSeaStatus(string.format("Đang diệt %s · M1 + %s", tostring(target.Name), lastSkill))
+            end
             return
         end
 
@@ -32235,8 +32539,16 @@ runFeature("Giao diện Chiến đấu", function()
             Callback = function(v) _G.AutoObsV2 = v; if v then activateObservation(true) end end,
         })
 
+        CombatAutoSection:AddToggle("AutoDodgeBossToggle", {
+            Title = "Tự động né chiêu Boss & thoát vùng AOE",
+            Description = "Mặc định BẬT — lách vòng quanh Boss, bật thoát xoáy nước/vùng nổ AOE (Terrorshark, Sea Beast, Raid Boss) và bay cao hồi máu khi HP < 32%.",
+            Default = _G.AutoDodgeBoss,
+            Callback = function(v) _G.AutoDodgeBoss = v end,
+        })
+
         CombatAutoSection:AddToggle("AutoDodgeToggle", {
-            Title = "Tự động né đòn",
+            Title = "Tự động né đòn khi đi tự do",
+            Description = "Né hiệu ứng đòn đánh khi di chuyển thủ công (tự nhường khi bật Auto Farm).",
             Default = _G.AutoDodge,
             Callback = function(v) _G.AutoDodge = v end,
         })
@@ -32565,6 +32877,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoBusoToggle = "AutoHaki",
         AutoKenToggle = "AutoKen",
         AutoObsV2Toggle = "AutoObsV2",
+        AutoDodgeBossToggle = "AutoDodgeBoss",
         AutoDodgeToggle = "AutoDodge",
         AutoSaberQuestToggle = "AutoSaberQuest",
         AutoElectricV1QuestToggle = "AutoElectricV1Quest",

@@ -1040,10 +1040,15 @@
         end
 
         if kind == "seabeast" then
-            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
-            setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
             if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
                 RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot)
+            end
+            local dMode = RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE
+            if dMode == "skill_evade" or dMode == "low_hp" then
+                setSeaStatus("⚡ " .. tostring(RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON or "Đang né chiêu Boss") .. " · " .. tostring(target.Name))
+            else
+                local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
+                setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
             end
             return
         end
@@ -1093,29 +1098,45 @@
         end
 
         local tPos = targetRoot.Position
-        local hoverPos = Vector3.new(tPos.X, math.max(tPos.Y + 20, 22), tPos.Z)
+        local myHum = char:FindFirstChildOfClass("Humanoid")
+        local dodgeFn = RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE
+        local ds = (type(dodgeFn) == "function") and dodgeFn(target, targetRoot, myHum, kind == "terrorshark" and 24 or 20) or nil
+        if ds and (ds.mode == "low_hp" or ds.mode == "skill_evade") and ds.lookCFrame then
+            setNoclip(true)
+            holdWaitHover(ds.lookCFrame)
+            setSeaStatus("⚡ " .. tostring(ds.reason or "Đang né chiêu Boss") .. " (" .. tostring(target.Name) .. ")...")
+            return
+        end
+
+        local hoverPos = (ds and ds.mode == "strafe" and ds.position)
+            or Vector3.new(tPos.X, math.max(tPos.Y + (kind == "terrorshark" and 24 or 20), 22), tPos.Z)
         local distToHover = (hrp.Position - hoverPos).Magnitude
 
-        if distToHover > 62 then
+        if distToHover > 65 then
             setSeaStatus(string.format("Đang bay tới diệt %s (%dm)...", tostring(target.Name), math.floor(distToHover)))
             toTarget(CFrame.new(hoverPos), function()
                 return (not _G.AutoSailSeaEvent)
                     or (not target.Parent)
                     or (targetHum.Health <= 0)
-                    or (hrp.Parent and (hrp.Position - targetRoot.Position).Magnitude <= 36)
+                    or (hrp.Parent and (hrp.Position - targetRoot.Position).Magnitude <= 38)
             end)
             return
         end
 
         -- Nếu sau 1.2s đòn M1 chưa rút máu (do cá lặn sâu hoặc đang cầm vũ khí tầm hẹp) -> tự xả kết hợp cả M1 + Full Chiêu đa vũ khí!
         if noDropSecs >= 1.2 and type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
-            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
-            setSeaStatus(string.format("Đang diệt %s · M1 + %s", tostring(target.Name), lastSkill))
             RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot, {
                 allowM1 = true,
-                hoverHeight = 19,
-                orbitRadius = 8,
+                hoverHeight = (kind == "terrorshark") and 24 or 19,
+                orbitRadius = (kind == "terrorshark") and 15 or 8,
             })
+            local dMode = RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE
+            if dMode == "skill_evade" or dMode == "low_hp" then
+                setSeaStatus("⚡ " .. tostring(RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON or "Đang né chiêu Boss") .. " · " .. tostring(target.Name))
+            else
+                local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+                setSeaStatus(string.format("Đang diệt %s · M1 + %s", tostring(target.Name), lastSkill))
+            end
             return
         end
 
