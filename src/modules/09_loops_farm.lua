@@ -1430,7 +1430,7 @@ task.spawn(function()
             pcall(function()
                 local win = RuntimeEnv.HAOTOOL_WINDOW
                 if win and type(win.SetSubTitle) == "function" then
-                    win:SetSubTitle("v" .. RequestedScriptVersion .. "  •  SEA-" .. WorldSea .. "  •  [BLOX FRUITS TERMINAL]")
+                    win:SetSubTitle("v" .. RequestedScriptVersion .. " · Biển " .. WorldSea)
                 end
             end)
         end

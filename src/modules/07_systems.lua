@@ -6856,9 +6856,9 @@ local function updateLiveQuestHud()
             card.Name = "Card"
             card.AnchorPoint = Vector2.new(0.5, 0)
             card.Position = UDim2.new(0.5, 0, 0, 8)
-            card.Size = UDim2.fromOffset(440, secretHudCollapsed and 30 or 98)
-            card.BackgroundColor3 = Color3.fromRGB(7, 18, 15)
-            card.BackgroundTransparency = 0.08
+            card.Size = UDim2.fromOffset(440, secretHudCollapsed and 30 or 94)
+            card.BackgroundColor3 = Color3.fromRGB(17, 20, 28)
+            card.BackgroundTransparency = 0.06
             card.BorderSizePixel = 0
             card.Active = true
             card.Draggable = true
@@ -6869,9 +6869,9 @@ local function updateLiveQuestHud()
             corner.Parent = card
 
             local stroke = Instance.new("UIStroke")
-            stroke.Color = Color3.fromRGB(0, 230, 138)
-            stroke.Thickness = 1.3
-            stroke.Transparency = 0.2
+            stroke.Color = Color3.fromRGB(46, 54, 70)
+            stroke.Thickness = 1
+            stroke.Transparency = 0.1
             stroke.Parent = card
 
             local hdr = Instance.new("TextLabel")
@@ -6881,19 +6881,19 @@ local function updateLiveQuestHud()
             hdr.TextXAlignment = Enum.TextXAlignment.Left
             hdr.Font = Enum.Font.GothamBold
             hdr.TextSize = 12
-            hdr.TextColor3 = Color3.fromRGB(0, 255, 145)
+            hdr.TextColor3 = Color3.fromRGB(238, 242, 248)
             hdr.TextTruncate = Enum.TextTruncate.AtEnd
             hdr.Parent = card
 
             local skipBtn = Instance.new("TextButton")
             skipBtn.Size = UDim2.fromOffset(64, 20)
             skipBtn.Position = UDim2.new(1, -96, 0, 5)
-            skipBtn.BackgroundColor3 = Color3.fromRGB(16, 52, 40)
+            skipBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 48)
             skipBtn.BorderSizePixel = 0
-            skipBtn.Text = "⏭ Đảo kế"
-            skipBtn.Font = Enum.Font.GothamBold
+            skipBtn.Text = "Đảo kế"
+            skipBtn.Font = Enum.Font.GothamMedium
             skipBtn.TextSize = 11
-            skipBtn.TextColor3 = Color3.fromRGB(130, 255, 200)
+            skipBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
             skipBtn.Parent = card
             local sc = Instance.new("UICorner")
             sc.CornerRadius = UDim.new(0, 5)
@@ -6902,39 +6902,39 @@ local function updateLiveQuestHud()
             local foldBtn = Instance.new("TextButton")
             foldBtn.Size = UDim2.fromOffset(24, 20)
             foldBtn.Position = UDim2.new(1, -28, 0, 5)
-            foldBtn.BackgroundColor3 = Color3.fromRGB(20, 40, 35)
+            foldBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 48)
             foldBtn.BorderSizePixel = 0
             foldBtn.Text = secretHudCollapsed and "+" or "–"
             foldBtn.Font = Enum.Font.GothamBold
             foldBtn.TextSize = 13
-            foldBtn.TextColor3 = Color3.fromRGB(0, 255, 145)
+            foldBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
             foldBtn.Parent = card
             local fc = Instance.new("UICorner")
             fc.CornerRadius = UDim.new(0, 5)
             fc.Parent = foldBtn
 
             local qLbl = Instance.new("TextLabel")
-            qLbl.Size = UDim2.new(1, -20, 0, 28)
-            qLbl.Position = UDim2.fromOffset(10, 27)
+            qLbl.Size = UDim2.new(1, -20, 0, 26)
+            qLbl.Position = UDim2.fromOffset(10, 28)
             qLbl.BackgroundTransparency = 1
             qLbl.TextXAlignment = Enum.TextXAlignment.Left
             qLbl.TextYAlignment = Enum.TextYAlignment.Top
-            qLbl.Font = Enum.Font.GothamBold
+            qLbl.Font = Enum.Font.GothamMedium
             qLbl.TextSize = 12
-            qLbl.TextColor3 = Color3.fromRGB(105, 235, 255)
+            qLbl.TextColor3 = Color3.fromRGB(96, 165, 250)
             qLbl.TextWrapped = true
             qLbl.Visible = not secretHudCollapsed
             qLbl.Parent = card
 
             local hLbl = Instance.new("TextLabel")
-            hLbl.Size = UDim2.new(1, -20, 0, 38)
-            hLbl.Position = UDim2.fromOffset(10, 56)
+            hLbl.Size = UDim2.new(1, -20, 0, 36)
+            hLbl.Position = UDim2.fromOffset(10, 55)
             hLbl.BackgroundTransparency = 1
             hLbl.TextXAlignment = Enum.TextXAlignment.Left
             hLbl.TextYAlignment = Enum.TextYAlignment.Top
             hLbl.Font = Enum.Font.Gotham
             hLbl.TextSize = 11
-            hLbl.TextColor3 = Color3.fromRGB(255, 230, 130)
+            hLbl.TextColor3 = Color3.fromRGB(160, 174, 196)
             hLbl.TextWrapped = true
             hLbl.Visible = not secretHudCollapsed
             hLbl.Parent = card
@@ -6950,7 +6950,7 @@ local function updateLiveQuestHud()
                 foldBtn.Text = secretHudCollapsed and "+" or "–"
                 qLbl.Visible = not secretHudCollapsed
                 hLbl.Visible = not secretHudCollapsed
-                card.Size = UDim2.fromOffset(440, secretHudCollapsed and 30 or 98)
+                card.Size = UDim2.fromOffset(440, secretHudCollapsed and 30 or 94)
             end))
 
             secretHudGui = sg
@@ -6967,10 +6967,10 @@ local function updateLiveQuestHud()
         secretHudHeaderLbl.Text = string.format("%s [%d/40★ • Lv.%d • +%d] • %s • %s", getSecretModeBadge(), stars, lvl, sessionLevelsGained, activeIslandLabel, getScheduleClockSummary())
     end
     if secretHudQuestLbl and secretHudQuestLbl.Parent then
-        secretHudQuestLbl.Text = "▶ ĐANG LÀM: " .. activeQuestName .. " — " .. activeStepDetail
+        secretHudQuestLbl.Text = "Đang làm: " .. activeQuestName .. " — " .. activeStepDetail
     end
     if secretHudHowToLbl and secretHudHowToLbl.Parent then
-        secretHudHowToLbl.Text = "💡 CÁCH LÀM: " .. activeHowToGuide
+        secretHudHowToLbl.Text = "Hướng dẫn: " .. activeHowToGuide
     end
 end
 
@@ -13169,52 +13169,52 @@ end
 
             local bg = Instance.new("Frame")
             bg.Size = UDim2.new(1, 0, 1, 0)
-            bg.BackgroundColor3 = Color3.fromRGB(5, 10, 8)
+            bg.BackgroundColor3 = Color3.fromRGB(12, 14, 19)
             bg.BorderSizePixel = 0
             bg.Parent = sg
 
             local title = Instance.new("TextLabel")
-            title.Size = UDim2.new(1, -40, 0, 38)
+            title.Size = UDim2.new(1, -40, 0, 36)
             title.Position = UDim2.new(0, 20, 0.18, 0)
             title.BackgroundTransparency = 1
-            title.Text = ">_ HAOTOOL // CHẾ ĐỘ AFK SIÊU MƯỢT (3D RENDER OFF)"
-            title.TextColor3 = Color3.fromRGB(0, 255, 136)
-            title.TextSize = 19
+            title.Text = "HAOTOOL · Chế độ AFK (Đã tắt Render 3D)"
+            title.TextColor3 = Color3.fromRGB(238, 242, 248)
+            title.TextSize = 18
             title.Font = Enum.Font.GothamBold
             title.Parent = bg
 
             local card = Instance.new("Frame")
-            card.Size = UDim2.new(0.86, 0, 0, 148)
+            card.Size = UDim2.new(0.84, 0, 0, 144)
             card.AnchorPoint = Vector2.new(0.5, 0)
             card.Position = UDim2.new(0.5, 0, 0.30, 0)
-            card.BackgroundColor3 = Color3.fromRGB(8, 22, 17)
+            card.BackgroundColor3 = Color3.fromRGB(20, 24, 33)
             card.BorderSizePixel = 0
             card.Parent = bg
             local cc = Instance.new("UICorner")
-            cc.CornerRadius = UDim.new(0, 12)
+            cc.CornerRadius = UDim.new(0, 10)
             cc.Parent = card
             local cs = Instance.new("UIStroke")
-            cs.Color = Color3.fromRGB(0, 195, 115)
-            cs.Thickness = 1.4
-            cs.Transparency = 0.25
+            cs.Color = Color3.fromRGB(44, 52, 68)
+            cs.Thickness = 1
+            cs.Transparency = 0.15
             cs.Parent = card
 
             local statusLbl = Instance.new("TextLabel")
-            statusLbl.Size = UDim2.new(1, -24, 0, 34)
-            statusLbl.Position = UDim2.new(0, 12, 0, 12)
+            statusLbl.Size = UDim2.new(1, -24, 0, 32)
+            statusLbl.Position = UDim2.new(0, 12, 0, 14)
             statusLbl.BackgroundTransparency = 1
-            statusLbl.TextColor3 = Color3.fromRGB(0, 255, 136)
-            statusLbl.TextSize = 18
+            statusLbl.TextColor3 = Color3.fromRGB(96, 165, 250)
+            statusLbl.TextSize = 17
             statusLbl.Font = Enum.Font.GothamBold
             statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
             statusLbl.Parent = card
             afkStatusLabel = statusLbl
 
             local detailLbl = Instance.new("TextLabel")
-            detailLbl.Size = UDim2.new(1, -24, 0, 38)
-            detailLbl.Position = UDim2.new(0, 12, 0, 46)
+            detailLbl.Size = UDim2.new(1, -24, 0, 36)
+            detailLbl.Position = UDim2.new(0, 12, 0, 48)
             detailLbl.BackgroundTransparency = 1
-            detailLbl.TextColor3 = Color3.fromRGB(125, 238, 255)
+            detailLbl.TextColor3 = Color3.fromRGB(203, 213, 225)
             detailLbl.TextSize = 14
             detailLbl.Font = Enum.Font.Gotham
             detailLbl.TextWrapped = true
@@ -13223,33 +13223,34 @@ end
             afkDetailLabel = detailLbl
 
             local info = Instance.new("TextLabel")
-            info.Size = UDim2.new(1, -24, 0, 48)
-            info.Position = UDim2.new(0, 12, 0, 90)
+            info.Size = UDim2.new(1, -24, 0, 44)
+            info.Position = UDim2.new(0, 12, 0, 88)
             info.BackgroundTransparency = 1
-            info.TextColor3 = Color3.fromRGB(200, 255, 230)
-            info.TextSize = 14
-            info.Font = Enum.Font.RobotoMono
+            info.TextColor3 = Color3.fromRGB(148, 163, 184)
+            info.TextSize = 13
+            info.Font = Enum.Font.GothamMedium
             info.TextWrapped = true
             info.Parent = card
             afkStatsLabel = info
 
             local wakeBtn = Instance.new("TextButton")
-            wakeBtn.Size = UDim2.fromOffset(260, 46)
+            wakeBtn.Size = UDim2.fromOffset(230, 42)
             wakeBtn.AnchorPoint = Vector2.new(0.5, 0)
             wakeBtn.Position = UDim2.new(0.5, 0, 0.70, 0)
-            wakeBtn.BackgroundColor3 = Color3.fromRGB(10, 42, 30)
+            wakeBtn.BackgroundColor3 = Color3.fromRGB(59, 130, 246)
             wakeBtn.BorderSizePixel = 0
-            wakeBtn.Text = "BẬT LẠI MÀN HÌNH 3D"
-            wakeBtn.TextColor3 = Color3.fromRGB(0, 255, 136)
-            wakeBtn.TextSize = 15
+            wakeBtn.Text = "Bật lại màn hình 3D"
+            wakeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            wakeBtn.TextSize = 14
             wakeBtn.Font = Enum.Font.GothamBold
             wakeBtn.Parent = bg
             local wc = Instance.new("UICorner")
-            wc.CornerRadius = UDim.new(0, 10)
+            wc.CornerRadius = UDim.new(0, 8)
             wc.Parent = wakeBtn
             local ws = Instance.new("UIStroke")
-            ws.Color = Color3.fromRGB(0, 255, 136)
-            ws.Thickness = 1.6
+            ws.Color = Color3.fromRGB(96, 165, 250)
+            ws.Thickness = 1
+            ws.Transparency = 0.4
             ws.Parent = wakeBtn
 
             trackConnection(wakeBtn.Activated:Connect(function()
