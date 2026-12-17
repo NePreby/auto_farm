@@ -54,6 +54,11 @@
     local dodgeSideSign = 1
     local smoothedHeadingDir = nil
     local smoothedBoatY = 21
+    local lastDrivenBoat = nil
+    local cachedBoatOrigSeatDisabled = setmetatable({}, { __mode = "k" })
+    local ignoredBuggedSeaMobs = setmetatable({}, { __mode = "k" })
+    local seaCombatTracker = { ref = nil, lastHp = 0, lastDropAt = 0, startedAt = 0 }
+    local reboardAttempts = 0
     local cachedIslands = {
         mirage = nil, miragePos = nil,
         kitsune = nil, kitsunePos = nil,
@@ -294,47 +299,54 @@
 
         -- 3. Quái biển nhỏ (Piranha, Shark, Fish Crew, Haunted Crew, và mọi quái xuất hiện giữa đại dương — tránh cắn chìm thuyền)
         if _G.AutoHuntSeaMobs then
-            local enemies = workspace:FindFirstChild("Enemies")
-            if enemies then
-                local inOpenOcean = myPos ~= nil and (
-                    (WorldSea == 3 and myPos.X < -18600)
-                    or (WorldSea == 2 and myPos.Z > 4600)
-                )
-                local bestM, bestR, bestD = nil, nil, math.huge
-                for _, mob in ipairs(enemies:GetChildren()) do
-                    if mob:IsA("Model") and not Players:GetPlayerFromCharacter(mob) then
-                        local ln = string.lower(mob.Name)
-                        local isTS = ln:find("terrorshark", 1, true) or ln:find("terror shark", 1, true)
-                        local isSB = ln:find("seabeast", 1, true) or ln:find("sea beast", 1, true) or ln:find("leviathan", 1, true)
-                        local isShip = false
-                        for _, skw in ipairs(SHIP_RAID_KEYWORDS) do
-                            if ln:find(skw, 1, true) then isShip = true; break end
-                        end
-                        if (not isTS) and (not isSB) and (not isShip) then
-                            local hit = inOpenOcean
-                            if not hit then
-                                for _, kw in ipairs(SEA_MOB_KEYWORDS) do
-                                    if ln:find(kw, 1, true) then hit = true; break end
-                                end
+            local nowScan = os.clock()
+            local inOpenOcean = myPos ~= nil and (
+                (WorldSea == 3 and myPos.X < -18600)
+                or (WorldSea == 2 and myPos.Z > 4600)
+            )
+            local bestM, bestR, bestD = nil, nil, math.huge
+            for _, cont in ipairs({ workspace:FindFirstChild("Enemies"), workspace:FindFirstChild("SeaEvents") }) do
+                if cont then
+                    for _, mob in ipairs(cont:GetChildren()) do
+                        local ignoreUntil = ignoredBuggedSeaMobs[mob]
+                        if mob:IsA("Model") and (not ignoreUntil or nowScan >= ignoreUntil) and not Players:GetPlayerFromCharacter(mob) then
+                            local ln = string.lower(mob.Name)
+                            local isTS = ln:find("terrorshark", 1, true) or ln:find("terror shark", 1, true)
+                            local isSB = ln:find("seabeast", 1, true) or ln:find("sea beast", 1, true) or ln:find("leviathan", 1, true)
+                            local isShip = false
+                            for _, skw in ipairs(SHIP_RAID_KEYWORDS) do
+                                if ln:find(skw, 1, true) then isShip = true; break end
                             end
-                            if hit then
-                                local hum = mob:FindFirstChildOfClass("Humanoid")
-                                local root = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart")
-                                if hum and hum.Health > 0 and root then
-                                    local d = myPos and (root.Position - myPos).Magnitude or 0
-                                    if d <= 1500 and d < bestD then
-                                        bestD = d
-                                        bestM = mob
-                                        bestR = root
+                            if (not isTS) and (not isSB) and (not isShip) then
+                                local hit = inOpenOcean
+                                if not hit then
+                                    for _, kw in ipairs(SEA_MOB_KEYWORDS) do
+                                        if ln:find(kw, 1, true) then hit = true; break end
+                                    end
+                                end
+                                if hit then
+                                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                                    local root = mob:FindFirstChild("HumanoidRootPart")
+                                        or mob:FindFirstChild("RootPart")
+                                        or mob:FindFirstChild("Hitbox")
+                                        or mob.PrimaryPart
+                                        or mob:FindFirstChildWhichIsA("BasePart")
+                                    if hum and hum.Health > 0 and root then
+                                        local d = myPos and (root.Position - myPos).Magnitude or 0
+                                        if d <= 1500 and d < bestD then
+                                            bestD = d
+                                            bestM = mob
+                                            bestR = root
+                                        end
                                     end
                                 end
                             end
                         end
                     end
                 end
-                if bestM and bestR then
-                    return "seamob", bestM, bestR
-                end
+            end
+            if bestM and bestR then
+                return "seamob", bestM, bestR
             end
         end
 
@@ -382,18 +394,30 @@
     end
 
     -- ====== QUẢN LÝ THUYỀN & LÁI THUYỀN RA VÙNG DANGER 1–6 ======
+    local function isAliveBoatModel(m)
+        if not m or not m.Parent then return false end
+        local hp = m:FindFirstChild("Health")
+        local bHum = m:FindFirstChildOfClass("Humanoid")
+        return (not hp or (tonumber(hp.Value) or 0) > 0) and (not bHum or bHum.Health > 0)
+    end
+
     local function findMyBoat()
         local boats = workspace:FindFirstChild("Boats")
         if not boats then return nil, nil end
         local char = Player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
+        -- CHỈ nhận ghế lái chính VehicleSeat và đi ngược lên đúng Model tàu gốc trực thuộc workspace.Boats (TUYỆT ĐỐI KHÔNG nhận nhầm ghế Đại Bác Cannon.Seat!)
         if hum and hum.SeatPart and hum.SeatPart:IsDescendantOf(boats) then
-            local m = hum.SeatPart:FindFirstAncestorOfClass("Model")
-            if m then
-                local hp = m:FindFirstChild("Health")
-                local bHum = m:FindFirstChildOfClass("Humanoid")
-                local alive = (not hp or hp.Value > 0) and (not bHum or bHum.Health > 0)
-                if alive then return m, hum.SeatPart end
+            local topBoat = hum.SeatPart
+            while topBoat.Parent and topBoat.Parent ~= boats do
+                topBoat = topBoat.Parent
+            end
+            if topBoat:IsA("Model") and isAliveBoatModel(topBoat) then
+                local vSeat = hum.SeatPart:IsA("VehicleSeat") and hum.SeatPart or topBoat:FindFirstChildWhichIsA("VehicleSeat", true)
+                if vSeat then
+                    lastDrivenBoat = topBoat
+                    return topBoat, vSeat
+                end
             end
         end
         for _, boat in ipairs(boats:GetChildren()) do
@@ -404,15 +428,20 @@
                     if owner:IsA("ObjectValue") and owner.Value == Player then isMine = true end
                     if owner:IsA("StringValue") and (owner.Value == Player.Name or owner.Value == tostring(Player.UserId)) then isMine = true end
                 end
-                if isMine then
-                    local hp = boat:FindFirstChild("Health")
-                    local bHum = boat:FindFirstChildOfClass("Humanoid")
-                    local alive = (not hp or hp.Value > 0) and (not bHum or bHum.Health > 0)
+                if isMine and isAliveBoatModel(boat) then
                     local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
-                    if alive and seat then
+                    if seat then
+                        lastDrivenBoat = boat
                         return boat, seat
                     end
                 end
+            end
+        end
+        -- Dự phòng: nếu vừa nhảy khỏi thuyền đi ké / thuyền chưa gắn Owner để đánh cá mập, lên lại đúng thuyền đó!
+        if lastDrivenBoat and lastDrivenBoat.Parent == boats and isAliveBoatModel(lastDrivenBoat) then
+            local seat = lastDrivenBoat:FindFirstChildWhichIsA("VehicleSeat", true)
+            if seat and (not seat.Occupant or seat.Occupant == hum) then
+                return lastDrivenBoat, seat
             end
         end
         return nil, nil
@@ -498,6 +527,16 @@
                 if cachedBoatOrigTouch[desc] == nil then
                     cachedBoatOrigTouch[desc] = desc.CanTouch
                 end
+                -- Vô hiệu hóa toàn bộ ghế Đại Bác / ghế phụ (Seat thường, KHÔNG phải VehicleSeat) để nhân vật không bao giờ bị hút ngồi nhầm vào pháo trên boong tàu!
+                if desc:IsA("Seat") and desc ~= seat then
+                    if cachedBoatOrigSeatDisabled[desc] == nil then
+                        cachedBoatOrigSeatDisabled[desc] = desc.Disabled
+                    end
+                    pcall(function()
+                        desc.Disabled = true
+                        desc.CanTouch = false
+                    end)
+                end
             elseif desc:IsA("BodyPosition") then
                 table.insert(cachedBoatBodyPositions, desc)
                 if cachedBoatOrigBpForce[desc] == nil then
@@ -525,6 +564,11 @@
         for bp, origForce in pairs(cachedBoatOrigBpForce) do
             if bp and bp.Parent then
                 pcall(function() bp.MaxForce = origForce end)
+            end
+        end
+        for s, origDis in pairs(cachedBoatOrigSeatDisabled) do
+            if s and s.Parent then
+                pcall(function() s.Disabled = origDis end)
             end
         end
         cachedBoatModel = nil
@@ -985,7 +1029,16 @@
 
     -- ====== XỬ LÝ CHIẾN ĐẤU VỚI MỤC TIÊU BIỂN ======
     local function stepSeaCombat(kind, target, targetRoot)
+        reboardAttempts = 0
+        -- Nếu nhân vật đang dính ghế lái hoặc ghế pháo Đại Bác trên tàu -> gỡ SeatWeld & nhấc hẳn lên không trung ngay!
         unseatFromBoatIfNeeded()
+
+        -- Giữ khóa ghế pháo trên thuyền hiện tại (nếu có) trong suốt lúc đánh quái biển
+        local myBoat, mySeat = findMyBoat()
+        if myBoat and mySeat then
+            refreshBoatPhysicsCache(myBoat, mySeat)
+        end
+
         if kind == "seabeast" then
             local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
             setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
@@ -1008,9 +1061,71 @@
             return
         end
 
-        -- Terrorshark / Shark / Piranha / Fish Crew / Haunted Crew
-        setSeaStatus("Đang săn " .. tostring(target.Name) .. "...")
-        engageTarget(target, target.Name, _G.SelectWeapon, false)
+        -- Terrorshark / Shark / Piranha / Fish Crew / Haunted Crew:
+        -- Chủ động bay trực tiếp lên trên đầu quái biển + đánh M1 tốc độ cao + tự bồi thêm full chiêu nếu sau 1.2s chưa tụt máu!
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local targetHum = target:FindFirstChildOfClass("Humanoid")
+        if not hrp or not targetRoot or not targetRoot.Parent or not targetHum or targetHum.Health <= 0 then
+            clearFarmTarget()
+            return
+        end
+
+        local now = os.clock()
+        if seaCombatTracker.ref ~= target then
+            seaCombatTracker.ref = target
+            seaCombatTracker.lastHp = targetHum.Health
+            seaCombatTracker.lastDropAt = now
+            seaCombatTracker.startedAt = now
+        elseif targetHum.Health < seaCombatTracker.lastHp then
+            seaCombatTracker.lastHp = targetHum.Health
+            seaCombatTracker.lastDropAt = now
+        end
+
+        local noDropSecs = now - seaCombatTracker.lastDropAt
+        -- Chống kẹt vĩnh viễn vào quái biển lag/desync: nếu quái nhỏ (Shark/Piranha) bị đánh cả M1 + Chiêu suốt 12s mà không mất 1 giọt máu -> bỏ qua 35s để lên thuyền đi tiếp!
+        if kind == "seamob" and noDropSecs >= 12.0 then
+            ignoredBuggedSeaMobs[target] = now + 35.0
+            seaCombatTracker.ref = nil
+            clearFarmTarget()
+            setSeaStatus("Bỏ qua quái biển lỗi không nhận sát thương, quay lại thuyền...")
+            return
+        end
+
+        local tPos = targetRoot.Position
+        local hoverPos = Vector3.new(tPos.X, math.max(tPos.Y + 20, 22), tPos.Z)
+        local distToHover = (hrp.Position - hoverPos).Magnitude
+
+        if distToHover > 62 then
+            setSeaStatus(string.format("Đang bay tới diệt %s (%dm)...", tostring(target.Name), math.floor(distToHover)))
+            toTarget(CFrame.new(hoverPos), function()
+                return (not _G.AutoSailSeaEvent)
+                    or (not target.Parent)
+                    or (targetHum.Health <= 0)
+                    or (hrp.Parent and (hrp.Position - targetRoot.Position).Magnitude <= 36)
+            end)
+            return
+        end
+
+        -- Nếu sau 1.2s đòn M1 chưa rút máu (do cá lặn sâu hoặc đang cầm vũ khí tầm hẹp) -> tự xả kết hợp cả M1 + Full Chiêu đa vũ khí!
+        if noDropSecs >= 1.2 and type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+            setSeaStatus(string.format("Đang diệt %s · M1 + %s", tostring(target.Name), lastSkill))
+            RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot, {
+                allowM1 = true,
+                hoverHeight = 19,
+                orbitRadius = 8,
+            })
+            return
+        end
+
+        setSeaStatus("Đang diệt " .. tostring(target.Name) .. "...")
+        local okEngage = engageTarget(target, target.Name, _G.SelectWeapon, false, true)
+        -- Bảo đảm nhân vật luôn nổi lơ lửng ngay trên đầu cá mập kể cả khi tắt HoldFarmPosition!
+        if (not okEngage) or (not _G.HoldFarmPosition) or hrp.Position.Y < 18 then
+            holdWaitHover(CFrame.lookAt(hoverPos, tPos))
+            attack()
+        end
     end
 
     -- ====== BƯỚC CHÍNH SĂN BIỂN ======
@@ -1105,19 +1220,41 @@
         if not hum or not hrp then return end
 
         if hum.SeatPart ~= seat then
-            if (hrp.Position - seat.Position).Magnitude > 16 then
-                setSeaStatus("🚤 Đang bay lên ghế lái thuyền " .. tostring(boat.Name) .. "...")
-                toTarget(CFrame.new(seat.Position + Vector3.new(0, 4, 0)))
+            -- Nếu đang ngồi nhầm ghế pháo phụ trên tàu -> bật ra ngay trước khi ngồi vào ghế lái VehicleSeat!
+            if hum.Sit or hum.SeatPart ~= nil then
+                unseatFromBoatIfNeeded()
+            end
+            if (hrp.Position - seat.Position).Magnitude > 18 then
+                setSeaStatus("Đang bay về ghế lái thuyền " .. tostring(boat.Name) .. "...")
+                toTarget(CFrame.new(seat.Position + Vector3.new(0, 5, 0)))
                 return
             end
             stopFarmMovement()
+            reboardAttempts = reboardAttempts + 1
             pcall(function()
-                hrp.CFrame = seat.CFrame + Vector3.new(0, 1.5, 0)
-                seat:Sit(hum)
+                seat.Disabled = false
+                seat.CanTouch = true
+                -- Mỗi 3 nhịp nếu VehicleSeat còn cooldown chưa hút ngồi -> nhấc nhẹ lên 12 studs rồi thả chạm lại để kích hoạt cảm biến ghế lái trên Client!
+                if reboardAttempts % 3 == 0 then
+                    hrp.CFrame = seat.CFrame + Vector3.new(0, 12, 0)
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    task.wait(0.14)
+                end
+                hrp.CFrame = seat.CFrame * CFrame.new(0, 1.2, 0)
+                hrp.AssemblyLinearVelocity = Vector3.new(0, -14, 0)
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                if firetouchinterest and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    firetouchinterest(hrp, seat, 0)
+                    task.wait(0.04)
+                    if seat.Parent and hrp.Parent and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        firetouchinterest(hrp, seat, 1)
+                    end
+                end
             end)
-            task.wait(0.25)
+            task.wait(0.28)
             return
         end
+        reboardAttempts = 0
 
         -- Ưu tiên 4: Lái thuyền êm tới đúng vùng Sea Danger Level 1–6 (Sea 3) hoặc vùng biển rộng phía Nam (Sea 2)
         local danger = getDangerTargetEntry()

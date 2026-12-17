@@ -434,6 +434,17 @@ local function isSeaOrCustomRigMob(mob)
     return isCustom
 end
 
+local function getMobRootPart(mob)
+    if not mob then return nil end
+    return mob:FindFirstChild("HumanoidRootPart")
+        or mob:FindFirstChild("RootPart")
+        or mob:FindFirstChild("Hitbox")
+        or mob:FindFirstChild("Torso")
+        or mob:FindFirstChild("UpperTorso")
+        or mob.PrimaryPart
+        or mob:FindFirstChildWhichIsA("BasePart")
+end
+
 local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTargets)
     local hitTargets = {}
     local seen = {}
@@ -446,9 +457,9 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
         if not hum or hum.Health <= 0 then return end
         local part = nil
         if isSeaOrCustomRigMob(mob) then
-            part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head") or mob.PrimaryPart
+            part = getMobRootPart(mob)
         else
-            part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+            part = mob:FindFirstChild("Head") or getMobRootPart(mob)
         end
         if not part or not part:IsA("BasePart") then return end
         if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
@@ -536,7 +547,7 @@ local function isValidAliveMob(mob)
         if ghostUntil and os.clock() < ghostUntil then return false end
     end
     local hum = mob:FindFirstChildOfClass("Humanoid")
-    local root = mob:FindFirstChild("HumanoidRootPart")
+    local root = getMobRootPart(mob)
     if not hum or hum.Health <= 0 or not root then return false end
     local okState, st = pcall(function() return hum:GetState() end)
     if okState and st == Enum.HumanoidStateType.Dead then return false end
@@ -589,7 +600,7 @@ function attack()
 
     local target = activeFarmTarget
     local targetHumanoid = target and target:FindFirstChildOfClass("Humanoid")
-    local targetRoot = target and target:FindFirstChild("HumanoidRootPart")
+    local targetRoot = target and getMobRootPart(target)
     if target ~= damageWatchTarget then
         damageWatchTarget = target
         damageWatchHealth = targetHumanoid and targetHumanoid.Health or nil
@@ -1067,7 +1078,7 @@ local function bringMobsNear(targetName, centerCFrame, force)
         for _, mob in ipairs(enemies:GetChildren()) do
             if isValidAliveMob(mob) and not isBossEntity(mob) then
                 local humanoid = mob:FindFirstChildOfClass("Humanoid")
-                local rootPart = mob:FindFirstChild("HumanoidRootPart")
+                local rootPart = getMobRootPart(mob)
                 local mobNorm = normalizeMobName(mob.Name)
                 local matched = (mob == activeFarmTarget)
                     or (wantedNorm ~= "" and (mobNorm == wantedNorm or mobNorm:find(wantedNorm, 1, true)))
@@ -1118,7 +1129,7 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
     checkHaki()
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
-    local targetRoot = target:FindFirstChild("HumanoidRootPart")
+    local targetRoot = getMobRootPart(target)
     if not isValidAliveMob(target) or not humanoid or not targetRoot then
         clearFarmTarget()
         bringAnchorTarget = nil
@@ -1198,7 +1209,7 @@ end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if farmState == "attacking" and activeFarmTarget and activeFarmTarget.Parent then
-            local targetRoot = activeFarmTarget:FindFirstChild("HumanoidRootPart")
+            local targetRoot = getMobRootPart(activeFarmTarget)
             local targetHum = activeFarmTarget:FindFirstChildOfClass("Humanoid")
             if targetRoot and targetHum and targetHum.Health > 0 then
                 if _G.BringMob and bringAnchorCFrame then

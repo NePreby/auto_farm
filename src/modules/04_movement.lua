@@ -489,7 +489,9 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             return
         end
         if farmState ~= "attacking" or not activeFarmTarget then return end
-        if not _G.HoldFarmPosition then return end
+        local curMode = RuntimeEnv._modeCacheVal
+        local forceSeaHover = (curMode == "sea_hunt" or curMode == "sea_beast")
+        if (not _G.HoldFarmPosition) and (not forceSeaHover) then return end
         if not activeFarmTarget.Parent then
             clearFarmTarget()
             return
@@ -497,6 +499,10 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
 
         local targetHumanoid = activeFarmTarget:FindFirstChildOfClass("Humanoid")
         local targetRoot = activeFarmTarget:FindFirstChild("HumanoidRootPart")
+            or activeFarmTarget:FindFirstChild("RootPart")
+            or activeFarmTarget:FindFirstChild("Hitbox")
+            or activeFarmTarget.PrimaryPart
+            or activeFarmTarget:FindFirstChildWhichIsA("BasePart")
         local char = Player.Character
         local rootPart = char and char:FindFirstChild("HumanoidRootPart")
         local humanoid = char and char:FindFirstChildOfClass("Humanoid")
