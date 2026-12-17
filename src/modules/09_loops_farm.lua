@@ -2898,7 +2898,8 @@ do
         if allowBoss then
             for _, id in ipairs(ITEM_ORDER_BOSS) do
                 local def = ITEM_DEFS[id]
-                if held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
+                local reserveFistForCyborg = (id == "fist" and _G.AutoCyborgRace == true and _G.CyborgFistInserted ~= true)
+                if (not reserveFistForCyborg) and held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
                     return "special_item_boss", "item", id, held[id]
                 end
             end

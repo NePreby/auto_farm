@@ -13063,6 +13063,12 @@ end
         elseif mode == "race_v3" then
             statusTitle = "🧬 Đang làm NV nâng Tộc V3"
             detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
+        elseif mode == "race_cyborg" then
+            statusTitle = "🤖 Đang săn & mở khóa Tộc Cyborg"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
+        elseif mode == "fist_darkness" then
+            statusTitle = "☠️ Đang kiếm Key Râu Đen (Fist of Darkness)"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
         elseif mode == "sea2" then
             statusTitle = "🌊 Đang làm NV qua Biển 2"
             detail = Sea2Quest and Sea2Quest.GetStatus and Sea2Quest.GetStatus() or ""

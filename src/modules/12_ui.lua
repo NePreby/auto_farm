@@ -1530,6 +1530,56 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 
+    local FistDarknessSection = BossEventTab:AddSection("Săn Key Râu Đen (Fist of Darkness · Biển 2)")
+
+    FistDarknessSection:AddToggle("AutoFistOfDarknessToggle", {
+        Title = "Tự kiếm Key Râu Đen (Fist of Darkness — Biển 2)",
+        Description = "Tự sang Biển 2 (nếu cần), quét rương 12 đảo và lái thuyền săn Sea Beast Biển 2 tới khi rơi Fist of Darkness.",
+        Default = _G.AutoFistOfDarkness,
+        Callback = function(v)
+            _G.AutoFistOfDarkness = v
+            RuntimeEnv._modeCacheAt = 0
+            if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+            if v then
+                notify("Key Râu Đen", "Đã bật tự kiếm Fist of Darkness (" .. tostring(_G.FistHuntMethod) .. ").", 5)
+            else
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    FistDarknessSection:AddDropdown("FistHuntMethodDrop", {
+        Title = "Phương pháp săn Key Râu Đen",
+        Values = {
+            "Hybrid (Quét Rương 1 vòng → Săn Sea Beast Biển 2)",
+            "Săn Sea Beast Biển 2 (nhanh nhất)",
+            "Quét Rương Biển 2 + Đổi server (Server Hop)",
+        },
+        Default = _G.FistHuntMethod,
+        Callback = function(v)
+            _G.FistHuntMethod = v
+            if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+        end,
+    })
+
+    FistDarknessSection:AddToggle("AutoSummonDarkbeardWithFistToggle", {
+        Title = "Có Key tự triệu hồi & đánh Râu Đen (Darkbeard)",
+        Description = "Tắt để giữ an toàn Key trong Balo; bật để tự mang ra Dark Arena gọi và đánh Darkbeard.",
+        Default = _G.AutoSummonDarkbeardWithFist,
+        Callback = function(v) _G.AutoSummonDarkbeardWithFist = v end,
+    })
+
+    FistDarknessSection:AddButton({
+        Title = "Kiểm tra trạng thái Key Râu Đen & Cyborg",
+        Callback = function()
+            task.spawn(function()
+                if RaceModule.CheckCyborgFistStatus then
+                    notify("Key Râu Đen & Cyborg", RaceModule.CheckCyborgFistStatus(), 9)
+                end
+            end)
+        end,
+    })
+
     FarmEventSection:AddToggle("AutoCursedCaptainToggle", {
         Title = "Tự săn Boss Tộc Quỷ (Cursed Captain — Biển 2)",
         Default = _G.AutoCursedCaptain,
@@ -2760,6 +2810,44 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         RaceUpgradeSection:AddButton({
             Title = "Bay lên đỉnh Mirage Island (Biển 3)",
             Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("MirageTop") end end,
+        })
+    end
+
+    do
+        local CyborgSection = QuestsTab:AddSection("Săn & Mở khóa Tộc Cyborg (Biển 2 · Trọn gói)")
+
+        CyborgSection:AddToggle("AutoCyborgRaceToggle", {
+            Title = "Tự động săn & mở khóa Tộc Cyborg trọn gói",
+            Description = "Tự sang Biển 2 → Kiếm Fist of Darkness → Nạp máy Order → Raid Law lấy Core Brain → Nạp Core Brain & mua Tộc Cyborg (2.500 Fragments).",
+            Default = _G.AutoCyborgRace,
+            Callback = function(v)
+                _G.AutoCyborgRace = v
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+                if v then
+                    notify("Săn Tộc Cyborg", "Đã bật chuỗi tự động mở khóa Tộc Cyborg!", 5)
+                else
+                    stopFarmMovement()
+                end
+            end,
+        })
+
+        CyborgSection:AddToggle("CyborgFistInsertedToggle", {
+            Title = "Đã nạp Fist of Darkness vào máy Order",
+            Description = "Tự bật sau khi nạp xong; bật sẵn nếu bạn đã nạp Fist từ trước để đi thẳng Raid Law lấy Core Brain.",
+            Default = _G.CyborgFistInserted,
+            Callback = function(v) _G.CyborgFistInserted = v end,
+        })
+
+        CyborgSection:AddButton({
+            Title = "Kiểm tra tiến độ mở Tộc Cyborg & Key Râu Đen",
+            Callback = function()
+                task.spawn(function()
+                    if RaceModule.CheckCyborgFistStatus then
+                        notify("Tiến độ Tộc Cyborg", RaceModule.CheckCyborgFistStatus(), 9)
+                    end
+                end)
+            end,
         })
     end
 
@@ -4215,6 +4303,9 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoEventBossToggle = "AutoEventBoss",
         AutoDarkbeardToggle = "AutoDarkbeard",
+        AutoFistOfDarknessToggle = "AutoFistOfDarkness",
+        FistHuntMethodDrop = "FistHuntMethod",
+        AutoSummonDarkbeardWithFistToggle = "AutoSummonDarkbeardWithFist",
         AutoCursedCaptainToggle = "AutoCursedCaptain",
         AutoPirateRaidToggle = "AutoPirateRaid",
         AutoCakePrinceToggle = "AutoCakePrince",
@@ -4284,6 +4375,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
+        AutoCyborgRaceToggle = "AutoCyborgRace",
+        CyborgFistInsertedToggle = "CyborgFistInserted",
         AutoMirageGearToggle = "AutoMirageGear",
         AutoRaceTrialToggle = "AutoRaceTrial",
         AutoRaceV3SkillToggle = "AutoRaceV3Skill",

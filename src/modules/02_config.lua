@@ -63,6 +63,9 @@ setDefault("AutoCakePrince", false)
 setDefault("AutoEliteHunter", false)
 setDefault("AutoEventBoss", false)
 setDefault("AutoDarkbeard", false)
+setDefault("AutoFistOfDarkness", false)
+setDefault("FistHuntMethod", "Hybrid (Quét Rương 1 vòng → Săn Sea Beast Biển 2)")
+setDefault("AutoSummonDarkbeardWithFist", false)
 setDefault("AutoCursedCaptain", false)
 setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
@@ -153,6 +156,8 @@ setDefault("SelectedFightingStyleShop", "Dark Step")
 -- Nâng Tộc (Race V2 / V3 / V4)
 setDefault("AutoRaceV2", false)
 setDefault("AutoRaceV3", false)
+setDefault("AutoCyborgRace", false)
+setDefault("CyborgFistInserted", false)
 setDefault("AutoMirageGear", false)
 setDefault("AutoRaceTrial", false)
 setDefault("AutoRaceV3Skill", false)
@@ -223,7 +228,7 @@ local TELEPORT_STATE_KEYS = {
     "SeaUseSword", "SeaSwordZ", "SeaSwordX",
     "SeaUseGun", "SeaGunZ", "SeaGunX",
     "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
@@ -231,7 +236,7 @@ local TELEPORT_STATE_KEYS = {
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
-    "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
+    "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
     "ESPIsland", "ESPDistance", "ESPTeamCheck",

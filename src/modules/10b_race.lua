@@ -1201,6 +1201,482 @@
             or "Auto Trial V4: Đang chờ vào phòng Trial (dùng nút Di chuyển tới Cửa Tộc trước giờ Full Moon)."
     end
 
+    -- ====== HỆ THỐNG TỰ KIẾM KEY RÂU ĐEN (FIST OF DARKNESS) & TỰ SĂN TỘC CYBORG TRỌN GÓI (BIỂN 2) ======
+    local stepFistOfDarkness, stepCyborgUnlock, checkCyborgFistStatus, resetCyborgFistState
+    do
+        local HOT_COLD_LAB_POS    = Vector3.new(-6438.735, 250.645, -4501.507)
+        local CYBORG_SECRET_POS   = Vector3.new(-6214, 16, -5048)
+        local DARK_ARENA_PED_POS  = Vector3.new(3780, 16, -3499)
+        local DARKBEARD_SPAWN_POS = Vector3.new(3876, 28, -3820)
+        local CAFE_SAFE_HOVER_POS = Vector3.new(-380, 130, 290)
+
+        local FIST_KEYWORDS = { "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi", "nắm đấm đen" }
+        local CORE_KEYWORDS = { "core brain", "lõi não", "loi nao" }
+
+        local fistPatrolIdx = 1
+        local fistSweepStartIdx = 1
+        local fistSweepSteps = 0
+        local fistSweepDoneAt = 0
+        local fistFoundNotified = false
+        local fistDarkbeardSummoned = false
+        local lastCyborgTrainerCheckAt = 0
+        local cyborgRoomUnlocked = false
+        local lastCyborgWarnAt = 0
+        local lastCyborgClickAt = 0
+
+        local function getFragmentsCount()
+            local data = getPlayerData()
+            local f = data and data:FindFirstChild("Fragments")
+            return f and tonumber(f.Value) or 0
+        end
+
+        local function findBagToolByKeywords(keywords)
+            local char = Player.Character
+            local bp = Player:FindFirstChildOfClass("Backpack")
+            for _, cont in ipairs({ char, bp }) do
+                if cont then
+                    for _, item in ipairs(cont:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local low = string.lower(tostring(item.Name or ""))
+                            for _, kw in ipairs(keywords) do
+                                if low:find(kw, 1, true) then
+                                    return item
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+
+        local function hasLawMicrochipInBag()
+            local char = Player.Character
+            local bp = Player:FindFirstChildOfClass("Backpack")
+            for _, cont in ipairs({ char, bp }) do
+                if cont then
+                    for _, item in ipairs(cont:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local low = string.lower(tostring(item.Name or ""))
+                            if low == "microchip" or (low:find("microchip", 1, true) and not low:find("special", 1, true)) then
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+            return false
+        end
+
+        local function findHotColdOrderButton()
+            local map = workspace:FindFirstChild("Map")
+            local ci = map and map:FindFirstChild("CircleIsland")
+            local raidSummon = ci and ci:FindFirstChild("RaidSummon")
+            if not raidSummon then return nil, nil end
+            local btnFolder = raidSummon:FindFirstChild("Button")
+            local btnMain = btnFolder and (btnFolder:FindFirstChild("Main") or btnFolder)
+            local detector = (btnMain and btnMain:FindFirstChildWhichIsA("ClickDetector", true))
+                or raidSummon:FindFirstChildWhichIsA("ClickDetector", true)
+            local part = detector and detector.Parent
+            if part and not part:IsA("BasePart") then
+                part = btnMain and btnMain:IsA("BasePart") and btnMain or raidSummon:FindFirstChildWhichIsA("BasePart", true)
+            end
+            return detector, part
+        end
+
+        local function insertToolIntoOrderMachine(toolObj, labelText)
+            local now = os.clock()
+            if (now - lastCyborgClickAt) < 1.5 then return false end
+            lastCyborgClickAt = now
+
+            local detector, btnPart = findHotColdOrderButton()
+            if not detector then
+                raceStatusText = labelText .. " — đang bay tới Phòng Lab Hot & Cold..."
+                toTarget(CFrame.new(HOT_COLD_LAB_POS), function()
+                    return (not _G.AutoCyborgRace) or (findHotColdOrderButton() ~= nil)
+                end)
+                task.wait(0.45)
+                detector, btnPart = findHotColdOrderButton()
+            end
+
+            if not detector then
+                raceStatusText = labelText .. " — chưa thấy nút RaidSummon tại Hot & Cold Lab."
+                return false
+            end
+
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if btnPart and btnPart:IsA("BasePart") and hrp and (hrp.Position - btnPart.Position).Magnitude > 14 then
+                raceStatusText = labelText .. " — đang áp sát máy Order..."
+                toTarget(btnPart.CFrame * CFrame.new(0, 2, 0))
+                task.wait(0.2)
+            end
+
+            if toolObj and toolObj.Parent and hum and toolObj.Parent ~= char then
+                pcall(function() hum:EquipTool(toolObj) end)
+                task.wait(0.25)
+            end
+
+            local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+                or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+                or (type(_G.fireclickdetector) == "function" and _G.fireclickdetector)
+            if type(clickFn) == "function" then
+                pcall(function() clickFn(detector) end)
+                task.wait(0.65)
+                return true
+            end
+            return false
+        end
+
+        local function findDarkArenaPedestal()
+            local map = workspace:FindFirstChild("Map")
+            if map then
+                for _, folderName in ipairs({ "DarkbeardArena", "Dark Arena" }) do
+                    local f = map:FindFirstChild(folderName)
+                    if f then
+                        for _, desc in ipairs(f:GetDescendants()) do
+                            if desc:IsA("BasePart") then
+                                local ln = string.lower(desc.Name)
+                                if ln:find("pedestal", 1, true) or ln:find("altar", 1, true) or ln:find("summon", 1, true) or desc:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    if (desc.Position - DARK_ARENA_PED_POS).Magnitude <= 350 then
+                                        return desc
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+
+        local function runFistHuntStep(prefix, allowHop)
+            local fistTool = findBagToolByKeywords(FIST_KEYWORDS)
+            if fistTool then
+                return "has_fist", fistTool
+            end
+
+            local method = tostring(_G.FistHuntMethod or "Hybrid (Quét Rương 1 vòng → Săn Sea Beast Biển 2)")
+            local isSeaBeastOnly = method:find("Sea Beast", 1, true) and not method:find("Hybrid", 1, true)
+            local isChestHop = method:find("Server Hop", 1, true) or method:find("Đổi server", 1, true)
+            local now = os.clock()
+
+            -- Chế độ Hybrid: quét xong 1 vòng 12 đảo Biển 2 (tốn ~45s để bắt rương 4h nếu server đã già) -> chuyển sang lái thuyền săn Sea Beast liên tục (quét lại rương mỗi 15 phút)!
+            local useSeaBeastPhase = isSeaBeastOnly
+                or ((not isChestHop) and fistSweepDoneAt > 0 and (now - fistSweepDoneAt) < 900)
+
+            if useSeaBeastPhase then
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea2BeastHunt then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea2BeastHunt()
+                    raceStatusText = prefix .. " • " .. tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "Đang săn Sea Beast Biển 2...")
+                else
+                    raceStatusText = prefix .. " • Đang tìm Sea Beast Biển 2..."
+                end
+                return "hunting_sb", nil
+            end
+
+            -- Pha quét Rương toàn bộ 12 đảo Biển 2
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return "no_char", nil end
+
+            local targetChest, bestDist = findNearestSea2Chest(hrp)
+            if targetChest then
+                raceStatusText = string.format("%s • Đang nhặt Rương (%dm)...", prefix, math.floor(bestDist))
+                toTarget(targetChest.CFrame + Vector3.new(0, 2, 0), function()
+                    return (not (_G.AutoFistOfDarkness or _G.AutoCyborgRace)) or (not targetChest.Parent)
+                end)
+                if targetChest.Parent then
+                    touchPartSafely(targetChest)
+                    task.wait(0.22)
+                end
+                if findBagToolByKeywords(FIST_KEYWORDS) then
+                    return "has_fist", findBagToolByKeywords(FIST_KEYWORDS)
+                end
+                if targetChest.Parent then
+                    local f = (chestFailCounts[targetChest] or 0) + 1
+                    chestFailCounts[targetChest] = f
+                    if f >= 3 then ignoredRaceChests[targetChest] = true end
+                end
+                return "chest", nil
+            end
+
+            local idx = ((fistPatrolIdx - 1) % #SEA2_CHEST_PATROL_SPOTS) + 1
+            local spot = SEA2_CHEST_PATROL_SPOTS[idx]
+            fistPatrolIdx = fistPatrolIdx + 1
+            fistSweepSteps = fistSweepSteps + 1
+
+            raceStatusText = string.format("%s • Quét Rương đảo %d/%d...", prefix, idx, #SEA2_CHEST_PATROL_SPOTS)
+            toTarget(CFrame.new(spot), function()
+                if not (_G.AutoFistOfDarkness or _G.AutoCyborgRace) then return true end
+                if findBagToolByKeywords(FIST_KEYWORDS) then return true end
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                return r ~= nil and findNearestSea2Chest(r) ~= nil
+            end)
+            task.wait(0.25)
+
+            if fistSweepSteps >= #SEA2_CHEST_PATROL_SPOTS then
+                fistSweepSteps = 0
+                fistSweepDoneAt = os.clock()
+                if isChestHop and allowHop and (not findBagToolByKeywords(FIST_KEYWORDS)) then
+                    raceStatusText = prefix .. " • Đã quét sạch 12 đảo Biển 2 chưa thấy Key — đang đổi phòng mới..."
+                    notify("☠️ Đổi phòng săn Key Râu Đen", "Đã quét hết rương Biển 2 phòng này — chuyển server mới...", 4)
+                    task.wait(1.0)
+                    if type(serverHop) == "function" then
+                        serverHop(false)
+                    end
+                end
+            end
+            return "patrol", nil
+        end
+
+        stepFistOfDarkness = function()
+            if getPlayerLevel() < 700 then
+                raceStatusText = "Key Râu Đen (Fist of Darkness) chỉ có tại Biển 2 — cần cấp 700+."
+                return
+            end
+            local now = os.clock()
+            if WorldSea ~= 2 then
+                raceStatusText = "Key Râu Đen ở Biển 2 — đang tự động chuyển sang Biển 2..."
+                if (now - lastSeaTravelAt) >= 12 then
+                    lastSeaTravelAt = now
+                    if saveTeleportState then pcall(saveTeleportState) end
+                    notify("☠️ Kiếm Key Râu Đen", "Đang tự động chuyển sang Biển 2 (Dressrosa) để săn Fist of Darkness...", 6)
+                    invokeCommF("TravelDressrosa")
+                end
+                return
+            end
+
+            -- Nếu vừa triệu hồi Râu Đen -> đánh hạ Râu Đen ngay!
+            if fistDarkbeardSummoned then
+                local dbBoss = findBoss("Darkbeard", true)
+                if dbBoss then
+                    if dbBoss.Parent == ReplicatedStorage then
+                        local bRoot = dbBoss:FindFirstChild("HumanoidRootPart")
+                        toTarget(CFrame.new(((bRoot and bRoot.Position) or DARKBEARD_SPAWN_POS) + Vector3.new(0, 18, 0)))
+                    else
+                        raceStatusText = "☠️ Đang tiêu diệt Boss Râu Đen (Darkbeard) vừa triệu hồi..."
+                        engageTarget(dbBoss, dbBoss.Name, _G.SelectWeapon, true)
+                    end
+                    return
+                else
+                    fistDarkbeardSummoned = false
+                    fistFoundNotified = false
+                end
+            end
+
+            local fistTool = findBagToolByKeywords(FIST_KEYWORDS)
+            if fistTool then
+                if not fistFoundNotified then
+                    fistFoundNotified = true
+                    notify("☠️ ĐÃ CÓ KEY RÂU ĐEN (FIST OF DARKNESS)!", "Đã nhận được Fist of Darkness trong Balo!", 10)
+                end
+
+                if _G.AutoSummonDarkbeardWithFist == true then
+                    raceStatusText = "☠️ Đang mang Fist of Darkness tới Dark Arena triệu hồi Râu Đen..."
+                    local ped = findDarkArenaPedestal()
+                    local pedPos = (ped and ped.Position) or DARK_ARENA_PED_POS
+                    local char = Player.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hrp and (hrp.Position - pedPos).Magnitude > 14 then
+                        toTarget(CFrame.new(pedPos + Vector3.new(0, 3, 0)))
+                        return
+                    end
+                    if hum and fistTool.Parent ~= char then
+                        pcall(function() hum:EquipTool(fistTool) end)
+                        task.wait(0.25)
+                    end
+                    if ped then
+                        touchPartSafely(ped)
+                    else
+                        pcall(function()
+                            if hrp then hrp.CFrame = CFrame.new(pedPos + Vector3.new(0, 1.5, 0)) end
+                        end)
+                    end
+                    task.wait(0.6)
+                    if (not findBagToolByKeywords(FIST_KEYWORDS)) or findBoss("Darkbeard", true) ~= nil then
+                        fistDarkbeardSummoned = true
+                        notify("☠️ ĐÃ TRIỆU HỒI RÂU ĐEN!", "Đã đặt Key tại Dark Arena — đang bay vào hạ Darkbeard!", 8)
+                    end
+                    return
+                end
+
+                -- Giữ an toàn Fist of Darkness (bay cao trên Cafe & tắt tự động săn để tránh chết/đổi server làm mất Key!)
+                raceStatusText = "✅ ĐÃ CÓ KEY RÂU ĐEN (Fist of Darkness) — đang treo an toàn trên Cafe!"
+                toTarget(CFrame.new(CAFE_SAFE_HOVER_POS))
+                holdWaitHover(CAFE_SAFE_HOVER_POS)
+                _G.AutoFistOfDarkness = false
+                if Fluent and Fluent.Options and Fluent.Options.AutoFistOfDarknessToggle and Fluent.Options.AutoFistOfDarknessToggle.SetValue then
+                    pcall(function() Fluent.Options.AutoFistOfDarknessToggle:SetValue(false) end)
+                end
+                return
+            end
+
+            fistFoundNotified = false
+            runFistHuntStep("Key Râu Đen", true)
+        end
+
+        stepCyborgUnlock = function()
+            local race = getRaceName()
+            if race == "Cyborg" then
+                raceStatusText = "🎉 Bạn đã sở hữu Tộc Cyborg!"
+                _G.AutoCyborgRace = false
+                stopFarmMovement()
+                notify("🤖 Tộc Cyborg", "Chúc mừng! Bạn đã mở khóa & đổi sang Tộc Cyborg thành công!", 8)
+                return
+            end
+
+            if getPlayerLevel() < 700 then
+                raceStatusText = "Săn Tộc Cyborg chỉ làm tại Biển 2 — cần cấp 700+."
+                return
+            end
+
+            local now = os.clock()
+            if WorldSea ~= 2 then
+                raceStatusText = "Săn Tộc Cyborg ở Biển 2 (Hot & Cold) — đang tự động chuyển sang Biển 2..."
+                if (now - lastSeaTravelAt) >= 12 then
+                    lastSeaTravelAt = now
+                    if saveTeleportState then pcall(saveTeleportState) end
+                    notify("🤖 Săn Tộc Cyborg", "Đang tự động chuyển sang Biển 2 (Dressrosa) để làm chuỗi mở khóa Cyborg...", 6)
+                    invokeCommF("TravelDressrosa")
+                end
+                return
+            end
+
+            -- Bước 0: Kiểm tra CyborgTrainer xem cửa bí mật đã mở sẵn từ trước chưa
+            if (not cyborgRoomUnlocked) and (now - lastCyborgTrainerCheckAt) >= 10 then
+                lastCyborgTrainerCheckAt = now
+                local okC, resC = invokeCommF("CyborgTrainer", "Check")
+                if okC then
+                    local lowC = type(resC) == "string" and string.lower(resC) or ""
+                    if resC == 1 or resC == 2 or resC == true or lowC:find("2,500", 1, true) or lowC:find("cyborg", 1, true) or lowC:find("fragment", 1, true) then
+                        cyborgRoomUnlocked = true
+                    end
+                end
+            end
+
+            -- Bước cuối: Cửa bí mật đã mở -> mua Tộc Cyborg (2.500 Fragments)!
+            if cyborgRoomUnlocked then
+                local frags = getFragmentsCount()
+                if frags < 2500 then
+                    raceStatusText = string.format("🤖 Cửa bí mật Cyborg đã mở! Cần 2.500 Fragments để mua Tộc (hiện có %d Fragments).", frags)
+                    if (now - lastCyborgWarnAt) >= 15 then
+                        lastCyborgWarnAt = now
+                        notify("🤖 Tộc Cyborg — Thiếu Fragments", raceStatusText, 7)
+                    end
+                    stopFarmMovement()
+                    return
+                end
+                raceStatusText = "🤖 Đang tới phòng bí mật Hot & Cold mua Tộc Cyborg (2.500 Fragments)..."
+                toTarget(CFrame.new(CYBORG_SECRET_POS))
+                task.wait(0.35)
+                invokeCommF("CyborgTrainer", "Check")
+                task.wait(0.2)
+                invokeCommF("CyborgTrainer", "Buy")
+                task.wait(0.6)
+                if getRaceName() == "Cyborg" then
+                    raceStatusText = "🎉 ĐÃ MỞ KHÓA & ĐỔI SANG TỘC CYBORG THÀNH CÔNG!"
+                    _G.AutoCyborgRace = false
+                    stopFarmMovement()
+                    notify("🤖 ĐÃ CÓ TỘC CYBORG!", "Chúc mừng bạn đã mua thành công Tộc Người Máy (Cyborg)!", 10)
+                end
+                return
+            end
+
+            -- Bước 3: Nếu đang có Core Brain trong Balo -> nạp ngay vào máy Order để mở cửa bí mật!
+            local coreTool = findBagToolByKeywords(CORE_KEYWORDS)
+            if coreTool then
+                raceStatusText = "🧠 Đã có Core Brain → Đang mang vào máy Hot & Cold mở cửa bí mật Cyborg..."
+                insertToolIntoOrderMachine(coreTool, "🧠 Nạp Core Brain")
+                task.wait(0.5)
+                if not findBagToolByKeywords(CORE_KEYWORDS) then
+                    cyborgRoomUnlocked = true
+                    _G.CyborgFistInserted = true
+                    notify("🧠 ĐÃ NẠP CORE BRAIN!", "Cửa cầu thang bí mật Cyborg đã mở — đang tự mua Tộc Cyborg (2.500 Fragments)!", 9)
+                end
+                return
+            end
+
+            -- Bước 1: Chưa nạp Fist of Darkness vào máy Order
+            if _G.CyborgFistInserted ~= true then
+                local fistTool = findBagToolByKeywords(FIST_KEYWORDS)
+                if fistTool then
+                    raceStatusText = "☠️ Đã có Fist of Darkness → Đang nạp vào máy Order (Hot & Cold)..."
+                    insertToolIntoOrderMachine(fistTool, "☠️ Nạp Fist of Darkness")
+                    task.wait(0.5)
+                    if not findBagToolByKeywords(FIST_KEYWORDS) then
+                        _G.CyborgFistInserted = true
+                        if Fluent and Fluent.Options and Fluent.Options.CyborgFistInsertedToggle and Fluent.Options.CyborgFistInsertedToggle.SetValue then
+                            pcall(function() Fluent.Options.CyborgFistInsertedToggle:SetValue(true) end)
+                        end
+                        notify("⚡ ĐÃ NẠP FIST OF DARKNESS!", "Đã lưu vĩnh viễn vào máy Order! Đang tự chuyển sang Raid Law săn Core Brain!", 9)
+                    end
+                    return
+                end
+
+                -- Chưa có Fist of Darkness -> chạy bộ săn Fist of Darkness (Quét Rương 1 vòng -> Săn Sea Beast Biển 2)
+                runFistHuntStep("🤖 Cyborg [Bước 1/3: Kiếm Fist]", false)
+                return
+            end
+
+            -- Bước 2: Đã nạp Fist of Darkness -> tự Raid Law (Order Boss) liên tục tới khi rơi Core Brain!
+            local frags = getFragmentsCount()
+            local orderAlive = findBoss("Order", true) ~= nil
+            if (not orderAlive) and (not hasLawMicrochipInBag()) and frags < 1000 then
+                raceStatusText = string.format("🤖 Cyborg [Bước 2/3: Raid Law] — Cần ≥ 1.000 Fragments mua Chip (hiện có %d Fragments).", frags)
+                if (now - lastCyborgWarnAt) >= 15 then
+                    lastCyborgWarnAt = now
+                    notify("🤖 Săn Cyborg — Thiếu Fragments", raceStatusText, 7)
+                end
+                stopFarmMovement()
+                return
+            end
+
+            raceStatusText = orderAlive
+                and "🤖 Cyborg [Bước 2/3]: Đang tiêu diệt Boss Order (Law Raid) săn Core Brain..."
+                or "🤖 Cyborg [Bước 2/3]: Đang mua Chip & triệu hồi Boss Order (1.000 Fragments)..."
+            if type(stepLawRaid) == "function" then
+                stepLawRaid(false)
+            end
+        end
+
+        checkCyborgFistStatus = function()
+            local fist = findBagToolByKeywords(FIST_KEYWORDS) ~= nil
+            local core = findBagToolByKeywords(CORE_KEYWORDS) ~= nil
+            local frags = getFragmentsCount()
+            local roomStr = cyborgRoomUnlocked and "Đã mở ✓" or "Chưa kiểm tra/chưa mở"
+            if WorldSea == 2 and not cyborgRoomUnlocked then
+                local okC, resC = invokeCommF("CyborgTrainer", "Check")
+                if okC and (resC == 1 or resC == 2 or resC == true) then
+                    cyborgRoomUnlocked = true
+                    roomStr = "Đã mở ✓"
+                end
+            end
+            return string.format(
+                "Tộc hiện tại: %s | Fragments: %d\nFist of Darkness (Key Râu Đen): %s\nĐã nạp Fist vào máy Order: %s\nCore Brain: %s | Phòng bí mật Cyborg: %s\nTrạng thái: %s",
+                getRaceDisplayName(getRaceName()),
+                frags,
+                fist and "Đang giữ trong Balo ✓" or "Chưa có ✗",
+                _G.CyborgFistInserted == true and "Đã nạp ✓" or "Chưa nạp",
+                core and "Đang giữ trong Balo ✓" or "Chưa có ✗",
+                roomStr,
+                raceStatusText
+            )
+        end
+
+        resetCyborgFistState = function()
+            fistSweepSteps = 0
+            fistSweepDoneAt = 0
+            fistFoundNotified = false
+            fistDarkbeardSummoned = false
+            lastCyborgTrainerCheckAt = 0
+            lastCyborgWarnAt = 0
+        end
+    end
+
     function RaceModule.GetRaceDisplay()
         return getRaceDisplayName(getRaceName())
     end
@@ -1228,6 +1704,14 @@
         lastRaceWarnAt = 0
         lastSeaTravelAt = 0
         v3TurnInAt = 0
+        if resetCyborgFistState then resetCyborgFistState() end
+    end
+
+    function RaceModule.CheckCyborgFistStatus()
+        if checkCyborgFistStatus then
+            return checkCyborgFistStatus()
+        end
+        return raceStatusText
     end
 
     function RaceModule.GetStatus()
@@ -1314,6 +1798,12 @@
         if _G.AutoRaceTrial and WorldSea == 3 then
             return "race_trial"
         end
+        if _G.AutoCyborgRace then
+            return "race_cyborg"
+        end
+        if _G.AutoFistOfDarkness then
+            return "fist_darkness"
+        end
         if _G.AutoRaceV2 then
             return "race_v2"
         end
@@ -1323,17 +1813,23 @@
         return nil
     end
 
-    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4 (ngủ 0.75s khi tắt tất cả công tắc Tộc)
+    -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4 / Cyborg / Kiếm Key Râu Đen (ngủ 0.75s khi tắt hết)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            local anyRaceToggle = _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoRaceV2 or _G.AutoRaceV3
+            local anyRaceToggle = _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoCyborgRace or _G.AutoFistOfDarkness or _G.AutoRaceV2 or _G.AutoRaceV3
             local mode = anyRaceToggle and getActiveMovementMode() or nil
-            local isRaceMode = mode == "race_mirage" or mode == "race_trial" or mode == "race_v2" or mode == "race_v3"
+            local isRaceMode = mode == "race_mirage" or mode == "race_trial"
+                or mode == "race_cyborg" or mode == "fist_darkness"
+                or mode == "race_v2" or mode == "race_v3"
             task.wait(isRaceMode and 0.12 or 0.75)
             if mode == "race_mirage" then
                 runFeature("Auto Mirage Gear", stepMirageGear)
             elseif mode == "race_trial" then
                 runFeature("Auto Race Trial", stepRaceTrial)
+            elseif mode == "race_cyborg" then
+                runFeature("Auto Săn Tộc Cyborg", stepCyborgUnlock)
+            elseif mode == "fist_darkness" then
+                runFeature("Auto Kiếm Key Râu Đen", stepFistOfDarkness)
             elseif mode == "race_v2" then
                 runFeature("Auto Race V2", stepRaceV2)
             elseif mode == "race_v3" then

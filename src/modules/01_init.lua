@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.9"
+local RequestedScriptVersion = "5.2.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -25,7 +25,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.9 — PRE-TEAM STARTUP GATE, ZERO-CORRUPTION TEAM PICKER & SAFE HUD INIT
+    HAOTOOL | BLOX FRUITS v5.2.0 — AUTO CYBORG RACE UNLOCK & AUTO FIST OF DARKNESS (DARKBEARD KEY)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
