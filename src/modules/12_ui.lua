@@ -6,6 +6,8 @@
 local function buildMainInterface()
 RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
 local uiInitializing = true
+local suppressUserAutoMark = false
+local actionAutoOptionToKey = {}
 
 local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
@@ -119,11 +121,20 @@ local function rebuildMainInterface()
 
         pcall(stopFarmMovement)
         pcall(clearAllESP)
-        saveTeleportState()
+        local keepSession = (RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true)
+        saveTeleportState(keepSession, true)
         pcall(function()
-            RuntimeEnv.HAOTOOL_TELEPORT_STATE = HttpService:JSONDecode(
-                readfile(TELEPORT_STATE_FILE)
-            )
+            if keepSession then
+                local st = HttpService:JSONDecode(readfile(TELEPORT_STATE_FILE))
+                if type(st) == "table" then
+                    st.PendingHopResume = true
+                    st.UserActivatedSession = true
+                    st.ForceManualReload = true
+                    RuntimeEnv.HAOTOOL_TELEPORT_STATE = st
+                end
+            else
+                RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
+            end
         end)
 
         local destroyOldUI = RuntimeEnv.HAOTOOL_DESTROY_UI
@@ -748,9 +759,11 @@ runFeature("Giao diện Tổng quan", function()
                     pcall(function() opt:SetValue(false) end)
                 end
             end
+            RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
             RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
             RuntimeEnv._modeCacheAt = 0
             stopFarmMovement()
+            pcall(saveTeleportState, false)
             notify("HAOTOOL", "Đã dừng toàn bộ chế độ tự động.", 3)
         end,
     })
@@ -864,9 +877,9 @@ runFeature("Giao diện Tổng quan", function()
             task.spawn(function()
                 notify("Vào lại máy chủ", "Đang lưu cấu hình và kết nối lại...", 3)
                 if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false, true)
                 else
-                    saveTeleportState(true)
+                    saveTeleportState(true, true)
                 end
                 local targetPlaceId = getCurrentSeaPlaceId()
                 local rejoinFailed, rejoinErr = false, nil
@@ -4049,6 +4062,35 @@ runFeature("Giao diện Hệ thống", function()
         })
     end
 
+    local function runSafeSaveManagerAutoload()
+        if not SaveManager then return end
+        if type(teleportState) == "table" or RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true then return end
+        local ignoreAutoList = {}
+        for optId, _ in pairs(actionAutoOptionToKey) do
+            table.insert(ignoreAutoList, optId)
+        end
+        if #ignoreAutoList > 0 and SaveManager.SetIgnoreIndexes then
+            pcall(function() SaveManager:SetIgnoreIndexes(ignoreAutoList) end)
+        end
+        suppressUserAutoMark = true
+        pcall(function() SaveManager:LoadAutoloadConfig() end)
+        local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+        if type(actionKeys) == "table" then
+            for _, autoKey in ipairs(actionKeys) do
+                _G[autoKey] = false
+            end
+        end
+        if Fluent and Fluent.Options then
+            for optId, _ in pairs(actionAutoOptionToKey) do
+                local opt = Fluent.Options[optId]
+                if opt and opt.Value == true and opt.SetValue then
+                    pcall(function() opt:SetValue(false) end)
+                end
+            end
+        end
+        suppressUserAutoMark = false
+    end
+
     local managersAttached = false
     local function attachManagersToSettings()
         if managersAttached then return end
@@ -4085,8 +4127,8 @@ runFeature("Giao diện Hệ thống", function()
                 end
             end)
 
-            if type(teleportState) ~= "table" then
-                SaveManager:LoadAutoloadConfig()
+            if next(actionAutoOptionToKey) ~= nil then
+                runSafeSaveManagerAutoload()
             end
         end)
     end
@@ -4370,9 +4412,8 @@ task.spawn(function()
     end
 end)
 
--- Đồng bộ lại giao diện theo trạng thái đã lưu trước khi chuyển máy chủ.
-if type(teleportState) == "table" and Fluent and Fluent.Options then
-    local teleportOptionMap = {
+-- Bản đồ đồng bộ tùy chọn UI ↔ trạng thái lưu khi chuyển máy chủ.
+local teleportOptionMap = {
         AutoFarmLevel = "AutoFarmLevel",
         AutoFarmBossQuestToggle = "AutoFarmBossQuest",
         AutoFarmMastery = "AutoFarmMastery",
@@ -4546,6 +4587,50 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         ESPFruitColorPick = "ESPFruitColor",
     }
 
+do
+    local actionSet = {}
+    if type(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) == "table" then
+        for _, k in ipairs(RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS) do
+            actionSet[k] = true
+        end
+    end
+    for optionId, stateKey in pairs(teleportOptionMap) do
+        if actionSet[stateKey] then
+            actionAutoOptionToKey[optionId] = stateKey
+        end
+    end
+end
+
+if type(teleportState) ~= "table" and SaveManager then
+    pcall(function()
+        local ignoreAutoList = {}
+        for optId, _ in pairs(actionAutoOptionToKey) do
+            table.insert(ignoreAutoList, optId)
+        end
+        if #ignoreAutoList > 0 and SaveManager.SetIgnoreIndexes then
+            SaveManager:SetIgnoreIndexes(ignoreAutoList)
+        end
+        suppressUserAutoMark = true
+        SaveManager:LoadAutoloadConfig()
+        local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+        if type(actionKeys) == "table" then
+            for _, autoKey in ipairs(actionKeys) do
+                _G[autoKey] = false
+            end
+        end
+        if Fluent and Fluent.Options then
+            for optId, _ in pairs(actionAutoOptionToKey) do
+                local opt = Fluent.Options[optId]
+                if opt and opt.Value == true and opt.SetValue then
+                    pcall(function() opt:SetValue(false) end)
+                end
+            end
+        end
+        suppressUserAutoMark = false
+    end)
+end
+
+if type(teleportState) == "table" and Fluent and Fluent.Options then
     local fmPrepValToLabel = { Melee = "Cận chiến (Melee)", Sword = "Kiếm (Sword)" }
     local fmModeValToLabel = {
         Quest = "Theo nhiệm vụ theo cấp",
@@ -4593,8 +4678,26 @@ end
 uiInitializing = false
 RuntimeEnv._modeCacheAt = 0
 
+-- Chỉ đánh dấu "người dùng đã bật Auto trong phiên" khi người dùng thật sự chạm bật công tắc sau khi mở menu!
+if Fluent and Fluent.Options then
+    for optionId, _ in pairs(actionAutoOptionToKey) do
+        local option = Fluent.Options[optionId]
+        if option and type(option.Callback) == "function" then
+            local origCb = option.Callback
+            option.Callback = function(v)
+                if (not uiInitializing) and (not suppressUserAutoMark) and v == true then
+                    RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
+                end
+                return origCb(v)
+            end
+        end
+    end
+end
+
+-- Tiêu hủy ngay vé Hop 1-lần trên đĩa sau khi vào phòng mới (nếu thoát game mở lại lần sau sẽ là lần đầu vào game sạch 100%)
+pcall(saveTeleportState, false)
+
 if type(teleportState) == "table" then
-    pcall(saveTeleportState, false)
     local resumedMode = getActiveMovementMode(true)
     if resumedMode then
         notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)

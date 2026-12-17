@@ -51,7 +51,11 @@ do
     if explicitTeam ~= nil then
         autoPick = true
     elseif type(savedPref) == "table" and savedPref.TeamDefaultV524 == true then
-        autoPick = (savedPref.AutoChooseTeam ~= false) or (savedPref.PendingHopResume == true)
+        local validPendingHop = (savedPref.PendingHopResume == true)
+            and (savedPref.UserActivatedSession == true)
+            and (type(savedPref.HopArmedAtUnix) == "number")
+            and (math.abs(os.time() - savedPref.HopArmedAtUnix) <= 150)
+        autoPick = (savedPref.AutoChooseTeam ~= false) or validPendingHop
     end
 
     local function hasTeamNow()

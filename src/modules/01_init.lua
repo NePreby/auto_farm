@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.6"
+local RequestedScriptVersion = "5.2.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -26,7 +26,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.6 — PRE-LOAD AUTO TEAM SELECTOR & SERVER-HOP SNIPER
+    HAOTOOL | BLOX FRUITS v5.2.7 — STRICT FRESH-ENTRY AUTO-OFF & SESSION HOP RESUME
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -177,14 +177,15 @@ do
             end
         end)
     end
-    -- Nếu vừa Hop Server / Chuyển Biển mà Executor Auto-Execute chạy trước queuedLoader: tự khôi phục session.json từ đĩa!
+    -- CHỈ khôi phục session.json từ đĩa khi có vé Hop 1-lần hợp lệ do chính phiên trước đóng dấu lúc chuyển server (lần đầu vào game LUÔN bỏ qua!)
     if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(savedDiskPref) == "table" then
-        local isPendingHop = (savedDiskPref.PendingHopResume == true)
-        local isRecentOtherServer = (type(savedDiskPref.SavedAtUnix) == "number")
-            and (math.abs(os.time() - savedDiskPref.SavedAtUnix) <= 900)
+        local validTicket = (savedDiskPref.PendingHopResume == true)
+            and (savedDiskPref.UserActivatedSession == true)
+            and (type(savedDiskPref.HopArmedAtUnix) == "number")
+            and (math.abs(os.time() - savedDiskPref.HopArmedAtUnix) <= 150)
             and (tostring(savedDiskPref.SourceJobId or "") ~= "")
-            and (tostring(savedDiskPref.SourceJobId) ~= tostring(game.JobId or ""))
-        if isPendingHop or isRecentOtherServer then
+            and (tostring(savedDiskPref.SourceJobId) ~= tostring(game.JobId or "") or savedDiskPref.AllowSameJobRejoin == true)
+        if validTicket then
             RuntimeEnv.HAOTOOL_TELEPORT_STATE = savedDiskPref
         end
     end

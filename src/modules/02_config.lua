@@ -198,22 +198,56 @@ setDefault("SelectedIsland", "")
 setDefault("SelectedNPC", "")
 setDefault("SelectedBossTP", "")
 end)()
--- ====== GIỮ TRẠNG THÁI KHI CHUYỂN SERVER ======
+-- ====== GIỮ TRẠNG THÁI KHI CHUYỂN SERVER (LẦN ĐẦU VÀO GAME TUYỆT ĐỐI TẮT TOÀN BỘ AUTO!) ======
 local teleportState = RuntimeEnv.HAOTOOL_TELEPORT_STATE
 RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
 
-if type(teleportState) == "table" then
-    local hadV524 = teleportState.TeamDefaultV524 == true
-    for key, value in pairs(teleportState) do
-        if key ~= "PendingHopResume" and key ~= "SavedAtUnix" and key ~= "SourceJobId"
-            and key ~= "TeamDefaultMigrated" and key ~= "TeamDefaultV524" then
-            _G[key] = value
+;(function()
+    local ALL_ACTION_AUTO_KEYS = {
+        "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "FruitFinisherUniversal", "AutoFarmBoss",
+        "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
+        "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
+        "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
+        "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
+        "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
+        "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems",
+        "AutoFarmFragment", "AutoFarmChest",
+        "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid",
+        "AutoFruitFinder", "AutoCollectFruit", "AutoGachaFruit", "ServerHopNoFruit",
+        "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "AutoSwordQuest",
+        "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSea2Quest", "AutoSea3Quest",
+        "AutoRedeemExpCodes", "AutoRedeemResetCodes",
+    }
+    RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS = ALL_ACTION_AUTO_KEYS
+
+    local isValidHopResume = type(teleportState) == "table"
+        and teleportState.PendingHopResume == true
+        and teleportState.UserActivatedSession == true
+        and (teleportState.ForceManualReload == true
+            or (type(teleportState.HopArmedAtUnix) == "number" and math.abs(os.time() - teleportState.HopArmedAtUnix) <= 180))
+
+    if isValidHopResume then
+        local hadV524 = teleportState.TeamDefaultV524 == true
+        for key, value in pairs(teleportState) do
+            if key ~= "PendingHopResume" and key ~= "UserActivatedSession" and key ~= "HopArmedAtUnix"
+                and key ~= "AllowSameJobRejoin" and key ~= "ForceManualReload"
+                and key ~= "SavedAtUnix" and key ~= "SourceJobId"
+                and key ~= "TeamDefaultMigrated" and key ~= "TeamDefaultV524" then
+                _G[key] = value
+            end
+        end
+        if not hadV524 then
+            _G.AutoChooseTeam = true
+        end
+        RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
+    else
+        teleportState = nil
+        RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+        for _, autoKey in ipairs(ALL_ACTION_AUTO_KEYS) do
+            _G[autoKey] = false
         end
     end
-    if not hadV524 then
-        _G.AutoChooseTeam = true
-    end
-end
+end)()
 
 -- Level, Mastery và Fruit Mastery dùng chung quyền di chuyển; không cho tranh nhau.
 if _G.AutoFarmLevel and _G.AutoFarmMastery then
@@ -262,20 +296,8 @@ local TELEPORT_STATE_KEYS = {
 
 local TELEPORT_FOLDER = "HaoToolHub"
 local lastTeleportStateJson = ""
-local ACTIVE_AUTO_RESUME_KEYS = {
-    "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "AutoFarmBoss",
-    "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
-    "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
-    "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
-    "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
-    "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
-    "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
-    "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoCollectFruit", "ServerHopNoFruit",
-    "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "AutoSwordQuest",
-    "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSea2Quest", "AutoSea3Quest",
-}
 
-local function collectTeleportState(markPendingHop)
+local function collectTeleportState(markPendingHop, allowSameJob)
     local state = {}
     for _, key in ipairs(TELEPORT_STATE_KEYS) do
         local value = _G[key]
@@ -285,18 +307,31 @@ local function collectTeleportState(markPendingHop)
         end
     end
     local hasActiveAuto = false
-    for _, autoKey in ipairs(ACTIVE_AUTO_RESUME_KEYS) do
-        if state[autoKey] == true then
-            hasActiveAuto = true
-            break
+    local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+    if type(actionKeys) == "table" then
+        for _, autoKey in ipairs(actionKeys) do
+            if state[autoKey] == true then
+                hasActiveAuto = true
+                break
+            end
         end
     end
     state.TeamDefaultMigrated = true
     state.TeamDefaultV524 = true
     state.SavedAtUnix = os.time()
     state.SourceJobId = tostring(game.JobId or "")
-    if markPendingHop == true or hasActiveAuto then
+    -- CHỈ đóng dấu vé Hop 1-lần khi chính tay người dùng đã bật Auto trong phiên này VÀ đang thực hiện chuyển server!
+    if markPendingHop == true and RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and hasActiveAuto then
         state.PendingHopResume = true
+        state.UserActivatedSession = true
+        state.HopArmedAtUnix = os.time()
+        if allowSameJob == true then
+            state.AllowSameJobRejoin = true
+        end
+    else
+        state.PendingHopResume = false
+        state.UserActivatedSession = false
+        state.HopArmedAtUnix = 0
     end
     return state
 end
@@ -309,15 +344,15 @@ local function ensureTeleportFolder()
     end)
 end
 
-function saveTeleportState(markPendingHop)
+function saveTeleportState(markPendingHop, allowSameJob)
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
     local ok, encoded = pcall(function()
-        return game:GetService("HttpService"):JSONEncode(collectTeleportState(markPendingHop == true))
+        return game:GetService("HttpService"):JSONEncode(collectTeleportState(markPendingHop == true, allowSameJob == true))
     end)
     if not ok then return false end
-    if (markPendingHop ~= true) and encoded == lastTeleportStateJson then return true end
+    if markPendingHop == nil and encoded == lastTeleportStateJson then return true end
 
     local saved = pcall(function()
         writefile(TELEPORT_STATE_FILE, encoded)
@@ -426,11 +461,16 @@ task.spawn(function()
     end
 
     local explicitTeam = normTeam(env.Team) or normTeam(_G.Team)
+    local validResume = type(savedState) == "table"
+        and savedState.PendingHopResume == true
+        and savedState.UserActivatedSession == true
+        and type(savedState.HopArmedAtUnix) == "number"
+        and math.abs(os.time() - savedState.HopArmedAtUnix) <= 180
     local autoPick = true
     if explicitTeam ~= nil then
         autoPick = true
     elseif type(savedState) == "table" and savedState.TeamDefaultV524 == true then
-        autoPick = (savedState.AutoChooseTeam ~= false) or (savedState.PendingHopResume == true)
+        autoPick = (savedState.AutoChooseTeam ~= false) or validResume
     end
     local prefTeam = explicitTeam
         or (type(savedState) == "table" and normTeam(savedState.PreferredTeam))
@@ -733,7 +773,7 @@ task.spawn(function()
         return
     end
 
-    env.HAOTOOL_TELEPORT_STATE = savedState
+    env.HAOTOOL_TELEPORT_STATE = validResume and savedState or nil
     env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
     env.HAOTOOL_PREBOOT_SETTLED = true
     env.HAOTOOL_TELEPORT_BOOTING = nil
@@ -768,8 +808,8 @@ end)
     return queued
 end
 
-RuntimeEnv.HAOTOOL_PREPARE_TELEPORT = function(forceRequeue)
-    saveTeleportState(true)
+RuntimeEnv.HAOTOOL_PREPARE_TELEPORT = function(forceRequeue, allowSameJob)
+    saveTeleportState(true, allowSameJob == true)
     return setupTeleportReload(forceRequeue == true)
 end
 
@@ -778,8 +818,11 @@ saveTeleportState(false)
 pcall(function()
     trackConnection(Player.OnTeleport:Connect(function(tpState)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-        saveTeleportState(true)
-        if tpState == Enum.TeleportState.Failed then
+        if tpState == Enum.TeleportState.Started
+            or tpState == Enum.TeleportState.InProgress
+            or tpState == Enum.TeleportState.WaitingForServer then
+            saveTeleportState(true, false)
+        elseif tpState == Enum.TeleportState.Failed then
             setupTeleportReload(true)
         end
     end))

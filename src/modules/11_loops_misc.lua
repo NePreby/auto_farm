@@ -341,9 +341,9 @@ do
                 reconnectingNow = true
                 task.spawn(function()
                     if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
+                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true, true)
                     else
-                        pcall(saveTeleportState, true)
+                        pcall(saveTeleportState, true, true)
                     end
                     task.wait(3.0)
                     local okTp = pcall(function()
