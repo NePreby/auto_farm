@@ -409,6 +409,10 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     end
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
     local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)
+    local activeMode = RuntimeEnv._modeCacheVal
+    if activeMode == "sea_hunt" or activeMode == "sea_beast" then
+        hoverPos = Vector3.new(hoverPos.X, math.max(hoverPos.Y, 18), hoverPos.Z)
+    end
     return CFrame.new(hoverPos)
 end
 

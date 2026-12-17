@@ -409,6 +409,31 @@ local function resolveNetAttackRemotes()
     return cachedRegisterAttack, cachedRegisterHit
 end
 
+local customRigMobCache = setmetatable({}, {__mode = "k"})
+local function isSeaOrCustomRigMob(mob)
+    if not mob or not mob.Parent then return false end
+    local cached = customRigMobCache[mob]
+    if cached ~= nil then return cached end
+    local low = string.lower(tostring(mob.Name or ""))
+    local isCustom = false
+    if low:find("piranha", 1, true) or low:find("shark", 1, true) or low:find("terrorshark", 1, true)
+        or low:find("terror shark", 1, true) or low:find("seabeast", 1, true) or low:find("sea beast", 1, true)
+        or low:find("leviathan", 1, true) or low:find("fish crew", 1, true) or low:find("haunted crew", 1, true)
+        or low:find("frozen watcher", 1, true) or low:find("golem", 1, true) or low:find("brigade", 1, true)
+        or low:find("ghost ship", 1, true) or low:find("ghostship", 1, true) or low:find("fishboat", 1, true) then
+        isCustom = true
+    else
+        for _, ch in ipairs(mob:GetChildren()) do
+            if ch:IsA("MeshPart") and ch.Transparency < 0.85 then
+                isCustom = true
+                break
+            end
+        end
+    end
+    customRigMobCache[mob] = isCustom
+    return isCustom
+end
+
 local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTargets)
     local hitTargets = {}
     local seen = {}
@@ -419,7 +444,12 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
         if not mob or seen[mob] or not mob.Parent then return end
         local hum = mob:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
-        local part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        local part = nil
+        if isSeaOrCustomRigMob(mob) then
+            part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head") or mob.PrimaryPart
+        else
+            part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        end
         if not part or not part:IsA("BasePart") then return end
         if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
         seen[mob] = true
@@ -470,7 +500,8 @@ local function isBossEntity(mob)
             or low:find("longma", 1, true) or low:find("cake queen", 1, true) or low:find("beautiful pirate", 1, true)
             or low:find("captain elephant", 1, true) or low:find("island empress", 1, true) or low:find("hydra leader", 1, true)
             or low:find("soul reaper", 1, true) or low:find("dough king", 1, true) or low:find("cake prince", 1, true)
-            or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) then
+            or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) or low:find("terrorshark", 1, true)
+            or low:find("terror shark", 1, true) or low:find("leviathan", 1, true) then
             result = true
         else
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
@@ -509,14 +540,17 @@ local function isValidAliveMob(mob)
     if not hum or hum.Health <= 0 or not root then return false end
     local okState, st = pcall(function() return hum:GetState() end)
     if okState and st == Enum.HumanoidStateType.Dead then return false end
-    local head = mob:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        if head.Transparency >= 0.95 then return false end
-        local maxHeadGap = isBoss and 36 or 16
-        if (head.Position - root.Position).Magnitude >= maxHeadGap then return false end
+    -- Không áp dụng lọc Head/Torso ẩn lên Quái biển (Piranha, Shark, Terrorshark) & quái thú MeshPart vì khung R6 của chúng mặc định ẩn (Transparency = 1)!
+    if not isSeaOrCustomRigMob(mob) then
+        local head = mob:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then
+            if head.Transparency >= 0.95 then return false end
+            local maxHeadGap = isBoss and 36 or 16
+            if (head.Position - root.Position).Magnitude >= maxHeadGap then return false end
+        end
+        local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+        if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
     end
-    local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
-    if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
     return true
 end
 
@@ -529,6 +563,23 @@ function attack()
     if now - lastAttackTime < delay then return false end
     lastAttackTime = now
     nextAttackJitter = _G.SafetyMode and (math.random(4, 12) * 0.001) or 0
+    -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
     checkHaki()
 
     if safeEvadingLowHP then
@@ -567,8 +618,9 @@ function attack()
     else
         RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     end
-    if target and (not isValidAliveMob(target) or ((not targetIsBoss) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
-        if target and not targetIsBoss then
+    local targetIsCustomSea = target and isSeaOrCustomRigMob(target) or false
+    if target and (not isValidAliveMob(target) or ((not targetIsBoss) and (not targetIsCustomSea) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
+        if target and (not targetIsBoss) and (not targetIsCustomSea) then
             RuntimeEnv.HAOTOOL_GHOST_MOBS[target] = now + 25
         end
         clearFarmTarget()
@@ -1046,6 +1098,23 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         return false
     end
 
+    -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
     checkHaki()
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
@@ -1106,7 +1175,15 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
     end
 
     if now - lastEquipCheck >= 0.5 then
-        equipWeapon(weaponType or _G.SelectWeapon)
+        local desiredWep = weaponType or _G.SelectWeapon
+        if desiredWep == "Blox Fruit" and not RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
+            local fTool = findBloxFruitPowerTool and findBloxFruitPowerTool() or nil
+            local fLow = fTool and string.lower(tostring(fTool.Name or "")) or ""
+            if fLow:find("portal", 1, true) or fLow:find("cổng", 1, true) then
+                desiredWep = "Melee"
+            end
+        end
+        equipWeapon(desiredWep)
         lastEquipCheck = now
     end
 
@@ -1551,11 +1628,35 @@ do
         if activeFarmTarget then
             clearFarmTarget()
         end
-        if hum.Sit then
-            pcall(function() hum.Sit = false end)
+        if hum.Sit or hum.SeatPart ~= nil then
+            pcall(function()
+                local sp = hum.SeatPart
+                local sw = sp and sp:FindFirstChild("SeatWeld")
+                if sw then sw:Destroy() end
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, 24, 0)
+            end)
             task.wait(0.08)
         end
-        checkHaki()
+        -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
+    checkHaki()
 
         local hitPart = resolveSeaBeastHitPart(targetModel, targetRoot)
         if not hitPart or not hitPart.Parent then

@@ -1291,7 +1291,7 @@ end)
 local lastSeaBeastWarning = 0
 task.spawn(function()
     local SEA_MOB_KEYWORDS = {
-        "terrorshark", "terror shark", "piranha", "shark", "fish crew", "haunted crew",
+        "terrorshark", "terror shark", "piranha", "shark", "fish crew", "haunted crew", "frozen watcher", "sea soldier",
     }
     local SEA_SHIP_KEYWORDS = {
         "piratebrigade", "pirate brigade", "pirategrandbrigade", "ghost ship", "ghostship", "haunted ship", "fishboat",
@@ -1356,7 +1356,12 @@ task.spawn(function()
         for _, container in ipairs({enemiesF, boatsF}) do
             if container then
                 for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") and not obj:FindFirstChild("Owner") then
+                    local owner = obj:FindFirstChild("Owner")
+                    local isPlayerOwned = owner and (
+                        (owner:IsA("ObjectValue") and owner.Value ~= nil)
+                        or (owner:IsA("StringValue") and owner.Value ~= "")
+                    )
+                    if obj:IsA("Model") and not isPlayerOwned then
                         local lowerName = string.lower(obj.Name)
                         local kind = nil
                         for _, kw in ipairs(SEA_SHIP_KEYWORDS) do

@@ -1533,9 +1533,16 @@ local function findMob(mobName, useNearest, anchorPos)
         if hum then okState, st = pcall(function() return hum:GetState() end) end
         local head = mob:FindFirstChild("Head")
         local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+        local hasCustomMesh = false
+        for _, ch in ipairs(mob:GetChildren()) do
+            if ch:IsA("MeshPart") and ch.Transparency < 0.85 then
+                hasCustomMesh = true
+                break
+            end
+        end
         local corpseBroken = (okState and st == Enum.HumanoidStateType.Dead)
-            or (head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (mobRoot and (head.Position - mobRoot.Position).Magnitude >= 16)))
-            or (torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
+            or ((not hasCustomMesh) and head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (mobRoot and (head.Position - mobRoot.Position).Magnitude >= 16)))
+            or ((not hasCustomMesh) and torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
         if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and mobRoot and not corpseBroken then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
             if useNearest or wantedNorm == "" then

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.3"
+local RequestedScriptVersion = "5.1.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.3 — ANTI-STUCK SEA BOAT NAVIGATION, SAFE FRUIT PICKUP & SLATE UI
+    HAOTOOL | BLOX FRUITS v5.1.4 — SEA MONSTER COMBAT FIX, ANTI-STUCK BOAT & SAFE FRUIT PICKUP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1831,6 +1831,10 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     end
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
     local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)
+    local activeMode = RuntimeEnv._modeCacheVal
+    if activeMode == "sea_hunt" or activeMode == "sea_beast" then
+        hoverPos = Vector3.new(hoverPos.X, math.max(hoverPos.Y, 18), hoverPos.Z)
+    end
     return CFrame.new(hoverPos)
 end
 
@@ -2731,6 +2735,31 @@ local function resolveNetAttackRemotes()
     return cachedRegisterAttack, cachedRegisterHit
 end
 
+local customRigMobCache = setmetatable({}, {__mode = "k"})
+local function isSeaOrCustomRigMob(mob)
+    if not mob or not mob.Parent then return false end
+    local cached = customRigMobCache[mob]
+    if cached ~= nil then return cached end
+    local low = string.lower(tostring(mob.Name or ""))
+    local isCustom = false
+    if low:find("piranha", 1, true) or low:find("shark", 1, true) or low:find("terrorshark", 1, true)
+        or low:find("terror shark", 1, true) or low:find("seabeast", 1, true) or low:find("sea beast", 1, true)
+        or low:find("leviathan", 1, true) or low:find("fish crew", 1, true) or low:find("haunted crew", 1, true)
+        or low:find("frozen watcher", 1, true) or low:find("golem", 1, true) or low:find("brigade", 1, true)
+        or low:find("ghost ship", 1, true) or low:find("ghostship", 1, true) or low:find("fishboat", 1, true) then
+        isCustom = true
+    else
+        for _, ch in ipairs(mob:GetChildren()) do
+            if ch:IsA("MeshPart") and ch.Transparency < 0.85 then
+                isCustom = true
+                break
+            end
+        end
+    end
+    customRigMobCache[mob] = isCustom
+    return isCustom
+end
+
 local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTargets)
     local hitTargets = {}
     local seen = {}
@@ -2741,7 +2770,12 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
         if not mob or seen[mob] or not mob.Parent then return end
         local hum = mob:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
-        local part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        local part = nil
+        if isSeaOrCustomRigMob(mob) then
+            part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head") or mob.PrimaryPart
+        else
+            part = mob:FindFirstChild("Head") or mob:FindFirstChild("HumanoidRootPart")
+        end
         if not part or not part:IsA("BasePart") then return end
         if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
         seen[mob] = true
@@ -2792,7 +2826,8 @@ local function isBossEntity(mob)
             or low:find("longma", 1, true) or low:find("cake queen", 1, true) or low:find("beautiful pirate", 1, true)
             or low:find("captain elephant", 1, true) or low:find("island empress", 1, true) or low:find("hydra leader", 1, true)
             or low:find("soul reaper", 1, true) or low:find("dough king", 1, true) or low:find("cake prince", 1, true)
-            or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) then
+            or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) or low:find("terrorshark", 1, true)
+            or low:find("terror shark", 1, true) or low:find("leviathan", 1, true) then
             result = true
         else
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
@@ -2831,14 +2866,17 @@ local function isValidAliveMob(mob)
     if not hum or hum.Health <= 0 or not root then return false end
     local okState, st = pcall(function() return hum:GetState() end)
     if okState and st == Enum.HumanoidStateType.Dead then return false end
-    local head = mob:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then
-        if head.Transparency >= 0.95 then return false end
-        local maxHeadGap = isBoss and 36 or 16
-        if (head.Position - root.Position).Magnitude >= maxHeadGap then return false end
+    -- Không áp dụng lọc Head/Torso ẩn lên Quái biển (Piranha, Shark, Terrorshark) & quái thú MeshPart vì khung R6 của chúng mặc định ẩn (Transparency = 1)!
+    if not isSeaOrCustomRigMob(mob) then
+        local head = mob:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then
+            if head.Transparency >= 0.95 then return false end
+            local maxHeadGap = isBoss and 36 or 16
+            if (head.Position - root.Position).Magnitude >= maxHeadGap then return false end
+        end
+        local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+        if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
     end
-    local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
-    if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return false end
     return true
 end
 
@@ -2851,6 +2889,23 @@ function attack()
     if now - lastAttackTime < delay then return false end
     lastAttackTime = now
     nextAttackJitter = _G.SafetyMode and (math.random(4, 12) * 0.001) or 0
+    -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
     checkHaki()
 
     if safeEvadingLowHP then
@@ -2889,8 +2944,9 @@ function attack()
     else
         RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     end
-    if target and (not isValidAliveMob(target) or ((not targetIsBoss) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
-        if target and not targetIsBoss then
+    local targetIsCustomSea = target and isSeaOrCustomRigMob(target) or false
+    if target and (not isValidAliveMob(target) or ((not targetIsBoss) and (not targetIsCustomSea) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
+        if target and (not targetIsBoss) and (not targetIsCustomSea) then
             RuntimeEnv.HAOTOOL_GHOST_MOBS[target] = now + 25
         end
         clearFarmTarget()
@@ -3368,6 +3424,23 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         return false
     end
 
+    -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
     checkHaki()
 
     local humanoid = target:FindFirstChildOfClass("Humanoid")
@@ -3428,7 +3501,15 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
     end
 
     if now - lastEquipCheck >= 0.5 then
-        equipWeapon(weaponType or _G.SelectWeapon)
+        local desiredWep = weaponType or _G.SelectWeapon
+        if desiredWep == "Blox Fruit" and not RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
+            local fTool = findBloxFruitPowerTool and findBloxFruitPowerTool() or nil
+            local fLow = fTool and string.lower(tostring(fTool.Name or "")) or ""
+            if fLow:find("portal", 1, true) or fLow:find("cổng", 1, true) then
+                desiredWep = "Melee"
+            end
+        end
+        equipWeapon(desiredWep)
         lastEquipCheck = now
     end
 
@@ -3873,11 +3954,35 @@ do
         if activeFarmTarget then
             clearFarmTarget()
         end
-        if hum.Sit then
-            pcall(function() hum.Sit = false end)
+        if hum.Sit or hum.SeatPart ~= nil then
+            pcall(function()
+                local sp = hum.SeatPart
+                local sw = sp and sp:FindFirstChild("SeatWeld")
+                if sw then sw:Destroy() end
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, 24, 0)
+            end)
             task.wait(0.08)
         end
-        checkHaki()
+        -- Tự động bật khỏi ghế thuyền / ghế ngồi trước khi vào giao tranh (tránh bị khóa đòn đánh khi còn dính SeatWeld!)
+    local myChar = Player.Character
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myHum and (myHum.Sit or myHum.SeatPart ~= nil) then
+        pcall(function()
+            local sp = myHum.SeatPart
+            local sw = sp and sp:FindFirstChild("SeatWeld")
+            if sw then sw:Destroy() end
+            myHum.Sit = false
+            myHum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if myRoot then
+                myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 22, 0)
+            end
+        end)
+    end
+
+    checkHaki()
 
         local hitPart = resolveSeaBeastHitPart(targetModel, targetRoot)
         if not hitPart or not hitPart.Parent then
@@ -5506,9 +5611,16 @@ local function findMob(mobName, useNearest, anchorPos)
         if hum then okState, st = pcall(function() return hum:GetState() end) end
         local head = mob:FindFirstChild("Head")
         local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+        local hasCustomMesh = false
+        for _, ch in ipairs(mob:GetChildren()) do
+            if ch:IsA("MeshPart") and ch.Transparency < 0.85 then
+                hasCustomMesh = true
+                break
+            end
+        end
         local corpseBroken = (okState and st == Enum.HumanoidStateType.Dead)
-            or (head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (mobRoot and (head.Position - mobRoot.Position).Magnitude >= 16)))
-            or (torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
+            or ((not hasCustomMesh) and head and head:IsA("BasePart") and (head.Transparency >= 0.95 or (mobRoot and (head.Position - mobRoot.Position).Magnitude >= 16)))
+            or ((not hasCustomMesh) and torso and torso:IsA("BasePart") and torso.Transparency >= 0.95)
         if (not ghostUntil or now >= ghostUntil) and hum and hum.Health > 0 and mobRoot and not corpseBroken then
             local dist = refPos and (mobRoot.Position - refPos).Magnitude or 0
             if useNearest or wantedNorm == "" then
@@ -22408,7 +22520,7 @@ end)
 local lastSeaBeastWarning = 0
 task.spawn(function()
     local SEA_MOB_KEYWORDS = {
-        "terrorshark", "terror shark", "piranha", "shark", "fish crew", "haunted crew",
+        "terrorshark", "terror shark", "piranha", "shark", "fish crew", "haunted crew", "frozen watcher", "sea soldier",
     }
     local SEA_SHIP_KEYWORDS = {
         "piratebrigade", "pirate brigade", "pirategrandbrigade", "ghost ship", "ghostship", "haunted ship", "fishboat",
@@ -22473,7 +22585,12 @@ task.spawn(function()
         for _, container in ipairs({enemiesF, boatsF}) do
             if container then
                 for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") and not obj:FindFirstChild("Owner") then
+                    local owner = obj:FindFirstChild("Owner")
+                    local isPlayerOwned = owner and (
+                        (owner:IsA("ObjectValue") and owner.Value ~= nil)
+                        or (owner:IsA("StringValue") and owner.Value ~= "")
+                    )
+                    if obj:IsA("Model") and not isPlayerOwned then
                         local lowerName = string.lower(obj.Name)
                         local kind = nil
                         for _, kw in ipairs(SEA_SHIP_KEYWORDS) do
@@ -26492,7 +26609,7 @@ end)()
 
     local BOAT_FALLBACK_CHAIN = { "Guardian", "PirateBrigade", "PirateSloop", "Dinghy" }
 
-    local SEA_MOB_KEYWORDS = { "piranha", "shark", "fish crew", "haunted crew" }
+    local SEA_MOB_KEYWORDS = { "piranha", "shark", "fish crew", "haunted crew", "frozen watcher", "sea soldier" }
     local SHIP_RAID_KEYWORDS = { "piratebrigade", "pirate brigade", "pirategrandbrigade", "ghost ship", "ghostship", "haunted ship", "fishboat" }
 
     local seaStatusText = "Chờ bật Săn Biển / Săn Đảo Bí Ẩn / Sea Beast (Biển 2 & Biển 3)"
@@ -26699,15 +26816,24 @@ end)()
         if _G.AutoHuntTerrorshark then
             local enemies = workspace:FindFirstChild("Enemies")
             if enemies then
+                local bestTS, bestTSRoot, bestTSDist = nil, nil, 3500
                 for _, mob in ipairs(enemies:GetChildren()) do
                     local ln = string.lower(mob.Name)
                     if ln:find("terrorshark", 1, true) or ln:find("terror shark", 1, true) then
                         local hum = mob:FindFirstChildOfClass("Humanoid")
-                        local root = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+                        local root = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart")
                         if hum and hum.Health > 0 and root then
-                            return "terrorshark", mob, root
+                            local d = myPos and (root.Position - myPos).Magnitude or 0
+                            if d < bestTSDist then
+                                bestTSDist = d
+                                bestTS = mob
+                                bestTSRoot = root
+                            end
                         end
                     end
+                end
+                if bestTS and bestTSRoot then
+                    return "terrorshark", bestTS, bestTSRoot
                 end
             end
         end
@@ -26751,27 +26877,41 @@ end)()
             end
         end
 
-        -- 3. Quái biển nhỏ (Piranha, Shark, Fish Crew, Haunted Crew — tránh cắn chìm thuyền)
+        -- 3. Quái biển nhỏ (Piranha, Shark, Fish Crew, Haunted Crew, và mọi quái xuất hiện giữa đại dương — tránh cắn chìm thuyền)
         if _G.AutoHuntSeaMobs then
             local enemies = workspace:FindFirstChild("Enemies")
             if enemies then
+                local inOpenOcean = myPos ~= nil and (
+                    (WorldSea == 3 and myPos.X < -18600)
+                    or (WorldSea == 2 and myPos.Z > 4600)
+                )
                 local bestM, bestR, bestD = nil, nil, math.huge
                 for _, mob in ipairs(enemies:GetChildren()) do
-                    if mob:IsA("Model") then
+                    if mob:IsA("Model") and not Players:GetPlayerFromCharacter(mob) then
                         local ln = string.lower(mob.Name)
-                        local hit = false
-                        for _, kw in ipairs(SEA_MOB_KEYWORDS) do
-                            if ln:find(kw, 1, true) then hit = true; break end
+                        local isTS = ln:find("terrorshark", 1, true) or ln:find("terror shark", 1, true)
+                        local isSB = ln:find("seabeast", 1, true) or ln:find("sea beast", 1, true) or ln:find("leviathan", 1, true)
+                        local isShip = false
+                        for _, skw in ipairs(SHIP_RAID_KEYWORDS) do
+                            if ln:find(skw, 1, true) then isShip = true; break end
                         end
-                        if hit and not ln:find("terrorshark", 1, true) then
-                            local hum = mob:FindFirstChildOfClass("Humanoid")
-                            local root = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
-                            if hum and hum.Health > 0 and root then
-                                local d = myPos and (root.Position - myPos).Magnitude or 0
-                                if d <= 900 and d < bestD then
-                                    bestD = d
-                                    bestM = mob
-                                    bestR = root
+                        if (not isTS) and (not isSB) and (not isShip) then
+                            local hit = inOpenOcean
+                            if not hit then
+                                for _, kw in ipairs(SEA_MOB_KEYWORDS) do
+                                    if ln:find(kw, 1, true) then hit = true; break end
+                                end
+                            end
+                            if hit then
+                                local hum = mob:FindFirstChildOfClass("Humanoid")
+                                local root = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart")
+                                if hum and hum.Health > 0 and root then
+                                    local d = myPos and (root.Position - myPos).Magnitude or 0
+                                    if d <= 1500 and d < bestD then
+                                        bestD = d
+                                        bestM = mob
+                                        bestR = root
+                                    end
                                 end
                             end
                         end
@@ -26783,30 +26923,43 @@ end)()
             end
         end
 
-        -- 4. Tàu Hải Tặc Biển / Tàu Ma (Pirate Brigade / Grand Brigade / Ghost Ship)
+        -- 4. Tàu Hải Tặc Biển / Tàu Ma (Pirate Brigade / Grand Brigade / Ghost Ship / FishBoat)
+        -- Lưu ý: Tàu địch NPC vẫn có ObjectValue "Owner" với Owner.Value == nil, nên chỉ bỏ qua khi Owner.Value khác nil/rỗng!
         if _G.AutoHuntShipRaid then
+            local bestShip, bestShipRoot, bestShipDist = nil, nil, 3500
             for _, cont in ipairs({ workspace:FindFirstChild("Enemies"), workspace:FindFirstChild("Boats") }) do
                 if cont then
                     for _, ship in ipairs(cont:GetChildren()) do
                         if ship:IsA("Model") then
                             local owner = ship:FindFirstChild("Owner")
-                            if not owner then
+                            local isPlayerOwned = owner and (
+                                (owner:IsA("ObjectValue") and owner.Value ~= nil)
+                                or (owner:IsA("StringValue") and owner.Value ~= "")
+                            )
+                            if not isPlayerOwned then
                                 local ln = string.lower(ship.Name)
                                 local matched = false
                                 for _, kw in ipairs(SHIP_RAID_KEYWORDS) do
                                     if ln:find(kw, 1, true) then matched = true; break end
                                 end
-                                if matched then
-                                    local alive = checkAliveSeaEntity(ship)
+                                if matched and checkAliveSeaEntity(ship) then
                                     local root = ship:FindFirstChild("HumanoidRootPart") or ship:FindFirstChild("Engine") or ship.PrimaryPart or ship:FindFirstChildWhichIsA("BasePart")
-                                    if alive and root then
-                                        return "ship", ship, root
+                                    if root then
+                                        local d = myPos and (root.Position - myPos).Magnitude or 0
+                                        if d < bestShipDist then
+                                            bestShipDist = d
+                                            bestShip = ship
+                                            bestShipRoot = root
+                                        end
                                     end
                                 end
                             end
                         end
                     end
                 end
+            end
+            if bestShip and bestShipRoot then
+                return "ship", bestShip, bestShipRoot
             end
         end
 
@@ -27138,9 +27291,19 @@ end)()
         lastStuckCheckPos = nil
         local char = Player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Sit then
-            pcall(function() hum.Sit = false end)
-            task.wait(0.1)
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hum and (hum.Sit or hum.SeatPart ~= nil) then
+            pcall(function()
+                local sp = hum.SeatPart
+                local sw = sp and sp:FindFirstChild("SeatWeld")
+                if sw then sw:Destroy() end
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                if hrp then
+                    hrp.CFrame = hrp.CFrame + Vector3.new(0, 22, 0)
+                end
+            end)
+            task.wait(0.08)
         end
     end
 
