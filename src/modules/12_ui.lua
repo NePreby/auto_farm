@@ -49,6 +49,16 @@ local function setMainWindowVisible(visible)
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = isVis
     if not isVis then
         RuntimeEnv.HAOTOOL_MENU_CLOSED_AT = os.clock()
+        -- Đóng sạch mọi khung Dropdown mở lơ lửng trong Fluent.GUI để không che cảm ứng nút Vật Phẩm / Cửa Hàng của game
+        if Fluent and type(Fluent.OpenFrames) == "table" then
+            for _, frame in ipairs(Fluent.OpenFrames) do
+                pcall(function()
+                    if frame and typeof(frame) == "Instance" then
+                        frame.Visible = false
+                    end
+                end)
+            end
+        end
     end
     updateLauncherStatusDot(isVis)
     if Fluent and Fluent.GUI then

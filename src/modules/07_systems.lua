@@ -1547,13 +1547,9 @@ local function playerOwnsSaber()
         return true
     end
     if cachedSaberOwned then return true end
-    if os.clock() - lastSaberInventoryCheck < 5 then return false end
+    if os.clock() - lastSaberInventoryCheck < 18 then return false end
     lastSaberInventoryCheck = os.clock()
-    local commF = getSaberCommF()
-    if not commF then return false end
-    local ok, inventory = pcall(function()
-        return commF:InvokeServer("getInventoryWeapons")
-    end)
+    local ok, inventory = safeCommF("getInventoryWeapons")
     cachedSaberOwned = ok and inventoryContainsSaber(inventory) or false
     return cachedSaberOwned
 end
@@ -10421,12 +10417,7 @@ local function buildFruitNameSet(data)
 end
 
 local function fetchStoredFruitNames()
-    local commF = getFruitRemote()
-    if not commF then return nil, "Không tìm thấy kho trái của game." end
-
-    local ok, inventory = pcall(function()
-        return commF:InvokeServer("getInventoryFruits")
-    end)
+    local ok, inventory = safeCommF("getInventoryFruits")
     if not ok or type(inventory) ~= "table" then
         return nil, "Chưa đọc được danh sách trái trong kho."
     end
@@ -11761,10 +11752,10 @@ local function prepareCheapestFruitForRaid()
         end
     end
 
-    local ok1, inv1 = pcall(function() return commF:InvokeServer("getInventory") end)
+    local ok1, inv1 = safeCommF("getInventory")
     if ok1 then scanInventoryTable(inv1) end
     if not bestInvName then
-        local ok2, inv2 = pcall(function() return commF:InvokeServer("getInventoryFruits") end)
+        local ok2, inv2 = safeCommF("getInventoryFruits")
         if ok2 then scanInventoryTable(inv2) end
     end
 

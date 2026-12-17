@@ -176,7 +176,7 @@ setDefault("ServerHopNoFruit", false)
 setDefault("LowServerMaxPlayers", 5)
 setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
-setDefault("AutoChooseTeam", true)
+setDefault("AutoChooseTeam", false)
 setDefault("PreferredTeam", "Pirates")
 setDefault("AutoHopAdmin", true)
 setDefault("AutoAntiCrash", true)
@@ -199,8 +199,12 @@ local teleportState = RuntimeEnv.HAOTOOL_TELEPORT_STATE
 RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
 
 if type(teleportState) == "table" then
+    local hadMigrated = teleportState.TeamDefaultMigrated == true
     for key, value in pairs(teleportState) do
         _G[key] = value
+    end
+    if not hadMigrated then
+        _G.AutoChooseTeam = false
     end
 end
 
@@ -261,6 +265,7 @@ local function collectTeleportState()
             state[key] = value
         end
     end
+    state.TeamDefaultMigrated = true
     return state
 end
 

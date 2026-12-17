@@ -156,8 +156,9 @@
         if hasAwakeningTool() then
             return "V4"
         end
+        local anyRaceOn = _G.AutoRaceV2 or _G.AutoRaceV3 or _G.AutoCyborgRace or _G.AutoMirageGear or _G.AutoRaceTrial
         local now = os.clock()
-        if forceProbe or (now - lastTierProbeAt >= 15) then
+        if forceProbe or (anyRaceOn and (now - lastTierProbeAt >= 20)) then
             lastTierProbeAt = now
             local okW, stW = safeCommF("Wenlocktoad", "1")
             if okW then cachedAroweState = stW end
@@ -166,7 +167,7 @@
         end
         if cachedAroweState == -2 then return "V3" end
         if cachedAlchemistState == -2 then return "V2" end
-        return "V1"
+        return (cachedAroweState == nil and cachedAlchemistState == nil) and "V1+" or "V1"
     end
 
     local function invokeCommF(...)

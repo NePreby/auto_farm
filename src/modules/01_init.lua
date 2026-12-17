@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.0"
+local RequestedScriptVersion = "5.2.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -25,7 +25,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.0 — AUTO CYBORG RACE UNLOCK & AUTO FIST OF DARKNESS (DARKBEARD KEY)
+    HAOTOOL | BLOX FRUITS v5.2.1 — INVENTORY/SHOP FIX (CLEAN NAMECALL, SAFE TEAM GATE & INV CACHE)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -65,14 +65,18 @@ local safeCommF
     local commCache = {}
     local commInFlight = 0
     local READ_CACHE_TTL = {
-        ["getInventory"] = 2.5,
-        ["EliteHunter|Progress"] = 4.0,
-        ["Bones|Check"] = 1.2,
-        ["KenTalk|Start"] = 3.0,
+        ["getInventory"] = 18.0,
+        ["getInventoryWeapons"] = 20.0,
+        ["getInventoryFruits"] = 18.0,
+        ["EliteHunter|Progress"] = 5.0,
+        ["Bones|Check"] = 2.0,
+        ["KenTalk|Start"] = 4.0,
     }
     local function getCacheKey(a1, a2)
         if type(a1) ~= "string" then return nil end
-        if a1 == "getInventory" then return "getInventory" end
+        if a1 == "getInventory" or a1 == "getInventoryWeapons" or a1 == "getInventoryFruits" then
+            return a1
+        end
         if type(a2) == "string" then
             local k = a1 .. "|" .. a2
             if READ_CACHE_TTL[k] then return k end
@@ -87,6 +91,11 @@ local safeCommF
             if RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED ~= true
                 or Player.Team == nil or Player.Neutral == true then
                 return false, "waiting_for_team"
+            end
+            -- Nhường hoàn toàn băng thông getInventory trong 5s đầu sau khi vào nhân vật để Kho Vật Phẩm (Inventory UI) của Blox Fruits nạp sạch 100%!
+            if (a1Guard == "getInventory" or a1Guard == "getInventoryWeapons" or a1Guard == "getInventoryFruits")
+                and os.clock() < (RuntimeEnv.HAOTOOL_INV_QUIET_UNTIL or 0) then
+                return false, "inventory_settle_grace"
             end
         end
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
@@ -105,9 +114,11 @@ local safeCommF
                 return true, table.unpack(entry.packed, 1, entry.packed.n)
             end
         elseif type(a1) == "string" then
-            -- Xóa cache kho ngay khi có thao tác thay đổi vật phẩm / mua / quay
-            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadItem" or a1:sub(1, 3) == "Buy" then
+            -- Xóa cache kho ngay khi có thao tác thay đổi vật phẩm / mua / quay / rút trái
+            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadFruit" or a1 == "LoadItem" or a1 == "PurchaseRawFruit" or a1:sub(1, 3) == "Buy" then
                 commCache["getInventory"] = nil
+                commCache["getInventoryWeapons"] = nil
+                commCache["getInventoryFruits"] = nil
                 commCache["Bones|Check"] = nil
             end
         end
@@ -138,25 +149,8 @@ local safeCommF
     end
 end)()
 
--- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
-if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
-    pcall(function()
-        if hookmetamethod and checkcaller and getnamecallmethod then
-            local oldNamecall
-            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                local method = getnamecallmethod()
-                if not checkcaller() then
-                    if (method == "Kick" or method == "kick") and self == Players.LocalPlayer then
-                        warn("[HAOTOOL ANTI-BAN] Đã chặn lệnh Kick từ game client!")
-                        return nil
-                    end
-                end
-                return oldNamecall(self, ...)
-            end)
-            RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED = true
-        end
-    end)
-end
+-- Giữ nguyên game.__namecall gốc C++ (KHÔNG gắn hook __namecall bằng closure Lua)
+-- để bộ React-Lua Inventory/Shop/Modules.Net của Blox Fruits Update 30 chạy ổn định và mượt FPS.
 
 -- ====== CỔNG CHẶN KHỞI ĐỘNG TRƯỚC KHI CHỌN PHE (TRÁNH LAG & LIỆT KHO VẬT PHẨM / SHOP TRÁI / NPC) ======
 -- Tuyệt đối KHÔNG chạy Fluent UI, KHÔNG gọi CommF_ và KHÔNG chạy bất kỳ vòng Auto nào khi nhân vật chưa chọn phe & spawn xong!
@@ -176,16 +170,17 @@ do
     end
     local teleportPreference = type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) == "table"
         and RuntimeEnv.HAOTOOL_TELEPORT_STATE or savedDiskPref
-    local autoFromPref = type(teleportPreference) == "table"
+    local migratedPref = type(teleportPreference) == "table" and teleportPreference.TeamDefaultMigrated == true
+    local autoFromPref = (migratedPref and type(teleportPreference) == "table")
         and teleportPreference.AutoChooseTeam or nil
     local preferredFromPref = type(teleportPreference) == "table"
         and teleportPreference.PreferredTeam or nil
-    local startupAutoEnabled = (autoFromPref ~= false) and (_G.AutoChooseTeam ~= false)
+    -- Mặc định TẮT tự bấm chọn phe để người chơi tự chạm Hải Tặc / Hải Quân sạch 100% (chỉ tự bấm khi người dùng chủ động bật lại AutoChooseTeam!)
+    local startupAutoEnabled = (autoFromPref == true) or (_G.AutoChooseTeam == true and migratedPref)
     local startupTeamName = (preferredFromPref or _G.PreferredTeam) == "Marines"
         and "Marines" or "Pirates"
 
     local GuiService = game:GetService("GuiService")
-    local StarterGui = game:GetService("StarterGui")
     local startupUiClickAttempts = 0
 
     local function teamAlreadySelected()
@@ -226,21 +221,13 @@ do
         if not data or not data:FindFirstChild("Level") then
             return false
         end
+        local pg = Player:FindFirstChildOfClass("PlayerGui")
+        if not pg or not pg:FindFirstChild("Main") then
+            return false
+        end
         return true
     end
     RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME = isGameSessionReadyForHub
-
-    -- Chỉ ẩn thanh Backpack xám mặc định của Roblox nếu nó đang bật sau khi Blox Fruits đã vào game xong
-    local function hideDefaultRobloxBackpack()
-        pcall(function()
-            local pg = Player:FindFirstChildOfClass("PlayerGui")
-            if pg and pg:FindFirstChild("Main") and isGameSessionReadyForHub() then
-                if StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
-                    StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
-                end
-            end
-        end)
-    end
 
     local function findStartupTeamButton(teamName)
         local chooseGui = getChooseTeamGui()
@@ -289,7 +276,7 @@ do
         return nil, chooseGui
     end
 
-    -- CHỈ gửi đúng 1 cú chạm/click gốc qua VirtualInputManager (TUYỆT ĐỐI KHÔNG bắn trùng getconnections/firesignal/SetTeam làm lỗi LocalScript HUD Blox Fruits!)
+    -- Chỉ gửi 1 sự kiện click chuột chuẩn (KHÔNG dùng SendTouchEvent(1,...) trên Android vì làm kẹt con trỏ cảm ứng React-Lua của Kho Vật Phẩm!)
     local function clickStartupTeamButton(button)
         if not button or not button.Parent then return false end
         if not button.Visible or button.AbsoluteSize.X <= 10 or button.AbsoluteSize.Y <= 10 then
@@ -302,15 +289,9 @@ do
         if cx <= 0 or cy <= 0 then return false end
 
         local ok = pcall(function()
-            if UserInputService.TouchEnabled then
-                VirtualInputManager:SendTouchEvent(1, 0, cx, cy)
-                task.wait(0.06)
-                VirtualInputManager:SendTouchEvent(1, 2, cx, cy)
-            else
-                VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
-                task.wait(0.06)
-                VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
-            end
+            VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+            task.wait(0.06)
+            VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
         end)
         return ok
     end
@@ -441,16 +422,17 @@ do
                     end
                     if startupAutoEnabled and autoClicks < 3 then
                         local elapsedGui = os.clock() - chooseVisibleSince
-                        if elapsedGui >= 2.2 and (os.clock() - lastAutoClickAt) >= 2.6 then
+                        -- Đợi đủ 4.5s cho toàn bộ UIController / InventoryController của Update 30 khởi tạo xong rồi mới click!
+                        if elapsedGui >= 4.5 and (os.clock() - lastAutoClickAt) >= 3.0 then
                             autoClicks = autoClicks + 1
                             lastAutoClickAt = os.clock()
                             updateWaitBanner("HAOTOOL • Tự chọn phe " .. startupTeamName .. " (" .. autoClicks .. "/3)...")
                             clickStartupTeamButton(btn)
                         else
-                            updateWaitBanner("HAOTOOL • Chờ màn hình chọn phe ổn định (" .. startupTeamName .. ")...")
+                            updateWaitBanner("HAOTOOL • Đang đợi UI game tải đủ trước khi chọn " .. startupTeamName .. "...")
                         end
                     else
-                        updateWaitBanner("HAOTOOL • Hãy chọn phe Hải Tặc / Hải Quân (script sẽ tự chạy sau)")
+                        updateWaitBanner("HAOTOOL • Hãy chạm chọn Hải Tặc / Hải Quân (script tự chạy sau khi vào game)")
                     end
                 else
                     updateWaitBanner("HAOTOOL • Đang chờ màn hình chọn phe Blox Fruits tải xong...")
@@ -464,9 +446,9 @@ do
             return
         end
 
-        -- Chờ thêm 2.0s sau khi chọn phe + nhân vật spawn xong để Blox Fruits khởi tạo đủ Kho Vật Phẩm, Shop Trái, Cửa Hàng & Kỹ Năng!
-        updateWaitBanner("HAOTOOL • Đã vào game, đang chờ Kho Vật Phẩm & Shop tải ổn định...")
-        local settleUntil = os.clock() + 2.0
+        -- Chờ thêm 3.2s sau khi chọn phe + nhân vật spawn xong để Blox Fruits khởi tạo 100% Kho Vật Phẩm (Inventory), Shop Trái & Cửa Hàng!
+        updateWaitBanner("HAOTOOL • Đã vào game, đang chờ Kho Vật Phẩm & Shop tải hoàn tất...")
+        local settleUntil = os.clock() + 3.2
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and os.clock() < settleUntil do
             task.wait(0.15)
         end
@@ -474,11 +456,11 @@ do
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
             return
         end
+        RuntimeEnv.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
     end
 
     RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED = true
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"
-    hideDefaultRobloxBackpack()
 end
 
 local featureErrors = {}
