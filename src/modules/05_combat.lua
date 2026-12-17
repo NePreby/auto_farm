@@ -851,12 +851,17 @@ equipWeapon = function(weaponType)
     end)
 end
 
--- Chuẩn hóa tên model (có cache O(1), không chạy lại 6 regex mỗi frame gây lag)
+-- Chuẩn hóa tên model (có cache O(1) giới hạn dung lượng để chạy nhiều giờ không phình RAM)
 local normalizedNameCache = {}
+local normalizedNameCount = 0
 function normalizeMobName(name)
     local key = tostring(name or "")
     local cached = normalizedNameCache[key]
     if cached ~= nil then return cached end
+    if normalizedNameCount >= 320 then
+        table.clear(normalizedNameCache)
+        normalizedNameCount = 0
+    end
     local normalized = string.lower(key)
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
@@ -865,7 +870,12 @@ function normalizeMobName(name)
     normalized = normalized:gsub("^%s+", ""):gsub("%s+$", "")
     normalized = normalized:gsub("%s+", " ")
     normalizedNameCache[key] = normalized
+    normalizedNameCount = normalizedNameCount + 1
     return normalized
+end
+RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE = function()
+    table.clear(normalizedNameCache)
+    normalizedNameCount = 0
 end
 
 function mobNameMatches(actualName, wantedName)

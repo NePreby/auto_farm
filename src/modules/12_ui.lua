@@ -1007,7 +1007,7 @@ do
     local lastFmRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(1.2)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.5 or 5.5)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and fmStatusParagraph and fmStatusParagraph.SetDesc then
                 local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
@@ -1316,7 +1316,7 @@ do
     local lastBoneRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(3.0)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and boneStatusParagraph and boneStatusParagraph.SetDesc then
                 local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
@@ -1407,7 +1407,7 @@ do
     local lastSpecialRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(2.5)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and specialItemParagraph and specialItemParagraph.SetDesc then
                 local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
@@ -2692,7 +2692,7 @@ do
 
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(1.8)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and swStatusParagraph and swStatusParagraph.SetDesc
                 and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
@@ -2787,7 +2787,7 @@ local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(1.4)
+        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.8 or 6.0)
         if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
             and fsLiveParagraph and fsLiveParagraph.SetDesc
             and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
@@ -3464,7 +3464,70 @@ local MiscTab = UITabs.Misc
 runFeature("Giao diện Tiện ích", function()
 
 -- FPS Boost & Tối ưu mượt toàn diện
-local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng & Tối ưu mượt (FPS Boost)")
+local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng, Chống Văng Game & Tối ưu mượt")
+
+do
+    local ramHealthParagraph = PerformanceSection:AddParagraph({
+        Title = "🛡️ Tình trạng RAM, FPS & Độ ổn định (Trực tiếp)",
+        Content = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary())
+            or "Đang đo RAM / FPS / số chức năng đang chạy...",
+    })
+
+    local lastRamRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and ramHealthParagraph and ramHealthParagraph.SetDesc
+                and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary then
+                local txt = RuntimeEnv.HAOTOOL_PERF.GetHealthSummary()
+                if txt ~= lastRamRendered then
+                    lastRamRendered = txt
+                    pcall(function() ramHealthParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    PerformanceSection:AddButton({
+        Title = "🛡️ Bật chế độ Treo Đa Chức Năng Chống Văng (1 chạm)",
+        Description = "Tự cấu hình tối ưu cho Android/Mobile khi bật nhiều chức năng cùng lúc: 30 FPS + Dọn RAM tự động + Tắt VFX/Bóng/Damage/Hoạt ảnh + Tự kết nối lại.",
+        Callback = function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMultiFeaturePreset then
+                RuntimeEnv.HAOTOOL_PERF.ApplyMultiFeaturePreset()
+            end
+        end,
+    })
+
+    PerformanceSection:AddToggle("AutoAntiCrashToggle", {
+        Title = "🛡️ Chống Văng Game & Dọn RAM Tự Động (Anti-Crash)",
+        Description = "Mặc định BẬT — giới hạn nghẽn mạng CommF_, chia sẻ cache kho, tự dọn rác VFX & Lua GC mỗi 15s và tự hạ tải khi chạy >= 3 chức năng hoặc RAM > 760 MB.",
+        Default = _G.AutoAntiCrash,
+        Callback = function(v)
+            _G.AutoAntiCrash = v
+            if v and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.RunRamCleanup then
+                RuntimeEnv.HAOTOOL_PERF.RunRamCleanup(false)
+            end
+        end,
+    })
+
+    PerformanceSection:AddToggle("AutoReconnectToggle", {
+        Title = "🔁 Tự kết nối lại khi mất mạng / văng server (Auto Reconnect)",
+        Description = "Mặc định BẬT — nếu gặp lỗi mất kết nối (Error 277/266/reset server), tự lưu toàn bộ công tắc và vào lại game tự động.",
+        Default = _G.AutoReconnect,
+        Callback = function(v) _G.AutoReconnect = v end,
+    })
+
+    PerformanceSection:AddButton({
+        Title = "🧹 Dọn RAM & Xóa rác VFX ngay lập tức",
+        Description = "Xóa rác hiệu ứng chiến đấu, xả bộ nhớ đệm nội bộ và gom rác Lua ngay để giải phóng RAM.",
+        Callback = function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.RunRamCleanup then
+                RuntimeEnv.HAOTOOL_PERF.RunRamCleanup(true)
+            end
+        end,
+    })
+end
 
 PerformanceSection:AddToggle("AutoFPSBoostToggle", {
     Title = "🚀 Chế độ Siêu Mượt (Tự tối ưu liên tục)",
@@ -3945,6 +4008,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoCakePrinceToggle = "AutoCakePrince",
         AutoEliteHunterToggle = "AutoEliteHunter",
         AutoHopAdminToggle = "AutoHopAdmin",
+        AutoAntiCrashToggle = "AutoAntiCrash",
+        AutoReconnectToggle = "AutoReconnect",
         AutoFPSBoostToggle = "AutoFPSBoost",
         AutoClearVFXToggle = "AutoClearVFX",
         HideDamageCounterToggle = "HideDamageCounter",

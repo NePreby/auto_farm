@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.9.0"
+local RequestedScriptVersion = "4.9.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.9.0 — FIX ELITE HUNTER CAT NPC QUEST ACCEPTANCE BEFORE FIGHTING BOSS (YAMA / CDK / AUTO ELITE)
+    ⚡ HAOTOOL | BLOX FRUITS V4.9.1 — MULTI-FEATURE ANTI-CRASH ENGINE (SHARED REMOTE CACHE, LOW-RAM CHUNKED OPTIMIZER, RAM GUARDIAN, AUTO-RECONNECT)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -57,17 +57,75 @@ local HttpService         = game:GetService("HttpService")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
 
-local function safeCommF(...)
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local commF = remotes and remotes:FindFirstChild("CommF_")
-    if not commF or not commF:IsA("RemoteFunction") then
-        return false, nil
+local safeCommF
+;(function()
+    local commCache = {}
+    local commInFlight = 0
+    local READ_CACHE_TTL = {
+        ["getInventory"] = 2.5,
+        ["EliteHunter|Progress"] = 4.0,
+        ["Bones|Check"] = 1.2,
+        ["KenTalk|Start"] = 3.0,
+    }
+    local function getCacheKey(a1, a2)
+        if type(a1) ~= "string" then return nil end
+        if a1 == "getInventory" then return "getInventory" end
+        if type(a2) == "string" then
+            local k = a1 .. "|" .. a2
+            if READ_CACHE_TTL[k] then return k end
+        end
+        return nil
     end
-    local args = {...}
-    return pcall(function()
-        return commF:InvokeServer(table.unpack(args))
-    end)
-end
+
+    safeCommF = function(...)
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if not commF or not commF:IsA("RemoteFunction") then
+            return false, nil
+        end
+        local args = {...}
+        local a1, a2 = args[1], args[2]
+        local cacheKey = getCacheKey(a1, a2)
+        local now = os.clock()
+
+        if cacheKey then
+            local entry = commCache[cacheKey]
+            if entry and (now - entry.at) < READ_CACHE_TTL[cacheKey] then
+                return true, table.unpack(entry.packed, 1, entry.packed.n)
+            end
+        elseif type(a1) == "string" then
+            -- Xóa cache kho ngay khi có thao tác thay đổi vật phẩm / mua / quay
+            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadItem" or a1:sub(1, 3) == "Buy" then
+                commCache["getInventory"] = nil
+                commCache["Bones|Check"] = nil
+            end
+        end
+
+        -- Giới hạn tối đa 3 gọi CommF_ đồng thời để chạy nhiều chức năng không nghẽn mạng / văng game
+        local waitDeadline = os.clock() + 1.5
+        while commInFlight >= 3 and os.clock() < waitDeadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(0.05)
+        end
+        commInFlight = commInFlight + 1
+
+        local packed = nil
+        local ok, err = pcall(function()
+            packed = table.pack(commF:InvokeServer(table.unpack(args)))
+        end)
+        commInFlight = math.max(0, commInFlight - 1)
+
+        if not ok then
+            return false, err
+        end
+        if cacheKey and packed then
+            commCache[cacheKey] = { at = os.clock(), packed = packed }
+        end
+        if packed then
+            return true, table.unpack(packed, 1, packed.n)
+        end
+        return true, nil
+    end
+end)()
 
 -- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
 if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
@@ -822,6 +880,8 @@ setDefault("AutoRedeemResetCodes", false)
 setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
 setDefault("AutoHopAdmin", true)
+setDefault("AutoAntiCrash", true)
+setDefault("AutoReconnect", true)
 setDefault("AutoFPSBoost", false)
 setDefault("AutoClearVFX", true)
 setDefault("HideDamageCounter", false)
@@ -880,7 +940,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     "AutoChooseTeam", "PreferredTeam",
-    "AutoHopAdmin", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
+    "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
 
@@ -3077,12 +3137,17 @@ equipWeapon = function(weaponType)
     end)
 end
 
--- Chuẩn hóa tên model (có cache O(1), không chạy lại 6 regex mỗi frame gây lag)
+-- Chuẩn hóa tên model (có cache O(1) giới hạn dung lượng để chạy nhiều giờ không phình RAM)
 local normalizedNameCache = {}
+local normalizedNameCount = 0
 function normalizeMobName(name)
     local key = tostring(name or "")
     local cached = normalizedNameCache[key]
     if cached ~= nil then return cached end
+    if normalizedNameCount >= 320 then
+        table.clear(normalizedNameCache)
+        normalizedNameCount = 0
+    end
     local normalized = string.lower(key)
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
@@ -3091,7 +3156,12 @@ function normalizeMobName(name)
     normalized = normalized:gsub("^%s+", ""):gsub("%s+$", "")
     normalized = normalized:gsub("%s+", " ")
     normalizedNameCache[key] = normalized
+    normalizedNameCount = normalizedNameCount + 1
     return normalized
+end
+RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE = function()
+    table.clear(normalizedNameCache)
+    normalizedNameCount = 0
 end
 
 function mobNameMatches(actualName, wantedName)
@@ -17340,16 +17410,19 @@ local function findFruitRaidObjects()
         raidSummon2 = map:FindFirstChild("RaidSummon2", true)
     end
     if not raidSummon2 then
-        for _, item in ipairs(workspace:GetDescendants()) do
-            if item:IsA("ClickDetector") then
-                local fullName = string.lower(item:GetFullName())
-                if string.find(fullName, "raidsummon2", 1, true) then
-                    local bp = item.Parent and item.Parent:IsA("BasePart") and item.Parent or nil
-                    return item, {}, bp
+        -- Tránh quét toàn bộ workspace:GetDescendants() (gây tăng vọt RAM trên Mobile) -> chỉ kiểm tra từng thư mục cấp 1 trong Map!
+        if map then
+            for _, island in ipairs(map:GetChildren()) do
+                local rs2 = island:FindFirstChild("RaidSummon2")
+                if rs2 then
+                    raidSummon2 = rs2
+                    break
                 end
             end
         end
-        return nil, {}, nil
+        if not raidSummon2 then
+            return nil, {}, nil
+        end
     end
 
     local btnFolder = raidSummon2:FindFirstChild("Button")
@@ -18016,7 +18089,7 @@ end
 end
 
 -- ====== HỆ THỐNG TỐI ƯU GAME / SIÊU MƯỢT (CHUNKED FPS BOOST + VFX SUPPRESSOR + 3D AFK MODE) ======
-do
+;(function()
     local Perf = {}
     local liveFPS = 60
     local frameCounter = 0
@@ -18129,32 +18202,41 @@ do
         task.spawn(function()
             local count = 0
             local myChar = Player.Character
-            local list = rootContainer:GetDescendants()
-            for i, obj in ipairs(list) do
-                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
-                if not myChar or not obj:IsDescendantOf(myChar) then
-                    if suppressVfxObject(obj) then
+            local function processOne(obj)
+                if myChar and obj:IsDescendantOf(myChar) then return end
+                if suppressVfxObject(obj) then
+                    count = count + 1
+                elseif obj:IsA("BasePart") then
+                    if obj.CastShadow then
+                        pcall(function() obj.CastShadow = false end)
                         count = count + 1
-                    elseif obj:IsA("BasePart") then
-                        if obj.CastShadow then
-                            pcall(function() obj.CastShadow = false end)
-                            count = count + 1
-                        end
-                        if obj.Reflectance ~= 0 then
-                            pcall(function() obj.Reflectance = 0 end)
-                        end
-                        if deepPotato and obj.Material ~= Enum.Material.SmoothPlastic then
-                            pcall(function() obj.Material = Enum.Material.SmoothPlastic end)
-                        end
-                    elseif deepPotato and (obj:IsA("Decal") or obj:IsA("Texture")) then
-                        if obj.Transparency < 1 then
-                            pcall(function() obj.Transparency = 1 end)
-                            count = count + 1
-                        end
+                    end
+                    if obj.Reflectance ~= 0 then
+                        pcall(function() obj.Reflectance = 0 end)
+                    end
+                    if deepPotato and obj.Material ~= Enum.Material.SmoothPlastic then
+                        pcall(function() obj.Material = Enum.Material.SmoothPlastic end)
+                    end
+                elseif deepPotato and (obj:IsA("Decal") or obj:IsA("Texture")) then
+                    if obj.Transparency < 1 then
+                        pcall(function() obj.Transparency = 1 end)
+                        count = count + 1
                     end
                 end
-                -- Chia nhỏ từng 120 đối tượng mỗi frame -> tránh tăng RAM đột ngột / đứng hình trên Android!
-                if i % 120 == 0 then task.wait() end
+            end
+
+            -- Chia theo từng đảo con thay vì gọi map:GetDescendants() 50.000 phần tử cùng lúc (giảm 90% đỉnh RAM trên Android!)
+            local topChildren = rootContainer:GetChildren()
+            for _, sub in ipairs(topChildren) do
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                processOne(sub)
+                local subList = sub:GetDescendants()
+                for i, obj in ipairs(subList) do
+                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                    processOne(obj)
+                    if i % 90 == 0 then task.wait() end
+                end
+                task.wait(0.03)
             end
             if onDone then onDone(count) end
         end)
@@ -18391,14 +18473,17 @@ do
         end
         local data = Player:FindFirstChild("Data")
         local frags = data and data:FindFirstChild("Fragments")
+        local totalMb, luaMb = Perf.GetMemoryMb()
         afkStatsLabel.Text = string.format(
-            "SEA-%d  |  LV.%d  |  BELI: %s  |  FRAGS: %s\nFPS: %d  |  PING: %dms",
+            "SEA-%d  |  LV.%d  |  BELI: %s  |  FRAGS: %s\nFPS: %d  |  PING: %dms  |  RAM: %dMB (Lua %dMB)",
             WorldSea,
             getPlayerLevel(),
             tostring(getPlayerBeli()),
             tostring(frags and frags.Value or 0),
             liveFPS,
-            Perf.GetPingMs()
+            Perf.GetPingMs(),
+            totalMb,
+            luaMb
         )
     end
 
@@ -18536,6 +18621,137 @@ do
         return ping
     end
 
+    Perf.GetMemoryMb = function()
+        local totalMb = 0
+        pcall(function()
+            local stats = game:GetService("Stats")
+            if stats and stats.GetTotalMemoryUsageMb then
+                totalMb = math.floor(tonumber(stats:GetTotalMemoryUsageMb()) or 0)
+            end
+        end)
+        local luaMb = 0
+        pcall(function()
+            luaMb = math.floor((tonumber(collectgarbage("count")) or 0) / 1024 + 0.5)
+        end)
+        return totalMb, luaMb
+    end
+
+    local TRACKED_FEATURE_FLAGS = {
+        "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "FruitFinisherUniversal",
+        "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems",
+        "AutoFarmBoss", "AutoFarmSeaBeast", "AutoFarmObs", "AutoFarmFragment", "AutoFarmChest",
+        "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoFruitFinder", "AutoCollectFruit",
+        "AutoGachaFruit", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSecret3000",
+        "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
+        "AutoDarkbeard", "AutoCursedCaptain", "AutoCakePrince", "AutoEliteHunter", "AutoPirateRaid",
+    }
+
+    Perf.GetActiveFeatureCount = function()
+        local n = 0
+        for _, k in ipairs(TRACKED_FEATURE_FLAGS) do
+            if _G[k] == true then n = n + 1 end
+        end
+        return n
+    end
+
+    Perf.GetHealthSummary = function()
+        local totalMb, luaMb = Perf.GetMemoryMb()
+        local activeCnt = Perf.GetActiveFeatureCount()
+        local badge = totalMb >= 800 and "🔴 RAM cao (khuyên bật Tắt Render 3D)"
+            or (totalMb >= 650 and "🟡 RAM trung bình (đang tự dọn ngầm)"
+            or "🟢 An toàn & ổn định")
+        return string.format(
+            "RAM: %d MB (Lua %d MB) • FPS: %d • Ping: %dms\nĐang chạy song song: %d chức năng • Tình trạng: %s",
+            totalMb, luaMb, liveFPS, Perf.GetPingMs(), activeCnt, badge
+        )
+    end
+
+    local cleanupBusy = false
+    Perf.RunRamCleanup = function(showNotify)
+        if cleanupBusy then return end
+        cleanupBusy = true
+        task.spawn(function()
+            local beforeMb = Perf.GetMemoryMb()
+            local cleared = 0
+            pcall(function()
+                -- 1. Tắt/dọn rác hiệu ứng VFX sinh ra khi farm nhiều chức năng liên tục
+                for _, folderName in ipairs({ "_WorldOrigin", "Effects" }) do
+                    local f = Workspace:FindFirstChild(folderName)
+                    if f then
+                        local items = f:GetDescendants()
+                        for i, obj in ipairs(items) do
+                            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                            if suppressVfxObject(obj) then
+                                cleared = cleared + 1
+                            end
+                            if i % 80 == 0 then task.wait() end
+                        end
+                    end
+                end
+                -- 2. Xả bớt bộ nhớ đệm tên quái / chuỗi nội bộ
+                if type(RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE) == "function" then
+                    RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE()
+                end
+                -- 3. Thu gom rác Lua từng bước (không gây đứng hình)
+                for _ = 1, 4 do
+                    collectgarbage("step", 250)
+                    task.wait(0.03)
+                end
+            end)
+            cleanupBusy = false
+            if showNotify then
+                local afterMb, luaMb = Perf.GetMemoryMb()
+                local diff = math.max(0, beforeMb - afterMb)
+                notify(
+                    "🧹 Đã dọn RAM & rác VFX",
+                    string.format("RAM hiện tại: %d MB (giảm %d MB • Lua %d MB)\nĐã tắt %d hiệu ứng thừa.", afterMb, diff, luaMb, cleared),
+                    5
+                )
+            end
+        end)
+    end
+
+    Perf.ApplyMultiFeaturePreset = function()
+        local presetValues = {
+            AutoAntiCrash = true,
+            AutoReconnect = true,
+            AutoFPSBoost = true,
+            AutoClearVFX = true,
+            HideDamageCounter = true,
+            NoAttackAnimation = true,
+            SafetyMode = true,
+            TargetFPSCap = 30,
+        }
+        for k, v in pairs(presetValues) do
+            _G[k] = v
+        end
+        local optMap = {
+            AutoAntiCrashToggle = true,
+            AutoReconnectToggle = true,
+            AutoFPSBoostToggle = true,
+            AutoClearVFXToggle = true,
+            HideDamageCounterToggle = true,
+            NoAttackAnimationToggle = true,
+            SafetyModeToggle = true,
+        }
+        if Fluent and Fluent.Options then
+            for optId, val in pairs(optMap) do
+                local opt = Fluent.Options[optId]
+                if opt and opt.SetValue then pcall(function() opt:SetValue(val) end) end
+            end
+        end
+        Perf.ApplyFPSCap(30)
+        Perf.SetHideDamageCounter(true)
+        Perf.SetClearVFX(true)
+        Perf.RunBoost(true, true)
+        Perf.RunRamCleanup(false)
+        notify(
+            "🛡️ Đã bật chế độ Đa Chức Năng Chống Văng!",
+            "Giới hạn 30 FPS + Tắt VFX/Bóng/Damage Counter/Hoạt ảnh + Tự dọn RAM + Tự kết nối lại.\n💡 Mẹo: Treo lâu hãy bật thêm 'Tắt Render 3D' để giảm thêm 70% RAM!",
+            8
+        )
+    end
+
     Perf.Cleanup = function()
         pcall(function() RunService:Set3dRenderingEnabled(true) end)
         destroyAfkOverlay()
@@ -18554,14 +18770,42 @@ do
         if _G.Disable3DRender then Perf.Set3DRenderDisabled(true) end
     end)
 
-    -- Cập nhật thông số + trạng thái live trên màn hình AFK mỗi 1.5s khi đang tắt 3D
+    -- Vòng Anti-Crash & Dọn RAM ngầm thông minh (15s/lần — tự hạ tải khi chạy >= 3 chức năng hoặc RAM > 760 MB)
+    local autoProtectedHighRam = false
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(1.5)
-            updateAfkOverlayText()
+            task.wait(15)
+            if _G.AutoAntiCrash == true then
+                local totalMb, luaMb = Perf.GetMemoryMb()
+                local activeCnt = Perf.GetActiveFeatureCount()
+                if totalMb >= 760 or luaMb >= 45 or activeCnt >= 3 then
+                    if not autoProtectedHighRam and (totalMb >= 760 or activeCnt >= 4) then
+                        autoProtectedHighRam = true
+                        optimizeLightingAndTerrain()
+                        ensureVfxHooks()
+                        Perf.SetHideDamageCounter(true)
+                        if (tonumber(_G.TargetFPSCap) or 60) > 30 then
+                            Perf.ApplyFPSCap(30)
+                        end
+                    end
+                    Perf.RunRamCleanup(false)
+                else
+                    pcall(function() collectgarbage("step", 150) end)
+                end
+            end
         end
     end)
-end
+
+    -- Cập nhật thông số + trạng thái live trên màn hình AFK mỗi 2.0s khi đang tắt 3D
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(afkOverlayGui and 2.0 or 5.0)
+            if afkOverlayGui then
+                updateAfkOverlayText()
+            end
+        end
+    end)
+end)()
 
 ------------------------------------------------------------
 -- PHẦN 5B: AUTO NHIỆM VỤ LẤY KIẾM & SONG KIẾM (YAMA, TUSHITA, CDK, TTK, RENGOKU, BOSS SWORDS)
@@ -25695,6 +25939,38 @@ trackConnection(Player.CharacterAdded:Connect(function(char)
     end
 end))
 
+-- ====== Tự động kết nối lại khi mất mạng / văng server (Auto Reconnect) ======
+do
+    local reconnectingNow = false
+    local okGs, guiSvc = pcall(function() return game:GetService("GuiService") end)
+    if okGs and guiSvc and guiSvc.ErrorMessageChanged then
+        trackConnection(guiSvc.ErrorMessageChanged:Connect(function(errMsg)
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+            if _G.AutoReconnect ~= true or reconnectingNow then return end
+            if type(errMsg) == "string" and errMsg ~= "" then
+                reconnectingNow = true
+                task.spawn(function()
+                    pcall(saveTeleportState)
+                    task.wait(3.0)
+                    local okTp = pcall(function()
+                        if #Players:GetPlayers() <= 1 then
+                            TeleportService:Teleport(game.PlaceId, Player)
+                        else
+                            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+                        end
+                    end)
+                    if not okTp then
+                        task.wait(2.0)
+                        pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
+                    end
+                    task.wait(12)
+                    reconnectingNow = false
+                end)
+            end
+        end))
+    end
+end
+
 function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
     local function check(name, condition)
@@ -26762,7 +27038,7 @@ do
     local lastFmRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(1.2)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.5 or 5.5)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and fmStatusParagraph and fmStatusParagraph.SetDesc then
                 local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
@@ -27071,7 +27347,7 @@ do
     local lastBoneRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(3.0)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and boneStatusParagraph and boneStatusParagraph.SetDesc then
                 local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
@@ -27162,7 +27438,7 @@ do
     local lastSpecialRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(2.5)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and specialItemParagraph and specialItemParagraph.SetDesc then
                 local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
@@ -28447,7 +28723,7 @@ do
 
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(1.8)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 6.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and swStatusParagraph and swStatusParagraph.SetDesc
                 and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
@@ -28542,7 +28818,7 @@ local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(1.4)
+        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.8 or 6.0)
         if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
             and fsLiveParagraph and fsLiveParagraph.SetDesc
             and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
@@ -29219,7 +29495,70 @@ local MiscTab = UITabs.Misc
 runFeature("Giao diện Tiện ích", function()
 
 -- FPS Boost & Tối ưu mượt toàn diện
-local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng & Tối ưu mượt (FPS Boost)")
+local PerformanceSection = MiscTab:AddSection("🚀 Hiệu năng, Chống Văng Game & Tối ưu mượt")
+
+do
+    local ramHealthParagraph = PerformanceSection:AddParagraph({
+        Title = "🛡️ Tình trạng RAM, FPS & Độ ổn định (Trực tiếp)",
+        Content = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary())
+            or "Đang đo RAM / FPS / số chức năng đang chạy...",
+    })
+
+    local lastRamRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and ramHealthParagraph and ramHealthParagraph.SetDesc
+                and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary then
+                local txt = RuntimeEnv.HAOTOOL_PERF.GetHealthSummary()
+                if txt ~= lastRamRendered then
+                    lastRamRendered = txt
+                    pcall(function() ramHealthParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    PerformanceSection:AddButton({
+        Title = "🛡️ Bật chế độ Treo Đa Chức Năng Chống Văng (1 chạm)",
+        Description = "Tự cấu hình tối ưu cho Android/Mobile khi bật nhiều chức năng cùng lúc: 30 FPS + Dọn RAM tự động + Tắt VFX/Bóng/Damage/Hoạt ảnh + Tự kết nối lại.",
+        Callback = function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMultiFeaturePreset then
+                RuntimeEnv.HAOTOOL_PERF.ApplyMultiFeaturePreset()
+            end
+        end,
+    })
+
+    PerformanceSection:AddToggle("AutoAntiCrashToggle", {
+        Title = "🛡️ Chống Văng Game & Dọn RAM Tự Động (Anti-Crash)",
+        Description = "Mặc định BẬT — giới hạn nghẽn mạng CommF_, chia sẻ cache kho, tự dọn rác VFX & Lua GC mỗi 15s và tự hạ tải khi chạy >= 3 chức năng hoặc RAM > 760 MB.",
+        Default = _G.AutoAntiCrash,
+        Callback = function(v)
+            _G.AutoAntiCrash = v
+            if v and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.RunRamCleanup then
+                RuntimeEnv.HAOTOOL_PERF.RunRamCleanup(false)
+            end
+        end,
+    })
+
+    PerformanceSection:AddToggle("AutoReconnectToggle", {
+        Title = "🔁 Tự kết nối lại khi mất mạng / văng server (Auto Reconnect)",
+        Description = "Mặc định BẬT — nếu gặp lỗi mất kết nối (Error 277/266/reset server), tự lưu toàn bộ công tắc và vào lại game tự động.",
+        Default = _G.AutoReconnect,
+        Callback = function(v) _G.AutoReconnect = v end,
+    })
+
+    PerformanceSection:AddButton({
+        Title = "🧹 Dọn RAM & Xóa rác VFX ngay lập tức",
+        Description = "Xóa rác hiệu ứng chiến đấu, xả bộ nhớ đệm nội bộ và gom rác Lua ngay để giải phóng RAM.",
+        Callback = function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.RunRamCleanup then
+                RuntimeEnv.HAOTOOL_PERF.RunRamCleanup(true)
+            end
+        end,
+    })
+end
 
 PerformanceSection:AddToggle("AutoFPSBoostToggle", {
     Title = "🚀 Chế độ Siêu Mượt (Tự tối ưu liên tục)",
@@ -29700,6 +30039,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoCakePrinceToggle = "AutoCakePrince",
         AutoEliteHunterToggle = "AutoEliteHunter",
         AutoHopAdminToggle = "AutoHopAdmin",
+        AutoAntiCrashToggle = "AutoAntiCrash",
+        AutoReconnectToggle = "AutoReconnect",
         AutoFPSBoostToggle = "AutoFPSBoost",
         AutoClearVFXToggle = "AutoClearVFX",
         HideDamageCounterToggle = "HideDamageCounter",

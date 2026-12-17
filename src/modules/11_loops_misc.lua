@@ -338,6 +338,38 @@ trackConnection(Player.CharacterAdded:Connect(function(char)
     end
 end))
 
+-- ====== Tự động kết nối lại khi mất mạng / văng server (Auto Reconnect) ======
+do
+    local reconnectingNow = false
+    local okGs, guiSvc = pcall(function() return game:GetService("GuiService") end)
+    if okGs and guiSvc and guiSvc.ErrorMessageChanged then
+        trackConnection(guiSvc.ErrorMessageChanged:Connect(function(errMsg)
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+            if _G.AutoReconnect ~= true or reconnectingNow then return end
+            if type(errMsg) == "string" and errMsg ~= "" then
+                reconnectingNow = true
+                task.spawn(function()
+                    pcall(saveTeleportState)
+                    task.wait(3.0)
+                    local okTp = pcall(function()
+                        if #Players:GetPlayers() <= 1 then
+                            TeleportService:Teleport(game.PlaceId, Player)
+                        else
+                            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+                        end
+                    end)
+                    if not okTp then
+                        task.wait(2.0)
+                        pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
+                    end
+                    task.wait(12)
+                    reconnectingNow = false
+                end)
+            end
+        end))
+    end
+end
+
 function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
     local function check(name, condition)

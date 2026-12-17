@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.9.0"
+local RequestedScriptVersion = "4.9.1"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.9.0 — FIX ELITE HUNTER CAT NPC QUEST ACCEPTANCE BEFORE FIGHTING BOSS (YAMA / CDK / AUTO ELITE)
+    ⚡ HAOTOOL | BLOX FRUITS V4.9.1 — MULTI-FEATURE ANTI-CRASH ENGINE (SHARED REMOTE CACHE, LOW-RAM CHUNKED OPTIMIZER, RAM GUARDIAN, AUTO-RECONNECT)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -56,17 +56,75 @@ local HttpService         = game:GetService("HttpService")
 local Lighting            = game:GetService("Lighting")
 local Workspace           = game:GetService("Workspace")
 
-local function safeCommF(...)
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local commF = remotes and remotes:FindFirstChild("CommF_")
-    if not commF or not commF:IsA("RemoteFunction") then
-        return false, nil
+local safeCommF
+;(function()
+    local commCache = {}
+    local commInFlight = 0
+    local READ_CACHE_TTL = {
+        ["getInventory"] = 2.5,
+        ["EliteHunter|Progress"] = 4.0,
+        ["Bones|Check"] = 1.2,
+        ["KenTalk|Start"] = 3.0,
+    }
+    local function getCacheKey(a1, a2)
+        if type(a1) ~= "string" then return nil end
+        if a1 == "getInventory" then return "getInventory" end
+        if type(a2) == "string" then
+            local k = a1 .. "|" .. a2
+            if READ_CACHE_TTL[k] then return k end
+        end
+        return nil
     end
-    local args = {...}
-    return pcall(function()
-        return commF:InvokeServer(table.unpack(args))
-    end)
-end
+
+    safeCommF = function(...)
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if not commF or not commF:IsA("RemoteFunction") then
+            return false, nil
+        end
+        local args = {...}
+        local a1, a2 = args[1], args[2]
+        local cacheKey = getCacheKey(a1, a2)
+        local now = os.clock()
+
+        if cacheKey then
+            local entry = commCache[cacheKey]
+            if entry and (now - entry.at) < READ_CACHE_TTL[cacheKey] then
+                return true, table.unpack(entry.packed, 1, entry.packed.n)
+            end
+        elseif type(a1) == "string" then
+            -- Xóa cache kho ngay khi có thao tác thay đổi vật phẩm / mua / quay
+            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadItem" or a1:sub(1, 3) == "Buy" then
+                commCache["getInventory"] = nil
+                commCache["Bones|Check"] = nil
+            end
+        end
+
+        -- Giới hạn tối đa 3 gọi CommF_ đồng thời để chạy nhiều chức năng không nghẽn mạng / văng game
+        local waitDeadline = os.clock() + 1.5
+        while commInFlight >= 3 and os.clock() < waitDeadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(0.05)
+        end
+        commInFlight = commInFlight + 1
+
+        local packed = nil
+        local ok, err = pcall(function()
+            packed = table.pack(commF:InvokeServer(table.unpack(args)))
+        end)
+        commInFlight = math.max(0, commInFlight - 1)
+
+        if not ok then
+            return false, err
+        end
+        if cacheKey and packed then
+            commCache[cacheKey] = { at = os.clock(), packed = packed }
+        end
+        if packed then
+            return true, table.unpack(packed, 1, packed.n)
+        end
+        return true, nil
+    end
+end)()
 
 -- ====== BẢO VỆ ANTI-KICK CLIENT HOOK (chỉ gắn 1 lần, tránh chồng hook khi chạy lại) ======
 if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
