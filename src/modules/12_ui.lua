@@ -2662,21 +2662,33 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
 
         RaceUpgradeSection:AddToggle("AutoRaceV2Toggle", {
             Title = "Tự nâng Tộc V2 (Biển 2)",
-            Description = "Nhận quest Alchemist, tìm 3 Hoa và trả nhiệm vụ.",
+            Description = "Tự sang Biển 2 (nếu cần), nhận quest Alchemist, tìm 3 Hoa và trả nhiệm vụ.",
             Default = _G.AutoRaceV2,
             Callback = function(v)
                 _G.AutoRaceV2 = v
-                if not v then stopFarmMovement() end
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+                if v then
+                    notify("Nâng Tộc V2", "Đã bật Tự nâng Tộc V2 — đang kiểm tra trạng thái Alchemist...", 4)
+                else
+                    stopFarmMovement()
+                end
             end,
         })
 
         RaceUpgradeSection:AddToggle("AutoRaceV3Toggle", {
             Title = "Tự nâng Tộc V3 (Biển 2)",
-            Description = "Nhận quest Arowe và tự làm đúng điều kiện theo tộc hiện tại.",
+            Description = "Tự sang Biển 2 (nếu cần), gặp Arowe nhận NV và tự làm điều kiện theo tộc hiện tại (Mink · Human · Shark · Cyborg · Angel · Ghoul).",
             Default = _G.AutoRaceV3,
             Callback = function(v)
                 _G.AutoRaceV3 = v
-                if not v then stopFarmMovement() end
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+                if v then
+                    notify("Nâng Tộc V3", "Đã bật Tự nâng Tộc V3 (" .. (RaceModule.GetRaceDisplay and RaceModule.GetRaceDisplay() or "?") .. ") — đang kiểm tra Arowe...", 5)
+                else
+                    stopFarmMovement()
+                end
             end,
         })
 
@@ -2686,6 +2698,8 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             Default = _G.AutoMirageGear,
             Callback = function(v)
                 _G.AutoMirageGear = v
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
                 if not v then stopFarmMovement() end
             end,
         })
@@ -2695,6 +2709,8 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             Default = _G.AutoRaceTrial,
             Callback = function(v)
                 _G.AutoRaceTrial = v
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
                 if not v then stopFarmMovement() end
             end,
         })

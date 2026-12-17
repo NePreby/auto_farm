@@ -41,6 +41,22 @@
         {Name = "Orbitus", Pos = Vector3.new(-2085, 75, -4208)},
     }
 
+    -- Lộ trình tuần tra 12 khu đảo Biển 2 để tải rương (StreamingEnabled) cho nhiệm vụ Mink / Rabbit V3 (30 Rương)
+    local SEA2_CHEST_PATROL_SPOTS = {
+        Vector3.new(-380, 75, 290),      -- Cafe / Kingdom of Rose
+        Vector3.new(-420, 75, 1830),     -- Dock / Area 1
+        Vector3.new(-1730, 200, -230),   -- Đồi Diamond / Arowe
+        Vector3.new(1050, 140, 1320),    -- Swan Pirates / Factory
+        Vector3.new(-390, 335, 620),     -- Swan Mansion
+        Vector3.new(-1850, 45, 1370),    -- Colosseum
+        Vector3.new(-2448, 75, -3210),   -- Green Zone
+        Vector3.new(-5415, 50, -720),    -- Graveyard
+        Vector3.new(610, 405, -5370),    -- Snow Mountain
+        Vector3.new(-5920, 20, -5030),   -- Hot and Cold
+        Vector3.new(5480, 30, -6230),    -- Ice Castle
+        Vector3.new(-3050, 240, -10190), -- Forgotten Island
+    }
+
     local CHEAP_CYBORG_FRUITS = {
         "rocket", "spin", "blade", "chop", "spring", "bomb",
         "smoke", "spike", "flame", "eagle", "falcon", "ice", "sand", "dark",
@@ -56,6 +72,15 @@
     local cachedAlchemistState = nil
     local lastAroweCheck = 0
     local cachedAroweState = nil
+    local lastTierProbeAt = 0
+    local lastSeaTravelAt = 0
+    local v3TurnInAt = 0
+    local minkPatrolIndex = 1
+    local minkChestsCollected = 0
+    local humanPatrolIndex = 1
+    local humanLastBossRef = nil
+    local sharkWasFighting = false
+    local pvpLastTargetRef = nil
     local lastRaceAbilityAt = 0
     local lastAwakeningAt = 0
     local lastMirageLookAt = 0
@@ -82,6 +107,7 @@
         local map = {
             Human   = "Human (Người)",
             Mink    = "Mink (Thỏ)",
+            Rabbit  = "Mink (Thỏ)",
             Fishman = "Shark (Người cá)",
             Shark   = "Shark (Người cá)",
             Skypiea = "Angel (Thiên thần)",
@@ -130,7 +156,9 @@
         if hasAwakeningTool() then
             return "V4"
         end
-        if forceProbe or (os.clock() - lastAroweCheck >= 15) then
+        local now = os.clock()
+        if forceProbe or (now - lastTierProbeAt >= 15) then
+            lastTierProbeAt = now
             local okW, stW = safeCommF("Wenlocktoad", "1")
             if okW then cachedAroweState = stW end
             local okA, stA = safeCommF("Alchemist", "1")
@@ -208,11 +236,24 @@
         return fired
     end
 
-    local function touchPartSafely(part)
+    local function touchPartSafely(targetObj)
+        if not targetObj or not targetObj.Parent then return end
+        local part = nil
+        if targetObj:IsA("BasePart") then
+            part = targetObj
+        elseif targetObj:IsA("Model") then
+            for _, ch in ipairs(targetObj:GetDescendants()) do
+                if ch:IsA("BasePart") and ch:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    part = ch
+                    break
+                end
+            end
+            part = part or targetObj.PrimaryPart or targetObj:FindFirstChildWhichIsA("BasePart", true)
+        end
         if not part or not part:IsA("BasePart") or not part.Parent then return end
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
+        if not hrp or part:IsDescendantOf(char) then return end
 
         local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
             or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
@@ -237,11 +278,14 @@
         if cd and type(clickFn) == "function" then
             pcall(function() clickFn(cd) end)
         end
-        if type(touchFn) == "function" then
+        if type(touchFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
             pcall(function()
                 touchFn(hrp, part, 0)
                 task.wait(0.05)
-                touchFn(hrp, part, 1)
+                if part.Parent and hrp.Parent and not part:IsDescendantOf(char)
+                    and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    touchFn(hrp, part, 1)
+                end
             end)
         end
     end
@@ -388,12 +432,19 @@
             notify("🐉 Nâng Tộc Draco", raceStatusText, 7)
             return
         end
-        if WorldSea ~= 2 then
-            raceStatusText = "Race V2 chỉ làm được tại Biển 2 (Sea 2 — Green Zone)."
-            return
-        end
         if getPlayerLevel() < 850 then
             raceStatusText = "Cần đạt cấp 850+ và hoàn thành nhiệm vụ Bartilo (Colosseum) để nâng Race V2."
+            return
+        end
+        if WorldSea ~= 2 then
+            local now = os.clock()
+            raceStatusText = "Race V2 ở Biển 2 — đang tự động chuyển sang Biển 2 gặp Alchemist..."
+            if (now - lastSeaTravelAt) >= 12 then
+                lastSeaTravelAt = now
+                if saveTeleportState then pcall(saveTeleportState) end
+                notify("Nâng Tộc V2", "Đang tự động chuyển sang Biển 2 (Dressrosa) để làm Race V2...", 6)
+                invokeCommF("TravelDressrosa")
+            end
             return
         end
 
@@ -521,17 +572,128 @@
         )
     end
 
+    local function findNearestSea2Chest(hrp)
+        local targetChest, bestDist = nil, math.huge
+        local function checkChestObj(obj)
+            local part = nil
+            if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
+                part = obj
+            elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
+                for _, ch in ipairs(obj:GetDescendants()) do
+                    if ch:IsA("BasePart") and ch:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        part = ch
+                        break
+                    end
+                end
+                part = part or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+            end
+            if part and part.Parent and not ignoredRaceChests[part] then
+                local d = hrp and (part.Position - hrp.Position).Magnitude or 0
+                if d < bestDist then
+                    bestDist = d
+                    targetChest = part
+                end
+            end
+        end
+        local chestFolder = workspace:FindFirstChild("ChestModels")
+        if chestFolder then
+            for _, obj in ipairs(chestFolder:GetChildren()) do checkChestObj(obj) end
+        end
+        if not targetChest then
+            for _, obj in ipairs(workspace:GetChildren()) do checkChestObj(obj) end
+        end
+        return targetChest, bestDist
+    end
+
+    local function findEligiblePvpTargetForV3(requireAngelRace)
+        local myChar = Player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return nil, 0 end
+        local bestPlayer, bestChar, bestRoot, bestDist = nil, nil, nil, math.huge
+        local totalMatchingRace = 0
+
+        for _, other in ipairs(Players:GetPlayers()) do
+            if other ~= Player then
+                local otherData = other:FindFirstChild("Data")
+                local otherRaceVal = otherData and otherData:FindFirstChild("Race")
+                local otherRace = otherRaceVal and tostring(otherRaceVal.Value or "") or ""
+                local raceOk = (not requireAngelRace) or (otherRace == "Skypiea" or otherRace == "Angel")
+                if raceOk then
+                    totalMatchingRace = totalMatchingRace + 1
+                    local oChar = other.Character
+                    local oHum = oChar and oChar:FindFirstChildOfClass("Humanoid")
+                    local oRoot = oChar and oChar:FindFirstChild("HumanoidRootPart")
+                    local hasFF = oChar and oChar:FindFirstChildOfClass("ForceField") ~= nil
+                    local inSafe = other:GetAttribute("InSafeZone") == true
+                        or (oChar and oChar:GetAttribute("InSafeZone") == true)
+                    local pvpOff = other:GetAttribute("PvpDisabled") == true
+                        or (oChar and oChar:GetAttribute("PvpDisabled") == true)
+                    if oHum and oHum.Health > 0 and oRoot and (not hasFF) and (not inSafe) and (not pvpOff) then
+                        local d = (oRoot.Position - myRoot.Position).Magnitude
+                        if d < bestDist then
+                            bestDist = d
+                            bestPlayer = other
+                            bestChar = oChar
+                            bestRoot = oRoot
+                        end
+                    end
+                end
+            end
+        end
+        return bestPlayer, totalMatchingRace, bestChar, bestRoot, bestDist
+    end
+
+    local function attemptCompleteRaceV3(race, flyToAroweIfNeeded)
+        if getPlayerBeli() < 2000000 then
+            raceStatusText = "Đã xong NV V3 nhưng thiếu 2.000.000 Beli (hiện có " .. tostring(getPlayerBeli()) .. " Beli)!"
+            return false, "no_beli"
+        end
+        local okDone, resDone = invokeCommF("Wenlocktoad", "3")
+        local lowRes = type(resDone) == "string" and string.lower(resDone) or ""
+        if okDone and (lowRes:find("congrat", 1, true) or lowRes:find("unlock", 1, true) or lowRes:find("evolved", 1, true)) then
+            cachedAroweState = -2
+            raceStatusText = "🎉 Đã nâng thành công Race V3!"
+            _G.AutoRaceV3 = false
+            stopFarmMovement()
+            notify("Nâng Tộc V3 Thành Công", "Tộc " .. getRaceDisplayName(race) .. " đã lên V3!", 7)
+            return true, "done"
+        end
+        local _, verify3 = invokeCommF("Wenlocktoad", "1")
+        if verify3 ~= nil then cachedAroweState = verify3 end
+        if verify3 == -2 then
+            raceStatusText = "🎉 Đã nâng thành công Race V3!"
+            _G.AutoRaceV3 = false
+            stopFarmMovement()
+            notify("Nâng Tộc V3 Thành Công", "Tộc " .. getRaceDisplayName(race) .. " đã lên V3!", 7)
+            return true, "done"
+        end
+        if flyToAroweIfNeeded then
+            raceStatusText = "Đã hoàn thành điều kiện V3 → Đang bay về Arowe trả NV (2M Beli)..."
+            local arowePos = resolveLiveNpcPos("Arowe", AROWE_POS)
+            toTarget(CFrame.new(arowePos + Vector3.new(0, 3, 0)))
+            task.wait(0.25)
+            invokeCommF("Wenlocktoad", "3")
+            task.wait(0.45)
+            local _, verifyNear = invokeCommF("Wenlocktoad", "1")
+            if verifyNear ~= nil then cachedAroweState = verifyNear end
+            if verifyNear == -2 then
+                raceStatusText = "🎉 Đã nâng thành công Race V3!"
+                _G.AutoRaceV3 = false
+                stopFarmMovement()
+                notify("Nâng Tộc V3 Thành Công", "Tộc " .. getRaceDisplayName(race) .. " đã lên V3!", 7)
+                return true, "done"
+            end
+        end
+        return false, "pending"
+    end
+
     local function stepRaceV3()
         local race = getRaceName()
         if race == "Draco" then
-            raceStatusText = "Tộc Draco (Rồng) nâng V3 tại Dragon Wizard (Hydra Dojo Sea 3), không dùng Arowe."
+            raceStatusText = "Tộc Draco (Rồng) nâng V3 tại Dragon Wizard (Hydra Dojo Biển 3), không dùng Arowe."
             _G.AutoRaceV3 = false
             stopFarmMovement()
             notify("🐉 Nâng Tộc Draco", raceStatusText, 7)
-            return
-        end
-        if WorldSea ~= 2 then
-            raceStatusText = "Race V3 chỉ làm được tại Biển 2 (Sea 2 — Arowe)."
             return
         end
         if getPlayerLevel() < 1000 then
@@ -540,23 +702,41 @@
         end
 
         local now = os.clock()
-        if now - lastAroweCheck >= 5 then
-            lastAroweCheck = now
-            -- Kiểm tra đã có V2 chưa
-            local okV2, stV2 = invokeCommF("Alchemist", "1")
-            if okV2 then cachedAlchemistState = stV2 end
-            if okV2 and stV2 ~= -2 then
-                raceStatusText = "Chưa đạt Race V2 — hãy hoàn thành Tự động nâng Tộc V2 trước!"
-                if (now - lastRaceWarnAt) >= 15 then
-                    lastRaceWarnAt = now
-                    notify("⚠️ Race V3 — Cần Race V2", raceStatusText, 6)
-                end
+        -- Nếu đang ở Biển 1 hoặc Biển 3: kiểm tra nhanh xem đã có V3/V4 chưa, nếu chưa -> tự chuyển sang Biển 2 gặp Arowe!
+        if WorldSea ~= 2 then
+            if hasAwakeningTool() then
+                raceStatusText = "✅ Tộc " .. getRaceDisplayName(race) .. " đã đạt V4 (đã qua V3)!"
+                _G.AutoRaceV3 = false
+                stopFarmMovement()
+                notify("Nâng Tộc V3", raceStatusText, 6)
                 return
             end
+            local okCheck, stCheck = invokeCommF("Wenlocktoad", "1")
+            if okCheck and stCheck == -2 then
+                cachedAroweState = -2
+                raceStatusText = "✅ Tộc " .. getRaceDisplayName(race) .. " đã đạt V3!"
+                _G.AutoRaceV3 = false
+                stopFarmMovement()
+                notify("Nâng Tộc V3", raceStatusText, 6)
+                return
+            end
+            raceStatusText = "Race V3 làm tại Biển 2 (Arowe) — đang tự động chuyển sang Biển 2..."
+            if (now - lastSeaTravelAt) >= 12 then
+                lastSeaTravelAt = now
+                if saveTeleportState then pcall(saveTeleportState) end
+                notify("Nâng Tộc V3", "Đang ở Biển " .. tostring(WorldSea) .. " — tự chuyển sang Biển 2 gặp Arowe nâng V3...", 6)
+                invokeCommF("TravelDressrosa")
+            end
+            return
+        end
 
-            local ok, state = invokeCommF("Wenlocktoad", "1")
-            if ok then cachedAroweState = state end
-            if ok and state == -2 then
+        -- Bước 1: Kiểm tra trực tiếp trạng thái Arowe (Wenlocktoad) — KHÔNG để lỗi kiểm tra Alchemist khóa sớm!
+        if (now - lastAroweCheck) >= 3.5 then
+            lastAroweCheck = now
+            local okW, state = invokeCommF("Wenlocktoad", "1")
+            if okW then cachedAroweState = state end
+
+            if okW and state == -2 then
                 raceStatusText = "✅ Tộc " .. getRaceDisplayName(race) .. " đã đạt V3!"
                 _G.AutoRaceV3 = false
                 stopFarmMovement()
@@ -564,90 +744,129 @@
                 return
             end
 
-            if state == 0 or state == nil then
+            -- Đã xong điều kiện (state == 2) -> trả nhiệm vụ ngay!
+            if state == 2 then
+                local done, reason = attemptCompleteRaceV3(race, true)
+                if done then return end
+                if reason == "no_beli" and (now - lastRaceWarnAt) >= 15 then
+                    lastRaceWarnAt = now
+                    notify("⚠️ Race V3 — Thiếu 2M Beli", raceStatusText, 6)
+                    stopFarmMovement()
+                end
+                return
+            end
+
+            -- Chưa nhận quest (state ~= 1): thử nhận từ xa trước, nếu chưa ăn -> bay thẳng tới phòng ẩn Arowe để nhận!
+            if state ~= 1 then
                 invokeCommF("Wenlocktoad", "2")
                 task.wait(0.35)
                 local okAfter, stAfter = invokeCommF("Wenlocktoad", "1")
                 if okAfter then cachedAroweState = stAfter end
-                if stAfter == 0 and (now - lastRaceWarnAt) >= 15 then
-                    lastRaceWarnAt = now
-                    raceStatusText = "Arowe chưa giao NV V3 — kiểm tra đã hạ Don Swan (Mansion) và Lv 1000+ chưa!"
-                    notify("⚠️ Chưa mở khóa NV Race V3", raceStatusText, 7)
+
+                if cachedAroweState ~= 1 and cachedAroweState ~= 2 and cachedAroweState ~= -2 then
+                    raceStatusText = "Đang bay tới phòng ẩn Arowe (đồi Diamond) để nhận NV Race V3..."
+                    local arowePos = resolveLiveNpcPos("Arowe", AROWE_POS)
+                    toTarget(CFrame.new(arowePos + Vector3.new(0, 3, 0)))
+                    task.wait(0.25)
+                    invokeCommF("Wenlocktoad", "1")
+                    task.wait(0.20)
+                    invokeCommF("Wenlocktoad", "2")
+                    task.wait(0.35)
+                    local okNear, stNear = invokeCommF("Wenlocktoad", "1")
+                    if okNear then cachedAroweState = stNear end
+                end
+
+                if cachedAroweState == -2 then
+                    raceStatusText = "✅ Tộc " .. getRaceDisplayName(race) .. " đã đạt V3!"
+                    _G.AutoRaceV3 = false
+                    stopFarmMovement()
+                    notify("Nâng Tộc V3", raceStatusText, 6)
+                    return
+                elseif cachedAroweState == 2 then
+                    attemptCompleteRaceV3(race, true)
+                    return
+                elseif cachedAroweState ~= 1 then
+                    -- Chẩn đoán chính xác nguyên nhân Arowe chưa giao NV (thiếu V2 hay chưa hạ Don Swan)
+                    local okV2, stV2 = invokeCommF("Alchemist", "1")
+                    if okV2 then cachedAlchemistState = stV2 end
+                    if okV2 and (stV2 == 0 or stV2 == 1) then
+                        raceStatusText = "Chưa đạt Race V2 — hãy bật Tự nâng Tộc V2 (Alchemist) trước khi làm V3!"
+                    else
+                        local okZ, resZ = invokeCommF("ZQuestProgress", "Check")
+                        if okZ and resZ == 0 then
+                            raceStatusText = "Arowe yêu cầu hạ Boss Don Swan (Mansion) trước khi nhận NV Race V3!"
+                        else
+                            raceStatusText = "Arowe chưa giao NV V3 (trạng thái: " .. tostring(cachedAroweState) .. ") — kiểm tra đã có V2 & đã hạ Don Swan chưa."
+                        end
+                    end
+                    if (now - lastRaceWarnAt) >= 15 then
+                        lastRaceWarnAt = now
+                        notify("⚠️ Chưa mở khóa NV Race V3", raceStatusText, 7)
+                    end
                     return
                 end
             end
 
-            -- Nếu đã xong điều kiện (state == 2 hoặc thử trả quest khi đủ 2M Beli)
-            if getPlayerBeli() >= 2000000 then
-                local okDone, resDone = invokeCommF("Wenlocktoad", "3")
-                local lowRes = type(resDone) == "string" and string.lower(resDone) or ""
-                if okDone and (lowRes:find("congrat", 1, true) or lowRes:find("unlock", 1, true)) then
-                    raceStatusText = "🎉 Đã nâng thành công Race V3!"
-                    _G.AutoRaceV3 = false
-                    stopFarmMovement()
-                    notify("Nâng Tộc V3 Thành Công", "Tộc " .. getRaceDisplayName(race) .. " đã lên V3!", 7)
-                    return
-                end
-                local _, verify3 = invokeCommF("Wenlocktoad", "1")
-                cachedAroweState = verify3
-                if verify3 == -2 then
-                    raceStatusText = "🎉 Đã nâng thành công Race V3!"
-                    _G.AutoRaceV3 = false
-                    stopFarmMovement()
-                    notify("Nâng Tộc V3 Thành Công", "Tộc " .. getRaceDisplayName(race) .. " đã lên V3!", 7)
-                    return
-                end
-            elseif cachedAroweState == 2 and (now - lastRaceWarnAt) >= 15 then
-                lastRaceWarnAt = now
-                raceStatusText = "Đã xong NV V3 nhưng thiếu 2.000.000 Beli (hiện có " .. tostring(getPlayerBeli()) .. " Beli)!"
-                notify("⚠️ Race V3 — Thiếu 2M Beli", raceStatusText, 6)
-                stopFarmMovement()
-                return
+            -- Đang làm (state == 1): định kỳ thử nộp nhanh phòng trường hợp server vừa ghi nhận xong điều kiện
+            if cachedAroweState == 1 and getPlayerBeli() >= 2000000 and (now - v3TurnInAt) >= 10 then
+                v3TurnInAt = now
+                local done = attemptCompleteRaceV3(race, false)
+                if done then return end
             end
         end
 
-        if race == "Mink" then
-            -- Nhặt đủ 30 Rương (ưu tiên ChestModels, bỏ qua rương lỗi kẹt sau 3 lần thử)
-            local targetChest, bestDist = nil, math.huge
+        -- Khóa an toàn: chỉ chạy nhiệm vụ tộc khi đã thực sự nhận quest Arowe (state == 1)
+        if cachedAroweState ~= 1 then
+            return
+        end
+
+        -- Bước 2: Thực thi đúng yêu cầu của từng Tộc tại Biển 2
+        if race == "Mink" or race == "Rabbit" then
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local function checkChestObj(obj)
-                local part = nil
-                if obj:IsA("BasePart") and string.lower(obj.Name):find("chest", 1, true) then
-                    part = obj
-                elseif obj:IsA("Model") and string.lower(obj.Name):find("chest", 1, true) then
-                    part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-                end
-                if part and part.Parent and not ignoredRaceChests[part] then
-                    local d = hrp and (part.Position - hrp.Position).Magnitude or 0
-                    if d < bestDist then
-                        bestDist = d
-                        targetChest = part
-                    end
-                end
-            end
-            local chestFolder = workspace:FindFirstChild("ChestModels")
-            if chestFolder then
-                for _, obj in ipairs(chestFolder:GetChildren()) do checkChestObj(obj) end
-            end
-            if not targetChest then
-                for _, obj in ipairs(workspace:GetChildren()) do checkChestObj(obj) end
-            end
+            if not hrp then return end
+
+            local targetChest, bestDist = findNearestSea2Chest(hrp)
             if targetChest then
-                raceStatusText = "Mink V3: Đang bay nhặt Rương (" .. math.floor(bestDist) .. "m)..."
-                toTarget(targetChest.CFrame + Vector3.new(0, 2, 0))
-                touchPartSafely(targetChest)
-                task.wait(0.25)
+                raceStatusText = string.format("Mink V3: Đang nhặt Rương (%dm · đã nhặt %d)...", math.floor(bestDist), minkChestsCollected)
+                toTarget(targetChest.CFrame + Vector3.new(0, 2, 0), function()
+                    return (not _G.AutoRaceV3) or (not targetChest.Parent)
+                end)
                 if targetChest.Parent then
+                    touchPartSafely(targetChest)
+                    task.wait(0.22)
+                end
+                if not targetChest.Parent then
+                    minkChestsCollected = minkChestsCollected + 1
+                    lastAroweCheck = 0
+                else
                     local f = (chestFailCounts[targetChest] or 0) + 1
                     chestFailCounts[targetChest] = f
                     if f >= 3 then ignoredRaceChests[targetChest] = true end
                 end
             else
-                raceStatusText = "Mink V3: Đang chờ Rương hồi sinh (có thể đổi server để nhặt đủ 30 Rương nhanh hơn)."
+                -- Tuần tra lần lượt 12 đảo Biển 2 để StreamingEnabled tải rương mới liên tục tới khi đủ 30 Rương!
+                local idx = ((minkPatrolIndex - 1) % #SEA2_CHEST_PATROL_SPOTS) + 1
+                local spot = SEA2_CHEST_PATROL_SPOTS[idx]
+                minkPatrolIndex = minkPatrolIndex + 1
+                raceStatusText = string.format("Mink V3: Tuần tra tìm Rương đảo %d/%d (đã nhặt %d)...", idx, #SEA2_CHEST_PATROL_SPOTS, minkChestsCollected)
+                toTarget(CFrame.new(spot), function()
+                    if not _G.AutoRaceV3 then return true end
+                    local c = Player.Character
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    return r ~= nil and findNearestSea2Chest(r) ~= nil
+                end)
+                task.wait(0.30)
             end
         elseif race == "Human" then
-            -- Đánh 3 Boss: Diamond, Jeremy, Orbitus (Fajita) — dùng findBoss hỗ trợ cả ReplicatedStorage & alias!
+            if humanLastBossRef then
+                local hHum = humanLastBossRef.Parent and humanLastBossRef:FindFirstChildOfClass("Humanoid")
+                if (not humanLastBossRef.Parent) or (not hHum) or hHum.Health <= 0 then
+                    humanLastBossRef = nil
+                    lastAroweCheck = 0
+                end
+            end
+
             for _, entry in ipairs(V3_HUMAN_BOSSES) do
                 local boss = findBoss(entry.Name, true)
                 if boss then
@@ -659,14 +878,28 @@
                             return (not _G.AutoRaceV3) or (findBoss(entry.Name, false) ~= nil)
                         end)
                     else
+                        humanLastBossRef = boss
                         raceStatusText = "Human V3: Đang đánh Boss " .. boss.Name .. "..."
                         engageTarget(boss, boss.Name, _G.SelectWeapon, false)
                     end
                     return
                 end
             end
+
+            -- Chưa thấy 3 Boss trong bộ nhớ -> tuần tra qua 3 bãi Diamond / Jeremy / Orbitus để tải vùng spawn!
             clearFarmTarget()
-            raceStatusText = "Human V3: Chưa thấy Diamond / Jeremy / Orbitus spawn (có thể đổi server)."
+            local idx = ((humanPatrolIndex - 1) % #V3_HUMAN_BOSSES) + 1
+            local targetEntry = V3_HUMAN_BOSSES[idx]
+            humanPatrolIndex = humanPatrolIndex + 1
+            raceStatusText = "Human V3: Kiểm tra bãi Boss " .. targetEntry.Name .. " (" .. idx .. "/3)..."
+            toTarget(CFrame.new(targetEntry.Pos + Vector3.new(0, 26, 0)), function()
+                if not _G.AutoRaceV3 then return true end
+                for _, e in ipairs(V3_HUMAN_BOSSES) do
+                    if findBoss(e.Name, false) ~= nil then return true end
+                end
+                return false
+            end)
+            task.wait(0.45)
         elseif race == "Fishman" or race == "Shark" then
             local seaBeasts = workspace:FindFirstChild("SeaBeasts")
             local targetSB, sbRoot = nil, nil
@@ -682,14 +915,27 @@
                 end
             end
             if targetSB and sbRoot then
+                sharkWasFighting = true
                 local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
                 raceStatusText = "Shark V3: Đang đánh Sea Beast (" .. lastSkill .. ")..."
                 if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
                     RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(targetSB, sbRoot)
                 end
             else
-                clearFarmTarget()
-                raceStatusText = "Shark V3: Chưa có Sea Beast (hãy bật Săn biển hoặc lái thuyền ra biển để triệu hồi)."
+                if sharkWasFighting then
+                    sharkWasFighting = false
+                    lastAroweCheck = 0
+                    raceStatusText = "Shark V3: Đã hạ Sea Beast — đang kiểm tra trả NV Arowe..."
+                    return
+                end
+                -- Tự mua thuyền tại bến Biển 2, lên ghế lái và tuần tra biển rộng gọi Sea Beast!
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea2BeastHunt then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea2BeastHunt()
+                    raceStatusText = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "Shark V3: Đang lái thuyền Biển 2 triệu hồi Sea Beast...")
+                else
+                    clearFarmTarget()
+                    raceStatusText = "Shark V3: Chưa có Sea Beast (đang chờ triệu hồi trên Biển 2)."
+                end
             end
         elseif race == "Cyborg" then
             -- Cyborg V3: tự rút trái rẻ ≤ 500k (KHÔNG đụng trái ≥ 1M), cầm trên tay, bay tới Arowe nộp + mua 2M Beli!
@@ -711,13 +957,39 @@
                 pcall(function() hum:EquipTool(cheapTool) end)
                 task.wait(0.25)
             end
-            invokeCommF("Wenlocktoad", "3")
-            task.wait(0.6)
+            attemptCompleteRaceV3(race, false)
+            task.wait(0.5)
             RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
-        elseif race == "Skypiea" or race == "Angel" then
-            raceStatusText = "Angel V3: Cần tự hạ 1 người chơi khác cùng tộc Angel (hệ thống tự trả quest khi xong + đủ 2M Beli)."
-        elseif race == "Ghoul" then
-            raceStatusText = "Ghoul V3: Cần tự hạ 5 người chơi (hệ thống tự trả quest khi xong + đủ 2M Beli)."
+        elseif race == "Skypiea" or race == "Angel" or race == "Ghoul" then
+            local needAngel = (race == "Skypiea" or race == "Angel")
+            if pvpLastTargetRef then
+                local pChar = pvpLastTargetRef.Character
+                local pHum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+                if (not pvpLastTargetRef.Parent) or (not pHum) or pHum.Health <= 0 then
+                    pvpLastTargetRef = nil
+                    lastAroweCheck = 0
+                end
+            end
+            local targetPlayer, totalMatch, tChar, tRoot, tDist = findEligiblePvpTargetForV3(needAngel)
+            if targetPlayer and tChar and tRoot then
+                pvpLastTargetRef = targetPlayer
+                if tDist > 55 then
+                    raceStatusText = string.format("%s V3: Đang áp sát mục tiêu PvP %s (%dm)...", needAngel and "Angel" or "Ghoul", targetPlayer.Name, math.floor(tDist))
+                    toTarget(CFrame.new(tRoot.Position + Vector3.new(0, 14, 0)), function()
+                        return (not _G.AutoRaceV3) or (not tRoot.Parent)
+                    end)
+                else
+                    raceStatusText = string.format("%s V3: Đang giao tranh PvP với %s...", needAngel and "Angel" or "Ghoul", targetPlayer.Name)
+                    engageTarget(tChar, targetPlayer.Name, _G.SelectWeapon, true, true)
+                end
+            else
+                clearFarmTarget()
+                if needAngel then
+                    raceStatusText = string.format("Angel V3: Hiện có %d người tộc Angel (0 người bật PvP ngoài vùng an toàn) — chờ hoặc đổi server.", totalMatch)
+                else
+                    raceStatusText = "Ghoul V3: Chưa có người chơi bật PvP ngoài vùng an toàn (cần hạ 5 người — tự trả NV khi đủ)."
+                end
+            end
         else
             raceStatusText = getRaceDisplayName(race) .. " V3: Đang chờ hoàn thành điều kiện tộc (tự trả quest khi xong)."
         end
@@ -946,6 +1218,18 @@
         )
     end
 
+    function RaceModule.GetShortStatus()
+        return raceStatusText
+    end
+
+    function RaceModule.ResetProbe()
+        lastAroweCheck = 0
+        lastAlchemistCheck = 0
+        lastRaceWarnAt = 0
+        lastSeaTravelAt = 0
+        v3TurnInAt = 0
+    end
+
     function RaceModule.GetStatus()
         local tier = detectRaceTierLabel(false)
         local moonTag = isFullMoonNow() and " • 🌕 FULL MOON" or ""
@@ -1030,10 +1314,10 @@
         if _G.AutoRaceTrial and WorldSea == 3 then
             return "race_trial"
         end
-        if _G.AutoRaceV2 and WorldSea == 2 then
+        if _G.AutoRaceV2 then
             return "race_v2"
         end
-        if _G.AutoRaceV3 and WorldSea == 2 then
+        if _G.AutoRaceV3 then
             return "race_v3"
         end
         return nil

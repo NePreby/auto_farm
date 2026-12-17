@@ -1004,8 +1004,8 @@ end
 
 local function freezeMob(mob)
     if not mob or not mob.Parent then return end
-    -- Boss dùng vật lý phía server: tuyệt đối KHÔNG khóa WalkSpeed/ghi đè CFrame của Boss để tránh lệch hitbox thực!
-    if isBossEntity(mob) then return end
+    -- Boss và nhân vật người chơi dùng vật lý phía server: tuyệt đối KHÔNG khóa WalkSpeed/ghi đè hitbox của họ!
+    if isBossEntity(mob) or Players:GetPlayerFromCharacter(mob) ~= nil then return end
 
     local humanoid = mob:FindFirstChildOfClass("Humanoid")
     local rootPart = mob:FindFirstChild("HumanoidRootPart")

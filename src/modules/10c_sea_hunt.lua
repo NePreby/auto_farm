@@ -1398,6 +1398,87 @@
         spawnNewBoatAtDock(true)
     end
 
+    SeaHunt.StepSea2BeastHunt = function()
+        if WorldSea ~= 2 then return "wrong_sea" end
+        -- Ưu tiên diệt Sea Beast ngay nếu đang xuất hiện trên Biển 2
+        local seaBeasts = workspace:FindFirstChild("SeaBeasts")
+        if seaBeasts then
+            for _, sb in ipairs(seaBeasts:GetChildren()) do
+                local alive = (type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" and RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(sb))
+                local root = sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart or sb:FindFirstChildWhichIsA("BasePart")
+                if alive and root then
+                    stepSeaCombat("seabeast", sb, root)
+                    return "combat"
+                end
+            end
+        end
+
+        clearFarmTarget()
+        local boat, seat = findMyBoat()
+        if not boat or not seat then
+            spawnNewBoatAtDock(false)
+            return "spawning_boat"
+        end
+
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not hrp then return "no_char" end
+
+        if hum.SeatPart ~= seat then
+            if hum.Sit or hum.SeatPart ~= nil then
+                unseatFromBoatIfNeeded()
+            end
+            if (hrp.Position - seat.Position).Magnitude > 18 then
+                setSeaStatus("Shark V3: Đang bay về ghế lái thuyền " .. tostring(boat.Name) .. "...")
+                toTarget(CFrame.new(seat.Position + Vector3.new(0, 5, 0)))
+                return "boarding"
+            end
+            stopFarmMovement()
+            reboardAttempts = reboardAttempts + 1
+            pcall(function()
+                seat.Disabled = false
+                seat.CanTouch = true
+                if reboardAttempts % 3 == 0 then
+                    hrp.CFrame = seat.CFrame + Vector3.new(0, 12, 0)
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    task.wait(0.14)
+                end
+                hrp.CFrame = seat.CFrame * CFrame.new(0, 1.2, 0)
+                hrp.AssemblyLinearVelocity = Vector3.new(0, -14, 0)
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                if firetouchinterest and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    firetouchinterest(hrp, seat, 0)
+                    task.wait(0.04)
+                    if seat.Parent and hrp.Parent and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        firetouchinterest(hrp, seat, 1)
+                    end
+                end
+            end)
+            task.wait(0.28)
+            return "boarding"
+        end
+        reboardAttempts = 0
+
+        local boatRoot = seat or boat.PrimaryPart
+        local bPos = boatRoot.Position
+        local sea2CenterZ = 6500
+        if bPos.Z < 4800 then
+            setSeaStatus("Shark V3: Đang lái " .. tostring(boat.Name) .. " ra vùng biển rộng Biển 2 tìm Sea Beast...")
+            steerBoatToPos(boat, seat, Vector3.new(0, 21, sea2CenterZ))
+        else
+            local now = os.clock()
+            if (now - lastPatrolFlipAt) >= 18 then
+                lastPatrolFlipAt = now
+                patrolSign = -patrolSign
+            end
+            local cruiseGoal = Vector3.new(1800 * patrolSign, 21, sea2CenterZ + (700 * patrolSign))
+            setSeaStatus("Shark V3: Đang tuần tra Biển 2 triệu hồi Sea Beast...")
+            steerBoatToPos(boat, seat, cruiseGoal)
+        end
+        return "sailing"
+    end
+
     RuntimeEnv.HAOTOOL_SEA_HUNT = SeaHunt
 
     -- Vòng lặp nền Săn Biển (tự ngủ tiết kiệm CPU khi tắt toàn bộ công tắc Săn Biển)

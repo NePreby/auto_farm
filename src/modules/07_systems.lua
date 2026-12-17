@@ -13053,12 +13053,16 @@ end
             statusTitle = "🍰 Đang farm Cake Prince / Dough King"
         elseif mode == "race_mirage" then
             statusTitle = "🌙 Đang tìm Bánh Răng (Mirage)"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
         elseif mode == "race_trial" then
             statusTitle = "✨ Đang làm Trial Tộc V4"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
         elseif mode == "race_v2" then
             statusTitle = "🧬 Đang làm NV nâng Tộc V2"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
         elseif mode == "race_v3" then
             statusTitle = "🧬 Đang làm NV nâng Tộc V3"
+            detail = (RaceModule and RaceModule.GetShortStatus and RaceModule.GetShortStatus()) or ""
         elseif mode == "sea2" then
             statusTitle = "🌊 Đang làm NV qua Biển 2"
             detail = Sea2Quest and Sea2Quest.GetStatus and Sea2Quest.GetStatus() or ""

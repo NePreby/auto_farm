@@ -169,15 +169,15 @@ local function getActiveMovementMode(forceRefresh)
             if eventMode then
                 resolved = eventMode
             else
-                local seaHuntMode = RuntimeEnv.HAOTOOL_SEA_HUNT
-                    and RuntimeEnv.HAOTOOL_SEA_HUNT.GetPriorityMode
-                    and RuntimeEnv.HAOTOOL_SEA_HUNT.GetPriorityMode() or nil
-                if seaHuntMode then
-                    resolved = seaHuntMode
+                local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
+                if raceMode then
+                    resolved = raceMode
                 else
-                    local raceMode = RaceModule.GetPriorityMode and RaceModule.GetPriorityMode() or nil
-                    if raceMode then
-                        resolved = raceMode
+                    local seaHuntMode = RuntimeEnv.HAOTOOL_SEA_HUNT
+                        and RuntimeEnv.HAOTOOL_SEA_HUNT.GetPriorityMode
+                        and RuntimeEnv.HAOTOOL_SEA_HUNT.GetPriorityMode() or nil
+                    if seaHuntMode then
+                        resolved = seaHuntMode
                     elseif (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap or (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.IsActive and RuntimeEnv.HAOTOOL_SECRET3000.IsActive()))
                         and (WorldSea == 1 or _G.AutoSecret3000Patrol or _G.AutoSecret3000DoNow) and getPlayerLevel() < 3000 then
                         resolved = "secret3000"
@@ -381,7 +381,7 @@ local function isBossHoverTarget(targetModel, targetHum)
         or low:find("tyrant", 1, true) or low:find("seabeast", 1, true) or low:find("sea beast", 1, true)
         or low:find("terrorshark", 1, true) or low:find("terror shark", 1, true) or low:find("cá mập kinh hoàng", 1, true)
         or low:find("leviathan", 1, true) or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true)
-        or low:find("fajita", 1, true) or low:find("longma", 1, true) or low:find("beautiful pirate", 1, true)
+        or low:find("fajita", 1, true) or low:find("orbitus", 1, true) or low:find("longma", 1, true) or low:find("beautiful pirate", 1, true)
         or low:find("captain elephant", 1, true) or low:find("cursed skeleton", 1, true)
         or low:find("diablo", 1, true) or low:find("deandre", 1, true) or low:find("urban", 1, true) then
         return true
