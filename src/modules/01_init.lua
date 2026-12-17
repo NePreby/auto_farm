@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.1"
+local RequestedScriptVersion = "5.2.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -25,7 +25,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.1 — INVENTORY/SHOP FIX (CLEAN NAMECALL, SAFE TEAM GATE & INV CACHE)
+    HAOTOOL | BLOX FRUITS v5.2.2 — SERVER HOP BLUE-SCREEN FIX & DEFERRED POST-TEAM AUTOLOAD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -190,6 +190,9 @@ do
     local function getChooseTeamGui()
         local playerGui = Player:FindFirstChildOfClass("PlayerGui")
         if not playerGui then return nil end
+        local minimalGui = playerGui:FindFirstChild("Main (minimal)")
+        local minimalChoose = minimalGui and minimalGui:FindFirstChild("ChooseTeam")
+        if minimalChoose then return minimalChoose end
         local mainGui = playerGui:FindFirstChild("Main")
         local chooseGui = mainGui and mainGui:FindFirstChild("ChooseTeam")
         if chooseGui then return chooseGui end
@@ -407,13 +410,16 @@ do
     -- CỔNG CHỜ ĐỒNG BỘ: Nếu chưa chọn phe hoặc nhân vật chưa spawn xong -> TẠM DỪNG toàn bộ script tại đây!
     -- Khi bạn đã chọn phe sẵn trước khi chạy script -> đi thẳng qua ngay (0ms delay)!
     if not isGameSessionReadyForHub() then
+        local gateWaitStart = os.clock()
         local chooseVisibleSince = nil
         local lastAutoClickAt = 0
         local autoClicks = 0
 
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and not isGameSessionReadyForHub() do
             if teamAlreadySelected() then
-                updateWaitBanner("HAOTOOL • Đã chọn phe, đang chờ nhân vật & HUD tải xong...")
+                if (os.clock() - gateWaitStart) >= 2.0 or waitBannerGui then
+                    updateWaitBanner("HAOTOOL • Đã chọn phe, đang chờ nhân vật & HUD tải xong...")
+                end
             else
                 local btn, chooseGui = findStartupTeamButton(startupTeamName)
                 if btn and isChooseTeamVisible(chooseGui) then
@@ -434,7 +440,7 @@ do
                     else
                         updateWaitBanner("HAOTOOL • Hãy chạm chọn Hải Tặc / Hải Quân (script tự chạy sau khi vào game)")
                     end
-                else
+                elseif (os.clock() - gateWaitStart) >= 4.0 then
                     updateWaitBanner("HAOTOOL • Đang chờ màn hình chọn phe Blox Fruits tải xong...")
                 end
             end

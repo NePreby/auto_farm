@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.1"
+local RequestedScriptVersion = "5.2.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -26,7 +26,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.1 — INVENTORY/SHOP FIX (CLEAN NAMECALL, SAFE TEAM GATE & INV CACHE)
+    HAOTOOL | BLOX FRUITS v5.2.2 — SERVER HOP BLUE-SCREEN FIX & DEFERRED POST-TEAM AUTOLOAD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -191,6 +191,9 @@ do
     local function getChooseTeamGui()
         local playerGui = Player:FindFirstChildOfClass("PlayerGui")
         if not playerGui then return nil end
+        local minimalGui = playerGui:FindFirstChild("Main (minimal)")
+        local minimalChoose = minimalGui and minimalGui:FindFirstChild("ChooseTeam")
+        if minimalChoose then return minimalChoose end
         local mainGui = playerGui:FindFirstChild("Main")
         local chooseGui = mainGui and mainGui:FindFirstChild("ChooseTeam")
         if chooseGui then return chooseGui end
@@ -408,13 +411,16 @@ do
     -- CỔNG CHỜ ĐỒNG BỘ: Nếu chưa chọn phe hoặc nhân vật chưa spawn xong -> TẠM DỪNG toàn bộ script tại đây!
     -- Khi bạn đã chọn phe sẵn trước khi chạy script -> đi thẳng qua ngay (0ms delay)!
     if not isGameSessionReadyForHub() then
+        local gateWaitStart = os.clock()
         local chooseVisibleSince = nil
         local lastAutoClickAt = 0
         local autoClicks = 0
 
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and not isGameSessionReadyForHub() do
             if teamAlreadySelected() then
-                updateWaitBanner("HAOTOOL • Đã chọn phe, đang chờ nhân vật & HUD tải xong...")
+                if (os.clock() - gateWaitStart) >= 2.0 or waitBannerGui then
+                    updateWaitBanner("HAOTOOL • Đã chọn phe, đang chờ nhân vật & HUD tải xong...")
+                end
             else
                 local btn, chooseGui = findStartupTeamButton(startupTeamName)
                 if btn and isChooseTeamVisible(chooseGui) then
@@ -435,7 +441,7 @@ do
                     else
                         updateWaitBanner("HAOTOOL • Hãy chạm chọn Hải Tặc / Hải Quân (script tự chạy sau khi vào game)")
                     end
-                else
+                elseif (os.clock() - gateWaitStart) >= 4.0 then
                     updateWaitBanner("HAOTOOL • Đang chờ màn hình chọn phe Blox Fruits tải xong...")
                 end
             end
@@ -1150,34 +1156,148 @@ local function setupTeleportReload()
     if RuntimeEnv.HAOTOOL_TELEPORT_QUEUED then return true end
 
     local queuedLoader = [==[
-local env = getgenv and getgenv() or _G
-env.HAOTOOL_RUNNING = nil
-env.HAOTOOL_TOGGLE_MENU = nil
-env.HAOTOOL_TELEPORT_QUEUED = nil
-env.HAOTOOL_SOURCE_SAVED = true
-pcall(function()
-    env.HAOTOOL_TELEPORT_STATE = game:GetService("HttpService"):JSONDecode(
-        readfile("HaoToolHub/session.json")
-    )
-end)
-local source = readfile("HaoToolHub/autoload.lua")
-local runner, compileError = loadstring(source)
-if runner then
-    local ok, runError = pcall(runner)
-    if not ok then
+task.spawn(function()
+    local env = getgenv and getgenv() or _G
+    env.HAOTOOL_RUNNING = nil
+    env.HAOTOOL_TOGGLE_MENU = nil
+    env.HAOTOOL_TELEPORT_QUEUED = nil
+    env.HAOTOOL_SOURCE_SAVED = true
+
+    -- Tuyệt đối KHÔNG đọc/biên dịch autoload.lua (1.75MB) và KHÔNG tạo ScreenGui trong lúc ReplicatedFirst đang tải màn hình biển xanh!
+    while not game:IsLoaded() do
+        task.wait(0.4)
+    end
+    task.wait(2.5)
+
+    local playersSvc = game:GetService("Players")
+    local plr = playersSvc.LocalPlayer
+    while not plr do
+        task.wait(0.25)
+        plr = playersSvc.LocalPlayer
+    end
+
+    local savedState = nil
+    pcall(function()
+        if type(readfile) == "function" then
+            local raw = readfile("HaoToolHub/session.json")
+            if type(raw) == "string" and #raw > 2 then
+                savedState = game:GetService("HttpService"):JSONDecode(raw)
+            end
+        end
+    end)
+
+    local autoPick = (type(savedState) == "table" and savedState.TeamDefaultMigrated == true and savedState.AutoChooseTeam == true)
+    local prefTeam = (type(savedState) == "table" and savedState.PreferredTeam == "Marines") and "Marines" or "Pirates"
+
+    local function findChooseGui()
+        local pg = plr:FindFirstChildOfClass("PlayerGui")
+        if not pg then return nil end
+        local minG = pg:FindFirstChild("Main (minimal)")
+        local minC = minG and minG:FindFirstChild("ChooseTeam")
+        if minC then return minC end
+        local mainG = pg:FindFirstChild("Main")
+        local mainC = mainG and mainG:FindFirstChild("ChooseTeam")
+        if mainC then return mainC end
+        return pg:FindFirstChild("ChooseTeam", true)
+    end
+
+    local function isChooseVis(cg)
+        if not cg then return false end
+        if cg:IsA("GuiObject") then return cg.Visible end
+        if cg:IsA("ScreenGui") then return cg.Enabled end
+        return true
+    end
+
+    local function isInGameNow()
+        if plr.Team == nil or plr.Neutral == true then return false end
+        local cg = findChooseGui()
+        if cg and isChooseVis(cg) then return false end
+        local ch = plr.Character
+        local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+        local rp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not ch or not hm or hm.Health <= 0 or not rp then return false end
+        local data = plr:FindFirstChild("Data")
+        if not data or not data:FindFirstChild("Level") then return false end
+        local pg = plr:FindFirstChildOfClass("PlayerGui")
+        if not pg or not pg:FindFirstChild("Main") then return false end
+        return true
+    end
+
+    local chooseVisSince = nil
+    local lastAutoAt = 0
+    local autoClicks = 0
+    local vim = game:GetService("VirtualInputManager")
+    local guiSvc = game:GetService("GuiService")
+
+    while not isInGameNow() do
+        if env.HAOTOOL_RUNNING then return end
+        if autoPick and autoClicks < 3 and (plr.Team == nil or plr.Neutral == true) then
+            local cg = findChooseGui()
+            if cg and isChooseVis(cg) then
+                if not chooseVisSince then chooseVisSince = os.clock() end
+                if (os.clock() - chooseVisSince) >= 4.5 and (os.clock() - lastAutoAt) >= 3.0 then
+                    local container = cg:FindFirstChild("Container")
+                    local teamNode = container and container:FindFirstChild(prefTeam)
+                    local btn = nil
+                    if teamNode then
+                        local frame = teamNode:FindFirstChild("Frame")
+                        local vp = frame and frame:FindFirstChild("ViewportFrame")
+                        btn = (vp and vp:FindFirstChild("TextButton"))
+                            or (frame and frame:FindFirstChild("TextButton"))
+                            or teamNode:FindFirstChildWhichIsA("TextButton", true)
+                            or teamNode:FindFirstChildWhichIsA("GuiButton", true)
+                    end
+                    if btn and btn.Visible and btn.AbsoluteSize.X > 10 and btn.AbsoluteSize.Y > 10 then
+                        autoClicks = autoClicks + 1
+                        lastAutoAt = os.clock()
+                        local inset = Vector2.zero
+                        pcall(function() inset = guiSvc:GetGuiInset() end)
+                        local cx = math.floor(btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5 + inset.X)
+                        local cy = math.floor(btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y)
+                        if cx > 0 and cy > 0 then
+                            pcall(function()
+                                vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                                task.wait(0.06)
+                                vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.45)
+    end
+
+    -- Chờ 3.2s sau khi vào nhân vật để Blox Fruits khởi tạo 100% Kho Vật Phẩm, Shop Trái & Cửa Hàng trước khi nạp HAOTOOL!
+    task.wait(3.2)
+    if env.HAOTOOL_RUNNING then return end
+
+    env.HAOTOOL_TELEPORT_STATE = savedState
+    env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
+
+    local okRead, source = pcall(readfile, "HaoToolHub/autoload.lua")
+    if not okRead or type(source) ~= "string" or #source < 100 then
+        warn("[HAOTOOL] Không đọc được autoload.lua: " .. tostring(source))
+        return
+    end
+    local runner, compileError = loadstring(source)
+    if runner then
+        local ok, runError = pcall(runner)
+        if not ok then
+            env.HAOTOOL_RUN_TOKEN = {}
+            env.HAOTOOL_RUNNING = nil
+            env.HAOTOOL_LAST_FATAL_ERROR = tostring(runError)
+            warn("[HAOTOOL] Auto reload lỗi: " .. tostring(runError))
+        else
+            env.HAOTOOL_LAST_FATAL_ERROR = nil
+        end
+    else
         env.HAOTOOL_RUN_TOKEN = {}
         env.HAOTOOL_RUNNING = nil
-        env.HAOTOOL_LAST_FATAL_ERROR = tostring(runError)
-        warn("[HAOTOOL] Auto reload lỗi: " .. tostring(runError))
-    else
-        env.HAOTOOL_LAST_FATAL_ERROR = nil
+        env.HAOTOOL_LAST_FATAL_ERROR = tostring(compileError)
+        warn("[HAOTOOL] Không biên dịch được auto reload: " .. tostring(compileError))
     end
-else
-    env.HAOTOOL_RUN_TOKEN = {}
-    env.HAOTOOL_RUNNING = nil
-    env.HAOTOOL_LAST_FATAL_ERROR = tostring(compileError)
-    warn("[HAOTOOL] Không biên dịch được auto reload: " .. tostring(compileError))
-end
+end)
     ]==]
 
     local queued = pcall(queueTeleport, queuedLoader)
@@ -6402,6 +6522,13 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
             if not preferLowPopulation then
                 saveTeleportState()
+                pcall(stopFarmMovement)
+                pcall(function() setNoclip(false) end)
+                pcall(function()
+                    if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
+                        RuntimeEnv.HAOTOOL_PERF.Cleanup()
+                    end
+                end)
                 local fallbackFailed, fallbackErr = false, nil
                 local fbConn = nil
                 pcall(function()
@@ -6478,8 +6605,16 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             end
         end
 
-        -- Thực thi dịch chuyển (ưu tiên __ServerBrowser("teleport", id) -> dự phòng TeleportToPlaceInstance chỉ khi chưa bắt đầu dịch chuyển)
+        -- Thực thi dịch chuyển sạch 1 luồng duy nhất (ưu tiên TeleportToPlaceInstance gốc Roblox -> chỉ dùng __ServerBrowser nếu lỗi, TUYỆT ĐỐI không bắn chồng 2 lệnh làm kẹt màn hình biển xanh!)
         saveTeleportState()
+        pcall(stopFarmMovement)
+        pcall(function() setNoclip(false) end)
+        pcall(function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
+                RuntimeEnv.HAOTOOL_PERF.Cleanup()
+            end
+        end)
+
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
             visited[chosen.id] = true
@@ -6510,8 +6645,24 @@ local function serverHop(preferLowPopulation, wantedMaximum)
                 end))
             end)
 
+            -- Bước 1: Dùng TeleportToPlaceInstance gốc của Roblox (không gắn TeleportGui biển xanh của Blox Fruits)
+            local okTpCall, tpErr = pcall(function()
+                TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
+            end)
+            if not okTpCall then
+                failedThisTry = true
+                lastFailReason = tostring(tpErr or "TeleportToPlaceInstance lỗi")
+            else
+                local waitEnd = os.clock() + 4.2
+                while os.clock() < waitEnd and not failedThisTry and not tpStarted and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.2)
+                end
+            end
+
+            -- Bước 2 (Dự phòng): CHỈ gọi __ServerBrowser("teleport") nếu TeleportToPlaceInstance thực sự lỗi và chưa bắt đầu dịch chuyển
             local sentNative = false
-            if serverBrowser and serverBrowser:IsA("RemoteFunction") then
+            if failedThisTry and (not tpStarted) and serverBrowser and serverBrowser:IsA("RemoteFunction") then
+                failedThisTry = false
                 local nativeDone = false
                 task.spawn(function()
                     local okNative, nativeRes = pcall(function()
@@ -6522,29 +6673,14 @@ local function serverHop(preferLowPopulation, wantedMaximum)
                     end
                     nativeDone = true
                 end)
-                local nativeWaitEnd = os.clock() + 1.8
+                local nativeWaitEnd = os.clock() + 4.5
                 while os.clock() < nativeWaitEnd and not tpStarted and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                    if nativeDone and not sentNative then break end
-                    task.wait(0.15)
+                    if nativeDone and not sentNative then
+                        failedThisTry = true
+                        break
+                    end
+                    task.wait(0.2)
                 end
-            end
-
-            -- Chỉ gọi TeleportToPlaceInstance nếu __ServerBrowser chưa kích hoạt dịch chuyển & chưa lỗi (tránh đụng lỗi 770 IsTeleporting!)
-            local okTpCall = false
-            if not tpStarted and not failedThisTry then
-                local okCall, tpErr = pcall(function()
-                    TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
-                end)
-                okTpCall = okCall
-                if not okCall then
-                    failedThisTry = true
-                    lastFailReason = tostring(tpErr or "TeleportToPlaceInstance lỗi")
-                end
-            end
-
-            local waitEnd = os.clock() + (tpStarted and 3.5 or 2.8)
-            while os.clock() < waitEnd and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(0.2)
             end
 
             if failConn then pcall(function() failConn:Disconnect() end) end

@@ -1838,6 +1838,13 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
             if not preferLowPopulation then
                 saveTeleportState()
+                pcall(stopFarmMovement)
+                pcall(function() setNoclip(false) end)
+                pcall(function()
+                    if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
+                        RuntimeEnv.HAOTOOL_PERF.Cleanup()
+                    end
+                end)
                 local fallbackFailed, fallbackErr = false, nil
                 local fbConn = nil
                 pcall(function()
@@ -1914,8 +1921,16 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             end
         end
 
-        -- Thực thi dịch chuyển (ưu tiên __ServerBrowser("teleport", id) -> dự phòng TeleportToPlaceInstance chỉ khi chưa bắt đầu dịch chuyển)
+        -- Thực thi dịch chuyển sạch 1 luồng duy nhất (ưu tiên TeleportToPlaceInstance gốc Roblox -> chỉ dùng __ServerBrowser nếu lỗi, TUYỆT ĐỐI không bắn chồng 2 lệnh làm kẹt màn hình biển xanh!)
         saveTeleportState()
+        pcall(stopFarmMovement)
+        pcall(function() setNoclip(false) end)
+        pcall(function()
+            if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.Cleanup then
+                RuntimeEnv.HAOTOOL_PERF.Cleanup()
+            end
+        end)
+
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
             visited[chosen.id] = true
@@ -1946,8 +1961,24 @@ local function serverHop(preferLowPopulation, wantedMaximum)
                 end))
             end)
 
+            -- Bước 1: Dùng TeleportToPlaceInstance gốc của Roblox (không gắn TeleportGui biển xanh của Blox Fruits)
+            local okTpCall, tpErr = pcall(function()
+                TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
+            end)
+            if not okTpCall then
+                failedThisTry = true
+                lastFailReason = tostring(tpErr or "TeleportToPlaceInstance lỗi")
+            else
+                local waitEnd = os.clock() + 4.2
+                while os.clock() < waitEnd and not failedThisTry and not tpStarted and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.2)
+                end
+            end
+
+            -- Bước 2 (Dự phòng): CHỈ gọi __ServerBrowser("teleport") nếu TeleportToPlaceInstance thực sự lỗi và chưa bắt đầu dịch chuyển
             local sentNative = false
-            if serverBrowser and serverBrowser:IsA("RemoteFunction") then
+            if failedThisTry and (not tpStarted) and serverBrowser and serverBrowser:IsA("RemoteFunction") then
+                failedThisTry = false
                 local nativeDone = false
                 task.spawn(function()
                     local okNative, nativeRes = pcall(function()
@@ -1958,29 +1989,14 @@ local function serverHop(preferLowPopulation, wantedMaximum)
                     end
                     nativeDone = true
                 end)
-                local nativeWaitEnd = os.clock() + 1.8
+                local nativeWaitEnd = os.clock() + 4.5
                 while os.clock() < nativeWaitEnd and not tpStarted and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                    if nativeDone and not sentNative then break end
-                    task.wait(0.15)
+                    if nativeDone and not sentNative then
+                        failedThisTry = true
+                        break
+                    end
+                    task.wait(0.2)
                 end
-            end
-
-            -- Chỉ gọi TeleportToPlaceInstance nếu __ServerBrowser chưa kích hoạt dịch chuyển & chưa lỗi (tránh đụng lỗi 770 IsTeleporting!)
-            local okTpCall = false
-            if not tpStarted and not failedThisTry then
-                local okCall, tpErr = pcall(function()
-                    TeleportService:TeleportToPlaceInstance(targetPlaceId, chosen.id, Player)
-                end)
-                okTpCall = okCall
-                if not okCall then
-                    failedThisTry = true
-                    lastFailReason = tostring(tpErr or "TeleportToPlaceInstance lỗi")
-                end
-            end
-
-            local waitEnd = os.clock() + (tpStarted and 3.5 or 2.8)
-            while os.clock() < waitEnd and not failedThisTry and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(0.2)
             end
 
             if failConn then pcall(function() failConn:Disconnect() end) end
