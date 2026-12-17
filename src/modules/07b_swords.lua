@@ -1350,8 +1350,7 @@
         return statusText
     end
 
-    SwordAuto.GetLiveSummaryText = function()
-        local map = refreshSwordInventory(false)
+    local function formatSwordSummaryFromMap(map)
         local function fmtSw(nm, reqMas)
             local info = map[string.lower(nm)]
             if not info then return nm .. ": Chưa có" end
@@ -1371,6 +1370,30 @@
             map["saber"] and "Có ✅" or "Chưa"
         )
         return line1 .. "\n" .. line2 .. "\nTrạng thái: " .. statusText
+    end
+
+    SwordAuto.GetCachedSummaryText = function()
+        -- Đọc nhanh từ bộ nhớ đệm + Balo/Nhân vật (KHÔNG gọi safeCommF đồng bộ làm khựng UI!)
+        local map = {}
+        for k, v in pairs(cachedSwordMap) do map[k] = v end
+        for _, cont in ipairs({ Player.Character, Player:FindFirstChildOfClass("Backpack") }) do
+            if cont then
+                for _, child in ipairs(cont:GetChildren()) do
+                    if child:IsA("Tool") then
+                        local key = string.lower(child.Name)
+                        local lvVal = child:FindFirstChild("Level")
+                        local mas = tonumber(lvVal and lvVal.Value) or (map[key] and map[key].Mastery) or 0
+                        map[key] = { Name = child.Name, Mastery = mas, Count = 1, Tool = child }
+                    end
+                end
+            end
+        end
+        return formatSwordSummaryFromMap(map)
+    end
+
+    SwordAuto.GetLiveSummaryText = function()
+        local map = refreshSwordInventory(false)
+        return formatSwordSummaryFromMap(map)
     end
 
     SwordAuto.PrepareStart = function()

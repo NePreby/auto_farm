@@ -356,22 +356,50 @@ do
         destroyPreBanner()
         RuntimeEnv.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
         RuntimeEnv.HAOTOOL_PREBOOT_SETTLED = true
+    else
+        local ch = plr.Character
+        local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+        local rp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local data = plr:FindFirstChild("Data")
+        local pg = plr:FindFirstChildOfClass("PlayerGui")
+        if ch and hm and hm.Health > 0 and rp and data and data:FindFirstChild("Level") and pg and pg:FindFirstChild("Main") then
+            RuntimeEnv.HAOTOOL_PREBOOT_SETTLED = true
+        end
     end
 end
 
-if makefolder then
-    pcall(function()
-        if not isfolder or not isfolder(storageFolder) then makefolder(storageFolder) end
-    end)
-end
-
-if writefile then
-    sourceSaved = pcall(function() writefile(storageFile, HAOTOOL_SOURCE) end)
-    pcall(function() writefile(fluentFile, HAOTOOL_FLUENT_SOURCE) end)
-end
+-- Chuyển ghi đĩa 1.8 MB (autoload.lua + fluent.lua) ra nền sau 2.5s để không làm đơ luồng khởi động!
+sourceSaved = (type(writefile) == "function")
 RuntimeEnv.HAOTOOL_SOURCE_SAVED = sourceSaved
 RuntimeEnv.HAOTOOL_CACHED_SOURCE = HAOTOOL_SOURCE
 RuntimeEnv.HAOTOOL_EMBEDDED_FLUENT_SOURCE = HAOTOOL_FLUENT_SOURCE
+
+if type(writefile) == "function" then
+    task.delay(2.5, function()
+        if makefolder then
+            pcall(function()
+                if not isfolder or not isfolder(storageFolder) then makefolder(storageFolder) end
+            end)
+        end
+        local function writeIfChanged(path, content)
+            local needWrite = true
+            if type(readfile) == "function" then
+                local okR, old = pcall(readfile, path)
+                if okR and type(old) == "string" and #old == #content and old:sub(1, 256) == content:sub(1, 256) then
+                    needWrite = false
+                end
+            end
+            if needWrite then
+                return pcall(writefile, path, content)
+            end
+            return true
+        end
+        local okSrc = writeIfChanged(storageFile, HAOTOOL_SOURCE)
+        RuntimeEnv.HAOTOOL_SOURCE_SAVED = okSrc == true
+        task.wait(0.25)
+        writeIfChanged(fluentFile, HAOTOOL_FLUENT_SOURCE)
+    end)
+end
 
 local function failStartup(message)
     RuntimeEnv.HAOTOOL_RUN_TOKEN = {}

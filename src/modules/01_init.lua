@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.7"
+local RequestedScriptVersion = "5.2.8"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -26,7 +26,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.7 — STRICT FRESH-ENTRY AUTO-OFF & SESSION HOP RESUME
+    HAOTOOL | BLOX FRUITS v5.2.8 — ULTRA-SMOOTH FAST-BOOT & LAZY UI ENGINE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -48,7 +48,11 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 if RuntimeEnv.HAOTOOL_PREBOOT_SETTLED == true then
     RuntimeEnv.HAOTOOL_PREBOOT_SETTLED = nil
 else
-    task.wait(1)
+    local lpFast = game:GetService("Players").LocalPlayer
+    local alreadyReady = lpFast ~= nil and lpFast.Team ~= nil and lpFast.Neutral == false and lpFast.Character ~= nil
+    if not alreadyReady then
+        task.wait(0.35)
+    end
 end
 
 -- Services khởi tạo TRƯỚC hook Anti-Kick để Player luôn hợp lệ (không bị nil).
@@ -702,24 +706,7 @@ local function detectWorldSea()
         return cachedAuthoritativeSea
     end
 
-    -- Tầng 2: Đọc trực tiếp nhãn phiên bản game góc dưới trái (VD: "v30.1.7-Sea2 : 77638ba7")
-    local pg = Player:FindFirstChildOfClass("PlayerGui")
-    if pg then
-        for _, desc in ipairs(pg:GetDescendants()) do
-            if desc:IsA("TextLabel") then
-                local txt = desc.Text
-                if type(txt) == "string" and #txt >= 4 and #txt <= 64 then
-                    local seaNum = string.lower(txt):match("%-sea([123])")
-                    if seaNum then
-                        cachedAuthoritativeSea = tonumber(seaNum)
-                        return cachedAuthoritativeSea
-                    end
-                end
-            end
-        end
-    end
-
-    -- Tầng 3: _WorldOrigin.Locations (luôn có sẵn trên client dù StreamingEnabled đang bật!)
+    -- Tầng 2: _WorldOrigin.Locations (O(1) GetChildren — luôn có sẵn trên client dù StreamingEnabled đang bật!)
     local origin = Workspace:FindFirstChild("_WorldOrigin") or Workspace:FindFirstChild("WorldOrigin")
     local locations = origin and origin:FindFirstChild("Locations")
     if locations then
@@ -744,7 +731,7 @@ local function detectWorldSea()
         end
     end
 
-    -- Tầng 4: _WorldOrigin.EnemySpawns (luôn replicate đủ toàn Sea)
+    -- Tầng 3: _WorldOrigin.EnemySpawns (luôn replicate đủ toàn Sea)
     local enemySpawns = origin and origin:FindFirstChild("EnemySpawns")
     if enemySpawns then
         for _, sp in ipairs(enemySpawns:GetChildren()) do
@@ -763,6 +750,23 @@ local function detectWorldSea()
                 or n:find("desert bandit", 1, true) or n:find("fishman warrior", 1, true) then
                 cachedAuthoritativeSea = 1
                 return 1
+            end
+        end
+    end
+
+    -- Tầng 4 (Dự phòng): Đọc nhãn phiên bản game góc dưới trái (VD: "v30.1.7-Sea2 : 77638ba7")
+    local pg = Player:FindFirstChildOfClass("PlayerGui")
+    if pg then
+        for _, desc in ipairs(pg:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local txt = desc.Text
+                if type(txt) == "string" and #txt >= 4 and #txt <= 64 then
+                    local seaNum = string.lower(txt):match("%-sea([123])")
+                    if seaNum then
+                        cachedAuthoritativeSea = tonumber(seaNum)
+                        return cachedAuthoritativeSea
+                    end
+                end
             end
         end
     end
@@ -992,16 +996,5 @@ function loadAddonFromCacheOrRemote(cachePath, url)
     return nil
 end
 
-pcall(function()
-    if type(readfile) == "function" then
-        local okS, srcS = pcall(readfile, "HaoToolHub/SaveManager.lua")
-        if okS and type(srcS) == "string" and #srcS > 100 then
-            SaveManager = executeLibrarySource(srcS, "SaveManager cache")
-        end
-        local okI, srcI = pcall(readfile, "HaoToolHub/InterfaceManager.lua")
-        if okI and type(srcI) == "string" and #srcI > 100 then
-            InterfaceManager = executeLibrarySource(srcI, "InterfaceManager cache")
-        end
-    end
-end)
+-- SaveManager & InterfaceManager được nạp bất đồng bộ trong 12_ui.lua sau khi Tab 1 đã hiện để không làm khựng khung hình mở menu!
 end)()

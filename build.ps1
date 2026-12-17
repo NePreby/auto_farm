@@ -27,7 +27,38 @@ foreach ($file in $moduleFiles) {
     if ($content.Contains("]========]")) {
         throw "Lỗi: File $($file.Name) chứa chuỗi đóng ngoặc ']========]' gây xung đột HAOTOOL_SOURCE."
     }
-    $moduleParts.Add($content)
+    $lines = $content -split "\r?\n"
+    $compact = New-Object System.Collections.Generic.List[string]
+    $inLongStr = $false
+    $inBlockComment = $false
+    foreach ($ln in $lines) {
+        if ($inLongStr) {
+            $compact.Add($ln)
+            if ($ln.Contains("]==]")) { $inLongStr = $false }
+            continue
+        }
+        if ($inBlockComment) {
+            $compact.Add($ln)
+            if ($ln.Contains("]]")) { $inBlockComment = $false }
+            continue
+        }
+        if ($ln.Contains("[==[")) {
+            $compact.Add($ln)
+            if (-not $ln.Contains("]==]")) { $inLongStr = $true }
+            continue
+        }
+        if ($ln -match '^\s*--\[\[') {
+            $compact.Add($ln)
+            if (-not $ln.Contains("]]")) { $inBlockComment = $true }
+            continue
+        }
+        $trimmedEnd = $ln.TrimEnd()
+        if ($trimmedEnd -eq "" -or $trimmedEnd -match '^\s*--(?![\[=])') {
+            continue
+        }
+        $compact.Add($trimmedEnd)
+    }
+    $moduleParts.Add([string]::Join($eol, $compact))
 }
 
 $fluentContent = [System.IO.File]::ReadAllText($fluentPath, $utf8NoBom)

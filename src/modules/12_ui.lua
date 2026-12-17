@@ -8,6 +8,12 @@ RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
 local uiInitializing = true
 local suppressUserAutoMark = false
 local actionAutoOptionToKey = {}
+Fluent.FastInit = true
+local origFluentSafeCallback = Fluent.SafeCallback
+Fluent.SafeCallback = function(lib, fn, ...)
+    if uiInitializing then return end
+    return origFluentSafeCallback(lib, fn, ...)
+end
 
 local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
@@ -662,7 +668,6 @@ local function refreshBossCache()
     bossStatusLabels, bossStatusLabelToName, bossNameToStatusLabel,
         bossStatusSummary, bossStatusSignature = getBossStatusList(currentBossNames)
 end
-refreshBossCache()
 
 -- ==================== TAB 1: TỔNG QUAN ====================
 local MainTab = UITabs.Main
@@ -931,6 +936,10 @@ runFeature("Giao diện Tổng quan", function()
     })
 end)
 
+-- Hiển thị ngay Tab 1 (Tổng quan) ở khung hình đầu tiên để KHÔNG BAO GIỜ bị đứng màn hình "Tab" trống!
+pcall(function() Window:SelectTab(1) end)
+RunService.Heartbeat:Wait()
+
 -- ==================== TAB 2: FARM CẤP ====================
 local FarmTab = UITabs.Farm
 runFeature("Giao diện Farm cấp", function()
@@ -1189,6 +1198,7 @@ runFeature("Giao diện Cày Trái", function()
         Callback = function(v) _G.FruitMasteryAllowM1 = v end,
     })
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 4: XƯƠNG & ĐỒ ====================
 local ResourceTab = UITabs.Resource
@@ -1678,6 +1688,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 6: SĂN BIỂN ====================
 local SeaHuntTab = UITabs.SeaHunt
@@ -2114,6 +2125,7 @@ runFeature("Giao diện Đột kích", function()
         end,
     })
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 8: TRÁI ÁC QUỶ ====================
 local FruitTab = UITabs.Fruit
@@ -2576,7 +2588,7 @@ runFeature("Giao diện Võ & Kiếm", function()
 
         local swStatusParagraph = SwordQuestSection:AddParagraph({
             Title = "Tiến độ Kiếm & Song Kiếm",
-            Content = (swController and swController.GetLiveSummaryText and swController.GetLiveSummaryText())
+            Content = (swController and swController.GetCachedSummaryText and swController.GetCachedSummaryText())
                 or "Chọn Kiếm hoặc Song Kiếm bên dưới rồi bật Auto để chạy nhiệm vụ.",
         })
 
@@ -2743,6 +2755,7 @@ runFeature("Giao diện Võ & Kiếm", function()
         })
     end
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 10: NHIỆM VỤ & TỘC ====================
 local QuestsTab = UITabs.Quests
@@ -3671,6 +3684,7 @@ runFeature("Giao diện Dịch chuyển", function()
         Callback = function() travelToSea("TravelZou", "Biển 3") end,
     })
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 13: HIỂN THỊ ESP ====================
 local ESPTab = UITabs.ESP
@@ -4153,6 +4167,7 @@ runFeature("Giao diện Hệ thống", function()
         end)
     end
 end)
+RunService.Heartbeat:Wait()
 
 -- ==================== TAB 11: CHIẾN ĐẤU ====================
 local CombatTab = UITabs.Combat
@@ -4399,8 +4414,6 @@ end)
 ------------------------------------------------------------
 -- PHẦN 8: ĐỒNG BỘ TRẠNG THÁI & HOÀN TẤT
 ------------------------------------------------------------
-
-pcall(function() Window:SelectTab(1) end)
 
 -- Chỉ cập nhật danh sách Boss khi cửa sổ đang mở để tiết kiệm CPU.
 task.spawn(function()
@@ -4676,6 +4689,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
 end
 
 uiInitializing = false
+Fluent.FastInit = false
+Fluent.SafeCallback = origFluentSafeCallback
 RuntimeEnv._modeCacheAt = 0
 
 -- Chỉ đánh dấu "người dùng đã bật Auto trong phiên" khi người dùng thật sự chạm bật công tắc sau khi mở menu!
@@ -4702,10 +4717,6 @@ if type(teleportState) == "table" then
     if resumedMode then
         notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end
-end
-
-if Window and Window.SelectTab then
-    pcall(function() Window:SelectTab(1) end)
 end
 
 RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == EXPECTED_TAB_COUNT

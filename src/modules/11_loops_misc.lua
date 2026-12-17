@@ -114,7 +114,7 @@ function restoreMovementStats(statName)
     if statName == nil or statName == "JumpPower" then humanoid.JumpPower = defaults.JumpPower end
 end
 
-trackConnection(RunService.RenderStepped:Connect(function()
+trackConnection(RunService.Heartbeat:Connect(function()
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if not (_G.WalkSpeedHack or _G.JumpPowerHack or _G.InfiniteEnergy) then return end
     local char = Player.Character

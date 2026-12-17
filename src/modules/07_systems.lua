@@ -5085,9 +5085,10 @@ local function pinIslandFromText(rawText, sourceTag)
     return nil
 end
 
--- Lắng nghe thông báo sự kiện Biển 1 song ngữ Anh-Việt (Notifications + dòng chữ đỏ trên Main + TextChatService)
+-- Lắng nghe thông báo sự kiện Biển 1 song ngữ Anh-Việt (CHỈ gắn ở Biển 1 để không tốn CPU Main.DescendantAdded ở Biển 2/3!)
 task.spawn(function()
-    task.wait(1.5)
+    if WorldSea ~= 1 then return end
+    task.wait(2.0)
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     pcall(function()
         local pg = Player:FindFirstChildOfClass("PlayerGui")
@@ -5097,6 +5098,7 @@ task.spawn(function()
             if g then
                 trackConnection(g.DescendantAdded:Connect(function(desc)
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or WorldSea ~= 1 then return end
+                    if not (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap) then return end
                     if desc:IsA("TextLabel") then
                         task.defer(function()
                             if desc and desc.Parent and type(desc.Text) == "string" and #desc.Text >= 6 and #desc.Text <= 220 then
@@ -5113,6 +5115,7 @@ task.spawn(function()
         if tcs and tcs.MessageReceived then
             trackConnection(tcs.MessageReceived:Connect(function(msg)
                 if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or WorldSea ~= 1 then return end
+                if not (_G.AutoSecret3000 or _G.AutoSecret3000DoNow or _G.AutoSecret3000ByMap) then return end
                 if msg and msg.Text then
                     pinIslandFromText(msg.Text, "Chat")
                 end
@@ -12840,7 +12843,7 @@ end
     local afkDetailLabel = nil
     local afkStatsLabel = nil
 
-    trackConnection(RunService.RenderStepped:Connect(function()
+    trackConnection(RunService.Heartbeat:Connect(function()
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         frameCounter = frameCounter + 1
         local now = os.clock()
@@ -12879,11 +12882,20 @@ end
         end))
         if _G.AutoClearVFX or _G.AutoFPSBoost then
             task.spawn(function()
-                local list = container:GetDescendants()
-                for i, desc in ipairs(list) do
+                local processed = 0
+                for _, child in ipairs(container:GetChildren()) do
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
-                    suppressVfxObject(desc)
-                    if i % 200 == 0 then task.wait() end
+                    local cn = child.Name
+                    if cn ~= "Locations" and cn ~= "EnemySpawns" and cn ~= "PlayerSpawns" then
+                        suppressVfxObject(child)
+                        local sub = child:GetDescendants()
+                        for _, desc in ipairs(sub) do
+                            if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                            suppressVfxObject(desc)
+                            processed = processed + 1
+                            if processed % 120 == 0 then task.wait() end
+                        end
+                    end
                 end
             end)
         end
@@ -13522,9 +13534,9 @@ end
 
     RuntimeEnv.HAOTOOL_PERF = Perf
 
-    -- Khởi tạo tự động theo cấu hình người dùng ngay khi script chạy
+    -- Khởi tạo tự động theo cấu hình người dùng sau khi UI mở mượt hoàn toàn (3.2s)
     task.spawn(function()
-        task.wait(1.5)
+        task.wait(3.2)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         if _G.AutoClearVFX then ensureVfxHooks() end
         if _G.HideDamageCounter then Perf.SetHideDamageCounter(true) end

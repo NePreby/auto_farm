@@ -63,9 +63,10 @@
         end
     end
 
-    -- Lắng nghe thông báo Pirate Raid từ mọi đảo tại Sea 3 (khắc phục StreamingEnabled không thấy quái ở xa!)
+    -- Lắng nghe thông báo Pirate Raid từ mọi đảo tại Sea 3 (CHỈ gắn ở Biển 3 để tiết kiệm CPU Biển 1/2!)
     task.spawn(function()
-        task.wait(1)
+        if WorldSea ~= 3 then return end
+        task.wait(1.8)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
         pcall(function()
             local pg = Player:FindFirstChildOfClass("PlayerGui")
@@ -73,6 +74,7 @@
             if notifGui then
                 trackConnection(notifGui.DescendantAdded:Connect(function(desc)
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if not (_G.AutoPirateRaid or _G.EventNotifier) then return end
                     if desc:IsA("TextLabel") then
                         task.defer(function()
                             if desc and desc.Parent then
@@ -88,6 +90,7 @@
             if tcs and tcs.MessageReceived then
                 trackConnection(tcs.MessageReceived:Connect(function(msg)
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+                    if not (_G.AutoPirateRaid or _G.EventNotifier) then return end
                     if msg and msg.Text then
                         checkPirateRaidAnnouncementText(msg.Text)
                     end
