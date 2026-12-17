@@ -13075,6 +13075,21 @@ end
         elseif mode == "sea_beast" then
             statusTitle = "🐉 Đang săn Sea Beast"
             detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+        elseif mode == "sea_hunt" then
+            statusTitle = "⛵ Đang lái thuyền Săn Biển (Sea Events)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")
+        elseif mode == "sea_mirage" then
+            statusTitle = "🏝️ Đang săn Đảo Bí Ẩn (Mirage Island)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")
+        elseif mode == "sea_kitsune" then
+            statusTitle = "🦊 Đang săn Đảo Kitsune (Azure Embers)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")
+        elseif mode == "sea_prehistoric" then
+            statusTitle = "🌋 Đang săn Đảo Tiền Sử (Volcano Event)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")
+        elseif mode == "sea_frozen" then
+            statusTitle = "❄️ Đang ở Đảo Băng Leviathan (Frozen Dimension)"
+            detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")
         elseif mode == "bone" then
             if _G.FruitFinisherUniversal then
                 statusTitle = _G.AutoRandomBone and "🦴🍎🎲 Farm Xương + Level Trái + Random Xương" or "🦴🍎 Đang vừa Farm Xương vừa Farm Level Trái"
@@ -13284,7 +13299,7 @@ end
     local TRACKED_FEATURE_FLAGS = {
         "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "FruitFinisherUniversal",
         "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems",
-        "AutoFarmBoss", "AutoFarmSeaBeast", "AutoFarmObs", "AutoFarmFragment", "AutoFarmChest",
+        "AutoFarmBoss", "AutoFarmSeaBeast", "AutoSailSeaEvent", "AutoMirageIsland", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFarmObs", "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoFruitFinder", "AutoCollectFruit",
         "AutoGachaFruit", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSecret3000",
         "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",

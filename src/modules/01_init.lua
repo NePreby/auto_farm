@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.9.3"
+local RequestedScriptVersion = "5.0.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.9.3 — FIX BOSS / ELITE BOSS NOT ATTACKING (FIX GHOST-BLACKLIST, SERVER HIT-RANGE HEIGHT, STALE FRUIT-FINISH LOCK)
+    ⚡ HAOTOOL | BLOX FRUITS V5.0.0 — FULL UPDATE 30 SEA HUNT (DANGER 1-6, SEA BEAST, TERRORSHARK, MIRAGE, KITSUNE, PREHISTORIC, FROZEN) + ANTI-CRASH
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

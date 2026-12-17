@@ -28,6 +28,19 @@ setDefault("FruitMasteryAllowM1", false)
 setDefault("AutoFarmBoss", false)
 setDefault("SelectedBoss", "")
 setDefault("AutoFarmSeaBeast", false)
+setDefault("AutoSailSeaEvent", false)
+setDefault("SeaDangerLevel", "Danger 6 (??? — Mirage / Kitsune / Tiền Sử / Leviathan)")
+setDefault("SelectedBoatName", "Guardian")
+setDefault("SeaBoatSpeed", 220)
+setDefault("AutoHuntSeaBeast", true)
+setDefault("AutoHuntTerrorshark", true)
+setDefault("AutoHuntSeaMobs", true)
+setDefault("AutoHuntShipRaid", true)
+setDefault("AutoMirageIsland", false)
+setDefault("AutoMirageChest", true)
+setDefault("AutoKitsuneIsland", false)
+setDefault("AutoPrehistoricIsland", false)
+setDefault("AutoFrozenDimension", false)
 setDefault("AutoFactory", false)
 setDefault("AutoPirateRaid", false)
 setDefault("AutoCakePrince", false)
@@ -186,7 +199,9 @@ local TELEPORT_STATE_KEYS = {
     "AutoFarmLevel", "AutoFarmBossQuest", "AutoFarmMastery", "MasteryWeapon",
     "AutoFarmFruitMastery", "FruitFinisherUniversal", "FruitMasteryHpPct", "FruitMasteryPrepWeapon", "FruitMasteryMode",
     "FruitMasterySkillZ", "FruitMasterySkillX", "FruitMasterySkillC", "FruitMasterySkillV", "FruitMasterySkillF", "FruitMasteryAllowM1",
-    "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoFactory",
+    "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoSailSeaEvent", "SeaDangerLevel", "SelectedBoatName", "SeaBoatSpeed",
+    "AutoHuntSeaBeast", "AutoHuntTerrorshark", "AutoHuntSeaMobs", "AutoHuntShipRaid",
+    "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",

@@ -1613,6 +1613,200 @@ FarmBossSection:AddToggle("AutoFactory", {
     end,
 })
 
+do
+    local SeaHuntSection = UITabs.BossEvent:AddSection("🌊 Săn Biển, Đảo Bí Ẩn, Kitsune, Tiền Sử & Sea Beast (Update 30)")
+    local sh = RuntimeEnv.HAOTOOL_SEA_HUNT
+    local dangerLabels = (sh and sh.GetDangerLabels and sh.GetDangerLabels()) or {
+        "Danger 6 (??? — Mirage / Kitsune / Tiền Sử / Leviathan)",
+    }
+    local boatLabels = (sh and sh.GetBoatOptions and sh.GetBoatOptions()) or { "Guardian", "Miracle", "Dinghy" }
+
+    local seaRadarParagraph = SeaHuntSection:AddParagraph({
+        Title = "📡 Radar Biển & Đảo Đặc Biệt (Trực tiếp)",
+        Content = (sh and sh.GetLiveRadarSummary and sh.GetLiveRadarSummary()) or "Đang quét Đảo Bí Ẩn / Kitsune / Tiền Sử / Sea Beast...",
+    })
+
+    local lastSeaRadarRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and seaRadarParagraph and seaRadarParagraph.SetDesc
+                and RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary then
+                local txt = RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary()
+                if txt ~= lastSeaRadarRendered then
+                    lastSeaRadarRendered = txt
+                    pcall(function() seaRadarParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    SeaHuntSection:AddToggle("AutoSailSeaEventToggle", {
+        Title = "⛵ Tự lái thuyền Săn Biển (Sea Events — Biển 2 & Biển 3)",
+        Description = "Tự bay về bến Tiki Outpost mua & lên thuyền, lướt êm trên sóng ra đúng vùng Danger 1–6 (né đá/sét Rough Sea), tự xử lý Sea Beast / Terrorshark / Piranha / Tàu Hải Tặc & tự lên lại thuyền!",
+        Default = _G.AutoSailSeaEvent,
+        Callback = function(v)
+            _G.AutoSailSeaEvent = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("⛵ Săn Biển Update 30", "Đã bật tự mua thuyền, tiến ra " .. tostring(_G.SeaDangerLevel) .. " và tự săn toàn bộ sự kiện biển đã chọn!", 6)
+            end
+        end,
+    })
+
+    SeaHuntSection:AddDropdown("SeaDangerLevelDrop", {
+        Title = "🌊 Chọn vùng Sea Danger Level (Biển 3)",
+        Description = "Danger 6 (???) xuất hiện đầy đủ Mirage Island, Kitsune Island, Đảo Tiền Sử (Volcano), Frozen Dimension, Terrorshark & Rumbling Waters.",
+        Values = dangerLabels,
+        Default = _G.SeaDangerLevel,
+        Callback = function(v) _G.SeaDangerLevel = v end,
+    })
+
+    SeaHuntSection:AddDropdown("SelectedBoatNameDrop", {
+        Title = "🚤 Chọn loại Thuyền tự mua tại bến",
+        Description = "Nếu chưa sở hữu thuyền đã chọn, hệ thống tự động dự phòng xuống Guardian / PirateBrigade / Dinghy miễn phí.",
+        Values = boatLabels,
+        Default = _G.SelectedBoatName,
+        Callback = function(v) _G.SelectedBoatName = v end,
+    })
+
+    SeaHuntSection:AddSlider("SeaBoatSpeedSlider", {
+        Title = "⚡ Tốc độ lướt thuyền (studs/s)",
+        Description = "Mặc định 220 studs/s — vừa nhanh vừa an toàn chống kéo lùi trên mặt biển.",
+        Min = 100,
+        Max = 350,
+        Default = _G.SeaBoatSpeed,
+        Rounding = 0,
+        Callback = function(v) _G.SeaBoatSpeed = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoHuntSeaBeastToggle", {
+        Title = "🐉 Tự săn Sea Beast & Rumbling Waters (Tự xoay chiêu Z/X/C/V)",
+        Description = "Tự bay cao né tia nước và xoay kỹ năng Z/X/C/V các vũ khí để hạ nhanh Sea Beast (vì Sea Beast không nhận sát thương M1).",
+        Default = _G.AutoHuntSeaBeast,
+        Callback = function(v) _G.AutoHuntSeaBeast = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoHuntTerrorsharkToggle", {
+        Title = "🦈 Tự săn Terrorshark (Cá Mập Kinh Hoàng / Shark Anchor)",
+        Description = "Ưu tiên bay lên trên mặt nước né đòn và hạ gục ngay khi Terrorshark xuất hiện.",
+        Default = _G.AutoHuntTerrorshark,
+        Callback = function(v) _G.AutoHuntTerrorshark = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoHuntSeaMobsToggle", {
+        Title = "🐟 Tự diệt Piranha / Shark / Fish Crew bảo vệ thuyền",
+        Description = "Xử lý ngay đàn Piranha & Cá mập tránh cắn vỡ thuyền giữa biển.",
+        Default = _G.AutoHuntSeaMobs,
+        Callback = function(v) _G.AutoHuntSeaMobs = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoHuntShipRaidToggle", {
+        Title = "🏴‍☠️ Tự đánh Tàu Hải Tặc Biển & Tàu Ma (Ghost Ship)",
+        Description = "Hạ gục Pirate Brigade, Pirate Grand Brigade và Haunted/Ghost Ship rơi Trái & Mảnh.",
+        Default = _G.AutoHuntShipRaid,
+        Callback = function(v) _G.AutoHuntShipRaid = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoMirageIslandToggle", {
+        Title = "🏝️ Tự săn Đảo Bí Ẩn (Mirage Island + Advanced Fruit Dealer)",
+        Description = "Vừa phát hiện Đảo Bí Ẩn (Mirage) sẽ tự bay tới đảo, dọn Rương và tìm Advanced Fruit Dealer (kết hợp tốt với Auto Blue Gear ở Tab 06).",
+        Default = _G.AutoMirageIsland,
+        Callback = function(v)
+            _G.AutoMirageIsland = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+
+    SeaHuntSection:AddToggle("AutoMirageChestToggle", {
+        Title = "💰 Tự nhặt toàn bộ Rương trên Đảo Bí Ẩn (Mirage)",
+        Description = "Tự động bay nhặt toàn bộ Rương Fragment/Beli khi đang ở trên Đảo Bí Ẩn.",
+        Default = _G.AutoMirageChest,
+        Callback = function(v) _G.AutoMirageChest = v end,
+    })
+
+    SeaHuntSection:AddToggle("AutoKitsuneIslandToggle", {
+        Title = "🦊 Tự săn Đảo Kitsune (Gom Azure Embers + Đền Kitsune)",
+        Description = "Vừa phát hiện Kitsune Island sẽ bay tới Đền Kitsune, kích hoạt và tự bay gom toàn bộ đốm lửa xanh Azure Embers.",
+        Default = _G.AutoKitsuneIsland,
+        Callback = function(v)
+            _G.AutoKitsuneIsland = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+
+    SeaHuntSection:AddToggle("AutoPrehistoricIslandToggle", {
+        Title = "🌋 Tự săn Đảo Tiền Sử (Volcano + Bịt khe Lava + Lava Golem + Trứng Rồng)",
+        Description = "Update 24–30: tự tới Đảo Tiền Sử kích hoạt Volcano Skull, bịt khe dung nham giảm áp suất, diệt Lava Golem bảo vệ Di tích và nhặt Dragon Egg / Xương Khủng Long!",
+        Default = _G.AutoPrehistoricIsland,
+        Callback = function(v)
+            _G.AutoPrehistoricIsland = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+
+    SeaHuntSection:AddToggle("AutoFrozenDimensionToggle", {
+        Title = "❄️ Tự dừng & hỗ trợ Đảo Băng Leviathan (Frozen Dimension)",
+        Description = "Báo lớn và tự neo lại khi phát hiện Frozen Dimension tại Danger 6, tự hỗ trợ đánh Leviathan khi xuất hiện.",
+        Default = _G.AutoFrozenDimension,
+        Callback = function(v)
+            _G.AutoFrozenDimension = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+
+    SeaHuntSection:AddButton({
+        Title = "🏝️ Bay thẳng tới Đảo Bí Ẩn (Mirage Island) ngay",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("mirage")
+                end
+            end)
+        end,
+    })
+
+    SeaHuntSection:AddButton({
+        Title = "🦊 Bay thẳng tới Đảo Kitsune ngay",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("kitsune")
+                end
+            end)
+        end,
+    })
+
+    SeaHuntSection:AddButton({
+        Title = "🌋 Bay thẳng tới Đảo Tiền Sử (Prehistoric Island) ngay",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("prehistoric")
+                end
+            end)
+        end,
+    })
+
+    SeaHuntSection:AddButton({
+        Title = "🚤 Mua & Triệu hồi Thuyền ngay tại bến (Tiki Outpost / Biển 2)",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.SpawnBoatNow then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.SpawnBoatNow()
+                end
+            end)
+        end,
+    })
+end
+
 local FarmEventSection = UITabs.BossEvent:AddSection("⚡ Sự kiện thế giới (Auto Events)")
 
 local eventStatusParagraph = FarmEventSection:AddParagraph({
@@ -3996,6 +4190,19 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoFarmBoss = "AutoFarmBoss",
         SelectedBossDrop = "SelectedBoss",
         AutoFarmSeaBeast = "AutoFarmSeaBeast",
+        AutoSailSeaEventToggle = "AutoSailSeaEvent",
+        SeaDangerLevelDrop = "SeaDangerLevel",
+        SelectedBoatNameDrop = "SelectedBoatName",
+        SeaBoatSpeedSlider = "SeaBoatSpeed",
+        AutoHuntSeaBeastToggle = "AutoHuntSeaBeast",
+        AutoHuntTerrorsharkToggle = "AutoHuntTerrorshark",
+        AutoHuntSeaMobsToggle = "AutoHuntSeaMobs",
+        AutoHuntShipRaidToggle = "AutoHuntShipRaid",
+        AutoMirageIslandToggle = "AutoMirageIsland",
+        AutoMirageChestToggle = "AutoMirageChest",
+        AutoKitsuneIslandToggle = "AutoKitsuneIsland",
+        AutoPrehistoricIslandToggle = "AutoPrehistoricIsland",
+        AutoFrozenDimensionToggle = "AutoFrozenDimension",
         AutoFactory = "AutoFactory",
         EventNotifierToggle = "EventNotifier",
         AutoMagnetEventToggle = "AutoMagnetEvent",
