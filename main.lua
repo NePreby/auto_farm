@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.2"
+local RequestedScriptVersion = "5.1.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.2 — SAFE FRUIT PICKUP ANTI-CRASH, MULTI-WEAPON SEA BEAST & SLATE UI
+    HAOTOOL | BLOX FRUITS v5.1.3 — ANTI-STUCK SEA BOAT NAVIGATION, SAFE FRUIT PICKUP & SLATE UI
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -26505,6 +26505,23 @@ end)()
     local lastPatrolFlipAt = 0
     local lastPortalAlertAt = 0
     local lastIslandScanAt = 0
+
+    -- Bộ đệm vật lý thuyền + né đá ngầm / vòm đá (chống kẹt thuyền & chống mất máu thuyền 100%)
+    local cachedBoatModel = nil
+    local cachedBoatScanAt = 0
+    local cachedBoatParts = {}
+    local cachedBoatOrigCollide = setmetatable({}, { __mode = "k" })
+    local cachedBoatOrigTouch = setmetatable({}, { __mode = "k" })
+    local cachedBoatOrigBpForce = setmetatable({}, { __mode = "k" })
+    local cachedBoatBodyPositions = {}
+    local cachedBoatBodyGyros = {}
+    local cachedBoatBodyVelocities = {}
+    local lastStuckCheckAt = 0
+    local lastStuckCheckPos = nil
+    local unstuckLiftUntil = 0
+    local dodgeSideSign = 1
+    local smoothedHeadingDir = nil
+    local smoothedBoatY = 21
     local cachedIslands = {
         mirage = nil, miragePos = nil,
         kitsune = nil, kitsunePos = nil,
@@ -26891,28 +26908,225 @@ end)()
         return false
     end
 
-    local function steerBoatToPos(boat, seat, goalPos)
-        local speed = math.clamp(tonumber(_G.SeaBoatSpeed) or 220, 80, 350)
-        local root = boat.PrimaryPart or seat
-        if not root then return end
-        local curPos = root.Position
-        local flatGoal = Vector3.new(goalPos.X, 18, goalPos.Z)
-        local offset = flatGoal - curPos
-        local dist = offset.Magnitude
-        if dist <= 18 then return end
+    local function refreshBoatPhysicsCache(boat, seat)
+        local now = os.clock()
+        if boat == cachedBoatModel and (now - cachedBoatScanAt) < 1.5 and #cachedBoatParts > 0 then
+            return
+        end
+        cachedBoatModel = boat
+        cachedBoatScanAt = now
+        table.clear(cachedBoatParts)
+        table.clear(cachedBoatBodyPositions)
+        table.clear(cachedBoatBodyGyros)
+        table.clear(cachedBoatBodyVelocities)
+        if not boat then return end
 
-        local step = math.min(dist, speed * 0.08)
-        local nextPos = curPos + offset.Unit * step
-        pcall(function()
-            local lookGoal = Vector3.new(flatGoal.X, nextPos.Y, flatGoal.Z)
-            local nextCF = CFrame.lookAt(nextPos, lookGoal)
-            if boat.PrimaryPart then
-                boat:PivotTo(nextCF)
-            else
-                seat.CFrame = nextCF
+        for _, desc in ipairs(boat:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                table.insert(cachedBoatParts, desc)
+                if cachedBoatOrigCollide[desc] == nil then
+                    cachedBoatOrigCollide[desc] = desc.CanCollide
+                end
+                if cachedBoatOrigTouch[desc] == nil then
+                    cachedBoatOrigTouch[desc] = desc.CanTouch
+                end
+            elseif desc:IsA("BodyPosition") then
+                table.insert(cachedBoatBodyPositions, desc)
+                if cachedBoatOrigBpForce[desc] == nil then
+                    cachedBoatOrigBpForce[desc] = desc.MaxForce
+                end
+            elseif desc:IsA("BodyGyro") then
+                table.insert(cachedBoatBodyGyros, desc)
+            elseif desc:IsA("BodyVelocity") then
+                table.insert(cachedBoatBodyVelocities, desc)
             end
-            for _, p in ipairs(boat:GetDescendants()) do
-                if p:IsA("BasePart") then
+        end
+    end
+
+    local function restoreBoatPhysics()
+        for part, origCol in pairs(cachedBoatOrigCollide) do
+            if part and part.Parent then
+                pcall(function() part.CanCollide = origCol end)
+            end
+        end
+        for part, origTouch in pairs(cachedBoatOrigTouch) do
+            if part and part.Parent then
+                pcall(function() part.CanTouch = origTouch end)
+            end
+        end
+        for bp, origForce in pairs(cachedBoatOrigBpForce) do
+            if bp and bp.Parent then
+                pcall(function() bp.MaxForce = origForce end)
+            end
+        end
+        cachedBoatModel = nil
+        table.clear(cachedBoatParts)
+        table.clear(cachedBoatBodyPositions)
+        table.clear(cachedBoatBodyGyros)
+        table.clear(cachedBoatBodyVelocities)
+        lastStuckCheckPos = nil
+        smoothedHeadingDir = nil
+    end
+    SeaHunt.RestoreBoatPhysics = restoreBoatPhysics
+
+    local DODGE_ANGLES_DEG = { 0, 28, -28, 55, -55, 85, -85 }
+
+    local function rotateFlatDir(dirXZ, deg)
+        local rad = math.rad(deg)
+        local c, s = math.cos(rad), math.sin(rad)
+        return Vector3.new(dirXZ.X * c - dirXZ.Z * s, 0, dirXZ.X * s + dirXZ.Z * c)
+    end
+
+    local function buildSeaObstacleRayParams(boat)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.IgnoreWater = true
+        local exclude = { boat }
+        if Player.Character then table.insert(exclude, Player.Character) end
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then table.insert(exclude, enemies) end
+        local sb = workspace:FindFirstChild("SeaBeasts")
+        if sb then table.insert(exclude, sb) end
+        local boats = workspace:FindFirstChild("Boats")
+        if boats then table.insert(exclude, boats) end
+        params.FilterDescendantsInstances = exclude
+        return params
+    end
+
+    local function chooseObstacleFreeHeading(boat, curPos, desiredDirXZ)
+        local params = buildSeaObstacleRayParams(boat)
+        local probeDist = 210
+        local bestDir = desiredDirXZ
+        local bestClearance = -1
+        local frontHitDist = probeDist + 1
+
+        for idx, baseDeg in ipairs(DODGE_ANGLES_DEG) do
+            local deg = (idx == 1) and 0 or (baseDeg * dodgeSideSign)
+            local candDir = rotateFlatDir(desiredDirXZ, deg)
+            local hitLow = Workspace:Raycast(Vector3.new(curPos.X, 22, curPos.Z), candDir * probeDist, params)
+            local hitMid = Workspace:Raycast(Vector3.new(curPos.X, 42, curPos.Z), candDir * probeDist, params)
+
+            local dLow = hitLow and (hitLow.Position - Vector3.new(curPos.X, 22, curPos.Z)).Magnitude or (probeDist + 1)
+            local dMid = hitMid and (hitMid.Position - Vector3.new(curPos.X, 42, curPos.Z)).Magnitude or (probeDist + 1)
+            local clearance = math.min(dLow, dMid)
+
+            if idx == 1 then
+                frontHitDist = clearance
+                if clearance > probeDist then
+                    return desiredDirXZ, false, 21
+                end
+            end
+
+            -- Ưu tiên hướng trống trải nhất và ít lệch góc nhất
+            local anglePenalty = math.abs(deg) * 0.45
+            local score = clearance - anglePenalty
+            if score > bestClearance then
+                bestClearance = score
+                bestDir = candDir
+            end
+        end
+
+        -- Kiểm tra xem bên dưới/trước mũi thuyền gần (<= 85 studs) có vòm đá/đá ngầm chắn không để nâng nhẹ độ cao lướt qua
+        local needLift = frontHitDist < 90
+        local rockUnder = Workspace:Raycast(Vector3.new(curPos.X, 110, curPos.Z), Vector3.new(0, -98, 0), params)
+        local targetY = 21
+        if os.clock() < unstuckLiftUntil then
+            targetY = 76
+        elseif rockUnder then
+            targetY = math.clamp(rockUnder.Position.Y + 18, 26, 82)
+        elseif needLift then
+            targetY = 64
+        end
+        return bestDir, true, targetY
+    end
+
+    local function steerBoatToPos(boat, seat, goalPos)
+        if not boat or not seat or not boat.Parent or not seat.Parent then return end
+        refreshBoatPhysicsCache(boat, seat)
+
+        -- Tắt va chạm vật lý & sát thương va đá trên thân thuyền (giữ nguyên CanTouch trên ghế lái VehicleSeat)
+        for _, p in ipairs(cachedBoatParts) do
+            if p and p.Parent then
+                if p.CanCollide then p.CanCollide = false end
+                if p ~= seat and p.CanTouch then p.CanTouch = false end
+            end
+        end
+
+        local speed = math.clamp(tonumber(_G.SeaBoatSpeed) or 220, 80, 350)
+        local curSeatCF = seat.CFrame
+        local curPos = curSeatCF.Position
+        local flatDelta = Vector3.new(goalPos.X - curPos.X, 0, goalPos.Z - curPos.Z)
+        local flatDist = flatDelta.Magnitude
+        if flatDist <= 18 then return end
+
+        local now = os.clock()
+        local desiredDir = flatDelta.Unit
+
+        -- Bộ giám sát chống kẹt tự động: nếu sau 1.4s thuyền dịch chuyển < 26 studs -> tự lách ngang + nâng cao vượt chướng ngại ngay!
+        if not lastStuckCheckPos then
+            lastStuckCheckPos = Vector3.new(curPos.X, 0, curPos.Z)
+            lastStuckCheckAt = now
+        elseif (now - lastStuckCheckAt) >= 1.4 then
+            local moved2D = (Vector3.new(curPos.X, 0, curPos.Z) - lastStuckCheckPos).Magnitude
+            lastStuckCheckPos = Vector3.new(curPos.X, 0, curPos.Z)
+            lastStuckCheckAt = now
+            if moved2D < 26 and flatDist > 45 then
+                dodgeSideSign = -dodgeSideSign
+                unstuckLiftUntil = now + 2.4
+                smoothedBoatY = math.max(smoothedBoatY, 68)
+            end
+        end
+
+        local steerDir, avoidingRock, desiredY = chooseObstacleFreeHeading(boat, curPos, desiredDir)
+        if smoothedHeadingDir then
+            local blended = smoothedHeadingDir:Lerp(steerDir, avoidingRock and 0.45 or 0.30)
+            if blended.Magnitude > 0.01 then
+                steerDir = blended.Unit
+            end
+        end
+        smoothedHeadingDir = steerDir
+        smoothedBoatY = smoothedBoatY + (desiredY - smoothedBoatY) * (desiredY > smoothedBoatY and 0.38 or 0.18)
+
+        local stepXZ = math.min(flatDist, speed * 0.08)
+        local nextPos = Vector3.new(
+            curPos.X + steerDir.X * stepXZ,
+            smoothedBoatY,
+            curPos.Z + steerDir.Z * stepXZ
+        )
+
+        pcall(function()
+            local lookGoal = nextPos + steerDir * 25
+            local nextSeatCF = CFrame.lookAt(nextPos, lookGoal)
+
+            -- Dịch chuyển toàn khối Model thuyền theo đúng ma trận lệch của ghế lái (hoạt động chuẩn kể cả khi boat.PrimaryPart == nil!)
+            local modelPivot = boat:GetPivot()
+            local seatToPivot = curSeatCF:Inverse() * modelPivot
+            local nextPivotCF = nextSeatCF * seatToPivot
+            boat:PivotTo(nextPivotCF)
+
+            -- Đồng bộ toàn bộ BodyPosition / BodyGyro / BodyVelocity bên trong thuyền để không kéo ngược thuyền vào đá!
+            for _, bp in ipairs(cachedBoatBodyPositions) do
+                if bp and bp.Parent then
+                    bp.Position = nextPos
+                    if smoothedBoatY > 26 then
+                        bp.MaxForce = Vector3.zero
+                    elseif cachedBoatOrigBpForce[bp] then
+                        bp.MaxForce = cachedBoatOrigBpForce[bp]
+                    end
+                end
+            end
+            for _, bg in ipairs(cachedBoatBodyGyros) do
+                if bg and bg.Parent then
+                    bg.CFrame = nextSeatCF
+                end
+            end
+            for _, bv in ipairs(cachedBoatBodyVelocities) do
+                if bv and bv.Parent then
+                    bv.Velocity = Vector3.zero
+                end
+            end
+            for _, p in ipairs(cachedBoatParts) do
+                if p and p.Parent then
                     p.AssemblyLinearVelocity = Vector3.zero
                     p.AssemblyAngularVelocity = Vector3.zero
                 end
@@ -26921,6 +27135,7 @@ end)()
     end
 
     local function unseatFromBoatIfNeeded()
+        lastStuckCheckPos = nil
         local char = Player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum and hum.Sit then
@@ -27326,26 +27541,52 @@ end)()
             return
         end
 
-        -- Ưu tiên 4: Lái thuyền êm tới đúng vùng Sea Danger Level 1–6 (Sea 3) hoặc tuần tra biển rộng (Sea 2)
+        -- Ưu tiên 4: Lái thuyền êm tới đúng vùng Sea Danger Level 1–6 (Sea 3) hoặc vùng biển rộng phía Nam (Sea 2)
         local danger = getDangerTargetEntry()
-        local baseGoal = (WorldSea == 3) and danger.Pos or Vector3.new(1200 * patrolSign, 18, -1800 * patrolSign)
-        local boatRoot = boat.PrimaryPart or seat
-        local distToZone = Vector3.new(boatRoot.Position.X - baseGoal.X, 0, boatRoot.Position.Z - baseGoal.Z).Magnitude
+        local boatRoot = seat or boat.PrimaryPart
+        local bPos = boatRoot.Position
 
-        if WorldSea == 3 and distToZone > 1800 then
-            setSeaStatus(string.format("⛵ Đang lái %s tiến ra vùng Danger %d (%dm nữa)...", tostring(boat.Name), danger.Id, math.floor(distToZone)))
-            steerBoatToPos(boat, seat, baseGoal)
-        else
-            local now = os.clock()
-            if (now - lastPatrolFlipAt) >= 18 then
-                lastPatrolFlipAt = now
-                patrolSign = -patrolSign
+        if WorldSea == 3 then
+            -- Nếu vừa rời bến Tiki Outpost (X > -18100), đi qua cửa biển thoáng (-18400, 21, 420) trước để thoát hẳn vòm đá & bến cảng
+            if bPos.X > -18100 then
+                local harborExit = Vector3.new(-18450, 21, 420)
+                setSeaStatus(string.format("Đang lái %s rời bến Tiki ra biển lớn...", tostring(boat.Name)))
+                steerBoatToPos(boat, seat, harborExit)
+                return
             end
-            local cruiseGoal = (WorldSea == 3)
-                and Vector3.new(baseGoal.X, 18, baseGoal.Z + (1400 * patrolSign))
-                or Vector3.new(2200 * patrolSign, 18, -1600 * patrolSign)
-            setSeaStatus(string.format("🌊 Đang tuần tra %s bằng %s (chờ Sea Beast / Terrorshark / Mirage / Kitsune / Tiền Sử)...", WorldSea == 3 and ("Danger " .. tostring(danger.Id)) or "Biển 2", tostring(boat.Name)))
-            steerBoatToPos(boat, seat, cruiseGoal)
+
+            local baseGoal = danger.Pos
+            local distToZone = Vector3.new(bPos.X - baseGoal.X, 0, bPos.Z - baseGoal.Z).Magnitude
+            if distToZone > 1800 then
+                setSeaStatus(string.format("Đang lái %s tiến ra vùng Danger %d (%dm)...", tostring(boat.Name), danger.Id, math.floor(distToZone)))
+                steerBoatToPos(boat, seat, baseGoal)
+            else
+                local now = os.clock()
+                if (now - lastPatrolFlipAt) >= 18 then
+                    lastPatrolFlipAt = now
+                    patrolSign = -patrolSign
+                end
+                local cruiseGoal = Vector3.new(baseGoal.X, 21, baseGoal.Z + (1400 * patrolSign))
+                setSeaStatus(string.format("Đang tuần tra Danger %d bằng %s (tự né đá ngầm)...", danger.Id, tostring(boat.Name)))
+                steerBoatToPos(boat, seat, cruiseGoal)
+            end
+        else
+            -- Biển 2: Bến thuyền (-12, 10, 2948) hướng ra vùng biển thoáng phía Nam (+Z = 5600..7600), không băng ngược qua đất liền Kingdom of Rose!
+            local sea2CenterZ = 6500
+            if bPos.Z < 4800 then
+                local sea2OpenGoal = Vector3.new(0, 21, sea2CenterZ)
+                setSeaStatus(string.format("Đang lái %s ra vùng biển rộng Biển 2...", tostring(boat.Name)))
+                steerBoatToPos(boat, seat, sea2OpenGoal)
+            else
+                local now = os.clock()
+                if (now - lastPatrolFlipAt) >= 18 then
+                    lastPatrolFlipAt = now
+                    patrolSign = -patrolSign
+                end
+                local cruiseGoal = Vector3.new(1800 * patrolSign, 21, sea2CenterZ + (700 * patrolSign))
+                setSeaStatus(string.format("Đang tuần tra Biển 2 bằng %s (tự né đá ngầm)...", tostring(boat.Name)))
+                steerBoatToPos(boat, seat, cruiseGoal)
+            end
         end
     end
 
@@ -27432,8 +27673,13 @@ end)()
             task.wait(isSeaMode and 0.08 or (active and 0.8 or 2.5))
             if isSeaMode then
                 runFeature("Săn Biển Update 30", SeaHunt.Step)
-            elseif active then
-                scanSpecialSeaIslands(false)
+            else
+                if cachedBoatModel ~= nil then
+                    pcall(restoreBoatPhysics)
+                end
+                if active then
+                    scanSpecialSeaIslands(false)
+                end
             end
         end
     end)
