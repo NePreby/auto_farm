@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.9.1"
+local RequestedScriptVersion = "4.9.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.9.1 — MULTI-FEATURE ANTI-CRASH ENGINE (SHARED REMOTE CACHE, LOW-RAM CHUNKED OPTIMIZER, RAM GUARDIAN, AUTO-RECONNECT)
+    ⚡ HAOTOOL | BLOX FRUITS V4.9.2 — FIX ELITE BOSS STREAMED-OUT HUNTING (COMPASS + REPLICATED PIVOT + 4-ISLAND PATROL AFTER CAT NPC QUEST)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

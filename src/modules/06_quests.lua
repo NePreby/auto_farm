@@ -292,15 +292,44 @@ end
 
 local function getActiveQuestText()
     local questGui = getQuestGui()
-    if not questGui or not questGui.Visible then return "" end
+    if questGui and questGui.Visible then
+        local parts = {}
+        for _, item in ipairs(questGui:GetDescendants()) do
+            if (item:IsA("TextLabel") or item:IsA("TextButton")) and item.Text ~= "" then
+                table.insert(parts, string.lower(item.Text))
+            end
+        end
+        local joined = table.concat(parts, " ")
+        if joined ~= "" then return joined end
+    end
 
-    local parts = {}
-    for _, item in ipairs(questGui:GetDescendants()) do
-        if (item:IsA("TextLabel") or item:IsA("TextButton")) and item.Text ~= "" then
-            table.insert(parts, string.lower(item.Text))
+    -- Dự phòng cho bảng Quest React mới (Update 27–30) khi Main.Quest ẩn
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    if not playerGui then return "" end
+    local found = {}
+    for _, gui in ipairs(playerGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled then
+            local gLow = string.lower(gui.Name)
+            if not gLow:find("haotool", 1, true) and not gLow:find("chat", 1, true)
+                and not gLow:find("topbar", 1, true) and not gLow:find("touchgui", 1, true)
+                and not gLow:find("backpack", 1, true) then
+                for _, desc in ipairs(gui:GetDescendants()) do
+                    if desc:IsA("TextLabel") and desc.Visible then
+                        local t = tostring(desc.Text or "")
+                        if #t >= 4 and #t <= 140 and t:match("%d+%s*/%s*%d+") then
+                            local lt = string.lower(t)
+                            if lt:find("ánh bại", 1, true) or lt:find("defeat", 1, true)
+                                or lt:find("diablo", 1, true) or lt:find("deandre", 1, true)
+                                or lt:find("urban", 1, true) or lt:find("elite", 1, true) then
+                                table.insert(found, lt)
+                            end
+                        end
+                    end
+                end
+            end
         end
     end
-    return table.concat(parts, " ")
+    return table.concat(found, " ")
 end
 
 local acceptedQuestSignature = nil

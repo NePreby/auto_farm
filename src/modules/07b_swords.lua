@@ -388,7 +388,15 @@
 
     -- ====== 1. YAMA (30 Elite Hunter + Thác Hydra) ======
     local ELITE_CAT_FALLBACK_POS = Vector3.new(-5419.0, 314.0, -2801.0)
+    local ELITE_PATROL_ISLANDS = {
+        { Name = "Floating Turtle", Pos = Vector3.new(-12548, 337, -7481), Portal = Vector3.new(-12463, 374, -7549), AltPos = Vector3.new(-10900, 332, -8700) },
+        { Name = "Hydra Island",    Pos = Vector3.new(5300, 610, -450),    Portal = Vector3.new(5749, 612, -276),    AltPos = Vector3.new(5560, 610, 260) },
+        { Name = "Great Tree",      Pos = Vector3.new(2350, 72, -6450),    AltPos = Vector3.new(2850, 72, -7200) },
+        { Name = "Port Town",       Pos = Vector3.new(-290, 44, 5368),     AltPos = Vector3.new(-600, 44, 5850) },
+    }
     local lastEliteCatTalkAt = 0
+    local elitePatrolIdx = 1
+    local eliteHintIslandName = nil
 
     local function getEliteProgressCount(force)
         local now = os.clock()
@@ -407,7 +415,6 @@
     end
 
     local function hasEliteHunterQuestOnHud()
-        if not hasClassicQuestGuiVisible() then return false, nil end
         local qText = string.lower(tostring(getActiveQuestText() or ""))
         if qText == "" then return false, nil end
         for _, name in ipairs(ELITE_BOSSES) do
@@ -420,6 +427,34 @@
             return true, nil
         end
         return false, nil
+    end
+
+    local function getModelWorldPosSafe(model)
+        if not model then return nil end
+        local p = model:FindFirstChild("HumanoidRootPart")
+            or model:FindFirstChild("UpperTorso")
+            or model:FindFirstChild("Torso")
+            or model:FindFirstChild("Head")
+            or (model:IsA("Model") and model.PrimaryPart)
+            or model:FindFirstChildWhichIsA("BasePart")
+        if p and p.Position and p.Position.Magnitude > 50 then
+            return p.Position
+        end
+        local okP, cf = pcall(function() return model:GetPivot() end)
+        if okP and cf and cf.Position and cf.Position.Magnitude > 50 then
+            return cf.Position
+        end
+        return nil
+    end
+
+    local function parseEliteIslandHint(rawText)
+        if type(rawText) ~= "string" or rawText == "" then return nil end
+        local low = string.lower(rawText)
+        if low:find("turtle", 1, true) or low:find("rùa", 1, true) then return "Floating Turtle" end
+        if low:find("hydra", 1, true) then return "Hydra Island" end
+        if low:find("great tree", 1, true) or low:find("đại thụ", 1, true) or low:find("cây lớn", 1, true) then return "Great Tree" end
+        if low:find("port town", 1, true) or low:find("thị trấn cảng", 1, true) or low:find("cảng", 1, true) then return "Port Town" end
+        return nil
     end
 
     local function findEliteCatNpc()
@@ -443,7 +478,8 @@
 
     local function acceptEliteQuestFromCatNpc(progress)
         -- Bước 1: Nếu đang mang nhiệm vụ thường khác (VD: Grand Devotee / Tín đồ vĩ đại) -> HỦY NV cũ trước!
-        if hasClassicQuestGuiVisible() then
+        local curQText = getActiveQuestText()
+        if curQText ~= "" or hasClassicQuestGuiVisible() then
             local isEliteQ = hasEliteHunterQuestOnHud()
             if isEliteQ then return true end
             setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang hủy nhiệm vụ cũ để nhận NV Mèo Thợ Săn Tinh Nhuệ...", progress))
@@ -476,9 +512,11 @@
         end
         lastEliteCatTalkAt = now
 
-        -- Bước 3: Gọi remote EliteHunter + tương tác thoại trực tiếp với con Mèo nếu server cần xác nhận thoại
+        -- Bước 3: Gọi remote EliteHunter + đọc tên đảo gợi ý (nếu có) + tương tác thoại với con Mèo
         setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang nói chuyện với Mèo Thợ Săn Tinh Nhuệ nhận nhiệm vụ Boss...", progress))
-        safeCommF("EliteHunter")
+        local _, catReply = safeCommF("EliteHunter")
+        local hint = parseEliteIslandHint(catReply)
+        if hint then eliteHintIslandName = hint end
         task.wait(0.4)
         if hasEliteHunterQuestOnHud() then
             return true
@@ -492,6 +530,13 @@
         local mainG = pgui and pgui:FindFirstChild("Main")
         local dlg = mainG and mainG:FindFirstChild("Dialogue")
         if dlg and dlg.Visible then
+            -- Đọc dòng thoại xem Mèo báo Boss đang ở đảo nào (Port Town / Hydra / Great Tree / Floating Turtle)
+            for _, d in ipairs(dlg:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible then
+                    local h = parseEliteIslandHint(d.Text)
+                    if h then eliteHintIslandName = h end
+                end
+            end
             local kws = { "yeah", "yes", "sure", "accept", "ok", "có", "đồng ý", "chấp nhận", "nhận" }
             for _ = 1, 3 do
                 if not dlg.Visible then break end
@@ -540,6 +585,7 @@
             -- BẮT BUỘC: Luôn tới chỗ con Mèo (Thợ săn tinh nhuệ) nhận xong nhiệm vụ Boss Elite trên bảng NV rồi MỚI bay đi đánh!
             local hasEliteQ, assignedBossName = hasEliteHunterQuestOnHud()
             if not hasEliteQ then
+                eliteHintIslandName = nil
                 local gotQuest = acceptEliteQuestFromCatNpc(progress)
                 if not gotQuest then
                     local anyBoss = findEntityInWorld(ELITE_BOSSES)
@@ -559,27 +605,74 @@
                 eliteBoss, inRS = findEntityInWorld(ELITE_BOSSES)
             end
 
-            if eliteBoss then
-                setStatus(string.format("🗡️ Yama (%d/30 Elite) • Đã nhận NV Mèo -> Đang đánh %s", progress, eliteBoss.Name))
-                if inRS then
-                    local bRoot = eliteBoss:FindFirstChild("HumanoidRootPart")
-                    toTarget(CFrame.new((bRoot and bRoot.Position or ELITE_CAT_FALLBACK_POS) + Vector3.new(0, 14, 0)))
-                else
-                    engageTarget(eliteBoss, eliteBoss.Name, _G.SelectWeapon)
-                end
+            -- 1. Boss đã stream vào workspace.Enemies -> đánh thẳng ngay lập tức!
+            if eliteBoss and not inRS then
+                setStatus(string.format("🗡️ Yama (%d/30 Elite) • Đang đánh %s", progress, eliteBoss.Name))
+                engageTarget(eliteBoss, eliteBoss.Name, _G.SelectWeapon)
                 return false
             end
 
-            clearFarmTarget()
-            getEliteProgressCount(true)
-            setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang tìm Boss Elite (%s)...", progress, tostring(assignedBossName or "Diablo/Deandre/Urban")))
-            if not maybeHopForBoss("Chưa thấy Boss Elite cho NV Yama") then
-                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and (hrp.Position - ELITE_CAT_FALLBACK_POS).Magnitude > 45 then
-                    toTarget(CFrame.new(ELITE_CAT_FALLBACK_POS))
-                else
-                    holdWaitHover(ELITE_CAT_FALLBACK_POS)
+            -- 2. Boss đang ở ReplicatedStorage (chưa stream vào vùng nhân vật) -> đọc tọa độ thực (HRP/Pivot) và bay tới đảo đó!
+            if eliteBoss and inRS then
+                local bossPos = getModelWorldPosSafe(eliteBoss)
+                if bossPos and (bossPos - ELITE_CAT_FALLBACK_POS).Magnitude > 120 then
+                    setStatus(string.format("🗡️ Yama (%d/30 Elite) • Đang bay tới vị trí %s...", progress, eliteBoss.Name))
+                    toTarget(CFrame.new(bossPos + Vector3.new(0, 18, 0)), function()
+                        local live, stillRS = findEntityInWorld(searchList)
+                        return (not _G.AutoSwordQuest) or (live ~= nil and not stillRS)
+                    end)
+                    return false
                 end
+            end
+
+            -- 3. Kiểm tra la bàn nhiệm vụ của game (Compass Quest Marker) nếu đang chỉ vị trí Boss!
+            local compassPos = WorldResolver and WorldResolver.GetCompassQuestTargetPos and WorldResolver.GetCompassQuestTargetPos(nil) or nil
+            if compassPos and (compassPos - ELITE_CAT_FALLBACK_POS).Magnitude > 150 then
+                setStatus(string.format("🧭 Yama (%d/30 Elite) • Đang bay theo dấu nhiệm vụ tìm %s...", progress, tostring(assignedBossName or "Boss Elite")))
+                toTarget(CFrame.new(compassPos + Vector3.new(0, 22, 0)), function()
+                    local live, stillRS = findEntityInWorld(searchList)
+                    return (not _G.AutoSwordQuest) or (live ~= nil and not stillRS)
+                end)
+                return false
+            end
+
+            -- 4. StreamingEnabled ẩn hoàn toàn Boss ở xa -> TỰ ĐỘNG tuần tra đúng 4 đảo spawn Boss Elite (ưu tiên đảo con Mèo vừa gợi ý), vừa chạm tầm stream là đánh ngay!
+            local island = nil
+            if eliteHintIslandName then
+                for _, isl in ipairs(ELITE_PATROL_ISLANDS) do
+                    if isl.Name == eliteHintIslandName then
+                        island = isl
+                        break
+                    end
+                end
+            end
+            if not island then
+                island = ELITE_PATROL_ISLANDS[elitePatrolIdx]
+            end
+
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp and island then
+                setStatus(string.format("🔍 Yama (%d/30 Elite) • Đã nhận NV %s -> Đang rà đảo %s...", progress, tostring(assignedBossName or "Boss Elite"), island.Name))
+                if island.Portal and (hrp.Position - island.Pos).Magnitude > 2800 then
+                    safeCommF("requestEntrance", island.Portal)
+                    task.wait(0.65)
+                end
+                local stopIfFound = function()
+                    local live, stillRS = findEntityInWorld(searchList)
+                    return (not _G.AutoSwordQuest) or (live ~= nil and not stillRS)
+                end
+                toTarget(CFrame.new(island.Pos + Vector3.new(0, 24, 0)), stopIfFound)
+                local live1, rs1 = findEntityInWorld(searchList)
+                if live1 and not rs1 then return false end
+                if island.AltPos then
+                    toTarget(CFrame.new(island.AltPos + Vector3.new(0, 24, 0)), stopIfFound)
+                end
+                if eliteHintIslandName == island.Name then
+                    eliteHintIslandName = nil
+                end
+                elitePatrolIdx = (elitePatrolIdx % #ELITE_PATROL_ISLANDS) + 1
+                getEliteProgressCount(true)
             end
             return false
         end

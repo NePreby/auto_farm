@@ -580,8 +580,12 @@
             and ((activePirateMob and activePirateMob.Parent) or os.clock() < pirateRaidActiveUntil) then
             return "pirate_raid"
         end
-        if _G.AutoEliteHunter and WorldSea == 3 and activeEliteBoss and activeEliteBoss.Parent then
-            return "elite_hunter"
+        if _G.AutoEliteHunter and WorldSea == 3 then
+            local qTxt = string.lower(tostring(getActiveQuestText() or ""))
+            local holdingEliteQ = qTxt ~= "" and (qTxt:find("diablo", 1, true) or qTxt:find("deandre", 1, true) or qTxt:find("urban", 1, true))
+            if (activeEliteBoss and activeEliteBoss.Parent) or holdingEliteQ then
+                return "elite_hunter"
+            end
         end
         if _G.AutoCakePrince and WorldSea == 3 then
             return "cake_prince"
@@ -723,11 +727,11 @@
             elseif mode == "elite_hunter" then
                 runFeature("Auto Elite Hunter", function()
                     local now = os.clock()
-                    local qText = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
+                    local qText = string.lower(tostring(getActiveQuestText() or ""))
                     local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
                         or qText:find("urban", 1, true) or qText:find("elite", 1, true)
                         or qText:find("tinh nhuệ", 1, true) or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true))
-                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 4 then
+                    if (qText ~= "" or hasClassicQuestGuiVisible()) and not hasEliteQ and (now - lastEliteAbandonAt) >= 4 then
                         lastEliteAbandonAt = now
                         abandonQuest()
                         acceptedQuestSignature = nil
@@ -761,8 +765,7 @@
                             safeCommF("EliteHunter")
                             task.wait(0.4)
                         end
-                        -- Chỉ cho phép đi đánh khi bảng NV đã thực sự nhận NV Boss Elite
-                        local qAfter = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
+                        local qAfter = string.lower(tostring(getActiveQuestText() or ""))
                         hasEliteQ = qAfter ~= "" and (qAfter:find("diablo", 1, true) or qAfter:find("deandre", 1, true)
                             or qAfter:find("urban", 1, true) or qAfter:find("elite", 1, true)
                             or qAfter:find("tinh nhuệ", 1, true) or qAfter:find("tinh nhue", 1, true) or qAfter:find("tinh anh", 1, true))
@@ -770,18 +773,38 @@
                     end
                     local elite = findEliteBoss()
                     activeEliteBoss = elite
-                    if not elite then return end
-                    if elite.Parent == ReplicatedStorage then
-                        local root = elite:FindFirstChild("HumanoidRootPart")
-                        if root then
-                            toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
-                                local live = findEliteBoss()
-                                return (not _G.AutoEliteHunter) or (live ~= nil and live.Parent ~= ReplicatedStorage)
-                            end)
+                    if elite then
+                        if elite.Parent == ReplicatedStorage then
+                            local root = elite:FindFirstChild("HumanoidRootPart") or elite:FindFirstChild("UpperTorso") or elite.PrimaryPart
+                            local dest = root and root.Position or nil
+                            if not dest then
+                                local okP, cf = pcall(function() return elite:GetPivot() end)
+                                if okP and cf then dest = cf.Position end
+                            end
+                            if dest and dest.Magnitude > 50 then
+                                toTarget(CFrame.new(dest + Vector3.new(0, 18, 0)), function()
+                                    local live = findEliteBoss()
+                                    return (not _G.AutoEliteHunter) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                                end)
+                                return
+                            end
+                        else
+                            engageTarget(elite, elite.Name, _G.SelectWeapon, false)
+                            return
                         end
-                    else
-                        engageTarget(elite, elite.Name, _G.SelectWeapon, false)
                     end
+                    -- Boss Elite đang bị StreamingEnabled ẩn ở đảo xa -> rà tuần tự 4 đảo spawn Boss Elite (Turtle / Hydra / Great Tree / Port Town)
+                    local patrolSpots = {
+                        Vector3.new(-12548, 355, -7481),
+                        Vector3.new(5300, 625, -450),
+                        Vector3.new(2350, 95, -6450),
+                        Vector3.new(-290, 68, 5368),
+                    }
+                    RuntimeEnv._eliteEvtIdx = ((tonumber(RuntimeEnv._eliteEvtIdx) or 0) % #patrolSpots) + 1
+                    toTarget(CFrame.new(patrolSpots[RuntimeEnv._eliteEvtIdx]), function()
+                        local live = findEliteBoss()
+                        return (not _G.AutoEliteHunter) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                    end)
                 end)
             elseif mode == "cake_prince" then
                 runFeature("Auto Cake Prince", function()
