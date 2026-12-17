@@ -201,6 +201,10 @@ local function getActiveMovementMode(forceRefresh)
                         resolved = "raid"
                     elseif _G.AutoFarmObs then
                         resolved = "obs"
+                    elseif _G.AutoFarmSeaBeast and WorldSea ~= 1
+                        and type(RuntimeEnv.HAOTOOL_HAS_LIVE_SEA_TARGET) == "function"
+                        and RuntimeEnv.HAOTOOL_HAS_LIVE_SEA_TARGET() then
+                        resolved = "sea_beast"
                     elseif _G.AutoFarmLevel then
                         resolved = "level"
                     elseif _G.AutoFarmBoss then
@@ -282,7 +286,7 @@ function holdWaitHover(safePos)
 
     local anchorCF
     if typeof(safePos) == "CFrame" then
-        anchorCF = CFrame.new(safePos.Position)
+        anchorCF = safePos
     elseif typeof(safePos) == "Vector3" then
         anchorCF = CFrame.new(safePos)
     else

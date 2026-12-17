@@ -1148,4 +1148,500 @@ task.spawn(function()
         end
     end
 end)
+
+-- ====== BỘ ĐÁNH SEA BEAST / LEVIATHAN / TÀU BIỂN BẰNG FULL CHIÊU ĐA VŨ KHÍ (TRÁI + VÕ + KIẾM + SÚNG) ======
+do
+    local SB_KEY_DEFS = {
+        Z = Enum.KeyCode.Z,
+        X = Enum.KeyCode.X,
+        C = Enum.KeyCode.C,
+        V = Enum.KeyCode.V,
+        F = Enum.KeyCode.F,
+    }
+    local SB_CATEGORY_KEYS = {
+        fruit = { "Z", "X", "C", "V", "F" },
+        melee = { "Z", "X", "C" },
+        sword = { "Z", "X" },
+        gun   = { "Z", "X" },
+    }
+    local PURE_FLIGHT_OR_SKIP_F = {
+        "portal", "cổng", "light", "ánh sáng", "flame", "lửa", "smoke", "khói",
+        "spin", "quay", "rocket", "tên lửa", "kilo", "chop", "tách", "blade",
+        "spring", "lò xo", "falcon", "eagle", "đại bàng", "phoenix", "phượng hoàng",
+        "love", "tình yêu", "spirit", "linh hồn", "diamond", "kim cương",
+        "rubber", "cao su", "sand", "cát", "ghost", "revive", "bóng ma", "ice", "băng",
+    }
+
+    local sbToolRotIdx = 1
+    local sbLearnedMinMas = {}
+    local sbFallbackKeyCd = {}
+    local sbLastBuddhaZAt = 0
+    local sbBusyCasting = false
+
+    local function isSeaBeastEntityAlive(model)
+        if not model or not model.Parent then return false end
+        local hpVal = model:FindFirstChild("Health")
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if hpVal and (hpVal:IsA("NumberValue") or hpVal:IsA("IntValue")) then
+            local hv = tonumber(hpVal.Value) or 0
+            if hv <= 0 then return false end
+            if hum and hum.MaxHealth > 100 and hum.Health <= 0 then return false end
+            return true
+        end
+        if hum then
+            return hum.Health > 0
+        end
+        return false
+    end
+    RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE = isSeaBeastEntityAlive
+
+    local function resolveSeaBeastHitPart(model, fallbackRoot)
+        if not model then return fallbackRoot end
+        for _, partName in ipairs({ "HumanoidRootPart", "Hitbox", "RootPart", "Torso", "UpperTorso", "Engine" }) do
+            local p = model:FindFirstChild(partName)
+            if p and p:IsA("BasePart") then return p end
+        end
+        if model.PrimaryPart then return model.PrimaryPart end
+        local bestPart, bestVol = nil, -1
+        for _, ch in ipairs(model:GetChildren()) do
+            if ch:IsA("BasePart") and ch.Position.Y >= -15 then
+                local vol = ch.Size.X * ch.Size.Y * ch.Size.Z
+                if vol > bestVol then
+                    bestVol = vol
+                    bestPart = ch
+                end
+            end
+        end
+        return bestPart or fallbackRoot or model:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    local function computeSeaBeastOrbitPose(hitPart, opts)
+        local rawPos = hitPart.Position
+        local aimPos = Vector3.new(rawPos.X, math.max(rawPos.Y + 6, 14), rawPos.Z)
+        local radius = (opts and tonumber(opts.orbitRadius)) or 20
+        local height = (opts and tonumber(opts.hoverHeight)) or 22
+        local angle = os.clock() * 1.15
+        local hoverPos = Vector3.new(
+            aimPos.X + math.cos(angle) * radius,
+            math.max(aimPos.Y + height, 34),
+            aimPos.Z + math.sin(angle) * radius
+        )
+        return hoverPos, aimPos, CFrame.lookAt(hoverPos, aimPos)
+    end
+
+    local function shouldSkipSkillOnSeaBeast(toolName, category, keyLetter, char)
+        local low = string.lower(tostring(toolName or ""))
+        if category == "fruit" then
+            if (low:find("portal", 1, true) or low:find("cổng", 1, true)) and (keyLetter == "C" or keyLetter == "F") then
+                return true
+            end
+            if (low:find("buddha", 1, true) or low:find("phật", 1, true)) and keyLetter == "Z" then
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local alreadyGiant = (hrp and hrp.Size.Y > 5) or (char and char:GetAttribute("Buddha") == true)
+                if alreadyGiant or (os.clock() - sbLastBuddhaZAt) < 8.0 then
+                    return true
+                end
+            end
+            if keyLetter == "F" then
+                for _, kw in ipairs(PURE_FLIGHT_OR_SKIP_F) do
+                    if low:find(kw, 1, true) then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function collectCharacterCombatTools()
+        local char = Player.Character
+        local bp = Player:FindFirstChild("Backpack")
+        local buckets = { fruit = {}, melee = {}, sword = {}, gun = {} }
+        local seen = {}
+
+        local function consider(container)
+            if not container then return end
+            for _, t in ipairs(container:GetChildren()) do
+                if t:IsA("Tool") and not seen[t] and not isPhysicalFruitTool(t) then
+                    seen[t] = true
+                    if isBloxFruitPowerTool(t) then
+                        table.insert(buckets.fruit, { Tool = t, Category = "fruit" })
+                    elseif isMeleeToolObj(t) then
+                        table.insert(buckets.melee, { Tool = t, Category = "melee" })
+                    elseif isSwordToolObj(t) then
+                        table.insert(buckets.sword, { Tool = t, Category = "sword" })
+                    elseif isGunToolObj(t) then
+                        table.insert(buckets.gun, { Tool = t, Category = "gun" })
+                    end
+                end
+            end
+        end
+
+        consider(char)
+        consider(bp)
+
+        local ordered = {}
+        for _, cat in ipairs({ "fruit", "melee", "sword", "gun" }) do
+            for _, entry in ipairs(buckets[cat]) do
+                table.insert(ordered, entry)
+            end
+        end
+        return ordered
+    end
+
+    local function findSkillsFrameForTool(toolName)
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        local mainG = pgui and pgui:FindFirstChild("Main")
+        local skillsG = mainG and mainG:FindFirstChild("Skills")
+        if not skillsG then return nil, nil end
+
+        local exact = skillsG:FindFirstChild(toolName)
+        if exact then return exact, skillsG end
+        local low = string.lower(tostring(toolName or ""))
+        for _, ch in ipairs(skillsG:GetChildren()) do
+            if string.lower(ch.Name) == low then
+                return ch, skillsG
+            end
+        end
+        for _, ch in ipairs(skillsG:GetChildren()) do
+            if ch:IsA("GuiObject") and ch.Visible and ch.Name ~= "Container" and ch.Name ~= "Title" and ch:FindFirstChild("Z") then
+                return ch, skillsG
+            end
+        end
+        return nil, skillsG
+    end
+
+    local function readToolMasteryLevel(tool, skillsG)
+        local lv = tool:FindFirstChild("Level")
+        if lv and tonumber(lv.Value) and tonumber(lv.Value) > 0 then
+            return tonumber(lv.Value)
+        end
+        local attr = tool:GetAttribute("Mastery") or tool:GetAttribute("Level")
+        if tonumber(attr) and tonumber(attr) > 0 then
+            return tonumber(attr)
+        end
+        if skillsG then
+            for _, desc in ipairs(skillsG:GetDescendants()) do
+                if desc:IsA("TextLabel") and desc.Visible then
+                    local txt = tostring(desc.Text or "")
+                    local low = string.lower(txt)
+                    if (low:find("thông thạo", 1, true) or low:find("mastery", 1, true))
+                        and not low:find("thông thạo.", 1, true) and not low:find("mastery.", 1, true) then
+                        local num = tonumber(txt:match("(%d+)"))
+                        if num and num >= 1 then return num end
+                    end
+                end
+            end
+        end
+        return 0
+    end
+
+    local function readSlotReqMastery(slot)
+        for _, desc in ipairs(slot:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local txt = tostring(desc.Text or "")
+                local low = string.lower(txt)
+                if low:find("mastery", 1, true) or low:find("thông thạo", 1, true) or low:find("mas", 1, true) then
+                    local num = tonumber(txt:match("(%d+)"))
+                    if num then return num end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function recordLockedMasteryFromNotif(toolName, keyLetter)
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        local notifFolder = pgui and pgui:FindFirstChild("Notifications")
+        if not notifFolder then return end
+        for _, desc in ipairs(notifFolder:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = tostring(desc.Text or "")
+                local low = string.lower(txt)
+                if low:find("chưa được mở khóa", 1, true)
+                    or low:find("not unlocked", 1, true)
+                    or low:find("yêu cầu điểm thông thạo", 1, true)
+                    or low:find("requires mastery", 1, true) then
+                    local req = tonumber(txt:match("(%d+)"))
+                    if req and req > 1 then
+                        sbLearnedMinMas[toolName .. ":" .. keyLetter] = req
+                        return
+                    end
+                end
+            end
+        end
+    end
+
+    local function findMobileSlotUseButton(slot)
+        if not slot then return nil end
+        local fallbackBtn = slot:IsA("GuiButton") and slot or nil
+        for _, desc in ipairs(slot:GetDescendants()) do
+            if desc:IsA("GuiButton") and desc.Visible then
+                local ln = string.lower(desc.Name)
+                local lt = desc:IsA("TextButton") and string.lower(tostring(desc.Text or "")) or ""
+                if ln:find("use", 1, true) or ln:find("mobile", 1, true) or lt == "dùng" or lt == "use" then
+                    return desc
+                end
+                if not fallbackBtn then fallbackBtn = desc end
+            end
+        end
+        return fallbackBtn
+    end
+
+    local function isWeaponSkillReady(skillsFrame, toolName, category, keyLetter, currentMas)
+        local cacheKey = toolName .. ":" .. keyLetter
+        local learnedReq = sbLearnedMinMas[cacheKey]
+        if learnedReq and currentMas > 0 and currentMas < learnedReq then
+            return false, nil
+        end
+
+        if not skillsFrame then
+            local now = os.clock()
+            if (now - (sbFallbackKeyCd[cacheKey] or 0)) < 2.2 then
+                return false, nil
+            end
+            if category == "fruit" and keyLetter == "F" then
+                return false, nil
+            end
+            return true, nil
+        end
+
+        local slot = skillsFrame:FindFirstChild(keyLetter)
+        if not slot then return false, nil end
+        if slot:IsA("GuiObject") and not slot.Visible then return false, nil end
+
+        local reqMas = readSlotReqMastery(slot)
+        if reqMas and currentMas > 0 and currentMas < reqMas then
+            sbLearnedMinMas[cacheKey] = reqMas
+            return false, nil
+        end
+
+        if not (category == "fruit" and keyLetter == "Z") then
+            local titleObj = slot:FindFirstChild("Title")
+            if titleObj and titleObj:IsA("TextLabel") and (titleObj.TextTransparency or 0) > 0.45 then
+                return false, nil
+            end
+            local lockImg = slot:FindFirstChild("Locked") or slot:FindFirstChild("Lock")
+            if lockImg and lockImg:IsA("GuiObject") and lockImg.Visible then
+                return false, nil
+            end
+        end
+
+        local cdBar = slot:FindFirstChild("Cooldown")
+        if cdBar and cdBar:IsA("GuiObject") and cdBar.Visible and (cdBar.BackgroundTransparency or 0) < 0.95 then
+            if cdBar.AbsoluteSize.X > 4 and cdBar.AbsoluteSize.Y > 4 then
+                return false, nil
+            end
+        end
+
+        return true, findMobileSlotUseButton(slot)
+    end
+
+    local function triggerSingleSeaBeastSkill(toolName, keyLetter, guiBtn, targetModel, hitPart, opts)
+        local keyCode = SB_KEY_DEFS[keyLetter]
+        if not keyCode then return false end
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+
+        local hoverPos, aimPos, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        holdWaitHover(hoverCF)
+
+        pcall(function()
+            local cam = Workspace.CurrentCamera
+            if cam then cam.CFrame = hoverCF end
+        end)
+
+        local tappedPos = nil
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+
+            if guiBtn and guiBtn.Parent then
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                local fireSig = getgenv and getgenv().firesignal
+                if type(gc) == "function" then
+                    for _, sigName in ipairs({ "MouseButton1Down", "Activated", "MouseButton1Click", "TouchTap" }) do
+                        local sig = guiBtn[sigName]
+                        if sig then
+                            for _, cn in ipairs(gc(sig)) do
+                                if cn and type(cn.Fire) == "function" then pcall(function() cn:Fire() end) end
+                            end
+                        end
+                    end
+                elseif type(fireSig) == "function" then
+                    pcall(fireSig, guiBtn.MouseButton1Down)
+                    pcall(fireSig, guiBtn.Activated)
+                end
+
+                if UserInputService.TouchEnabled and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                    and guiBtn.Visible and guiBtn.AbsoluteSize.X > 6 and guiBtn.AbsoluteSize.Y > 6 then
+                    local insetY = 36
+                    pcall(function()
+                        local gs = game:GetService("GuiService")
+                        local tl = gs and gs:GetGuiInset()
+                        if tl then insetY = tl.Y end
+                    end)
+                    local cx = math.floor(guiBtn.AbsolutePosition.X + guiBtn.AbsoluteSize.X * 0.5)
+                    local cy = math.floor(guiBtn.AbsolutePosition.Y + guiBtn.AbsoluteSize.Y * 0.5 + insetY)
+                    tappedPos = { cx, cy }
+                    pcall(function()
+                        VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                    end)
+                end
+            end
+        end)
+
+        task.wait(0.08)
+        if hitPart and hitPart.Parent and isSeaBeastEntityAlive(targetModel) then
+            local _, _, midCF = computeSeaBeastOrbitPose(hitPart, opts)
+            holdWaitHover(midCF)
+            pcall(function()
+                local cam = Workspace.CurrentCamera
+                if cam then cam.CFrame = midCF end
+            end)
+        end
+        task.wait(0.08)
+
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+            if tappedPos then
+                pcall(function()
+                    VirtualInputManager:SendMouseButtonEvent(tappedPos[1], tappedPos[2], 0, false, game, 1)
+                end)
+            end
+            if guiBtn and guiBtn.Parent then
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                local fireSig = getgenv and getgenv().firesignal
+                if type(gc) == "function" and guiBtn.MouseButton1Up then
+                    for _, cn in ipairs(gc(guiBtn.MouseButton1Up)) do
+                        if cn and type(cn.Fire) == "function" then pcall(function() cn:Fire() end) end
+                    end
+                elseif type(fireSig) == "function" and guiBtn.MouseButton1Up then
+                    pcall(fireSig, guiBtn.MouseButton1Up)
+                end
+            end
+        end)
+
+        sbFallbackKeyCd[toolName .. ":" .. keyLetter] = os.clock()
+        local lowT = string.lower(toolName)
+        if (lowT:find("buddha", 1, true) or lowT:find("phật", 1, true)) and keyLetter == "Z" then
+            sbLastBuddhaZAt = os.clock()
+        end
+        RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL = toolName .. " [" .. keyLetter .. "]"
+        recordLockedMasteryFromNotif(toolName, keyLetter)
+        return true
+    end
+
+    RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST = function(targetModel, targetRoot, opts)
+        if not isSeaBeastEntityAlive(targetModel) then
+            return false
+        end
+
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or not hrp or hum.Health <= 0 then
+            return false
+        end
+
+        if activeFarmTarget then
+            clearFarmTarget()
+        end
+        if hum.Sit then
+            pcall(function() hum.Sit = false end)
+            task.wait(0.08)
+        end
+        checkHaki()
+
+        local hitPart = resolveSeaBeastHitPart(targetModel, targetRoot)
+        if not hitPart or not hitPart.Parent then
+            return false
+        end
+
+        local hoverPos, _, hoverCF = computeSeaBeastOrbitPose(hitPart, opts)
+        local dist3D = (hrp.Position - hoverPos).Magnitude
+        local horizDist = Vector3.new(hrp.Position.X - hitPart.Position.X, 0, hrp.Position.Z - hitPart.Position.Z).Magnitude
+
+        if horizDist > 75 or dist3D > 68 then
+            toTarget(CFrame.new(hoverPos), function()
+                return (not isSeaBeastEntityAlive(targetModel))
+                    or (hrp.Parent and (hrp.Position - hitPart.Position).Magnitude <= 52)
+            end)
+            return true
+        end
+
+        setNoclip(true)
+        holdWaitHover(hoverCF)
+
+        if sbBusyCasting then
+            return true
+        end
+
+        local tools = collectCharacterCombatTools()
+        if #tools == 0 then
+            return true
+        end
+
+        if sbToolRotIdx > #tools or sbToolRotIdx < 1 then
+            sbToolRotIdx = 1
+        end
+        local picked = tools[sbToolRotIdx]
+        sbToolRotIdx = (sbToolRotIdx % #tools) + 1
+
+        local tool = picked.Tool
+        local category = picked.Category
+        if not tool or not tool.Parent then
+            return true
+        end
+
+        sbBusyCasting = true
+        pcall(function()
+            if tool.Parent ~= char then
+                hum:EquipTool(tool)
+                local t0 = os.clock()
+                while tool.Parent ~= char and (os.clock() - t0) < 0.22 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.03)
+                end
+                task.wait(0.06)
+            end
+
+            if tool.Parent ~= char or not isSeaBeastEntityAlive(targetModel) then
+                return
+            end
+
+            local skillsFrame, skillsG = findSkillsFrameForTool(tool.Name)
+            local currentMas = readToolMasteryLevel(tool, skillsG)
+            if category == "fruit" and currentMas <= 0 then
+                currentMas = 1
+            end
+
+            local keys = SB_CATEGORY_KEYS[category] or { "Z", "X" }
+            local firedCount = 0
+            for _, keyLetter in ipairs(keys) do
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or not isSeaBeastEntityAlive(targetModel) then
+                    break
+                end
+                if not shouldSkipSkillOnSeaBeast(tool.Name, category, keyLetter, char) then
+                    skillsFrame, skillsG = findSkillsFrameForTool(tool.Name)
+                    local ready, guiBtn = isWeaponSkillReady(skillsFrame, tool.Name, category, keyLetter, currentMas)
+                    if ready then
+                        if triggerSingleSeaBeastSkill(tool.Name, keyLetter, guiBtn, targetModel, hitPart, opts) then
+                            firedCount = firedCount + 1
+                            task.wait(0.10)
+                        end
+                    end
+                end
+            end
+
+            if opts and opts.allowM1 and isSeaBeastEntityAlive(targetModel) then
+                attack()
+            elseif firedCount == 0 and isSeaBeastEntityAlive(targetModel) then
+                local _, _, latestCF = computeSeaBeastOrbitPose(hitPart, opts)
+                holdWaitHover(latestCF)
+            end
+        end)
+        sbBusyCasting = false
+        return true
+    end
+end
 end)()

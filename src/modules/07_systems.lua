@@ -13073,8 +13073,8 @@ end
                 or "🍎 Đang Farm Thông Thạo Trái (Kết liễu bằng Chiêu)"
             detail = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
         elseif mode == "sea_beast" then
-            statusTitle = "🐉 Đang săn Sea Beast"
-            detail = tostring(RuntimeEnv.HAOTOOL_FARM_STATUS or "")
+            statusTitle = "Đang săn Sea Beast"
+            detail = "Xoay full chiêu: " .. tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái · Võ · Kiếm · Súng")
         elseif mode == "sea_hunt" then
             statusTitle = "⛵ Đang lái thuyền Săn Biển (Sea Events)"
             detail = tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or "")

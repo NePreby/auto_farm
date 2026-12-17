@@ -669,28 +669,27 @@
             raceStatusText = "Human V3: Chưa thấy Diamond / Jeremy / Orbitus spawn (có thể đổi server)."
         elseif race == "Fishman" or race == "Shark" then
             local seaBeasts = workspace:FindFirstChild("SeaBeasts")
-            local targetSB = nil
+            local targetSB, sbRoot = nil, nil
             if seaBeasts then
                 for _, sb in ipairs(seaBeasts:GetChildren()) do
-                    local hum = sb:FindFirstChildOfClass("Humanoid")
-                    local hpVal = sb:FindFirstChild("Health")
-                    local alive = (hum and hum.Health > 0) or (hpVal and hpVal:IsA("NumberValue") and hpVal.Value > 0)
-                    if alive and (sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart) then
+                    local alive = (type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" and RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(sb))
+                    local root = sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart or sb:FindFirstChildWhichIsA("BasePart")
+                    if alive and root then
                         targetSB = sb
+                        sbRoot = root
                         break
                     end
                 end
             end
-            if targetSB then
-                if not _G.AutoSkill and (now - lastRaceWarnAt) >= 15 then
-                    lastRaceWarnAt = now
-                    notify("🦈 Shark V3 — Sea Beast", "Sea Beast chỉ nhận sát thương từ Kỹ năng (Z/X/C/V) — hãy bật 'Tự dùng kỹ năng'!", 6)
+            if targetSB and sbRoot then
+                local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+                raceStatusText = "Shark V3: Đang đánh Sea Beast (" .. lastSkill .. ")..."
+                if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                    RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(targetSB, sbRoot)
                 end
-                raceStatusText = "Shark V3: Đang đánh Sea Beast..."
-                engageTarget(targetSB, targetSB.Name, _G.SelectWeapon, false)
             else
                 clearFarmTarget()
-                raceStatusText = "Shark V3: Chưa có Sea Beast (hãy lái thuyền ra biển để triệu hồi Sea Beast)."
+                raceStatusText = "Shark V3: Chưa có Sea Beast (hãy bật Săn biển hoặc lái thuyền ra biển để triệu hồi)."
             end
         elseif race == "Cyborg" then
             -- Cyborg V3: tự rút trái rẻ ≤ 500k (KHÔNG đụng trái ≥ 1M), cầm trên tay, bay tới Arowe nộp + mua 2M Beli!
@@ -883,18 +882,19 @@
             return
         end
 
-        -- 3. Phòng Shark (Fishman) Trial: tiêu diệt Sea Beast trong phòng Trial
+        -- 3. Phòng Shark (Fishman) Trial: tiêu diệt Sea Beast trong phòng Trial bằng full chiêu đa vũ khí
         if race == "Fishman" or race == "Shark" then
             local seaBeasts = workspace:FindFirstChild("SeaBeasts")
             if seaBeasts then
                 for _, sb in ipairs(seaBeasts:GetChildren()) do
-                    local root = sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart
-                    local hum = sb:FindFirstChildOfClass("Humanoid")
-                    local hpVal = sb:FindFirstChild("Health")
-                    local alive = (hum and hum.Health > 0) or (hpVal and hpVal:IsA("NumberValue") and hpVal.Value > 0)
+                    local root = sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart or sb:FindFirstChildWhichIsA("BasePart")
+                    local alive = (type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" and RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(sb))
                     if alive and root and (root.Position - hrp.Position).Magnitude <= 1200 then
-                        raceStatusText = "Auto Trial (Shark): Đang đánh Trial Sea Beast..."
-                        engageTarget(sb, sb.Name, _G.SelectWeapon, false)
+                        local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+                        raceStatusText = "Auto Trial (Shark): Đang đánh Trial Sea Beast (" .. lastSkill .. ")..."
+                        if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                            RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(sb, root)
+                        end
                         return
                     end
                 end

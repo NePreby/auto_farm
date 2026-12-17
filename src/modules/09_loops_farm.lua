@@ -1289,63 +1289,99 @@ task.spawn(function()
 end)
 -- ====== LOOP 4: Auto Farm Quái Biển & Hải Tặc Biển (Sea Beast / Terrorshark / Shark / Piranha / Pirate Brigade) ======
 local lastSeaBeastWarning = 0
-local lastSeaBeastSkillHint = 0
 task.spawn(function()
-    local SEA_ENEMY_KEYWORDS = {
-        "terrorshark", "terror shark", "piranha", "shark", "fish crew",
-        "haunted crew", "piratebrigade", "pirate brigade", "pirategrandbrigade",
-        "ghost ship", "ghostship", "leviathan",
+    local SEA_MOB_KEYWORDS = {
+        "terrorshark", "terror shark", "piranha", "shark", "fish crew", "haunted crew",
     }
+    local SEA_SHIP_KEYWORDS = {
+        "piratebrigade", "pirate brigade", "pirategrandbrigade", "ghost ship", "ghostship", "haunted ship", "fishboat",
+    }
+
+    local function isAliveSeaTargetObj(obj)
+        if type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" then
+            return RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(obj)
+        end
+        local hum = obj and obj:FindFirstChildOfClass("Humanoid")
+        local healthVal = obj and obj:FindFirstChild("Health")
+        if healthVal and (healthVal:IsA("NumberValue") or healthVal:IsA("IntValue")) then
+            return (tonumber(healthVal.Value) or 0) > 0
+        end
+        return (hum and hum.Health > 0) == true
+    end
+
     local function findSeaEventTarget()
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or nil
 
-        -- 1. Quét Sea Beast trong workspace.SeaBeasts & workspace
+        -- 1. Quét Sea Beast / Leviathan trong workspace.SeaBeasts, workspace.Enemies & workspace
         local sbFolder = workspace:FindFirstChild("SeaBeasts")
-        local sbSources = sbFolder and {sbFolder, workspace} or {workspace}
+        local enemiesF = workspace:FindFirstChild("Enemies")
+        local sbSources = {}
+        if sbFolder then table.insert(sbSources, sbFolder) end
+        if enemiesF then table.insert(sbSources, enemiesF) end
+        table.insert(sbSources, workspace)
+
+        local bestSB, bestSBRoot, bestSBDist = nil, nil, math.huge
         for _, container in ipairs(sbSources) do
             for _, obj in ipairs(container:GetChildren()) do
-                if obj:IsA("Model") then
+                if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
                     local lowerName = string.lower(obj.Name)
-                    if lowerName:find("seabeast", 1, true) or lowerName:find("sea beast", 1, true) then
-                        local hum = obj:FindFirstChildOfClass("Humanoid")
-                        local healthVal = obj:FindFirstChild("Health")
-                        local alive = (hum and hum.Health > 0) or (healthVal and healthVal:IsA("NumberValue") and healthVal.Value > 0)
-                        local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-                        if alive and rootPart then
-                            return obj, rootPart, true
+                    if (lowerName:find("seabeast", 1, true) or lowerName:find("sea beast", 1, true) or lowerName:find("leviathan", 1, true))
+                        and isAliveSeaTargetObj(obj) then
+                        local rootPart = obj:FindFirstChild("HumanoidRootPart")
+                            or obj:FindFirstChild("Hitbox")
+                            or obj:FindFirstChild("RootPart")
+                            or obj.PrimaryPart
+                            or obj:FindFirstChildWhichIsA("BasePart")
+                        if rootPart then
+                            local d = myPos and (rootPart.Position - myPos).Magnitude or 0
+                            if d < bestSBDist then
+                                bestSBDist = d
+                                bestSB = obj
+                                bestSBRoot = rootPart
+                            end
                         end
                     end
                 end
             end
         end
+        if bestSB and bestSBRoot then
+            return bestSB, bestSBRoot, "seabeast"
+        end
 
         -- 2. Quét Terrorshark / Shark / Piranha / Hải tặc tàu biển trong workspace.Enemies & workspace.Boats
-        local bestMob, bestRoot, bestDist = nil, nil, math.huge
-        local enemiesF = workspace:FindFirstChild("Enemies")
+        local bestMob, bestRoot, bestKind, bestDist = nil, nil, nil, math.huge
         local boatsF = workspace:FindFirstChild("Boats")
         for _, container in ipairs({enemiesF, boatsF}) do
             if container then
                 for _, obj in ipairs(container:GetChildren()) do
-                    if obj:IsA("Model") then
+                    if obj:IsA("Model") and not obj:FindFirstChild("Owner") then
                         local lowerName = string.lower(obj.Name)
-                        local matched = false
-                        for _, kw in ipairs(SEA_ENEMY_KEYWORDS) do
+                        local kind = nil
+                        for _, kw in ipairs(SEA_SHIP_KEYWORDS) do
                             if lowerName:find(kw, 1, true) then
-                                matched = true
+                                kind = "ship"
                                 break
                             end
                         end
-                        if matched then
-                            local hum = obj:FindFirstChildOfClass("Humanoid")
-                            local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-                            if hum and hum.Health > 0 and rootPart then
+                        if not kind then
+                            for _, kw in ipairs(SEA_MOB_KEYWORDS) do
+                                if lowerName:find(kw, 1, true) then
+                                    kind = "seamob"
+                                    break
+                                end
+                            end
+                        end
+                        if kind and isAliveSeaTargetObj(obj) then
+                            local rootPart = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Engine") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                            if rootPart then
                                 local d = myPos and (rootPart.Position - myPos).Magnitude or 0
                                 if d < bestDist then
                                     bestDist = d
                                     bestMob = obj
                                     bestRoot = rootPart
+                                    bestKind = kind
                                 end
                             end
                         end
@@ -1353,7 +1389,20 @@ task.spawn(function()
                 end
             end
         end
-        return bestMob, bestRoot, false
+        return bestMob, bestRoot, bestKind
+    end
+
+    local lastLiveSeaCheckAt = 0
+    local cachedHasLiveSeaTarget = false
+    RuntimeEnv.HAOTOOL_HAS_LIVE_SEA_TARGET = function()
+        local now = os.clock()
+        if (now - lastLiveSeaCheckAt) < 0.6 then
+            return cachedHasLiveSeaTarget
+        end
+        lastLiveSeaCheckAt = now
+        local t = findSeaEventTarget()
+        cachedHasLiveSeaTarget = (t ~= nil)
+        return cachedHasLiveSeaTarget
     end
 
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -1369,15 +1418,25 @@ task.spawn(function()
                     end
                     return
                 end
-                local target, targetRoot, isSeaBeast = findSeaEventTarget()
+                local target, targetRoot, targetKind = findSeaEventTarget()
                 if target and targetRoot then
-                    if isSeaBeast and not _G.AutoSkill and (os.clock() - lastSeaBeastSkillHint) >= 20 then
-                        lastSeaBeastSkillHint = os.clock()
-                        notify("🐉 Gặp Sea Beast", "Sea Beast chỉ nhận sát thương từ Kỹ năng (Z/X/C/V) — hãy bật 'Tự dùng kỹ năng' trong tab Chiến đấu!", 6)
+                    cachedHasLiveSeaTarget = true
+                    lastLiveSeaCheckAt = os.clock()
+                    if targetKind == "seabeast" and type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                        RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot)
+                        return
+                    elseif targetKind == "ship" and type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                        RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot, {
+                            allowM1 = true,
+                            hoverHeight = 20,
+                            orbitRadius = 14,
+                        })
+                        return
                     end
                     engageTarget(target, target.Name, _G.SelectWeapon, false)
                     return
                 end
+                cachedHasLiveSeaTarget = false
                 clearFarmTarget()
             end)
         end

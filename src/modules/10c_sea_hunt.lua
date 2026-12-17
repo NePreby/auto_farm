@@ -33,9 +33,6 @@
     local notifiedIslands = {}
     local ignoredMirageChests = setmetatable({}, { __mode = "k" })
     local lastBuyBoatAt = 0
-    local lastSkillCycleAt = 0
-    local skillKeyIdx = 1
-    local seaWeaponIdx = 1
     local patrolSign = 1
     local lastPatrolFlipAt = 0
     local lastPortalAlertAt = 0
@@ -195,50 +192,16 @@
         end)
     end
 
-    -- ====== KỸ NĂNG ĐÁNH SEA BEAST / TÀU HẢI TẶC / LEVIATHAN (Sea Beast chỉ ăn sát thương kỹ năng Z/X/C/V!) ======
-    local SEA_SKILL_KEYS = { Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V }
-    local SEA_SKILL_WEAPONS = { "Melee", "Sword", "Blox Fruit", "Gun" }
-
-    local function castSeaSkillsAt(targetPos)
-        local now = os.clock()
-        if (now - lastSkillCycleAt) < 0.35 then return end
-        lastSkillCycleAt = now
-
-        local char = Player.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not char or not hrp then return end
-
-        local wType = SEA_SKILL_WEAPONS[seaWeaponIdx]
-        equipWeapon(wType)
-        local eq = char:FindFirstChildOfClass("Tool")
-        if eq then
-            local ln = string.lower(eq.Name)
-            -- Tránh dùng Portal [C] khi đang đánh Sea Beast (mở bảng dịch chuyển rời khỏi biển!)
-            local keyCode = SEA_SKILL_KEYS[skillKeyIdx]
-            if (ln:find("portal", 1, true) or ln:find("cổng", 1, true)) and keyCode == Enum.KeyCode.C then
-                skillKeyIdx = (skillKeyIdx % #SEA_SKILL_KEYS) + 1
-                keyCode = SEA_SKILL_KEYS[skillKeyIdx]
-            end
-
-            pcall(function()
-                hrp.CFrame = CFrame.lookAt(hrp.Position, targetPos)
-                local cam = Workspace.CurrentCamera
-                if cam then
-                    cam.CFrame = CFrame.lookAt(hrp.Position + Vector3.new(0, 6, 10), targetPos)
-                end
-                VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
-            end)
-            task.wait(0.14)
-            pcall(function()
-                VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
-            end)
+    local function checkAliveSeaEntity(obj)
+        if type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" then
+            return RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(obj)
         end
-
-        skillKeyIdx = skillKeyIdx + 1
-        if skillKeyIdx > #SEA_SKILL_KEYS then
-            skillKeyIdx = 1
-            seaWeaponIdx = (seaWeaponIdx % #SEA_SKILL_WEAPONS) + 1
+        local hum = obj and obj:FindFirstChildOfClass("Humanoid")
+        local hpVal = obj and obj:FindFirstChild("Health")
+        if hpVal and (hpVal:IsA("NumberValue") or hpVal:IsA("IntValue")) then
+            return (tonumber(hpVal.Value) or 0) > 0
         end
+        return (hum and hum.Health > 0) == true
     end
 
     -- ====== QUÉT MỤC TIÊU BIỂN (SEA BEAST / TERRORSHARK / PIRANHA-SHARK / SHIP RAID / LEVIATHAN) ======
@@ -264,30 +227,34 @@
             end
         end
 
-        -- 2. Sea Beast / Leviathan (workspace.SeaBeasts & workspace.Enemies)
+        -- 2. Sea Beast / Leviathan (workspace.SeaBeasts, workspace.Enemies & top-level workspace)
         if _G.AutoHuntSeaBeast or _G.AutoFarmSeaBeast or _G.AutoFrozenDimension then
             local sbFolder = workspace:FindFirstChild("SeaBeasts")
-            local containers = sbFolder and { sbFolder, workspace:FindFirstChild("Enemies") } or { workspace:FindFirstChild("Enemies") }
+            local enemiesFolder = workspace:FindFirstChild("Enemies")
+            local containers = {}
+            if sbFolder then table.insert(containers, sbFolder) end
+            if enemiesFolder then table.insert(containers, enemiesFolder) end
+            table.insert(containers, workspace)
+
             local bestSB, bestRoot, bestDist = nil, nil, math.huge
             for _, cont in ipairs(containers) do
-                if cont then
-                    for _, obj in ipairs(cont:GetChildren()) do
-                        if obj:IsA("Model") then
-                            local ln = string.lower(obj.Name)
-                            local isSB = ln:find("seabeast", 1, true) or ln:find("sea beast", 1, true)
-                            local isLev = _G.AutoFrozenDimension and ln:find("leviathan", 1, true)
-                            if isSB or isLev then
-                                local hum = obj:FindFirstChildOfClass("Humanoid")
-                                local hpVal = obj:FindFirstChild("Health")
-                                local alive = (hum and hum.Health > 0) or (hpVal and hpVal:IsA("NumberValue") and hpVal.Value > 0)
-                                local root = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-                                if alive and root then
-                                    local d = myPos and (root.Position - myPos).Magnitude or 0
-                                    if d < bestDist then
-                                        bestDist = d
-                                        bestSB = obj
-                                        bestRoot = root
-                                    end
+                for _, obj in ipairs(cont:GetChildren()) do
+                    if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+                        local ln = string.lower(obj.Name)
+                        local isSB = ln:find("seabeast", 1, true) or ln:find("sea beast", 1, true)
+                        local isLev = _G.AutoFrozenDimension and ln:find("leviathan", 1, true)
+                        if (isSB or isLev) and checkAliveSeaEntity(obj) then
+                            local root = obj:FindFirstChild("HumanoidRootPart")
+                                or obj:FindFirstChild("Hitbox")
+                                or obj:FindFirstChild("RootPart")
+                                or obj.PrimaryPart
+                                or obj:FindFirstChildWhichIsA("BasePart")
+                            if root then
+                                local d = myPos and (root.Position - myPos).Magnitude or 0
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestSB = obj
+                                    bestRoot = root
                                 end
                             end
                         end
@@ -345,9 +312,7 @@
                                     if ln:find(kw, 1, true) then matched = true; break end
                                 end
                                 if matched then
-                                    local hum = ship:FindFirstChildOfClass("Humanoid")
-                                    local hpVal = ship:FindFirstChild("Health")
-                                    local alive = (hum and hum.Health > 0) or (hpVal and hpVal:IsA("NumberValue") and hpVal.Value > 0)
+                                    local alive = checkAliveSeaEntity(ship)
                                     local root = ship:FindFirstChild("HumanoidRootPart") or ship:FindFirstChild("Engine") or ship.PrimaryPart or ship:FindFirstChildWhichIsA("BasePart")
                                     if alive and root then
                                         return "ship", ship, root
@@ -751,36 +716,29 @@
     local function stepSeaCombat(kind, target, targetRoot)
         unseatFromBoatIfNeeded()
         if kind == "seabeast" then
-            setSeaStatus("🐉 Đang săn " .. tostring(target.Name) .. " (Tự xoay kỹ năng Z/X/C/V)...")
-            local hoverPos = Vector3.new(targetRoot.Position.X, math.max(targetRoot.Position.Y + 34, 42), targetRoot.Position.Z + 12)
-            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - hoverPos).Magnitude > 26 then
-                toTarget(CFrame.new(hoverPos), function()
-                    return (not (_G.AutoHuntSeaBeast or _G.AutoFarmSeaBeast or _G.AutoSailSeaEvent)) or (not target.Parent)
-                end)
-            else
-                holdWaitHover(hoverPos)
-                castSeaSkillsAt(targetRoot.Position)
+            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Trái / Võ / Kiếm / Súng")
+            setSeaStatus("Đang đánh " .. tostring(target.Name) .. " · Xoay full chiêu (" .. lastSkill .. ")")
+            if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot)
             end
             return
         end
 
         if kind == "ship" then
-            setSeaStatus("🏴‍☠️ Đang đánh tàu " .. tostring(target.Name) .. "...")
-            local hoverPos = Vector3.new(targetRoot.Position.X, math.max(targetRoot.Position.Y + 26, 30), targetRoot.Position.Z)
-            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - hoverPos).Magnitude > 24 then
-                toTarget(CFrame.new(hoverPos))
-            else
-                holdWaitHover(hoverPos)
-                castSeaSkillsAt(targetRoot.Position)
-                attack()
+            local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
+            setSeaStatus("Đang đánh tàu " .. tostring(target.Name) .. " · " .. lastSkill)
+            if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
+                RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(target, targetRoot, {
+                    allowM1 = true,
+                    hoverHeight = 20,
+                    orbitRadius = 14,
+                })
             end
             return
         end
 
         -- Terrorshark / Shark / Piranha / Fish Crew / Haunted Crew
-        setSeaStatus(string.format("%s Đang săn %s...", kind == "terrorshark" and "🦈" or "🐟", tostring(target.Name)))
+        setSeaStatus("Đang săn " .. tostring(target.Name) .. "...")
         engageTarget(target, target.Name, _G.SelectWeapon, false)
     end
 

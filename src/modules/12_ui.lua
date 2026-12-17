@@ -1683,7 +1683,7 @@ runFeature("Giao diện Săn biển", function()
 
     SeaCombatSection:AddToggle("AutoHuntSeaBeastToggle", {
         Title = "Tự săn Sea Beast & Rumbling Waters",
-        Description = "Bay cao né đòn và tự xoay chiêu Z/X/C/V.",
+        Description = "Bay vòng né tia nước và tự đổi Trái · Võ · Kiếm · Súng xả toàn bộ chiêu Z/X/C/V/F.",
         Default = _G.AutoHuntSeaBeast,
         Callback = function(v) _G.AutoHuntSeaBeast = v end,
     })
@@ -1707,8 +1707,8 @@ runFeature("Giao diện Săn biển", function()
     })
 
     SeaCombatSection:AddToggle("AutoFarmSeaBeast", {
-        Title = "Săn Quái biển & Tàu quanh vị trí hiện tại (không lái thuyền)",
-        Description = "Chỉ đánh quái biển và tàu đang ở gần mà không tự ra khơi.",
+        Title = "Săn Sea Beast & Tàu quanh vị trí hiện tại (không lái thuyền)",
+        Description = "Tự xả full chiêu đa vũ khí khi Sea Beast hoặc Tàu xuất hiện gần bạn.",
         Default = _G.AutoFarmSeaBeast,
         Callback = function(v)
             _G.AutoFarmSeaBeast = v
