@@ -723,18 +723,50 @@
             elseif mode == "elite_hunter" then
                 runFeature("Auto Elite Hunter", function()
                     local now = os.clock()
-                    local qText = hasClassicQuestGuiVisible() and getActiveQuestText() or ""
+                    local qText = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
                     local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
-                        or qText:find("urban", 1, true) or qText:find("elite", 1, true) or qText:find("tinh anh", 1, true))
-                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 6 then
+                        or qText:find("urban", 1, true) or qText:find("elite", 1, true)
+                        or qText:find("tinh nhuệ", 1, true) or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true))
+                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 4 then
                         lastEliteAbandonAt = now
                         abandonQuest()
                         acceptedQuestSignature = nil
                         task.wait(0.35)
                     end
-                    if not hasEliteQ and now - lastEliteQuestAt >= 6 then
-                        lastEliteQuestAt = now
-                        safeCommF("EliteHunter")
+                    -- Bắt buộc ra gặp Mèo Thợ Săn Tinh Nhuệ (Castle on the Sea) nhận nhiệm vụ trước khi đi đánh Boss Elite!
+                    if not hasEliteQ then
+                        local catPos = Vector3.new(-5419, 314, -2801)
+                        local npcs = workspace:FindFirstChild("NPCs")
+                        if npcs then
+                            for _, npc in ipairs(npcs:GetChildren()) do
+                                local ln = string.lower(npc.Name)
+                                if ln:find("elite hunter", 1, true) or ln:find("thợ săn tinh nhuệ", 1, true) then
+                                    local p = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                                    if p then catPos = p.Position end
+                                    break
+                                end
+                            end
+                        end
+                        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp and (hrp.Position - catPos).Magnitude > 20 then
+                            if (hrp.Position - catPos).Magnitude > 2600 then
+                                safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                                task.wait(0.55)
+                            end
+                            toTarget(CFrame.new(catPos + Vector3.new(0, 2.5, 4.0)))
+                            return
+                        end
+                        if now - lastEliteQuestAt >= 3 then
+                            lastEliteQuestAt = now
+                            safeCommF("EliteHunter")
+                            task.wait(0.4)
+                        end
+                        -- Chỉ cho phép đi đánh khi bảng NV đã thực sự nhận NV Boss Elite
+                        local qAfter = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
+                        hasEliteQ = qAfter ~= "" and (qAfter:find("diablo", 1, true) or qAfter:find("deandre", 1, true)
+                            or qAfter:find("urban", 1, true) or qAfter:find("elite", 1, true)
+                            or qAfter:find("tinh nhuệ", 1, true) or qAfter:find("tinh nhue", 1, true) or qAfter:find("tinh anh", 1, true))
+                        if not hasEliteQ then return end
                     end
                     local elite = findEliteBoss()
                     activeEliteBoss = elite

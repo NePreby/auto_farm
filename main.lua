@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.8.9"
+local RequestedScriptVersion = "4.9.0"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.8.9 — FIX AUTOFARMLEVEL STALL (SUBMERGED ISLAND / GRAND DEVOTEE) & STARTQUEST MULTI-MODE GUARD
+    ⚡ HAOTOOL | BLOX FRUITS V4.9.0 — FIX ELITE HUNTER CAT NPC QUEST ACCEPTANCE BEFORE FIGHTING BOSS (YAMA / CDK / AUTO ELITE)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -18952,6 +18952,9 @@ end
     end
 
     -- ====== 1. YAMA (30 Elite Hunter + Thác Hydra) ======
+    local ELITE_CAT_FALLBACK_POS = Vector3.new(-5419.0, 314.0, -2801.0)
+    local lastEliteCatTalkAt = 0
+
     local function getEliteProgressCount(force)
         local now = os.clock()
         if (not force) and (now - lastEliteCheckAt) < 8.0 then
@@ -18968,36 +18971,179 @@ end
         return eliteCountCache
     end
 
+    local function hasEliteHunterQuestOnHud()
+        if not hasClassicQuestGuiVisible() then return false, nil end
+        local qText = string.lower(tostring(getActiveQuestText() or ""))
+        if qText == "" then return false, nil end
+        for _, name in ipairs(ELITE_BOSSES) do
+            if qText:find(string.lower(name), 1, true) then
+                return true, name
+            end
+        end
+        if qText:find("elite", 1, true) or qText:find("tinh nhuệ", 1, true)
+            or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true) then
+            return true, nil
+        end
+        return false, nil
+    end
+
+    local function findEliteCatNpc()
+        local roots = { workspace:FindFirstChild("NPCs"), ReplicatedStorage:FindFirstChild("NPCs") }
+        for _, root in ipairs(roots) do
+            if root then
+                for _, npc in ipairs(root:GetChildren()) do
+                    local ln = string.lower(npc.Name)
+                    if ln:find("elite hunter", 1, true) or ln:find("thợ săn tinh nhuệ", 1, true) then
+                        local part = npc:FindFirstChild("HumanoidRootPart")
+                            or npc:FindFirstChild("Head")
+                            or (npc:IsA("Model") and npc.PrimaryPart)
+                            or npc:FindFirstChildWhichIsA("BasePart")
+                        if part then return npc, part end
+                    end
+                end
+            end
+        end
+        return nil, nil
+    end
+
+    local function acceptEliteQuestFromCatNpc(progress)
+        -- Bước 1: Nếu đang mang nhiệm vụ thường khác (VD: Grand Devotee / Tín đồ vĩ đại) -> HỦY NV cũ trước!
+        if hasClassicQuestGuiVisible() then
+            local isEliteQ = hasEliteHunterQuestOnHud()
+            if isEliteQ then return true end
+            setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang hủy nhiệm vụ cũ để nhận NV Mèo Thợ Săn Tinh Nhuệ...", progress))
+            abandonQuest()
+            acceptedQuestSignature = nil
+            task.wait(0.35)
+        end
+
+        -- Bước 2: Bay thẳng tới chỗ con Mèo (Elite Hunter — Castle on the Sea) trước khi nhận nhiệm vụ!
+        local catNpc, catPart = findEliteCatNpc()
+        local catPos = (catPart and catPart.Position) or ELITE_CAT_FALLBACK_POS
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+
+        if (hrp.Position - catPos).Magnitude > 18 then
+            setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang bay tới Mèo Thợ Săn Tinh Nhuệ (Castle on the Sea) nhận nhiệm vụ...", progress), "yama_cat_npc")
+            if (hrp.Position - catPos).Magnitude > 2600 then
+                safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                task.wait(0.6)
+            end
+            toTarget(CFrame.new(catPos + Vector3.new(0, 2.5, 4.0)))
+            return false
+        end
+
+        stopFarmMovement()
+        local now = os.clock()
+        if (now - lastEliteCatTalkAt) < 2.2 then
+            return hasEliteHunterQuestOnHud()
+        end
+        lastEliteCatTalkAt = now
+
+        -- Bước 3: Gọi remote EliteHunter + tương tác thoại trực tiếp với con Mèo nếu server cần xác nhận thoại
+        setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang nói chuyện với Mèo Thợ Săn Tinh Nhuệ nhận nhiệm vụ Boss...", progress))
+        safeCommF("EliteHunter")
+        task.wait(0.4)
+        if hasEliteHunterQuestOnHud() then
+            return true
+        end
+
+        catNpc, catPart = findEliteCatNpc()
+        if catNpc then triggerPromptOrClick(catNpc) end
+        local fireSig = getgenv and getgenv().firesignal
+        local gc = getconnections or (getgenv and getgenv().getconnections)
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        local mainG = pgui and pgui:FindFirstChild("Main")
+        local dlg = mainG and mainG:FindFirstChild("Dialogue")
+        if dlg and dlg.Visible then
+            local kws = { "yeah", "yes", "sure", "accept", "ok", "có", "đồng ý", "chấp nhận", "nhận" }
+            for _ = 1, 3 do
+                if not dlg.Visible then break end
+                local clicked = false
+                for _, optName in ipairs({ "Option1", "Option2" }) do
+                    local btn = dlg:FindFirstChild(optName) or dlg:FindFirstChild(optName, true)
+                    if btn and btn:IsA("GuiButton") and btn.Visible then
+                        local bt = string.lower(tostring(btn.Text or ""))
+                        local okKw = (optName == "Option1")
+                        for _, w in ipairs(kws) do
+                            if bt:find(w, 1, true) then okKw = true; break end
+                        end
+                        if okKw then
+                            if type(gc) == "function" then
+                                for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
+                                    local sig = btn[sigName]
+                                    if sig then
+                                        for _, cn in ipairs(gc(sig)) do
+                                            if cn and type(cn.Fire) == "function" then pcall(function() cn:Fire() end) end
+                                        end
+                                    end
+                                end
+                            elseif type(fireSig) == "function" then
+                                pcall(fireSig, btn.Activated)
+                                pcall(fireSig, btn.MouseButton1Click)
+                            end
+                            clicked = true
+                            break
+                        end
+                    end
+                end
+                if not clicked then break end
+                task.wait(0.25)
+            end
+        end
+        task.wait(0.35)
+        return hasEliteHunterQuestOnHud()
+    end
+
     local function runYamaStep()
         if getOwnedSwordInfo("Yama", false) then return true end
         if not ensureSeaForSword(3, "lấy kiếm Yama") then return false end
 
         local progress = getEliteProgressCount(false)
         if progress < 30 then
-            local eliteBoss, inRS = findEntityInWorld(ELITE_BOSSES)
-            if not hasActiveQuest() then
-                safeCommF("EliteHunter")
-                task.wait(0.25)
+            -- BẮT BUỘC: Luôn tới chỗ con Mèo (Thợ săn tinh nhuệ) nhận xong nhiệm vụ Boss Elite trên bảng NV rồi MỚI bay đi đánh!
+            local hasEliteQ, assignedBossName = hasEliteHunterQuestOnHud()
+            if not hasEliteQ then
+                local gotQuest = acceptEliteQuestFromCatNpc(progress)
+                if not gotQuest then
+                    local anyBoss = findEntityInWorld(ELITE_BOSSES)
+                    if not anyBoss then
+                        clearFarmTarget()
+                        setStatus(string.format("🐱 Yama (%d/30 Elite) • Chưa có Boss Elite mới (đứng chờ tại Mèo Thợ Săn Tinh Nhuệ)...", progress))
+                        maybeHopForBoss("Chưa có Boss Elite tại Mèo Thợ Săn Tinh Nhuệ")
+                    end
+                    return false
+                end
+                hasEliteQ, assignedBossName = hasEliteHunterQuestOnHud()
             end
+
+            local searchList = assignedBossName and { assignedBossName } or ELITE_BOSSES
+            local eliteBoss, inRS = findEntityInWorld(searchList)
+            if not eliteBoss and assignedBossName then
+                eliteBoss, inRS = findEntityInWorld(ELITE_BOSSES)
+            end
+
             if eliteBoss then
-                setStatus(string.format("🗡️ Yama (%d/30 Elite) • Đang săn %s", progress, eliteBoss.Name))
+                setStatus(string.format("🗡️ Yama (%d/30 Elite) • Đã nhận NV Mèo -> Đang đánh %s", progress, eliteBoss.Name))
                 if inRS then
                     local bRoot = eliteBoss:FindFirstChild("HumanoidRootPart")
-                    toTarget(CFrame.new((bRoot and bRoot.Position or Vector3.new(-5419, 314, -2801)) + Vector3.new(0, 14, 0)))
+                    toTarget(CFrame.new((bRoot and bRoot.Position or ELITE_CAT_FALLBACK_POS) + Vector3.new(0, 14, 0)))
                 else
                     engageTarget(eliteBoss, eliteBoss.Name, _G.SelectWeapon)
                 end
                 return false
             end
+
             clearFarmTarget()
-            setStatus(string.format("🗡️ Yama (%d/30 Elite) • Chờ Elite Boss hồi sinh (Castle on the Sea)...", progress))
-            if not maybeHopForBoss("Chưa có Elite Boss cho NV Yama") then
-                local castlePos = Vector3.new(-5419, 314, -2801)
+            getEliteProgressCount(true)
+            setStatus(string.format("🐱 Yama (%d/30 Elite) • Đang tìm Boss Elite (%s)...", progress, tostring(assignedBossName or "Diablo/Deandre/Urban")))
+            if not maybeHopForBoss("Chưa thấy Boss Elite cho NV Yama") then
                 local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and (hrp.Position - castlePos).Magnitude > 45 then
-                    toTarget(CFrame.new(castlePos))
+                if hrp and (hrp.Position - ELITE_CAT_FALLBACK_POS).Magnitude > 45 then
+                    toTarget(CFrame.new(ELITE_CAT_FALLBACK_POS))
                 else
-                    holdWaitHover(castlePos)
+                    holdWaitHover(ELITE_CAT_FALLBACK_POS)
                 end
             end
             return false
@@ -24062,18 +24208,50 @@ end)()
             elseif mode == "elite_hunter" then
                 runFeature("Auto Elite Hunter", function()
                     local now = os.clock()
-                    local qText = hasClassicQuestGuiVisible() and getActiveQuestText() or ""
+                    local qText = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
                     local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
-                        or qText:find("urban", 1, true) or qText:find("elite", 1, true) or qText:find("tinh anh", 1, true))
-                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 6 then
+                        or qText:find("urban", 1, true) or qText:find("elite", 1, true)
+                        or qText:find("tinh nhuệ", 1, true) or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true))
+                    if hasClassicQuestGuiVisible() and not hasEliteQ and (now - lastEliteAbandonAt) >= 4 then
                         lastEliteAbandonAt = now
                         abandonQuest()
                         acceptedQuestSignature = nil
                         task.wait(0.35)
                     end
-                    if not hasEliteQ and now - lastEliteQuestAt >= 6 then
-                        lastEliteQuestAt = now
-                        safeCommF("EliteHunter")
+                    -- Bắt buộc ra gặp Mèo Thợ Săn Tinh Nhuệ (Castle on the Sea) nhận nhiệm vụ trước khi đi đánh Boss Elite!
+                    if not hasEliteQ then
+                        local catPos = Vector3.new(-5419, 314, -2801)
+                        local npcs = workspace:FindFirstChild("NPCs")
+                        if npcs then
+                            for _, npc in ipairs(npcs:GetChildren()) do
+                                local ln = string.lower(npc.Name)
+                                if ln:find("elite hunter", 1, true) or ln:find("thợ săn tinh nhuệ", 1, true) then
+                                    local p = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                                    if p then catPos = p.Position end
+                                    break
+                                end
+                            end
+                        end
+                        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp and (hrp.Position - catPos).Magnitude > 20 then
+                            if (hrp.Position - catPos).Magnitude > 2600 then
+                                safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                                task.wait(0.55)
+                            end
+                            toTarget(CFrame.new(catPos + Vector3.new(0, 2.5, 4.0)))
+                            return
+                        end
+                        if now - lastEliteQuestAt >= 3 then
+                            lastEliteQuestAt = now
+                            safeCommF("EliteHunter")
+                            task.wait(0.4)
+                        end
+                        -- Chỉ cho phép đi đánh khi bảng NV đã thực sự nhận NV Boss Elite
+                        local qAfter = hasClassicQuestGuiVisible() and string.lower(tostring(getActiveQuestText() or "")) or ""
+                        hasEliteQ = qAfter ~= "" and (qAfter:find("diablo", 1, true) or qAfter:find("deandre", 1, true)
+                            or qAfter:find("urban", 1, true) or qAfter:find("elite", 1, true)
+                            or qAfter:find("tinh nhuệ", 1, true) or qAfter:find("tinh nhue", 1, true) or qAfter:find("tinh anh", 1, true))
+                        if not hasEliteQ then return end
                     end
                     local elite = findEliteBoss()
                     activeEliteBoss = elite
