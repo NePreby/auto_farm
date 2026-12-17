@@ -2842,6 +2842,23 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             end,
         })
 
+        CyborgSection:AddToggle("CyborgChestHopToggle", {
+            Title = "Quét Rương 12 đảo & Tự Hop Server tìm Fist",
+            Description = "Mặc định BẬT — quét sạch rương Biển 2 chưa rơi Fist of Darkness sẽ tự đổi server mới quét tiếp (tắt để ở lại săn Sea Beast).",
+            Default = _G.CyborgChestHop,
+            Callback = function(v)
+                _G.CyborgChestHop = v
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+            end,
+        })
+
+        CyborgSection:AddToggle("CyborgCollectFruitToggle", {
+            Title = "Tự nhặt & cất Trái Ác Quỷ gặp khi đang săn",
+            Description = "Mặc định BẬT — phát hiện Trái Ác Quỷ trên bản đồ sẽ bay nhặt và cất vào Kho trước khi quét rương / đổi server.",
+            Default = _G.CyborgCollectFruit,
+            Callback = function(v) _G.CyborgCollectFruit = v end,
+        })
+
         CyborgSection:AddToggle("CyborgFistInsertedToggle", {
             Title = "Đã nạp Fist of Darkness vào máy Order",
             Description = "Tự bật sau khi nạp xong; bật sẵn nếu bạn đã nạp Fist từ trước để đi thẳng Raid Law lấy Core Brain.",
@@ -4387,6 +4404,8 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoRaceV3Toggle = "AutoRaceV3",
         AutoCyborgRaceToggle = "AutoCyborgRace",
         CyborgFistInsertedToggle = "CyborgFistInserted",
+        CyborgChestHopToggle = "CyborgChestHop",
+        CyborgCollectFruitToggle = "CyborgCollectFruit",
         AutoMirageGearToggle = "AutoMirageGear",
         AutoRaceTrialToggle = "AutoRaceTrial",
         AutoRaceV3SkillToggle = "AutoRaceV3Skill",

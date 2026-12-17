@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.2"
+local RequestedScriptVersion = "5.2.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -25,7 +25,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.2 — SERVER HOP BLUE-SCREEN FIX & DEFERRED POST-TEAM AUTOLOAD
+    HAOTOOL | BLOX FRUITS v5.2.3 — CYBORG CHEST SERVER-HOP & AUTO FRUIT PICKUP/STORE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

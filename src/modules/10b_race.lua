@@ -1224,6 +1224,8 @@
         local cyborgRoomUnlocked = false
         local lastCyborgWarnAt = 0
         local lastCyborgClickAt = 0
+        local huntIgnoredFruits = setmetatable({}, { __mode = "k" })
+        local huntFruitFails = setmetatable({}, { __mode = "k" })
 
         local function getFragmentsCount()
             local data = getPlayerData()
@@ -1249,6 +1251,120 @@
                 end
             end
             return nil
+        end
+
+        local function findCollectableFruitForHunt()
+            if type(getSpawnedFruits) ~= "function" or type(getFruitHandle) ~= "function" then
+                return nil, nil, math.huge
+            end
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local bestFruit, bestHandle, bestDist = nil, nil, math.huge
+            for _, fruit in ipairs(getSpawnedFruits(false)) do
+                if fruit and fruit.Parent and not huntIgnoredFruits[fruit] then
+                    local handle = getFruitHandle(fruit)
+                    if handle and handle:IsDescendantOf(workspace) then
+                        local d = hrp and (handle.Position - hrp.Position).Magnitude or 0
+                        if d < bestDist then
+                            bestDist = d
+                            bestFruit = fruit
+                            bestHandle = handle
+                        end
+                    end
+                end
+            end
+            return bestFruit, bestHandle, bestDist
+        end
+
+        local function collectAndStoreSpawnedFruitStep(prefix)
+            if not (_G.CyborgCollectFruit ~= false or _G.AutoCollectFruit == true) then
+                return false
+            end
+            -- Bảo vệ Fist of Darkness / Core Brain: nếu đang cầm trên người thì ưu tiên nạp máy ngay, không rẽ đi nhặt trái!
+            if findBagToolByKeywords(FIST_KEYWORDS) or findBagToolByKeywords(CORE_KEYWORDS) then
+                return false
+            end
+
+            local fruit, handle, dist = findCollectableFruitForHunt()
+            if not fruit or not handle then return false end
+
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not hrp or not hum then return false end
+
+            -- Bật khỏi ghế thuyền nếu đang ngồi trên thuyền săn Sea Beast
+            if hum.Sit or hum.SeatPart ~= nil then
+                pcall(function()
+                    local sp = hum.SeatPart
+                    local sw = sp and sp:FindFirstChild("SeatWeld")
+                    if sw then sw:Destroy() end
+                    hum.Sit = false
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                    hrp.CFrame = hrp.CFrame + Vector3.new(0, 22, 0)
+                end)
+                task.wait(0.08)
+            end
+
+            -- Nếu đang sát mặt nước/dưới nước -> nổi thẳng lên cao trước khi bay tới Trái
+            if hrp.Position.Y < 4 and handle.Position.Y > 6 then
+                toTarget(CFrame.new(hrp.Position.X, 26, hrp.Position.Z))
+            end
+
+            local fruitName = tostring(fruit.Name or "Blox Fruit")
+            local isPickedFn = RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE
+            local function isGone()
+                if type(isPickedFn) == "function" and isPickedFn(fruit) then return true end
+                if not fruit.Parent then return true end
+                return getFruitHandle(fruit) == nil
+            end
+
+            raceStatusText = string.format("%s • 🍎 Phát hiện %s (%dm) — đang bay nhặt & cất kho...", prefix, fruitName, math.floor(dist))
+            toTarget(CFrame.new(handle.Position + Vector3.new(0, 1.5, 0)), function()
+                return (not (_G.AutoCyborgRace or _G.AutoFistOfDarkness)) or isGone()
+            end)
+
+            local pickedUp = isGone()
+            if not pickedUp then
+                task.wait(0.08)
+                pickedUp = isGone() or (type(touchFruit) == "function" and touchFruit(fruit))
+            end
+
+            if pickedUp or isGone() then
+                notify("🍎 Đã nhặt Trái khi săn", fruitName .. " — đang cất an toàn vào Kho...", 4)
+                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                -- Đợi 0.50s chống crash Delta X (RightGrip settle) + hết cửa sổ yên tĩnh kho nếu vừa hop phòng
+                task.wait(0.50)
+                local waitQuietEnd = math.min(os.clock() + 5.0, RuntimeEnv.HAOTOOL_INV_QUIET_UNTIL or 0)
+                while os.clock() < waitQuietEnd and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.20)
+                end
+                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                if FruitStorage and FruitStorage.StoreNow then
+                    pcall(function() FruitStorage.StoreNow(false) end)
+                end
+                task.wait(0.25)
+                -- Nếu trái bị trùng kho không cất được -> bỏ cầm xuống Balo để tránh chạm nhầm hộp thoại ăn trái
+                pcall(function()
+                    local cNow = Player.Character
+                    local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
+                    local eq = cNow and cNow:FindFirstChildOfClass("Tool")
+                    if eq and hNow then
+                        local ln = string.lower(tostring(eq.Name or ""))
+                        if eq:FindFirstChild("EatRemote") or ln:find("fruit", 1, true) or ln:find("trái", 1, true) then
+                            hNow:UnequipTools()
+                        end
+                    end
+                end)
+                return true
+            end
+
+            local fails = (huntFruitFails[fruit] or 0) + 1
+            huntFruitFails[fruit] = fails
+            if fails >= 3 then
+                huntIgnoredFruits[fruit] = true
+            end
+            return true
         end
 
         local function hasLawMicrochipInBag()
@@ -1352,15 +1468,20 @@
             return nil
         end
 
-        local function runFistHuntStep(prefix, allowHop)
+        local function runFistHuntStep(prefix, allowHop, forceChestHop)
             local fistTool = findBagToolByKeywords(FIST_KEYWORDS)
             if fistTool then
                 return "has_fist", fistTool
             end
 
+            -- Ưu tiên nhặt & cất ngay mọi Trái Ác Quỷ xuất hiện trên bản đồ trước khi tiếp tục quét rương / đổi server!
+            if collectAndStoreSpawnedFruitStep(prefix) then
+                return "fruit", nil
+            end
+
             local method = tostring(_G.FistHuntMethod or "Hybrid (Quét Rương 1 vòng → Săn Sea Beast Biển 2)")
-            local isSeaBeastOnly = method:find("Sea Beast", 1, true) and not method:find("Hybrid", 1, true)
-            local isChestHop = method:find("Server Hop", 1, true) or method:find("Đổi server", 1, true)
+            local isChestHop = (forceChestHop == true) or method:find("Server Hop", 1, true) or method:find("Đổi server", 1, true)
+            local isSeaBeastOnly = (not forceChestHop) and method:find("Sea Beast", 1, true) and not method:find("Hybrid", 1, true)
             local now = os.clock()
 
             -- Chế độ Hybrid: quét xong 1 vòng 12 đảo Biển 2 (tốn ~45s để bắt rương 4h nếu server đã già) -> chuyển sang lái thuyền săn Sea Beast liên tục (quét lại rương mỗi 15 phút)!
@@ -1412,6 +1533,9 @@
             toTarget(CFrame.new(spot), function()
                 if not (_G.AutoFistOfDarkness or _G.AutoCyborgRace) then return true end
                 if findBagToolByKeywords(FIST_KEYWORDS) then return true end
+                if (_G.CyborgCollectFruit ~= false or _G.AutoCollectFruit == true) and findCollectableFruitForHunt() ~= nil then
+                    return true
+                end
                 local c = Player.Character
                 local r = c and c:FindFirstChild("HumanoidRootPart")
                 return r ~= nil and findNearestSea2Chest(r) ~= nil
@@ -1422,11 +1546,27 @@
                 fistSweepSteps = 0
                 fistSweepDoneAt = os.clock()
                 if isChestHop and allowHop and (not findBagToolByKeywords(FIST_KEYWORDS)) then
-                    raceStatusText = prefix .. " • Đã quét sạch 12 đảo Biển 2 chưa thấy Key — đang đổi phòng mới..."
-                    notify("☠️ Đổi phòng săn Key Râu Đen", "Đã quét hết rương Biển 2 phòng này — chuyển server mới...", 4)
-                    task.wait(1.0)
-                    if type(serverHop) == "function" then
-                        serverHop(false)
+                    -- Kiểm tra lần cuối & nhặt sạch toàn bộ Trái Ác Quỷ còn trên bản đồ rồi cất vào Kho TRƯỚC khi Hop Server!
+                    for _ = 1, 4 do
+                        if not (_G.AutoFistOfDarkness or _G.AutoCyborgRace) then return "stopped", nil end
+                        if findBagToolByKeywords(FIST_KEYWORDS) then
+                            return "has_fist", findBagToolByKeywords(FIST_KEYWORDS)
+                        end
+                        if not collectAndStoreSpawnedFruitStep(prefix) then
+                            break
+                        end
+                    end
+                    if FruitStorage and FruitStorage.StoreNow then
+                        pcall(function() FruitStorage.StoreNow(false) end)
+                        task.wait(0.35)
+                    end
+                    if (_G.AutoFistOfDarkness or _G.AutoCyborgRace) and (not findBagToolByKeywords(FIST_KEYWORDS)) then
+                        raceStatusText = prefix .. " • Đã quét sạch 12 đảo Biển 2 chưa thấy Fist — đang Hop Server mới..."
+                        notify("🔄 Đổi Server quét Rương", prefix .. " • Đã quét xong 12 đảo Biển 2, đang nhảy phòng mới...", 4)
+                        task.wait(0.8)
+                        if type(serverHop) == "function" then
+                            serverHop(false)
+                        end
                     end
                 end
             end
@@ -1618,14 +1758,18 @@
                     return
                 end
 
-                -- Chưa có Fist of Darkness -> chạy bộ săn Fist of Darkness (Quét Rương 1 vòng -> Săn Sea Beast Biển 2)
-                runFistHuntStep("🤖 Cyborg [Bước 1/3: Kiếm Fist]", false)
+                -- Chưa có Fist of Darkness -> chạy bộ săn Fist (mặc định quét Rương 12 đảo + Hop Server + nhặt Trái nếu bật!)
+                local doChestHop = (_G.CyborgChestHop == true)
+                runFistHuntStep("🤖 Cyborg [Bước 1/3: Kiếm Fist]", doChestHop, doChestHop)
                 return
             end
 
             -- Bước 2: Đã nạp Fist of Darkness -> tự Raid Law (Order Boss) liên tục tới khi rơi Core Brain!
             local frags = getFragmentsCount()
             local orderAlive = findBoss("Order", true) ~= nil
+            if (not orderAlive) and collectAndStoreSpawnedFruitStep("🤖 Cyborg") then
+                return
+            end
             if (not orderAlive) and (not hasLawMicrochipInBag()) and frags < 1000 then
                 raceStatusText = string.format("🤖 Cyborg [Bước 2/3: Raid Law] — Cần ≥ 1.000 Fragments mua Chip (hiện có %d Fragments).", frags)
                 if (now - lastCyborgWarnAt) >= 15 then

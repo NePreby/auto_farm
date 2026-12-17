@@ -158,6 +158,8 @@ setDefault("AutoRaceV2", false)
 setDefault("AutoRaceV3", false)
 setDefault("AutoCyborgRace", false)
 setDefault("CyborgFistInserted", false)
+setDefault("CyborgChestHop", true)
+setDefault("CyborgCollectFruit", true)
 setDefault("AutoMirageGear", false)
 setDefault("AutoRaceTrial", false)
 setDefault("AutoRaceV3Skill", false)
@@ -240,7 +242,7 @@ local TELEPORT_STATE_KEYS = {
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
-    "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
+    "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
     "ESPIsland", "ESPDistance", "ESPTeamCheck",
