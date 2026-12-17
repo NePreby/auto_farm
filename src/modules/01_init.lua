@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.6"
+local RequestedScriptVersion = "5.1.7"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -21,7 +21,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.6 — REAL-TIME BOSS SKILL DODGE, AOE ESCAPE & SURVIVAL ENGINE
+    HAOTOOL | BLOX FRUITS v5.1.7 — COMPACT BOSS DODGE FIX & PER-WEAPON SEA SKILL CONFIG
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

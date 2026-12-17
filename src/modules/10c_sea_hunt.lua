@@ -1101,14 +1101,14 @@
         local myHum = char:FindFirstChildOfClass("Humanoid")
         local dodgeFn = RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE
         local ds = (type(dodgeFn) == "function") and dodgeFn(target, targetRoot, myHum, kind == "terrorshark" and 24 or 20) or nil
-        if ds and (ds.mode == "low_hp" or ds.mode == "skill_evade") and ds.lookCFrame then
+        if ds and (ds.mode == "low_hp" or (kind == "terrorshark" and ds.mode == "skill_evade")) and ds.lookCFrame then
             setNoclip(true)
             holdWaitHover(ds.lookCFrame)
             setSeaStatus("⚡ " .. tostring(ds.reason or "Đang né chiêu Boss") .. " (" .. tostring(target.Name) .. ")...")
             return
         end
 
-        local hoverPos = (ds and ds.mode == "strafe" and ds.position)
+        local hoverPos = (kind == "terrorshark" and ds and ds.mode == "strafe" and ds.position)
             or Vector3.new(tPos.X, math.max(tPos.Y + (kind == "terrorshark" and 24 or 20), 22), tPos.Z)
         local distToHover = (hrp.Position - hoverPos).Magnitude
 

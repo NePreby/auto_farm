@@ -1321,11 +1321,34 @@ do
         return bestPart or fallbackRoot or model:FindFirstChildWhichIsA("BasePart", true)
     end
 
+    local function isSeaCategoryEnabled(category)
+        if category == "fruit" then return _G.SeaUseFruit ~= false end
+        if category == "melee" then return _G.SeaUseMelee ~= false end
+        if category == "sword" then return _G.SeaUseSword ~= false end
+        if category == "gun" then return _G.SeaUseGun ~= false end
+        return true
+    end
+
+    local function isSeaSkillAllowedByConfig(category, keyLetter)
+        if not isSeaCategoryEnabled(category) then return false end
+        if category == "fruit" then
+            if keyLetter == "F" then return _G.SeaFruitF == true end
+            return _G["SeaFruit" .. keyLetter] ~= false
+        elseif category == "melee" then
+            return _G["SeaMelee" .. keyLetter] ~= false
+        elseif category == "sword" then
+            return _G["SeaSword" .. keyLetter] ~= false
+        elseif category == "gun" then
+            return _G["SeaGun" .. keyLetter] ~= false
+        end
+        return true
+    end
+
     local function computeSeaBeastOrbitPose(hitPart, opts, targetModel)
         local rawPos = hitPart.Position
         local aimPos = Vector3.new(rawPos.X, math.max(rawPos.Y + 6, 14), rawPos.Z)
-        local radius = (opts and tonumber(opts.orbitRadius)) or 24
-        local height = (opts and tonumber(opts.hoverHeight)) or 25
+        local radius = (opts and tonumber(opts.orbitRadius)) or 22
+        local height = (opts and tonumber(opts.hoverHeight)) or 22
         if type(RuntimeEnv.HAOTOOL_GET_BOSS_DODGE_STATE) == "function" then
             local ch = Player.Character
             local hm = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -1341,16 +1364,20 @@ do
         local angle = os.clock() * 1.25
         local hoverPos = Vector3.new(
             aimPos.X + math.cos(angle) * radius,
-            math.max(aimPos.Y + height, 36),
+            math.max(aimPos.Y + height, 30),
             aimPos.Z + math.sin(angle) * radius
         )
         return hoverPos, aimPos, CFrame.lookAt(hoverPos, aimPos)
     end
 
     local function shouldSkipSkillOnSeaBeast(toolName, category, keyLetter, char)
+        if not isSeaSkillAllowedByConfig(category, keyLetter) then
+            return true
+        end
         local low = string.lower(tostring(toolName or ""))
         if category == "fruit" then
-            if (low:find("portal", 1, true) or low:find("cổng", 1, true)) and (keyLetter == "C" or keyLetter == "F") then
+            -- C của Trái Portal mở giao diện dịch chuyển đảo nên luôn chặn khi đánh biển
+            if (low:find("portal", 1, true) or low:find("cổng", 1, true)) and keyLetter == "C" then
                 return true
             end
             if (low:find("buddha", 1, true) or low:find("phật", 1, true)) and keyLetter == "Z" then
@@ -1358,13 +1385,6 @@ do
                 local alreadyGiant = (hrp and hrp.Size.Y > 5) or (char and char:GetAttribute("Buddha") == true)
                 if alreadyGiant or (os.clock() - sbLastBuddhaZAt) < 8.0 then
                     return true
-                end
-            end
-            if keyLetter == "F" then
-                for _, kw in ipairs(PURE_FLIGHT_OR_SKIP_F) do
-                    if low:find(kw, 1, true) then
-                        return true
-                    end
                 end
             end
         end
@@ -1383,13 +1403,21 @@ do
                 if t:IsA("Tool") and not seen[t] and not isPhysicalFruitTool(t) then
                     seen[t] = true
                     if isBloxFruitPowerTool(t) then
-                        table.insert(buckets.fruit, { Tool = t, Category = "fruit" })
+                        if isSeaCategoryEnabled("fruit") then
+                            table.insert(buckets.fruit, { Tool = t, Category = "fruit" })
+                        end
                     elseif isMeleeToolObj(t) then
-                        table.insert(buckets.melee, { Tool = t, Category = "melee" })
+                        if isSeaCategoryEnabled("melee") then
+                            table.insert(buckets.melee, { Tool = t, Category = "melee" })
+                        end
                     elseif isSwordToolObj(t) then
-                        table.insert(buckets.sword, { Tool = t, Category = "sword" })
+                        if isSeaCategoryEnabled("sword") then
+                            table.insert(buckets.sword, { Tool = t, Category = "sword" })
+                        end
                     elseif isGunToolObj(t) then
-                        table.insert(buckets.gun, { Tool = t, Category = "gun" })
+                        if isSeaCategoryEnabled("gun") then
+                            table.insert(buckets.gun, { Tool = t, Category = "gun" })
+                        end
                     end
                 end
             end
@@ -1707,6 +1735,9 @@ do
 
         local tools = collectCharacterCombatTools()
         if #tools == 0 then
+            if opts and opts.allowM1 and isSeaBeastEntityAlive(targetModel) then
+                attack()
+            end
             return true
         end
 

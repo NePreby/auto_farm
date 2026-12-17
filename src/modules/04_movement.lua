@@ -318,6 +318,9 @@ function clearFarmTarget()
     RuntimeEnv.HAOTOOL_BOSS_SNAP_DODGE = false
     RuntimeEnv.HAOTOOL_BOSS_DODGE_MODE = "none"
     RuntimeEnv.HAOTOOL_BOSS_DODGE_REASON = ""
+    if type(RuntimeEnv.HAOTOOL_RESET_BOSS_DODGE) == "function" then
+        RuntimeEnv.HAOTOOL_RESET_BOSS_DODGE()
+    end
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -394,7 +397,6 @@ do
     local bossSkillEvadeUntil = 0
     local bossEvadeReason = ""
     local lastHazardScanAt = 0
-    local nextLungeDodgeAt = 0
     local nextPullDodgeAt = 0
     local hpTrackChar = nil
     local hpWindowVal = nil
@@ -404,6 +406,9 @@ do
         "foam", "locations", "playerspawns", "enemyspawns", "safezones",
         "damage", "counter", "indicator", "slash", "spark", "trail",
         "afterimage", "soru", "geppo", "cloud", "rain", "drop", "sound",
+        "wave", "splash", "ripple", "wake", "sea", "rock", "fog", "mist",
+        "lightning", "thunder", "bolt", "storm", "bubble", "smoke", "dust",
+        "debris", "ring", "aura", "wind", "leaf", "petals", "snow", "water",
     }
 
     local function isIgnoredHazardName(rawName)
@@ -429,7 +434,7 @@ do
         if not folder then return end
         for _, obj in ipairs(folder:GetChildren()) do
             local prev = seenHazardSpawnAt[obj]
-            if not (type(prev) == "number" and prev > 0 and (now - prev) <= 2.6) then
+            if not (type(prev) == "number" and prev > 0 and (now - prev) <= 2.2) then
                 seenHazardSpawnAt[obj] = -1
             end
         end
@@ -437,30 +442,28 @@ do
 
     local function scanContainerForBossAoe(folder, now, charPos, bossPos, selfCastRecent)
         if not folder then return false end
-        local minHazardSize = selfCastRecent and 32 or 18
+        local minHazardSize = selfCastRecent and 38 or 28
         for _, obj in ipairs(folder:GetChildren()) do
             local ts = seenHazardSpawnAt[obj]
             if ts == nil then
                 ts = now
                 seenHazardSpawnAt[obj] = now
             end
-            if ts > 0 and (now - ts) <= 2.6 then
+            if ts > 0 and (now - ts) <= 2.2 then
                 if isIgnoredHazardName(obj.Name) then
                     seenHazardSpawnAt[obj] = -1
                 else
                     local part = extractHazardPart(obj)
-                    if part and part.Parent and part.Transparency < 0.98 then
+                    if part and part.Parent and part.Transparency < 0.92 then
                         local sz = part.Size
                         local maxDim = math.max(sz.X, sz.Y, sz.Z)
                         local minDim = math.min(sz.X, sz.Y, sz.Z)
-                        if maxDim >= minHazardSize and (minDim >= 1.2 or maxDim >= 36) then
+                        -- Chỉ bắt khối cầu/trụ AOE thật sự dày (>= 3.5 studs cả 3 chiều) đang trùm trực tiếp lên nhân vật (bỏ qua sóng biển/mặt phẳng/hiệu ứng nhỏ)
+                        if maxDim >= minHazardSize and minDim >= 3.5 then
                             local dChar = (part.Position - charPos).Magnitude
                             local dBoss = (part.Position - bossPos).Magnitude
-                            local dangerRadius = math.clamp(maxDim * 0.65 + 12, 26, 62)
-                            local hitZone = selfCastRecent and (dBoss <= 20 and dChar <= dangerRadius)
-                                or (dChar <= dangerRadius or dBoss <= 30)
-                            if hitZone then
-                                -- Đánh dấu đã xử lý để vòm hiệu ứng kéo dài (Room/Arena) không khóa né vĩnh viễn!
+                            local dangerRadius = math.clamp(maxDim * 0.55 + 6, 22, 46)
+                            if dChar <= dangerRadius and dBoss <= 34 then
                                 seenHazardSpawnAt[obj] = -2
                                 return true
                             end
@@ -470,6 +473,12 @@ do
             end
         end
         return false
+    end
+
+    RuntimeEnv.HAOTOOL_RESET_BOSS_DODGE = function()
+        trackedBossRef = nil
+        bossSkillEvadeUntil = 0
+        bossEvadeReason = ""
     end
 
     evaluateBossDodgeState = function(targetModel, targetRoot, humanoid, baseHeight)
@@ -495,33 +504,32 @@ do
             bossSkillEvadeUntil = 0
         end
 
-        -- 1. Khiên sinh tồn HP thấp + Phản xạ thoát ngay ở nhịp sát thương đầu tiên của chiêu Boss đa nhịp (Whirlpool / Dome / Beam)
-        local lowHpShieldOn = (_G.SafetyMode == true) or (bossDodgeOn and (isBoss or onSeaMode))
+        -- 1. Khiên sinh tồn HP nguy cấp (< 24% rút nhanh, hồi lên 42% vào đánh lại ngay — không treo trên trời)
+        local lowHpShieldOn = bossDodgeOn and (isBoss or onSeaMode)
         if hum and hum.MaxHealth > 0 then
             local curHp = hum.Health
             local maxHp = hum.MaxHealth
             local hpRatio = curHp / maxHp
 
             if lowHpShieldOn then
-                local lowEnter = isBoss and 0.32 or 0.27
-                local lowExit = isBoss and 0.55 or 0.48
-                if hpRatio < lowEnter then
+                if hpRatio < 0.24 then
                     safeEvadingLowHP = true
-                elseif hpRatio >= lowExit then
+                elseif hpRatio >= 0.42 then
                     safeEvadingLowHP = false
                 end
             else
                 safeEvadingLowHP = false
             end
 
+            -- Phản xạ thoát ngay ở nhịp sát thương đầu của chiêu Boss đa nhịp (>= 4.5% MaxHP trong 0.40s)
             if bossDodgeOn and isBoss then
-                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.42 then
+                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.40 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                elseif (hpWindowVal - curHp) / maxHp >= 0.035 then
+                elseif (hpWindowVal - curHp) / maxHp >= 0.045 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.25)
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.15)
                     bossEvadeReason = "Thoát sát thương chiêu Boss"
                     RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = true
                 end
@@ -530,52 +538,49 @@ do
             safeEvadingLowHP = false
         end
 
-        -- 2. Quét tín hiệu Boss tung AOE / lao vọt lên / xoáy nước hút nhân vật vào tâm
+        -- 2. Quét tín hiệu Boss tung khối cầu AOE lớn trùm lên người hoặc kéo tụt vào tâm xoáy nước
         if bossDodgeOn and isBoss and charRoot then
             if targetModel ~= trackedBossRef then
                 trackedBossRef = targetModel
                 bossEngageAt = now
+                bossSkillEvadeUntil = 0
                 seedContainerChildren(workspace:FindFirstChild("_WorldOrigin"), now)
                 seedContainerChildren(workspace:FindFirstChild("Effects"), now)
             end
 
             local bPos = targetRoot.Position
             local cPos = charRoot.Position
-            local horizDist = Vector3.new(bPos.X - cPos.X, 0, bPos.Z - cPos.Z).Magnitude
             local dist3D = (bPos - cPos).Magnitude
 
-            if targetRoot.AssemblyLinearVelocity.Y > 18 and horizDist < 30 and now >= nextLungeDodgeAt then
-                nextLungeDodgeAt = now + 1.80
-                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
-                bossEvadeReason = "Né Boss lao vọt lên"
-            elseif (now - bossEngageAt) >= 0.45 and dist3D < 14.5
+            if (now - bossEngageAt) >= 0.85 and dist3D < 11.0 and cPos.Y < (bPos.Y + 12)
                 and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true
                 and now >= nextPullDodgeAt then
-                nextPullDodgeAt = now + 1.90
-                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.25)
+                nextPullDodgeAt = now + 2.20
+                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
                 bossEvadeReason = "Thoát xoáy hút của Boss"
             end
 
-            if (now - lastHazardScanAt) >= 0.06 then
+            if (now - lastHazardScanAt) >= 0.08 then
                 lastHazardScanAt = now
-                local selfCastRecent = (now - (RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT or 0)) <= 0.55
+                local selfCastRecent = (now - (RuntimeEnv.HAOTOOL_LAST_SELF_SKILL_AT or 0)) <= 0.65
                 local hitOrigin = scanContainerForBossAoe(workspace:FindFirstChild("_WorldOrigin"), now, cPos, bPos, selfCastRecent)
                 local hitEffects = (not hitOrigin) and scanContainerForBossAoe(workspace:FindFirstChild("Effects"), now, cPos, bPos, selfCastRecent)
                 if hitOrigin or hitEffects then
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.20)
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
                     bossEvadeReason = "Né vùng AOE chiêu Boss"
                 end
             end
         end
 
         local tPos = targetRoot.Position
-        local hBase = tonumber(baseHeight) or 24
+        local hBase = math.clamp(tonumber(baseHeight) or 24, 16, 28)
         local overWater = onSeaMode or (WorldSea ~= 1 and tPos.Y < 26)
 
+        -- Né theo phương NGANG ưu tiên + nâng trần vừa phải (KHÔNG bay tít lên trời!)
         if safeEvadingLowHP then
-            local angle = now * 1.85
-            local r = isBoss and 52 or 16
-            local y = math.max(tPos.Y + math.max(hBase + 60, 84), overWater and 92 or (tPos.Y + 75))
+            local angle = now * 1.9
+            local r = isBoss and 42 or 26
+            local y = math.clamp(tPos.Y + hBase + 22, overWater and 44 or (tPos.Y + 38), tPos.Y + 52)
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
             return {
                 active = true,
@@ -584,14 +589,14 @@ do
                 cframe = CFrame.new(pos),
                 lookCFrame = CFrame.lookAt(pos, tPos),
                 snap = true,
-                reason = "Bay cao hồi máu an toàn",
+                reason = "Lùi vòng hồi máu (HP < 24%)",
             }
         end
 
         if bossDodgeOn and isBoss and now < bossSkillEvadeUntil then
-            local angle = now * 2.65
-            local r = 48
-            local y = math.max(tPos.Y + math.max(hBase + 34, 58), overWater and 74 or (tPos.Y + 54))
+            local angle = now * 2.5
+            local r = 42
+            local y = math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
             return {
                 active = true,
@@ -605,7 +610,7 @@ do
         end
 
         if bossDodgeOn and isBoss and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true then
-            local angle = now * 2.05
+            local angle = now * 2.0
             local r = (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true) and 6.5 or 11.0
             local y = tPos.Y + hBase
             if onSeaMode then

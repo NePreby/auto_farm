@@ -36,6 +36,22 @@ setDefault("AutoHuntSeaBeast", true)
 setDefault("AutoHuntTerrorshark", true)
 setDefault("AutoHuntSeaMobs", true)
 setDefault("AutoHuntShipRaid", true)
+setDefault("SeaUseMelee", true)
+setDefault("SeaMeleeZ", true)
+setDefault("SeaMeleeX", true)
+setDefault("SeaMeleeC", true)
+setDefault("SeaUseFruit", true)
+setDefault("SeaFruitZ", true)
+setDefault("SeaFruitX", true)
+setDefault("SeaFruitC", true)
+setDefault("SeaFruitV", true)
+setDefault("SeaFruitF", false)
+setDefault("SeaUseSword", true)
+setDefault("SeaSwordZ", true)
+setDefault("SeaSwordX", true)
+setDefault("SeaUseGun", true)
+setDefault("SeaGunZ", true)
+setDefault("SeaGunX", true)
 setDefault("AutoMirageIsland", false)
 setDefault("AutoMirageChest", true)
 setDefault("AutoKitsuneIsland", false)
@@ -202,6 +218,10 @@ local TELEPORT_STATE_KEYS = {
     "FruitMasterySkillZ", "FruitMasterySkillX", "FruitMasterySkillC", "FruitMasterySkillV", "FruitMasterySkillF", "FruitMasteryAllowM1",
     "AutoFarmBoss", "SelectedBoss", "AutoFarmSeaBeast", "AutoSailSeaEvent", "SeaDangerLevel", "SelectedBoatName", "SeaBoatSpeed",
     "AutoHuntSeaBeast", "AutoHuntTerrorshark", "AutoHuntSeaMobs", "AutoHuntShipRaid",
+    "SeaUseMelee", "SeaMeleeZ", "SeaMeleeX", "SeaMeleeC",
+    "SeaUseFruit", "SeaFruitZ", "SeaFruitX", "SeaFruitC", "SeaFruitV", "SeaFruitF",
+    "SeaUseSword", "SeaSwordZ", "SeaSwordX",
+    "SeaUseGun", "SeaGunZ", "SeaGunX",
     "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
     "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",

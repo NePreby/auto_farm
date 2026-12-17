@@ -1719,6 +1719,105 @@ runFeature("Giao diện Săn biển", function()
         end,
     })
 
+    local SeaSkillSection = SeaHuntTab:AddSection("Cài đặt Vũ khí & Chiêu khi Săn biển")
+
+    SeaSkillSection:AddToggle("SeaUseMeleeToggle", {
+        Title = "Dùng Võ (Melee) khi săn biển",
+        Default = _G.SeaUseMelee,
+        Callback = function(v) _G.SeaUseMelee = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaMeleeZToggle", {
+        Title = "Võ (Melee) — Chiêu [Z]",
+        Default = _G.SeaMeleeZ,
+        Callback = function(v) _G.SeaMeleeZ = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaMeleeXToggle", {
+        Title = "Võ (Melee) — Chiêu [X]",
+        Default = _G.SeaMeleeX,
+        Callback = function(v) _G.SeaMeleeX = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaMeleeCToggle", {
+        Title = "Võ (Melee) — Chiêu [C]",
+        Default = _G.SeaMeleeC,
+        Callback = function(v) _G.SeaMeleeC = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaUseFruitToggle", {
+        Title = "Dùng Trái Ác Quỷ (Blox Fruit) khi săn biển",
+        Default = _G.SeaUseFruit,
+        Callback = function(v) _G.SeaUseFruit = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaFruitZToggle", {
+        Title = "Trái Ác Quỷ — Chiêu [Z]",
+        Default = _G.SeaFruitZ,
+        Callback = function(v) _G.SeaFruitZ = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaFruitXToggle", {
+        Title = "Trái Ác Quỷ — Chiêu [X]",
+        Default = _G.SeaFruitX,
+        Callback = function(v) _G.SeaFruitX = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaFruitCToggle", {
+        Title = "Trái Ác Quỷ — Chiêu [C]",
+        Default = _G.SeaFruitC,
+        Callback = function(v) _G.SeaFruitC = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaFruitVToggle", {
+        Title = "Trái Ác Quỷ — Chiêu [V]",
+        Default = _G.SeaFruitV,
+        Callback = function(v) _G.SeaFruitV = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaFruitFToggle", {
+        Title = "Trái Ác Quỷ — Chiêu [F]",
+        Description = "Mặc định TẮT để tránh chiêu bay làm lệch vị trí; bật nếu dùng trái có F gây sát thương.",
+        Default = _G.SeaFruitF,
+        Callback = function(v) _G.SeaFruitF = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaUseSwordToggle", {
+        Title = "Dùng Kiếm (Sword) khi săn biển",
+        Default = _G.SeaUseSword,
+        Callback = function(v) _G.SeaUseSword = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaSwordZToggle", {
+        Title = "Kiếm (Sword) — Chiêu [Z]",
+        Default = _G.SeaSwordZ,
+        Callback = function(v) _G.SeaSwordZ = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaSwordXToggle", {
+        Title = "Kiếm (Sword) — Chiêu [X]",
+        Default = _G.SeaSwordX,
+        Callback = function(v) _G.SeaSwordX = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaUseGunToggle", {
+        Title = "Dùng Súng (Gun) khi săn biển",
+        Default = _G.SeaUseGun,
+        Callback = function(v) _G.SeaUseGun = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaGunZToggle", {
+        Title = "Súng (Gun) — Chiêu [Z]",
+        Default = _G.SeaGunZ,
+        Callback = function(v) _G.SeaGunZ = v end,
+    })
+
+    SeaSkillSection:AddToggle("SeaGunXToggle", {
+        Title = "Súng (Gun) — Chiêu [X]",
+        Default = _G.SeaGunX,
+        Callback = function(v) _G.SeaGunX = v end,
+    })
+
     local SeaIslandSection = SeaHuntTab:AddSection("Đảo đặc biệt (Mirage · Kitsune · Tiền Sử · Băng)")
 
     SeaIslandSection:AddToggle("AutoMirageIslandToggle", {
@@ -3795,7 +3894,7 @@ runFeature("Giao diện Chiến đấu", function()
 
         CombatAutoSection:AddToggle("AutoDodgeBossToggle", {
             Title = "Tự động né chiêu Boss & thoát vùng AOE",
-            Description = "Mặc định BẬT — lách vòng quanh Boss, bật thoát xoáy nước/vùng nổ AOE (Terrorshark, Sea Beast, Raid Boss) và bay cao hồi máu khi HP < 32%.",
+            Description = "Mặc định BẬT — lách vòng ngang tầm vừa quanh Boss, bật ngang thoát xoáy nước/vùng nổ AOE và lùi hồi máu khi HP < 24%.",
             Default = _G.AutoDodgeBoss,
             Callback = function(v) _G.AutoDodgeBoss = v end,
         })
@@ -4072,6 +4171,22 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         AutoHuntTerrorsharkToggle = "AutoHuntTerrorshark",
         AutoHuntSeaMobsToggle = "AutoHuntSeaMobs",
         AutoHuntShipRaidToggle = "AutoHuntShipRaid",
+        SeaUseMeleeToggle = "SeaUseMelee",
+        SeaMeleeZToggle = "SeaMeleeZ",
+        SeaMeleeXToggle = "SeaMeleeX",
+        SeaMeleeCToggle = "SeaMeleeC",
+        SeaUseFruitToggle = "SeaUseFruit",
+        SeaFruitZToggle = "SeaFruitZ",
+        SeaFruitXToggle = "SeaFruitX",
+        SeaFruitCToggle = "SeaFruitC",
+        SeaFruitVToggle = "SeaFruitV",
+        SeaFruitFToggle = "SeaFruitF",
+        SeaUseSwordToggle = "SeaUseSword",
+        SeaSwordZToggle = "SeaSwordZ",
+        SeaSwordXToggle = "SeaSwordX",
+        SeaUseGunToggle = "SeaUseGun",
+        SeaGunZToggle = "SeaGunZ",
+        SeaGunXToggle = "SeaGunX",
         AutoMirageIslandToggle = "AutoMirageIsland",
         AutoMirageChestToggle = "AutoMirageChest",
         AutoKitsuneIslandToggle = "AutoKitsuneIsland",
