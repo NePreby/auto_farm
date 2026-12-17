@@ -143,6 +143,9 @@ function activateObservation(force)
 end
 
 function checkHaki()
+    if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
+        return
+    end
     local char = Player.Character
     if not char then return end
     local now = os.clock()
@@ -570,6 +573,9 @@ local function isValidAliveMob(mob)
 end
 
 function attack()
+    if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
+        return false
+    end
     local now = os.clock()
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.03, 0.01, 0.50)
     if _G.SafetyMode then

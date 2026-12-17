@@ -140,6 +140,9 @@ local RaceModule = {}
 
 -- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm (có cache 80ms giảm 10x CPU quét đa vòng).
 local function getActiveMovementMode(forceRefresh)
+    if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
+        return nil
+    end
     if manualMovementActive or os.clock() < manualMovementPauseUntil then return "manual" end
     local now = os.clock()
     if not forceRefresh and RuntimeEnv._modeCacheAt and (now - RuntimeEnv._modeCacheAt) < 0.08 then

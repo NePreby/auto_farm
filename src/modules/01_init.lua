@@ -1,14 +1,18 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.8"
+local RequestedScriptVersion = "5.1.9"
 if RuntimeEnv.HAOTOOL_RUNNING then
-    -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
+    -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
         pcall(RuntimeEnv.HAOTOOL_DESTROY_UI)
+    end
+    if type(RuntimeEnv.HAOTOOL_DESTROY_WAIT_BANNER) == "function" then
+        pcall(RuntimeEnv.HAOTOOL_DESTROY_WAIT_BANNER)
     end
     RuntimeEnv.HAOTOOL_RUN_TOKEN = {}
     RuntimeEnv.HAOTOOL_RUNNING = nil
     RuntimeEnv.HAOTOOL_TOGGLE_MENU = nil
     RuntimeEnv.HAOTOOL_DESTROY_UI = nil
+    RuntimeEnv.HAOTOOL_DESTROY_WAIT_BANNER = nil
     RuntimeEnv.HAOTOOL_TELEPORT_QUEUED = nil
     task.wait(0.1)
 end
@@ -21,7 +25,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.8 — AUTO RACE V3 FULL FIX (ALL 6 RACES, AUTO SEA 2 TRAVEL & PATROL)
+    HAOTOOL | BLOX FRUITS v5.1.9 — PRE-TEAM STARTUP GATE, ZERO-CORRUPTION TEAM PICKER & SAFE HUD INIT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -77,6 +81,14 @@ local safeCommF
     end
 
     safeCommF = function(...)
+        local a1Guard = select(1, ...)
+        local isSeaTravelCall = (a1Guard == "TravelMain" or a1Guard == "TravelDressrosa" or a1Guard == "TravelZou")
+        if not isSeaTravelCall then
+            if RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED ~= true
+                or Player.Team == nil or Player.Neutral == true then
+                return false, "waiting_for_team"
+            end
+        end
         local remotes = ReplicatedStorage:FindFirstChild("Remotes")
         local commF = remotes and remotes:FindFirstChild("CommF_")
         if not commF or not commF:IsA("RemoteFunction") then
@@ -146,18 +158,30 @@ if not RuntimeEnv.HAOTOOL_ANTIKICK_HOOKED then
     end)
 end
 
--- Chọn phe phải chạy trước khi chờ Character: Blox Fruits chỉ tạo nhân vật sau khi chọn phe.
+-- ====== CỔNG CHẶN KHỞI ĐỘNG TRƯỚC KHI CHỌN PHE (TRÁNH LAG & LIỆT KHO VẬT PHẨM / SHOP TRÁI / NPC) ======
+-- Tuyệt đối KHÔNG chạy Fluent UI, KHÔNG gọi CommF_ và KHÔNG chạy bất kỳ vòng Auto nào khi nhân vật chưa chọn phe & spawn xong!
 RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY = false
-RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đang chờ màn hình chọn phe"
+RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED = false
+RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đang chờ chọn phe"
 
 do
-    local teleportPreference = RuntimeEnv.HAOTOOL_TELEPORT_STATE
-    local autoFromTeleport = type(teleportPreference) == "table"
+    local savedDiskPref = nil
+    if type(readfile) == "function" then
+        pcall(function()
+            local raw = readfile("HaoToolHub/session.json")
+            if type(raw) == "string" and #raw > 2 then
+                savedDiskPref = HttpService:JSONDecode(raw)
+            end
+        end)
+    end
+    local teleportPreference = type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) == "table"
+        and RuntimeEnv.HAOTOOL_TELEPORT_STATE or savedDiskPref
+    local autoFromPref = type(teleportPreference) == "table"
         and teleportPreference.AutoChooseTeam or nil
-    local preferredFromTeleport = type(teleportPreference) == "table"
+    local preferredFromPref = type(teleportPreference) == "table"
         and teleportPreference.PreferredTeam or nil
-    local startupAutoEnabled = autoFromTeleport ~= false and _G.AutoChooseTeam ~= false
-    local startupTeamName = (preferredFromTeleport or _G.PreferredTeam) == "Marines"
+    local startupAutoEnabled = (autoFromPref ~= false) and (_G.AutoChooseTeam ~= false)
+    local startupTeamName = (preferredFromPref or _G.PreferredTeam) == "Marines"
         and "Marines" or "Pirates"
 
     local GuiService = game:GetService("GuiService")
@@ -166,16 +190,6 @@ do
 
     local function teamAlreadySelected()
         return Player.Team ~= nil and Player.Neutral == false
-    end
-
-    -- Ẩn thanh Backpack xám mặc định của Roblox khi Blox Fruits đã vào game (tránh đè lên thanh vũ khí/skill riêng của Blox Fruits!)
-    local function hideDefaultRobloxBackpack()
-        pcall(function()
-            local pg = Player:FindFirstChildOfClass("PlayerGui")
-            if pg and pg:FindFirstChild("Main") and teamAlreadySelected() then
-                StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
-            end
-        end)
     end
 
     local function getChooseTeamGui()
@@ -192,6 +206,40 @@ do
         if chooseGui:IsA("GuiObject") then return chooseGui.Visible end
         if chooseGui:IsA("ScreenGui") then return chooseGui.Enabled end
         return true
+    end
+
+    local function isGameSessionReadyForHub()
+        if not teamAlreadySelected() then
+            return false
+        end
+        local chooseGui = getChooseTeamGui()
+        if chooseGui and isChooseTeamVisible(chooseGui) then
+            return false
+        end
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or hum.Health <= 0 or not hrp then
+            return false
+        end
+        local data = Player:FindFirstChild("Data")
+        if not data or not data:FindFirstChild("Level") then
+            return false
+        end
+        return true
+    end
+    RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME = isGameSessionReadyForHub
+
+    -- Chỉ ẩn thanh Backpack xám mặc định của Roblox nếu nó đang bật sau khi Blox Fruits đã vào game xong
+    local function hideDefaultRobloxBackpack()
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            if pg and pg:FindFirstChild("Main") and isGameSessionReadyForHub() then
+                if StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
+                    StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+                end
+            end
+        end)
     end
 
     local function findStartupTeamButton(teamName)
@@ -241,115 +289,196 @@ do
         return nil, chooseGui
     end
 
+    -- CHỈ gửi đúng 1 cú chạm/click gốc qua VirtualInputManager (TUYỆT ĐỐI KHÔNG bắn trùng getconnections/firesignal/SetTeam làm lỗi LocalScript HUD Blox Fruits!)
     local function clickStartupTeamButton(button)
-        if not button then return false end
-        local fired = false
-
-        -- 1. Kích hoạt trực tiếp callback LocalScript của nút ChooseTeam (để Blox Fruits khởi tạo đủ Kho Vật Phẩm, Shop Trái, Kỹ Năng & Hotbar!)
-        if type(getconnections) == "function" then
-            pcall(function()
-                for _, sig in ipairs({button.Activated, (button:IsA("TextButton") or button:IsA("ImageButton")) and button.MouseButton1Click or nil}) do
-                    if sig then
-                        for _, connection in ipairs(getconnections(sig)) do
-                            if connection.Function then
-                                task.spawn(connection.Function)
-                                fired = true
-                            elseif connection.Fire then
-                                connection:Fire()
-                                fired = true
-                            end
-                        end
-                    end
-                end
-            end)
+        if not button or not button.Parent then return false end
+        if not button.Visible or button.AbsoluteSize.X <= 10 or button.AbsoluteSize.Y <= 10 then
+            return false
         end
+        local inset = Vector2.zero
+        pcall(function() inset = GuiService:GetGuiInset() end)
+        local cx = math.floor(button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5 + inset.X)
+        local cy = math.floor(button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5 + inset.Y)
+        if cx <= 0 or cy <= 0 then return false end
 
-        if type(firesignal) == "function" then
-            pcall(function()
-                firesignal(button.Activated)
-                if button:IsA("TextButton") or button:IsA("ImageButton") then
-                    firesignal(button.MouseButton1Click)
-                end
-                fired = true
-            end)
-        end
-
-        task.wait(0.35)
-        if teamAlreadySelected() then return true end
-
-        -- 2. Chạm/Click trực tiếp đúng tâm nút trên màn hình (cộng bù GuiInset cho Mobile/Delta & PC)
-        if button.Visible and button.AbsoluteSize.X > 0 and button.AbsoluteSize.Y > 0 then
-            local inset = Vector2.zero
-            pcall(function() inset = GuiService:GetGuiInset() end)
-            local cx = math.floor(button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5 + inset.X)
-            local cy = math.floor(button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5 + inset.Y)
-            pcall(function()
-                if UserInputService.TouchEnabled then
-                    VirtualInputManager:SendTouchEvent(1, 0, cx, cy)
-                    task.wait(0.05)
-                    VirtualInputManager:SendTouchEvent(1, 2, cx, cy)
-                else
-                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
-                    task.wait(0.06)
-                    VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
-                end
-                fired = true
-            end)
-        end
-        return fired
+        local ok = pcall(function()
+            if UserInputService.TouchEnabled then
+                VirtualInputManager:SendTouchEvent(1, 0, cx, cy)
+                task.wait(0.06)
+                VirtualInputManager:SendTouchEvent(1, 2, cx, cy)
+            else
+                VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+                task.wait(0.06)
+                VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+            end
+        end)
+        return ok
     end
 
     local function tryStartupTeam(teamName, _allowRemoteFallback)
         if teamAlreadySelected() then
-            hideDefaultRobloxBackpack()
-            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã có phe"
+            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"
             return true, "Nhân vật đã có phe."
         end
 
-        -- TUYỆT ĐỐI KHÔNG tự gọi remote CommF_:InvokeServer("SetTeam") và KHÔNG ép bật CoreGui.Backpack!
-        -- Gọi SetTeam vượt mặt màn hình ChooseTeam sẽ khiến Blox Fruits mất Hotbar riêng, mất nút Kỹ Năng, không mở được Kho Vật Phẩm & NPC Bán Trái!
         local button = findStartupTeamButton(teamName)
         if button then
             startupUiClickAttempts = startupUiClickAttempts + 1
             clickStartupTeamButton(button)
-            task.wait(0.6)
+            task.wait(0.75)
             if teamAlreadySelected() then
-                task.wait(0.3)
-                hideDefaultRobloxBackpack()
                 RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " trên giao diện"
                 return true, "Đã chọn phe."
             end
         end
 
         RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = button
-            and ("Đang bấm nút chọn phe (" .. startupUiClickAttempts .. ")...")
+            and ("Đang chờ xác nhận chọn phe (" .. startupUiClickAttempts .. ")...")
             or "Đang chờ màn hình chọn phe Blox Fruits tải xong..."
         return false, RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS
     end
 
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_PICKER = tryStartupTeam
 
-    task.spawn(function()
-        if not startupAutoEnabled then
-            RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Tự chọn phe đang tắt"
+    -- Thanh chờ siêu nhẹ ở sát mép trên màn hình (Active = false: KHÔNG chặn click/touch vào Hải Tặc / Hải Quân)
+    local waitBannerGui = nil
+    local waitBannerLabel = nil
+
+    local function destroyWaitBanner()
+        if waitBannerGui then
+            pcall(function() waitBannerGui:Destroy() end)
+            waitBannerGui = nil
+            waitBannerLabel = nil
+        end
+    end
+    RuntimeEnv.HAOTOOL_DESTROY_WAIT_BANNER = destroyWaitBanner
+
+    local function updateWaitBanner(text)
+        RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = text
+        pcall(function()
+            if not waitBannerGui or not waitBannerGui.Parent then
+                local parentTarget = nil
+                if type(gethui) == "function" then
+                    local okH, h = pcall(gethui)
+                    if okH and h then parentTarget = h end
+                end
+                if not parentTarget then
+                    local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+                    if okC and cg then parentTarget = cg end
+                end
+                if not parentTarget then
+                    parentTarget = Player:FindFirstChildOfClass("PlayerGui")
+                end
+                if not parentTarget then return end
+
+                local old = parentTarget:FindFirstChild("HAOTOOL_TeamWaitBanner")
+                if old then old:Destroy() end
+
+                local sg = Instance.new("ScreenGui")
+                sg.Name = "HAOTOOL_TeamWaitBanner"
+                sg.ResetOnSpawn = false
+                sg.DisplayOrder = 1500000
+                sg.IgnoreGuiInset = true
+
+                local pill = Instance.new("Frame")
+                pill.Name = "Pill"
+                pill.Size = UDim2.fromOffset(380, 32)
+                pill.Position = UDim2.new(0.5, -190, 0, 12)
+                pill.BackgroundColor3 = Color3.fromRGB(16, 19, 25)
+                pill.BackgroundTransparency = 0.08
+                pill.BorderSizePixel = 0
+                pill.Active = false
+                pill.Parent = sg
+
+                local corner = Instance.new("UICorner")
+                corner.CornerRadius = UDim.new(0, 8)
+                corner.Parent = pill
+
+                local stroke = Instance.new("UIStroke")
+                stroke.Color = Color3.fromRGB(59, 130, 246)
+                stroke.Thickness = 1
+                stroke.Transparency = 0.35
+                stroke.Parent = pill
+
+                local lbl = Instance.new("TextLabel")
+                lbl.Name = "Status"
+                lbl.Size = UDim2.new(1, -20, 1, 0)
+                lbl.Position = UDim2.fromOffset(10, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.GothamMedium
+                lbl.TextSize = 12
+                lbl.TextColor3 = Color3.fromRGB(226, 232, 240)
+                lbl.TextXAlignment = Enum.TextXAlignment.Center
+                lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                lbl.Active = false
+                lbl.Parent = pill
+
+                sg.Parent = parentTarget
+                waitBannerGui = sg
+                waitBannerLabel = lbl
+            end
+            if waitBannerLabel then
+                waitBannerLabel.Text = text
+            end
+        end)
+    end
+
+    -- CỔNG CHỜ ĐỒNG BỘ: Nếu chưa chọn phe hoặc nhân vật chưa spawn xong -> TẠM DỪNG toàn bộ script tại đây!
+    -- Khi bạn đã chọn phe sẵn trước khi chạy script -> đi thẳng qua ngay (0ms delay)!
+    if not isGameSessionReadyForHub() then
+        local chooseVisibleSince = nil
+        local lastAutoClickAt = 0
+        local autoClicks = 0
+
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and not isGameSessionReadyForHub() do
+            if teamAlreadySelected() then
+                updateWaitBanner("HAOTOOL • Đã chọn phe, đang chờ nhân vật & HUD tải xong...")
+            else
+                local btn, chooseGui = findStartupTeamButton(startupTeamName)
+                if btn and isChooseTeamVisible(chooseGui) then
+                    if not chooseVisibleSince then
+                        chooseVisibleSince = os.clock()
+                    end
+                    if startupAutoEnabled and autoClicks < 3 then
+                        local elapsedGui = os.clock() - chooseVisibleSince
+                        if elapsedGui >= 2.2 and (os.clock() - lastAutoClickAt) >= 2.6 then
+                            autoClicks = autoClicks + 1
+                            lastAutoClickAt = os.clock()
+                            updateWaitBanner("HAOTOOL • Tự chọn phe " .. startupTeamName .. " (" .. autoClicks .. "/3)...")
+                            clickStartupTeamButton(btn)
+                        else
+                            updateWaitBanner("HAOTOOL • Chờ màn hình chọn phe ổn định (" .. startupTeamName .. ")...")
+                        end
+                    else
+                        updateWaitBanner("HAOTOOL • Hãy chọn phe Hải Tặc / Hải Quân (script sẽ tự chạy sau)")
+                    end
+                else
+                    updateWaitBanner("HAOTOOL • Đang chờ màn hình chọn phe Blox Fruits tải xong...")
+                end
+            end
+            task.wait(0.25)
+        end
+
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+            destroyWaitBanner()
             return
         end
 
-        -- Chờ game load xong giao diện ChooseTeam (tối đa 10 lần bấm UI; nếu không được giữ nguyên màn hình để bạn chạm tay không bị lỗi HUD)
-        local deadline = os.clock() + 45
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
-            and RuntimeEnv.HAOTOOL_TEAM_CONTROLLER_READY ~= true
-            and not teamAlreadySelected()
-            and startupUiClickAttempts < 10
-            and os.clock() < deadline do
-            tryStartupTeam(startupTeamName, false)
-            task.wait(0.85)
+        -- Chờ thêm 2.0s sau khi chọn phe + nhân vật spawn xong để Blox Fruits khởi tạo đủ Kho Vật Phẩm, Shop Trái, Cửa Hàng & Kỹ Năng!
+        updateWaitBanner("HAOTOOL • Đã vào game, đang chờ Kho Vật Phẩm & Shop tải ổn định...")
+        local settleUntil = os.clock() + 2.0
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and os.clock() < settleUntil do
+            task.wait(0.15)
         end
-        if teamAlreadySelected() then
-            task.wait(0.5)
-            hideDefaultRobloxBackpack()
+        destroyWaitBanner()
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then
+            return
         end
-    end)
+    end
+
+    RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED = true
+    RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"
+    hideDefaultRobloxBackpack()
 end
 
 local featureErrors = {}

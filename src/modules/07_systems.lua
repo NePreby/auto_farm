@@ -11635,9 +11635,9 @@ task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         if _G.AutoChooseTeam and not teamIsSelected() then
             choosePreferredTeam(false)
-            task.wait(0.7)
+            task.wait(2.5)
         else
-            task.wait(2)
+            task.wait(3.0)
         end
     end
 end)
