@@ -303,6 +303,7 @@ function clearFarmTarget()
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
+    RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -357,10 +358,19 @@ end
 local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     local height = tonumber(_G.FarmHeight) or 24
     local distance = tonumber(_G.FarmDistance) or 0
-    -- Quái thường đứng cao ~24 studs (ngoài tầm vung tay quái, vẫn trong tầm đánh Net);
-    -- Boss tự nâng thêm +8 studs (tối thiểu 32, tối đa 42 studs) để né hẳn chiêu cận chiến Boss mà mình vẫn đánh trúng 100%!
+    -- Quái thường đứng cao ~24 studs; Boss/Elite Boss giữ đúng vùng ngọt 22–28 studs (trong tầm duyệt RE/RegisterHit server Update 30)
+    -- Nếu 1.8s chưa dính sát thương Boss -> tự hạ xuống 18 studs để bảo đảm đánh trúng 100%!
     local isBoss = isBossHoverTarget(targetModel, targetHumanoid)
-    local effectiveHeight = isBoss and math.clamp(math.max(height + 8, 32), 26, 42) or height
+    local effectiveHeight
+    if isBoss then
+        if RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true then
+            effectiveHeight = 18
+        else
+            effectiveHeight = math.clamp(height, 22, 28)
+        end
+    else
+        effectiveHeight = height
+    end
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth
         if hpRatio < 0.25 then

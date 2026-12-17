@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "4.9.2"
+local RequestedScriptVersion = "4.9.3"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    ⚡ HAOTOOL | BLOX FRUITS V4.9.2 — FIX ELITE BOSS STREAMED-OUT HUNTING (COMPASS + REPLICATED PIVOT + 4-ISLAND PATROL AFTER CAT NPC QUEST)
+    ⚡ HAOTOOL | BLOX FRUITS V4.9.3 — FIX BOSS / ELITE BOSS NOT ATTACKING (FIX GHOST-BLACKLIST, SERVER HIT-RANGE HEIGHT, STALE FRUIT-FINISH LOCK)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1710,6 +1710,7 @@ function clearFarmTarget()
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
+    RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     local wasAttacking = farmState == "attacking"
     local hadTarget = activeFarmTarget ~= nil
     activeFarmTarget = nil
@@ -1764,10 +1765,19 @@ end
 local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     local height = tonumber(_G.FarmHeight) or 24
     local distance = tonumber(_G.FarmDistance) or 0
-    -- Quái thường đứng cao ~24 studs (ngoài tầm vung tay quái, vẫn trong tầm đánh Net);
-    -- Boss tự nâng thêm +8 studs (tối thiểu 32, tối đa 42 studs) để né hẳn chiêu cận chiến Boss mà mình vẫn đánh trúng 100%!
+    -- Quái thường đứng cao ~24 studs; Boss/Elite Boss giữ đúng vùng ngọt 22–28 studs (trong tầm duyệt RE/RegisterHit server Update 30)
+    -- Nếu 1.8s chưa dính sát thương Boss -> tự hạ xuống 18 studs để bảo đảm đánh trúng 100%!
     local isBoss = isBossHoverTarget(targetModel, targetHumanoid)
-    local effectiveHeight = isBoss and math.clamp(math.max(height + 8, 32), 26, 42) or height
+    local effectiveHeight
+    if isBoss then
+        if RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true then
+            effectiveHeight = 18
+        else
+            effectiveHeight = math.clamp(height, 22, 28)
+        end
+    else
+        effectiveHeight = height
+    end
     if _G.SafetyMode and humanoid and humanoid.MaxHealth > 0 then
         local hpRatio = humanoid.Health / humanoid.MaxHealth
         if hpRatio < 0.25 then
@@ -2754,7 +2764,12 @@ local function isBossEntity(mob)
         local low = string.lower(name)
         if low:find("indra", 1, true) or low:find("jeremy", 1, true) or low:find("don swan", 1, true)
             or low:find("order", 1, true) or low:find("darkbeard", 1, true) or low:find("cursed captain", 1, true)
-            or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true) then
+            or low:find("ice admiral", 1, true) or low:find("saber expert", 1, true) or low:find("fajita", 1, true)
+            or low:find("diablo", 1, true) or low:find("deandre", 1, true) or low:find("urban", 1, true)
+            or low:find("longma", 1, true) or low:find("cake queen", 1, true) or low:find("beautiful pirate", 1, true)
+            or low:find("captain elephant", 1, true) or low:find("island empress", 1, true) or low:find("hydra leader", 1, true)
+            or low:find("soul reaper", 1, true) or low:find("dough king", 1, true) or low:find("cake prince", 1, true)
+            or low:find("tyrant", 1, true) or low:find("cursed skeleton", 1, true) then
             result = true
         else
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
@@ -2843,8 +2858,14 @@ function attack()
         return false
     end
 
-    -- Chống kẹt quái ảo / xác chết desync (CHỈ áp dụng cho quái thường; TUYỆT ĐỐI không bỏ qua Boss 25s khi Boss né/nhảy/bật bất tử!)
+    -- Chống kẹt quái ảo / xác chết desync (CHỈ áp dụng cho quái thường; TUYỆT ĐỐI không bỏ qua Boss/Elite Boss!)
     local targetIsBoss = target and isBossEntity(target) or false
+    if targetIsBoss then
+        -- Nếu đánh Boss > 1.8s chưa nhảy sát thương (do độ cao hoặc Boss né) -> tự hạ tầm xuống 18 studs ngay!
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = (noDamageFor >= 1.8)
+    else
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
+    end
     if target and (not isValidAliveMob(target) or ((not targetIsBoss) and targetRoot and charRoot and (targetRoot.Position - charRoot.Position).Magnitude <= 55 and noDamageFor >= 4.5)) then
         if target and not targetIsBoss then
             RuntimeEnv.HAOTOOL_GHOST_MOBS[target] = now + 25
@@ -2871,6 +2892,14 @@ function attack()
     if not tool and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
         tool = char:FindFirstChildOfClass("Tool")
+    end
+    -- Nếu đang đánh thường Boss/quái (không phải pha kết liễu chiêu Trái) mà trên tay là Portal (không có M1) -> tự đổi sang Melee/Sword để gây sát thương!
+    if tool and (not RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING) and not isPhysicalFruitTool(tool) then
+        local ln = string.lower(tool.Name)
+        if ln:find("portal", 1, true) or ln:find("cổng", 1, true) then
+            equipWeapon("Melee")
+            tool = char:FindFirstChildOfClass("Tool")
+        end
     end
     if not tool or isPhysicalFruitTool(tool) then
         lastAttackMethod = "Không tìm thấy vũ khí hợp lệ trong Balo"
@@ -3341,24 +3370,30 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         lastCombatMaintenance = now
     end
 
-    if (not skipFruitFinish) and _G.FruitFinisherUniversal == true
+    local curModeNow = getActiveMovementMode and getActiveMovementMode() or nil
+    local fruitFinishAllowedHere = (_G.FruitFinisherUniversal == true)
+        and curModeNow ~= "fighting_style" and curModeNow ~= "sword_quest" and curModeNow ~= "obs"
+
+    if (not skipFruitFinish) and fruitFinishAllowedHere
         and type(RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP) == "function" then
-        local curMode = getActiveMovementMode and getActiveMovementMode() or nil
-        if curMode ~= "fighting_style" and curMode ~= "sword_quest" and curMode ~= "obs" then
-            if RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP(target, weaponType or _G.SelectWeapon) then
-                return true
-            end
-            -- Khi đang ở Pha 1 rút máu của chế độ kết liễu Trái: giới hạn 1 đòn/0.22s để không đánh lố giết chết quái bằng Melee/Kiếm!
-            local nowHit = os.clock()
-            if (nowHit - (RuntimeEnv._lastFruitPrepHitAt or 0)) < 0.22 then
-                return true
-            end
-            RuntimeEnv._lastFruitPrepHitAt = nowHit
+        if RuntimeEnv.HAOTOOL_FRUIT_FINISH_STEP(target, weaponType or _G.SelectWeapon) then
+            return true
         end
+        -- Khi đang ở Pha 1 rút máu của chế độ kết liễu Trái: giới hạn 1 đòn/0.22s để không đánh lố giết chết quái bằng Melee/Kiếm!
+        local nowHit = os.clock()
+        if (nowHit - (RuntimeEnv._lastFruitPrepHitAt or 0)) < 0.22 then
+            return true
+        end
+        RuntimeEnv._lastFruitPrepHitAt = nowHit
+    elseif (not skipFruitFinish) and curModeNow ~= "fruit_mastery" then
+        -- Đảm bảo cờ kết liễu Trái cũ KHÔNG BAO GIỜ bị dính sang Auto Kiếm / Elite Boss / Võ / Farm Boss!
+        RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+        RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
     end
 
-    -- Khóa cứng: nếu đang trong pha kết liễu bằng Trái -> TUYỆT ĐỐI không đổi về Melee/Kiếm và không đánh thường!
-    if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
+    -- Khóa cứng: chỉ chặn Melee/Kiếm khi thực sự đang ở chế độ Farm Level Trái / Kết liễu Trái hợp lệ!
+    if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true and (curModeNow == "fruit_mastery" or fruitFinishAllowedHere) then
         return true
     end
 
@@ -3384,9 +3419,10 @@ task.spawn(function()
                 if _G.BringMob and bringAnchorCFrame then
                     bringMobsNear(activeBringName or activeFarmTarget.Name, bringAnchorCFrame, false)
                 end
-                -- Khi đang bật Farm Level Trái / Kết liễu Trái toàn cục:
-                -- Tuyệt đối KHÔNG spam M1 nền bằng Melee/Sword (tránh 2 đòn chồng nhau giết chết quái trước khi kịp đổi Trái)!
-                local fruitComboActive = (_G.AutoFarmFruitMastery == true) or (_G.FruitFinisherUniversal == true)
+                -- Chỉ khóa Fast Attack nền bằng Melee/Kiếm khi THỰC SỰ đang trong chế độ Farm Level Trái hoặc Kết liễu Trái hợp lệ (KHÔNG khóa Auto Kiếm / Võ / Elite Boss)!
+                local bgMode = getActiveMovementMode and getActiveMovementMode() or nil
+                local fruitComboActive = (bgMode == "fruit_mastery")
+                    or ((_G.FruitFinisherUniversal == true) and bgMode ~= "fighting_style" and bgMode ~= "sword_quest" and bgMode ~= "obs")
                 if RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING == true then
                     if _G.FruitMasteryAllowM1 == true then
                         local ch = Player.Character
