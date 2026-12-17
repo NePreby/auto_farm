@@ -357,7 +357,11 @@ do
             if type(errMsg) == "string" and errMsg ~= "" then
                 reconnectingNow = true
                 task.spawn(function()
-                    pcall(saveTeleportState)
+                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
+                    else
+                        pcall(saveTeleportState, true)
+                    end
                     task.wait(3.0)
                     local okTp = pcall(function()
                         if #Players:GetPlayers() <= 1 then

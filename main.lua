@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.2.3"
+local RequestedScriptVersion = "5.2.4"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ (kể cả banner chờ chọn phe) và dựng lại mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -18,6 +18,7 @@ if RuntimeEnv.HAOTOOL_RUNNING then
     task.wait(0.1)
 end
 RuntimeEnv.HAOTOOL_RUNNING = true
+RuntimeEnv.HAOTOOL_TELEPORT_BOOTING = nil
 local CurrentRunToken = {}
 RuntimeEnv.HAOTOOL_RUN_TOKEN = CurrentRunToken
 RuntimeEnv.HAOTOOL_SCRIPT_VERSION = RequestedScriptVersion
@@ -26,7 +27,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.2.3 — CYBORG CHEST SERVER-HOP & AUTO FRUIT PICKUP/STORE
+    HAOTOOL | BLOX FRUITS v5.2.4 — AUTO TEAM SELECT & SEAMLESS AUTO-RESUME ON SERVER HOP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -88,7 +89,11 @@ local safeCommF
     safeCommF = function(...)
         local a1Guard = select(1, ...)
         local isSeaTravelCall = (a1Guard == "TravelMain" or a1Guard == "TravelDressrosa" or a1Guard == "TravelZou")
-        if not isSeaTravelCall then
+        if isSeaTravelCall then
+            if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+            end
+        else
             if RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED ~= true
                 or Player.Team == nil or Player.Neutral == true then
                 return false, "waiting_for_team"
@@ -169,64 +174,110 @@ do
             end
         end)
     end
+    -- Nếu vừa Hop Server / Chuyển Biển mà Executor Auto-Execute chạy trước queuedLoader: tự khôi phục session.json từ đĩa!
+    if type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) ~= "table" and type(savedDiskPref) == "table" then
+        local isPendingHop = (savedDiskPref.PendingHopResume == true)
+        local isRecentOtherServer = (type(savedDiskPref.SavedAtUnix) == "number")
+            and (math.abs(os.time() - savedDiskPref.SavedAtUnix) <= 900)
+            and (tostring(savedDiskPref.SourceJobId or "") ~= "")
+            and (tostring(savedDiskPref.SourceJobId) ~= tostring(game.JobId or ""))
+        if isPendingHop or isRecentOtherServer then
+            RuntimeEnv.HAOTOOL_TELEPORT_STATE = savedDiskPref
+        end
+    end
+
     local teleportPreference = type(RuntimeEnv.HAOTOOL_TELEPORT_STATE) == "table"
         and RuntimeEnv.HAOTOOL_TELEPORT_STATE or savedDiskPref
-    local migratedPref = type(teleportPreference) == "table" and teleportPreference.TeamDefaultMigrated == true
-    local autoFromPref = (migratedPref and type(teleportPreference) == "table")
-        and teleportPreference.AutoChooseTeam or nil
+    local migratedV524 = type(teleportPreference) == "table" and teleportPreference.TeamDefaultV524 == true
+    local pendingHop = type(teleportPreference) == "table" and teleportPreference.PendingHopResume == true
     local preferredFromPref = type(teleportPreference) == "table"
         and teleportPreference.PreferredTeam or nil
-    -- Mặc định TẮT tự bấm chọn phe để người chơi tự chạm Hải Tặc / Hải Quân sạch 100% (chỉ tự bấm khi người dùng chủ động bật lại AutoChooseTeam!)
-    local startupAutoEnabled = (autoFromPref == true) or (_G.AutoChooseTeam == true and migratedPref)
+    -- Mặc định BẬT tự chọn phe (v5.2.4); khi vừa Hop Server / chuyển biển luôn tự chọn để khôi phục Auto liền mạch!
+    local startupAutoEnabled = true
+    if migratedV524 then
+        startupAutoEnabled = (teleportPreference.AutoChooseTeam ~= false) or pendingHop
+    end
     local startupTeamName = (preferredFromPref or _G.PreferredTeam) == "Marines"
         and "Marines" or "Pirates"
 
     local GuiService = game:GetService("GuiService")
     local startupUiClickAttempts = 0
+    local teamSpawnReadySince = nil
 
     local function teamAlreadySelected()
         return Player.Team ~= nil and Player.Neutral == false
     end
 
+    local function isGuiChainVisible(node)
+        if not node or not node.Parent then return false end
+        local pg = Player:FindFirstChildOfClass("PlayerGui")
+        if not pg then return false end
+        local cur = node
+        local hasScreenGui = false
+        while cur and cur ~= pg do
+            if cur:IsA("GuiObject") then
+                if not cur.Visible then return false end
+            elseif cur:IsA("ScreenGui") then
+                if not cur.Enabled then return false end
+                hasScreenGui = true
+            end
+            cur = cur.Parent
+        end
+        return cur == pg and hasScreenGui
+    end
+
     local function getChooseTeamGui()
         local playerGui = Player:FindFirstChildOfClass("PlayerGui")
         if not playerGui then return nil end
+        local candidates = {}
         local minimalGui = playerGui:FindFirstChild("Main (minimal)")
         local minimalChoose = minimalGui and minimalGui:FindFirstChild("ChooseTeam")
-        if minimalChoose then return minimalChoose end
+        if minimalChoose then table.insert(candidates, minimalChoose) end
         local mainGui = playerGui:FindFirstChild("Main")
-        local chooseGui = mainGui and mainGui:FindFirstChild("ChooseTeam")
-        if chooseGui then return chooseGui end
-        return playerGui:FindFirstChild("ChooseTeam", true)
+        local mainChoose = mainGui and mainGui:FindFirstChild("ChooseTeam")
+        if mainChoose then table.insert(candidates, mainChoose) end
+        for _, cand in ipairs(candidates) do
+            if isGuiChainVisible(cand) then
+                return cand
+            end
+        end
+        for _, desc in ipairs(playerGui:GetDescendants()) do
+            if desc.Name == "ChooseTeam" and isGuiChainVisible(desc) then
+                return desc
+            end
+        end
+        return nil
     end
 
     local function isChooseTeamVisible(chooseGui)
-        if not chooseGui then return false end
-        if chooseGui:IsA("GuiObject") then return chooseGui.Visible end
-        if chooseGui:IsA("ScreenGui") then return chooseGui.Enabled end
-        return true
+        return isGuiChainVisible(chooseGui)
     end
 
     local function isGameSessionReadyForHub()
         if not teamAlreadySelected() then
-            return false
-        end
-        local chooseGui = getChooseTeamGui()
-        if chooseGui and isChooseTeamVisible(chooseGui) then
+            teamSpawnReadySince = nil
             return false
         end
         local char = Player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not char or not hum or hum.Health <= 0 or not hrp then
+            teamSpawnReadySince = nil
             return false
         end
         local data = Player:FindFirstChild("Data")
         if not data or not data:FindFirstChild("Level") then
+            teamSpawnReadySince = nil
             return false
         end
         local pg = Player:FindFirstChildOfClass("PlayerGui")
         if not pg or not pg:FindFirstChild("Main") then
+            teamSpawnReadySince = nil
+            return false
+        end
+        teamSpawnReadySince = teamSpawnReadySince or os.clock()
+        local chooseGui = getChooseTeamGui()
+        if chooseGui and isChooseTeamVisible(chooseGui) and (os.clock() - teamSpawnReadySince) < 2.2 then
             return false
         end
         return true
@@ -237,30 +288,30 @@ do
         local chooseGui = getChooseTeamGui()
         if not chooseGui or not isChooseTeamVisible(chooseGui) then return nil, chooseGui end
 
-        -- 1. Đường dẫn chuẩn của Blox Fruits: ChooseTeam.Container[Pirates/Marines].Frame.ViewportFrame.TextButton
+        -- 1. Đường dẫn chuẩn Update 30: ưu tiên Frame.TextButton rồi tới ViewportFrame.TextButton
         local container = chooseGui:FindFirstChild("Container")
         local teamNode = container and container:FindFirstChild(teamName)
         if teamNode then
             local frame = teamNode:FindFirstChild("Frame")
+            local textBtn = frame and frame:FindFirstChild("TextButton")
+            if textBtn and textBtn:IsA("GuiButton") and isGuiChainVisible(textBtn) then return textBtn, chooseGui end
             local vp = frame and frame:FindFirstChild("ViewportFrame")
             local vpBtn = vp and vp:FindFirstChild("TextButton")
-            if vpBtn and vpBtn:IsA("GuiButton") then return vpBtn, chooseGui end
-            local textBtn = frame and frame:FindFirstChild("TextButton")
-            if textBtn and textBtn:IsA("GuiButton") then return textBtn, chooseGui end
+            if vpBtn and vpBtn:IsA("GuiButton") and isGuiChainVisible(vpBtn) then return vpBtn, chooseGui end
             local anyBtn = teamNode:FindFirstChildWhichIsA("TextButton", true) or teamNode:FindFirstChildWhichIsA("GuiButton", true)
-            if anyBtn then return anyBtn, chooseGui end
+            if anyBtn and isGuiChainVisible(anyBtn) then return anyBtn, chooseGui end
         end
 
         local direct = chooseGui:FindFirstChild(teamName, true)
         if direct then
-            if direct:IsA("GuiButton") then return direct, chooseGui end
+            if direct:IsA("GuiButton") and isGuiChainVisible(direct) then return direct, chooseGui end
             local directButton = direct:FindFirstChildWhichIsA("TextButton", true) or direct:FindFirstChildWhichIsA("GuiButton", true)
-            if directButton then return directButton, chooseGui end
+            if directButton and isGuiChainVisible(directButton) then return directButton, chooseGui end
         end
 
         local keywords = teamName == "Marines" and {"marine", "hải quân"} or {"pirate", "hải tặc"}
         for _, object in ipairs(chooseGui:GetDescendants()) do
-            if object:IsA("GuiButton") then
+            if object:IsA("GuiButton") and isGuiChainVisible(object) then
                 local parts = {object.Name}
                 if object:IsA("TextButton") then table.insert(parts, object.Text) end
                 local ancestor = object.Parent
@@ -280,14 +331,48 @@ do
         return nil, chooseGui
     end
 
-    -- Chỉ gửi 1 sự kiện click chuột chuẩn (KHÔNG dùng SendTouchEvent(1,...) trên Android vì làm kẹt con trỏ cảm ứng React-Lua của Kho Vật Phẩm!)
-    local function clickStartupTeamButton(button)
+    -- Kích hoạt ĐÚNG 1 phát mỗi lượt (lẻ: 1 signal Lua duy nhất chạy tốt trên Mobile/Delta X; chẵn: VIM chuẩn IgnoreGuiInset)
+    local function clickStartupTeamButton(button, attemptIdx)
         if not button or not button.Parent then return false end
-        if not button.Visible or button.AbsoluteSize.X <= 10 or button.AbsoluteSize.Y <= 10 then
+        if not isGuiChainVisible(button) or button.AbsoluteSize.X <= 10 or button.AbsoluteSize.Y <= 10 then
             return false
         end
+
+        local idx = tonumber(attemptIdx) or 1
+        local fireSig = RuntimeEnv.firesignal or _G.firesignal
+        if idx % 2 == 1 then
+            if type(getconnections) == "function" then
+                for _, sig in ipairs({ button.Activated, button.MouseButton1Click, button.MouseButton1Up }) do
+                    local okC, conns = pcall(getconnections, sig)
+                    if okC and type(conns) == "table" and #conns > 0 then
+                        if type(fireSig) == "function" then
+                            local okF = pcall(fireSig, sig)
+                            if okF then return true end
+                        end
+                        local fired = false
+                        for _, conn in ipairs(conns) do
+                            local okE = pcall(function()
+                                if conn.Enabled ~= false and conn.Function ~= nil then
+                                    conn:Fire()
+                                    fired = true
+                                end
+                            end)
+                            if okE and fired then break end
+                        end
+                        if fired then return true end
+                    end
+                end
+            elseif type(fireSig) == "function" then
+                local okF = pcall(fireSig, idx == 1 and button.Activated or button.MouseButton1Click)
+                if okF then return true end
+            end
+        end
+
+        local ancestorSg = button:FindFirstAncestorWhichIsA("ScreenGui")
         local inset = Vector2.zero
-        pcall(function() inset = GuiService:GetGuiInset() end)
+        if not (ancestorSg and ancestorSg.IgnoreGuiInset == true) then
+            pcall(function() inset = GuiService:GetGuiInset() end)
+        end
         local cx = math.floor(button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5 + inset.X)
         local cy = math.floor(button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5 + inset.Y)
         if cx <= 0 or cy <= 0 then return false end
@@ -300,7 +385,18 @@ do
         return ok
     end
 
-    local function tryStartupTeam(teamName, _allowRemoteFallback)
+    local function invokeSetTeamFallback(teamName)
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        if commF and commF:IsA("RemoteFunction") then
+            pcall(function() commF:InvokeServer("SetTeam", teamName) end)
+            pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
+            return true
+        end
+        return false
+    end
+
+    local function tryStartupTeam(teamName, allowRemoteFallback)
         if teamAlreadySelected() then
             RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"
             return true, "Nhân vật đã có phe."
@@ -309,11 +405,21 @@ do
         local button = findStartupTeamButton(teamName)
         if button then
             startupUiClickAttempts = startupUiClickAttempts + 1
-            clickStartupTeamButton(button)
+            clickStartupTeamButton(button, startupUiClickAttempts)
             task.wait(0.75)
             if teamAlreadySelected() then
                 RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " trên giao diện"
                 return true, "Đã chọn phe."
+            end
+        end
+
+        if allowRemoteFallback and not teamAlreadySelected() then
+            if invokeSetTeamFallback(teamName) then
+                task.wait(0.6)
+                if teamAlreadySelected() then
+                    RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã chọn " .. teamName .. " (SetTeam)"
+                    return true, "Đã chọn phe."
+                end
             end
         end
 
@@ -427,14 +533,19 @@ do
                     if not chooseVisibleSince then
                         chooseVisibleSince = os.clock()
                     end
-                    if startupAutoEnabled and autoClicks < 3 then
+                    if startupAutoEnabled and autoClicks < 5 then
                         local elapsedGui = os.clock() - chooseVisibleSince
-                        -- Đợi đủ 4.5s cho toàn bộ UIController / InventoryController của Update 30 khởi tạo xong rồi mới click!
-                        if elapsedGui >= 4.5 and (os.clock() - lastAutoClickAt) >= 3.0 then
+                        -- Đợi 3.0s để UIController / InventoryController của Update 30 khởi tạo xong rồi mới kích hoạt 1 phát!
+                        if autoClicks == 4 and elapsedGui >= 11.5 and (os.clock() - lastAutoClickAt) >= 2.5 then
                             autoClicks = autoClicks + 1
                             lastAutoClickAt = os.clock()
-                            updateWaitBanner("HAOTOOL • Tự chọn phe " .. startupTeamName .. " (" .. autoClicks .. "/3)...")
-                            clickStartupTeamButton(btn)
+                            updateWaitBanner("HAOTOOL • Tự chọn phe " .. startupTeamName .. " (dự phòng SetTeam)...")
+                            invokeSetTeamFallback(startupTeamName)
+                        elseif autoClicks < 4 and elapsedGui >= 3.0 and (os.clock() - lastAutoClickAt) >= 2.5 then
+                            autoClicks = autoClicks + 1
+                            lastAutoClickAt = os.clock()
+                            updateWaitBanner("HAOTOOL • Tự chọn phe " .. startupTeamName .. " (" .. autoClicks .. "/4)...")
+                            clickStartupTeamButton(btn, autoClicks)
                         else
                             updateWaitBanner("HAOTOOL • Đang đợi UI game tải đủ trước khi chọn " .. startupTeamName .. "...")
                         end
@@ -1031,7 +1142,7 @@ setDefault("ServerHopNoFruit", false)
 setDefault("LowServerMaxPlayers", 5)
 setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
-setDefault("AutoChooseTeam", false)
+setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
 setDefault("AutoHopAdmin", true)
 setDefault("AutoAntiCrash", true)
@@ -1054,12 +1165,15 @@ local teleportState = RuntimeEnv.HAOTOOL_TELEPORT_STATE
 RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
 
 if type(teleportState) == "table" then
-    local hadMigrated = teleportState.TeamDefaultMigrated == true
+    local hadV524 = teleportState.TeamDefaultV524 == true
     for key, value in pairs(teleportState) do
-        _G[key] = value
+        if key ~= "PendingHopResume" and key ~= "SavedAtUnix" and key ~= "SourceJobId"
+            and key ~= "TeamDefaultMigrated" and key ~= "TeamDefaultV524" then
+            _G[key] = value
+        end
     end
-    if not hadMigrated then
-        _G.AutoChooseTeam = false
+    if not hadV524 then
+        _G.AutoChooseTeam = true
     end
 end
 
@@ -1110,8 +1224,20 @@ local TELEPORT_STATE_KEYS = {
 
 local TELEPORT_FOLDER = "HaoToolHub"
 local lastTeleportStateJson = ""
+local ACTIVE_AUTO_RESUME_KEYS = {
+    "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "AutoFarmBoss",
+    "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
+    "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
+    "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
+    "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
+    "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
+    "AutoFarmObs", "AutoFarmBone", "AutoFarmFragment", "AutoFarmChest",
+    "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoCollectFruit", "ServerHopNoFruit",
+    "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "AutoSwordQuest",
+    "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSea2Quest", "AutoSea3Quest",
+}
 
-local function collectTeleportState()
+local function collectTeleportState(markPendingHop)
     local state = {}
     for _, key in ipairs(TELEPORT_STATE_KEYS) do
         local value = _G[key]
@@ -1120,7 +1246,20 @@ local function collectTeleportState()
             state[key] = value
         end
     end
+    local hasActiveAuto = false
+    for _, autoKey in ipairs(ACTIVE_AUTO_RESUME_KEYS) do
+        if state[autoKey] == true then
+            hasActiveAuto = true
+            break
+        end
+    end
     state.TeamDefaultMigrated = true
+    state.TeamDefaultV524 = true
+    state.SavedAtUnix = os.time()
+    state.SourceJobId = tostring(game.JobId or "")
+    if markPendingHop == true or hasActiveAuto then
+        state.PendingHopResume = true
+    end
     return state
 end
 
@@ -1132,14 +1271,15 @@ local function ensureTeleportFolder()
     end)
 end
 
-function saveTeleportState()
+function saveTeleportState(markPendingHop)
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
     local ok, encoded = pcall(function()
-        return game:GetService("HttpService"):JSONEncode(collectTeleportState())
+        return game:GetService("HttpService"):JSONEncode(collectTeleportState(markPendingHop == true))
     end)
-    if not ok or encoded == lastTeleportStateJson then return ok end
+    if not ok then return false end
+    if (markPendingHop ~= true) and encoded == lastTeleportStateJson then return true end
 
     local saved = pcall(function()
         writefile(TELEPORT_STATE_FILE, encoded)
@@ -1148,28 +1288,75 @@ function saveTeleportState()
     return saved
 end
 
-local function setupTeleportReload()
+local function ensureAutoloadScriptOnDisk()
+    if RuntimeEnv.HAOTOOL_SOURCE_SAVED == true then
+        return true
+    end
+    if type(isfile) == "function" then
+        local okF, exists = pcall(isfile, TELEPORT_SCRIPT_FILE)
+        if okF and exists == true then
+            RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
+            return true
+        end
+    end
+    if type(writefile) == "function" and type(RuntimeEnv.HAOTOOL_CACHED_SOURCE) == "string"
+        and #RuntimeEnv.HAOTOOL_CACHED_SOURCE > 100 then
+        ensureTeleportFolder()
+        local okW = pcall(writefile, TELEPORT_SCRIPT_FILE, RuntimeEnv.HAOTOOL_CACHED_SOURCE)
+        if okW then
+            RuntimeEnv.HAOTOOL_SOURCE_SAVED = true
+            return true
+        end
+    end
+    return false
+end
+
+local function setupTeleportReload(forceRequeue)
+    local fluxusEnv = RuntimeEnv.fluxus
     local queueTeleport = queue_on_teleport or queueonteleport
         or (syn and syn.queue_on_teleport)
-    if type(queueTeleport) ~= "function" or type(readfile) ~= "function"
-        or RuntimeEnv.HAOTOOL_SOURCE_SAVED ~= true then
+        or RuntimeEnv.queue_on_teleport or RuntimeEnv.queueonteleport
+        or (type(fluxusEnv) == "table" and fluxusEnv.queue_on_teleport)
+    if type(queueTeleport) ~= "function" or type(readfile) ~= "function" then
         return false
+    end
+    if not ensureAutoloadScriptOnDisk() then
+        return false
+    end
+    if forceRequeue == true then
+        RuntimeEnv.HAOTOOL_TELEPORT_QUEUED = nil
     end
     if RuntimeEnv.HAOTOOL_TELEPORT_QUEUED then return true end
 
     local queuedLoader = [==[
 task.spawn(function()
     local env = getgenv and getgenv() or _G
-    env.HAOTOOL_RUNNING = nil
+    if env.HAOTOOL_TELEPORT_BOOTING or env.HAOTOOL_RUNNING then return end
+    env.HAOTOOL_TELEPORT_BOOTING = true
     env.HAOTOOL_TOGGLE_MENU = nil
     env.HAOTOOL_TELEPORT_QUEUED = nil
     env.HAOTOOL_SOURCE_SAVED = true
 
+    local bannerGui, bannerLbl = nil, nil
+    local function destroyBanner()
+        if bannerGui then
+            pcall(function() bannerGui:Destroy() end)
+            bannerGui = nil
+            bannerLbl = nil
+        end
+    end
+    local function releaseAndExit()
+        destroyBanner()
+        if not env.HAOTOOL_RUNNING then
+            env.HAOTOOL_TELEPORT_BOOTING = nil
+        end
+    end
+
     -- Tuyệt đối KHÔNG đọc/biên dịch autoload.lua (1.75MB) và KHÔNG tạo ScreenGui trong lúc ReplicatedFirst đang tải màn hình biển xanh!
     while not game:IsLoaded() do
-        task.wait(0.4)
+        task.wait(0.35)
     end
-    task.wait(2.5)
+    task.wait(2.2)
 
     local playersSvc = game:GetService("Players")
     local plr = playersSvc.LocalPlayer
@@ -1188,94 +1375,284 @@ task.spawn(function()
         end
     end)
 
-    local autoPick = (type(savedState) == "table" and savedState.TeamDefaultMigrated == true and savedState.AutoChooseTeam == true)
+    local autoPick = true
+    if type(savedState) == "table" and savedState.TeamDefaultV524 == true then
+        autoPick = (savedState.AutoChooseTeam ~= false) or (savedState.PendingHopResume == true)
+    end
     local prefTeam = (type(savedState) == "table" and savedState.PreferredTeam == "Marines") and "Marines" or "Pirates"
+
+    local function updateBanner(txt)
+        pcall(function()
+            if not bannerGui or not bannerGui.Parent then
+                local parentTarget = nil
+                if type(gethui) == "function" then
+                    local okH, h = pcall(gethui)
+                    if okH and h then parentTarget = h end
+                end
+                if not parentTarget then
+                    local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+                    if okC and cg then parentTarget = cg end
+                end
+                if not parentTarget then
+                    parentTarget = plr:FindFirstChildOfClass("PlayerGui")
+                end
+                if not parentTarget then return end
+                local old = parentTarget:FindFirstChild("HAOTOOL_TeamWaitBanner")
+                if old then old:Destroy() end
+                local sg = Instance.new("ScreenGui")
+                sg.Name = "HAOTOOL_TeamWaitBanner"
+                sg.ResetOnSpawn = false
+                sg.DisplayOrder = 1500000
+                sg.IgnoreGuiInset = true
+                local pill = Instance.new("Frame")
+                pill.Name = "Pill"
+                pill.Size = UDim2.fromOffset(390, 32)
+                pill.Position = UDim2.new(0.5, -195, 0, 12)
+                pill.BackgroundColor3 = Color3.fromRGB(16, 19, 25)
+                pill.BackgroundTransparency = 0.08
+                pill.BorderSizePixel = 0
+                pill.Active = false
+                pill.Parent = sg
+                local corner = Instance.new("UICorner")
+                corner.CornerRadius = UDim.new(0, 8)
+                corner.Parent = pill
+                local stroke = Instance.new("UIStroke")
+                stroke.Color = Color3.fromRGB(59, 130, 246)
+                stroke.Thickness = 1
+                stroke.Transparency = 0.35
+                stroke.Parent = pill
+                local lbl = Instance.new("TextLabel")
+                lbl.Name = "Status"
+                lbl.Size = UDim2.new(1, -20, 1, 0)
+                lbl.Position = UDim2.fromOffset(10, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.GothamMedium
+                lbl.TextSize = 12
+                lbl.TextColor3 = Color3.fromRGB(226, 232, 240)
+                lbl.TextXAlignment = Enum.TextXAlignment.Center
+                lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                lbl.Active = false
+                lbl.Parent = pill
+                sg.Parent = parentTarget
+                bannerGui = sg
+                bannerLbl = lbl
+            end
+            if bannerLbl then bannerLbl.Text = txt end
+        end)
+    end
+
+    local function isGuiChainVis(node, pg)
+        if not node or not node.Parent or not pg then return false end
+        local cur = node
+        local hasSg = false
+        while cur and cur ~= pg do
+            if cur:IsA("GuiObject") then
+                if not cur.Visible then return false end
+            elseif cur:IsA("ScreenGui") then
+                if not cur.Enabled then return false end
+                hasSg = true
+            end
+            cur = cur.Parent
+        end
+        return cur == pg and hasSg
+    end
 
     local function findChooseGui()
         local pg = plr:FindFirstChildOfClass("PlayerGui")
         if not pg then return nil end
         local minG = pg:FindFirstChild("Main (minimal)")
         local minC = minG and minG:FindFirstChild("ChooseTeam")
-        if minC then return minC end
+        if minC and isGuiChainVis(minC, pg) then return minC end
         local mainG = pg:FindFirstChild("Main")
         local mainC = mainG and mainG:FindFirstChild("ChooseTeam")
-        if mainC then return mainC end
-        return pg:FindFirstChild("ChooseTeam", true)
+        if mainC and isGuiChainVis(mainC, pg) then return mainC end
+        for _, desc in ipairs(pg:GetDescendants()) do
+            if desc.Name == "ChooseTeam" and isGuiChainVis(desc, pg) then
+                return desc
+            end
+        end
+        return nil
     end
 
-    local function isChooseVis(cg)
-        if not cg then return false end
-        if cg:IsA("GuiObject") then return cg.Visible end
-        if cg:IsA("ScreenGui") then return cg.Enabled end
-        return true
+    local function findTeamBtn(cg, pg)
+        if not cg then return nil end
+        local container = cg:FindFirstChild("Container")
+        local teamNode = container and container:FindFirstChild(prefTeam)
+        if teamNode then
+            local frame = teamNode:FindFirstChild("Frame")
+            local textBtn = frame and frame:FindFirstChild("TextButton")
+            if textBtn and textBtn:IsA("GuiButton") and isGuiChainVis(textBtn, pg) then return textBtn end
+            local vp = frame and frame:FindFirstChild("ViewportFrame")
+            local vpBtn = vp and vp:FindFirstChild("TextButton")
+            if vpBtn and vpBtn:IsA("GuiButton") and isGuiChainVis(vpBtn, pg) then return vpBtn end
+            local anyBtn = teamNode:FindFirstChildWhichIsA("TextButton", true) or teamNode:FindFirstChildWhichIsA("GuiButton", true)
+            if anyBtn and isGuiChainVis(anyBtn, pg) then return anyBtn end
+        end
+        local keywords = prefTeam == "Marines" and {"marine", "hải quân"} or {"pirate", "hải tặc"}
+        for _, obj in ipairs(cg:GetDescendants()) do
+            if obj:IsA("GuiButton") and isGuiChainVis(obj, pg) then
+                local parts = {obj.Name}
+                if obj:IsA("TextButton") then table.insert(parts, obj.Text) end
+                local anc = obj.Parent
+                for _ = 1, 4 do
+                    if not anc then break end
+                    table.insert(parts, anc.Name)
+                    anc = anc.Parent
+                end
+                local joined = string.lower(table.concat(parts, " "))
+                for _, kw in ipairs(keywords) do
+                    if string.find(joined, kw, 1, true) then
+                        return obj
+                    end
+                end
+            end
+        end
+        return nil
     end
 
+    local teamSpawnReadySince = nil
     local function isInGameNow()
-        if plr.Team == nil or plr.Neutral == true then return false end
-        local cg = findChooseGui()
-        if cg and isChooseVis(cg) then return false end
+        if plr.Team == nil or plr.Neutral == true then
+            teamSpawnReadySince = nil
+            return false
+        end
         local ch = plr.Character
         local hm = ch and ch:FindFirstChildOfClass("Humanoid")
         local rp = ch and ch:FindFirstChild("HumanoidRootPart")
-        if not ch or not hm or hm.Health <= 0 or not rp then return false end
+        if not ch or not hm or hm.Health <= 0 or not rp then
+            teamSpawnReadySince = nil
+            return false
+        end
         local data = plr:FindFirstChild("Data")
-        if not data or not data:FindFirstChild("Level") then return false end
+        if not data or not data:FindFirstChild("Level") then
+            teamSpawnReadySince = nil
+            return false
+        end
         local pg = plr:FindFirstChildOfClass("PlayerGui")
-        if not pg or not pg:FindFirstChild("Main") then return false end
+        if not pg or not pg:FindFirstChild("Main") then
+            teamSpawnReadySince = nil
+            return false
+        end
+        teamSpawnReadySince = teamSpawnReadySince or os.clock()
+        local cg = findChooseGui()
+        if cg and (os.clock() - teamSpawnReadySince) < 2.2 then
+            return false
+        end
         return true
+    end
+
+    local vim = game:GetService("VirtualInputManager")
+    local guiSvc = game:GetService("GuiService")
+    local rs = game:GetService("ReplicatedStorage")
+    local fireSig = env.firesignal or _G.firesignal
+    local getConns = (type(getconnections) == "function" and getconnections) or env.getconnections
+
+    local function activateTeamBtn(btn, attemptIdx)
+        if not btn or not btn.Parent then return false end
+        if btn.AbsoluteSize.X <= 10 or btn.AbsoluteSize.Y <= 10 then return false end
+        if attemptIdx % 2 == 1 then
+            if type(getConns) == "function" then
+                for _, sig in ipairs({ btn.Activated, btn.MouseButton1Click, btn.MouseButton1Up }) do
+                    local okC, conns = pcall(getConns, sig)
+                    if okC and type(conns) == "table" and #conns > 0 then
+                        if type(fireSig) == "function" then
+                            if pcall(fireSig, sig) then return true end
+                        end
+                        local fired = false
+                        for _, c in ipairs(conns) do
+                            local okE = pcall(function()
+                                if c.Enabled ~= false and c.Function ~= nil then
+                                    c:Fire()
+                                    fired = true
+                                end
+                            end)
+                            if okE and fired then break end
+                        end
+                        if fired then return true end
+                    end
+                end
+            elseif type(fireSig) == "function" then
+                if pcall(fireSig, attemptIdx == 1 and btn.Activated or btn.MouseButton1Click) then
+                    return true
+                end
+            end
+        end
+        local ancSg = btn:FindFirstAncestorWhichIsA("ScreenGui")
+        local inset = Vector2.zero
+        if not (ancSg and ancSg.IgnoreGuiInset == true) then
+            pcall(function() inset = guiSvc:GetGuiInset() end)
+        end
+        local cx = math.floor(btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5 + inset.X)
+        local cy = math.floor(btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y)
+        if cx <= 0 or cy <= 0 then return false end
+        return pcall(function()
+            vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+            task.wait(0.06)
+            vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+        end)
     end
 
     local chooseVisSince = nil
     local lastAutoAt = 0
     local autoClicks = 0
-    local vim = game:GetService("VirtualInputManager")
-    local guiSvc = game:GetService("GuiService")
 
     while not isInGameNow() do
-        if env.HAOTOOL_RUNNING then return end
-        if autoPick and autoClicks < 3 and (plr.Team == nil or plr.Neutral == true) then
+        if env.HAOTOOL_RUNNING then
+            releaseAndExit()
+            return
+        end
+        local pg = plr:FindFirstChildOfClass("PlayerGui")
+        if plr.Team ~= nil and plr.Neutral == false then
+            updateBanner("HAOTOOL • Đã vào phe, đang chờ nhân vật & HUD tải xong...")
+        else
             local cg = findChooseGui()
-            if cg and isChooseVis(cg) then
+            if cg then
                 if not chooseVisSince then chooseVisSince = os.clock() end
-                if (os.clock() - chooseVisSince) >= 4.5 and (os.clock() - lastAutoAt) >= 3.0 then
-                    local container = cg:FindFirstChild("Container")
-                    local teamNode = container and container:FindFirstChild(prefTeam)
-                    local btn = nil
-                    if teamNode then
-                        local frame = teamNode:FindFirstChild("Frame")
-                        local vp = frame and frame:FindFirstChild("ViewportFrame")
-                        btn = (vp and vp:FindFirstChild("TextButton"))
-                            or (frame and frame:FindFirstChild("TextButton"))
-                            or teamNode:FindFirstChildWhichIsA("TextButton", true)
-                            or teamNode:FindFirstChildWhichIsA("GuiButton", true)
-                    end
-                    if btn and btn.Visible and btn.AbsoluteSize.X > 10 and btn.AbsoluteSize.Y > 10 then
+                if autoPick and autoClicks < 5 then
+                    local elapsedGui = os.clock() - chooseVisSince
+                    if autoClicks == 4 and elapsedGui >= 11.5 and (os.clock() - lastAutoAt) >= 2.5 then
                         autoClicks = autoClicks + 1
                         lastAutoAt = os.clock()
-                        local inset = Vector2.zero
-                        pcall(function() inset = guiSvc:GetGuiInset() end)
-                        local cx = math.floor(btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5 + inset.X)
-                        local cy = math.floor(btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y)
-                        if cx > 0 and cy > 0 then
-                            pcall(function()
-                                vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-                                task.wait(0.06)
-                                vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
-                            end)
+                        updateBanner("HAOTOOL • Tự chọn phe " .. prefTeam .. " (dự phòng SetTeam)...")
+                        local remotes = rs:FindFirstChild("Remotes")
+                        local commF = remotes and remotes:FindFirstChild("CommF_")
+                        if commF and commF:IsA("RemoteFunction") then
+                            pcall(function() commF:InvokeServer("SetTeam", prefTeam) end)
+                            pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
                         end
+                    elseif autoClicks < 4 and elapsedGui >= 3.0 and (os.clock() - lastAutoAt) >= 2.5 then
+                        local btn = findTeamBtn(cg, pg)
+                        if btn then
+                            autoClicks = autoClicks + 1
+                            lastAutoAt = os.clock()
+                            updateBanner("HAOTOOL • Tự chọn phe " .. prefTeam .. " & khôi phục Auto (" .. autoClicks .. "/4)...")
+                            activateTeamBtn(btn, autoClicks)
+                        else
+                            updateBanner("HAOTOOL • Đang chờ nút " .. prefTeam .. " sẵn sàng...")
+                        end
+                    else
+                        updateBanner("HAOTOOL • Đang đợi UI game ổn định rồi tự chọn " .. prefTeam .. "...")
                     end
+                else
+                    updateBanner("HAOTOOL • Hãy chạm chọn Hải Tặc / Hải Quân để khôi phục Auto")
                 end
             end
         end
-        task.wait(0.45)
+        task.wait(0.35)
     end
 
     -- Chờ 3.2s sau khi vào nhân vật để Blox Fruits khởi tạo 100% Kho Vật Phẩm, Shop Trái & Cửa Hàng trước khi nạp HAOTOOL!
+    updateBanner("HAOTOOL • Đã vào game, đang khởi động lại Auto...")
     task.wait(3.2)
-    if env.HAOTOOL_RUNNING then return end
+    destroyBanner()
+    if env.HAOTOOL_RUNNING then
+        env.HAOTOOL_TELEPORT_BOOTING = nil
+        return
+    end
 
     env.HAOTOOL_TELEPORT_STATE = savedState
     env.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
+    env.HAOTOOL_TELEPORT_BOOTING = nil
 
     local okRead, source = pcall(readfile, "HaoToolHub/autoload.lua")
     if not okRead or type(source) ~= "string" or #source < 100 then
@@ -1307,12 +1684,20 @@ end)
     return queued
 end
 
-teleportReloadReady = setupTeleportReload()
-saveTeleportState()
+RuntimeEnv.HAOTOOL_PREPARE_TELEPORT = function(forceRequeue)
+    saveTeleportState(true)
+    return setupTeleportReload(forceRequeue == true)
+end
+
+teleportReloadReady = setupTeleportReload(false)
+saveTeleportState(false)
 pcall(function()
-    trackConnection(Player.OnTeleport:Connect(function()
+    trackConnection(Player.OnTeleport:Connect(function(tpState)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-        saveTeleportState()
+        saveTeleportState(true)
+        if tpState == Enum.TeleportState.Failed then
+            setupTeleportReload(true)
+        end
     end))
 end)
 end)()
@@ -6523,7 +6908,10 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         if #candidates == 0 then
             -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
             if not preferLowPopulation then
-                saveTeleportState()
+                saveTeleportState(true)
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                end
                 pcall(stopFarmMovement)
                 pcall(function() setNoclip(false) end)
                 pcall(function()
@@ -6608,7 +6996,10 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         end
 
         -- Thực thi dịch chuyển sạch 1 luồng duy nhất (ưu tiên TeleportToPlaceInstance gốc Roblox -> chỉ dùng __ServerBrowser nếu lỗi, TUYỆT ĐỐI không bắn chồng 2 lệnh làm kẹt màn hình biển xanh!)
-        saveTeleportState()
+        saveTeleportState(true)
+        if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+            pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+        end
         pcall(stopFarmMovement)
         pcall(function() setNoclip(false) end)
         pcall(function()
@@ -6619,6 +7010,9 @@ local function serverHop(preferLowPopulation, wantedMaximum)
 
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
+            if attempt > 1 and type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
+            end
             visited[chosen.id] = true
             local failedThisTry = false
             local tpStarted = false
@@ -29997,7 +30391,11 @@ do
             if type(errMsg) == "string" and errMsg ~= "" then
                 reconnectingNow = true
                 task.spawn(function()
-                    pcall(saveTeleportState)
+                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
+                    else
+                        pcall(saveTeleportState, true)
+                    end
                     task.wait(3.0)
                     local okTp = pcall(function()
                         if #Players:GetPlayers() <= 1 then
@@ -30083,6 +30481,7 @@ end)()
 -- Tách toàn bộ UI khỏi chunk chính để tránh chạm giới hạn local/register của Luau.
 local function buildMainInterface()
 RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
+local uiInitializing = true
 
 local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
@@ -30936,7 +31335,11 @@ runFeature("Giao diện Tổng quan", function()
         Callback = function()
             task.spawn(function()
                 notify("Vào lại máy chủ", "Đang lưu cấu hình và kết nối lại...", 3)
-                saveTeleportState()
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                else
+                    saveTeleportState(true)
+                end
                 local targetPlaceId = getCurrentSeaPlaceId()
                 local rejoinFailed, rejoinErr = false, nil
                 local rjConn = nil
@@ -32511,6 +32914,8 @@ runFeature("Giao diện Võ & Kiếm", function()
             Default = _G.AutoElectricV1Quest,
             Callback = function(v)
                 _G.AutoElectricV1Quest = v
+                RuntimeEnv._modeCacheAt = 0
+                if uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart then
@@ -32580,7 +32985,7 @@ runFeature("Giao diện Võ & Kiếm", function()
             Callback = function(v)
                 _G.AutoSwordQuest = v
                 RuntimeEnv._modeCacheAt = 0
-                if syncingSwToggle then return end
+                if syncingSwToggle or uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     if RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.PrepareStart then
@@ -32629,6 +33034,8 @@ runFeature("Giao diện Võ & Kiếm", function()
             Default = _G.AutoSaberQuest,
             Callback = function(v)
                 _G.AutoSaberQuest = v
+                RuntimeEnv._modeCacheAt = 0
+                if uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     SaberQuest.PrepareStart()
@@ -33268,7 +33675,11 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             Title = "Chuyển nhanh về Biển 1",
             Callback = function()
                 task.spawn(function()
-                    saveTeleportState()
+                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                    else
+                        saveTeleportState(true)
+                    end
                     notify("Chuyển Biển", "Đang dịch chuyển về Biển 1...", 4)
                     safeCommF("TravelMain")
                 end)
@@ -33596,7 +34007,11 @@ runFeature("Giao diện Dịch chuyển", function()
 
     local function travelToSea(remoteCmd, seaLabel)
         task.spawn(function()
-            saveTeleportState()
+            if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+            else
+                saveTeleportState(true)
+            end
             notify("Chuyển Biển", "Đang chuyển sang " .. seaLabel .. "...", 4)
             local ok = pcall(function()
                 local remotes = ReplicatedStorage:FindFirstChild("Remotes")
@@ -34052,7 +34467,9 @@ runFeature("Giao diện Hệ thống", function()
                 end
             end)
 
-            SaveManager:LoadAutoloadConfig()
+            if type(teleportState) ~= "table" then
+                SaveManager:LoadAutoloadConfig()
+            end
         end)
     end
 
@@ -34509,6 +34926,13 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         ESPFruitColorPick = "ESPFruitColor",
     }
 
+    local fmPrepValToLabel = { Melee = "Cận chiến (Melee)", Sword = "Kiếm (Sword)" }
+    local fmModeValToLabel = {
+        Quest = "Theo nhiệm vụ theo cấp",
+        Bone = "Lâu đài ma — Vừa cày Xương vừa cày Trái (Biển 3)",
+        Nearest = "Quái gần nhân vật",
+    }
+
     for optionId, stateKey in pairs(teleportOptionMap) do
         local option = Fluent.Options[optionId]
         local value = teleportState[stateKey]
@@ -34518,6 +34942,10 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = weaponValueToLabel[value] or value
             elseif optionId == "FarmMethodDrop" then
                 displayValue = farmMethodValueToLabel[value] or value
+            elseif optionId == "FruitMasteryPrepWeaponDrop" then
+                displayValue = fmPrepValToLabel[value] or value
+            elseif optionId == "FruitMasteryModeDrop" then
+                displayValue = fmModeValToLabel[value] or value
             elseif optionId == "StatDropdown" then
                 displayValue = statValueToLabel[value] or value
             elseif optionId == "PreferredTeamDrop" then
@@ -34530,11 +34958,26 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedFightingStyleAutoDrop" then
                 displayValue = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel(value)) or value
+            elseif optionId == "SelectedSwordAutoDrop" then
+                displayValue = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetOptionLabel and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetOptionLabel(value)) or value
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then
                 displayValue = bossNameToStatusLabel[value] or value
             end
-            pcall(function() option:SetValue(displayValue) end)
+            if option.Value ~= displayValue then
+                pcall(function() option:SetValue(displayValue) end)
+            end
         end
+    end
+end
+
+uiInitializing = false
+RuntimeEnv._modeCacheAt = 0
+
+if type(teleportState) == "table" then
+    pcall(saveTeleportState, false)
+    local resumedMode = getActiveMovementMode(true)
+    if resumedMode then
+        notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end
 end
 

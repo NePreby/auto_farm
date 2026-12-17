@@ -1837,7 +1837,10 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         if #candidates == 0 then
             -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
             if not preferLowPopulation then
-                saveTeleportState()
+                saveTeleportState(true)
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                end
                 pcall(stopFarmMovement)
                 pcall(function() setNoclip(false) end)
                 pcall(function()
@@ -1922,7 +1925,10 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         end
 
         -- Thực thi dịch chuyển sạch 1 luồng duy nhất (ưu tiên TeleportToPlaceInstance gốc Roblox -> chỉ dùng __ServerBrowser nếu lỗi, TUYỆT ĐỐI không bắn chồng 2 lệnh làm kẹt màn hình biển xanh!)
-        saveTeleportState()
+        saveTeleportState(true)
+        if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+            pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+        end
         pcall(stopFarmMovement)
         pcall(function() setNoclip(false) end)
         pcall(function()
@@ -1933,6 +1939,9 @@ local function serverHop(preferLowPopulation, wantedMaximum)
 
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
+            if attempt > 1 and type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
+            end
             visited[chosen.id] = true
             local failedThisTry = false
             local tpStarted = false

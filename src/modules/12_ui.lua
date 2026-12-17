@@ -5,6 +5,7 @@
 -- Tách toàn bộ UI khỏi chunk chính để tránh chạm giới hạn local/register của Luau.
 local function buildMainInterface()
 RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
+local uiInitializing = true
 
 local viewport = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 local isMobileUI = UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or viewport.X < 900)
@@ -858,7 +859,11 @@ runFeature("Giao diện Tổng quan", function()
         Callback = function()
             task.spawn(function()
                 notify("Vào lại máy chủ", "Đang lưu cấu hình và kết nối lại...", 3)
-                saveTeleportState()
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                else
+                    saveTeleportState(true)
+                end
                 local targetPlaceId = getCurrentSeaPlaceId()
                 local rejoinFailed, rejoinErr = false, nil
                 local rjConn = nil
@@ -2433,6 +2438,8 @@ runFeature("Giao diện Võ & Kiếm", function()
             Default = _G.AutoElectricV1Quest,
             Callback = function(v)
                 _G.AutoElectricV1Quest = v
+                RuntimeEnv._modeCacheAt = 0
+                if uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     if RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.PrepareStart then
@@ -2502,7 +2509,7 @@ runFeature("Giao diện Võ & Kiếm", function()
             Callback = function(v)
                 _G.AutoSwordQuest = v
                 RuntimeEnv._modeCacheAt = 0
-                if syncingSwToggle then return end
+                if syncingSwToggle or uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     if RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.PrepareStart then
@@ -2551,6 +2558,8 @@ runFeature("Giao diện Võ & Kiếm", function()
             Default = _G.AutoSaberQuest,
             Callback = function(v)
                 _G.AutoSaberQuest = v
+                RuntimeEnv._modeCacheAt = 0
+                if uiInitializing then return end
                 stopFarmMovement()
                 if v then
                     SaberQuest.PrepareStart()
@@ -3190,7 +3199,11 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             Title = "Chuyển nhanh về Biển 1",
             Callback = function()
                 task.spawn(function()
-                    saveTeleportState()
+                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+                    else
+                        saveTeleportState(true)
+                    end
                     notify("Chuyển Biển", "Đang dịch chuyển về Biển 1...", 4)
                     safeCommF("TravelMain")
                 end)
@@ -3518,7 +3531,11 @@ runFeature("Giao diện Dịch chuyển", function()
 
     local function travelToSea(remoteCmd, seaLabel)
         task.spawn(function()
-            saveTeleportState()
+            if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
+            else
+                saveTeleportState(true)
+            end
             notify("Chuyển Biển", "Đang chuyển sang " .. seaLabel .. "...", 4)
             local ok = pcall(function()
                 local remotes = ReplicatedStorage:FindFirstChild("Remotes")
@@ -3974,7 +3991,9 @@ runFeature("Giao diện Hệ thống", function()
                 end
             end)
 
-            SaveManager:LoadAutoloadConfig()
+            if type(teleportState) ~= "table" then
+                SaveManager:LoadAutoloadConfig()
+            end
         end)
     end
 
@@ -4431,6 +4450,13 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
         ESPFruitColorPick = "ESPFruitColor",
     }
 
+    local fmPrepValToLabel = { Melee = "Cận chiến (Melee)", Sword = "Kiếm (Sword)" }
+    local fmModeValToLabel = {
+        Quest = "Theo nhiệm vụ theo cấp",
+        Bone = "Lâu đài ma — Vừa cày Xương vừa cày Trái (Biển 3)",
+        Nearest = "Quái gần nhân vật",
+    }
+
     for optionId, stateKey in pairs(teleportOptionMap) do
         local option = Fluent.Options[optionId]
         local value = teleportState[stateKey]
@@ -4440,6 +4466,10 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = weaponValueToLabel[value] or value
             elseif optionId == "FarmMethodDrop" then
                 displayValue = farmMethodValueToLabel[value] or value
+            elseif optionId == "FruitMasteryPrepWeaponDrop" then
+                displayValue = fmPrepValToLabel[value] or value
+            elseif optionId == "FruitMasteryModeDrop" then
+                displayValue = fmModeValToLabel[value] or value
             elseif optionId == "StatDropdown" then
                 displayValue = statValueToLabel[value] or value
             elseif optionId == "PreferredTeamDrop" then
@@ -4452,11 +4482,26 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedFightingStyleAutoDrop" then
                 displayValue = (RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetStyleLabel(value)) or value
+            elseif optionId == "SelectedSwordAutoDrop" then
+                displayValue = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetOptionLabel and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetOptionLabel(value)) or value
             elseif optionId == "SelectedBossDrop" or optionId == "BossTPDrop" then
                 displayValue = bossNameToStatusLabel[value] or value
             end
-            pcall(function() option:SetValue(displayValue) end)
+            if option.Value ~= displayValue then
+                pcall(function() option:SetValue(displayValue) end)
+            end
         end
+    end
+end
+
+uiInitializing = false
+RuntimeEnv._modeCacheAt = 0
+
+if type(teleportState) == "table" then
+    pcall(saveTeleportState, false)
+    local resumedMode = getActiveMovementMode(true)
+    if resumedMode then
+        notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end
 end
 
