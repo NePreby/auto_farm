@@ -3284,27 +3284,32 @@ task.spawn(function()
                     end
                     local handle = getFruitHandle(fruit)
                     if fruit and handle and modeCanMove("fruit") then
-                        lastFruitStatus = "Đang nhặt " .. fruit.Name
+                        local fruitDisplayName = tostring(fruit.Name)
+                        local isPickedFn = RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE
+                        lastFruitStatus = "Đang nhặt " .. fruitDisplayName
                         local arrived = moveToFruitSafely(fruit, false, function(status)
                             lastFruitStatus = status
                         end)
-                        local pickedUp = false
-                        if arrived then
-                            task.wait(0.1)
-                            pickedUp = touchFruit(fruit)
+                        local alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                            or (not fruit.Parent)
+                            or (not getFruitHandle(fruit))
+                        local pickedUp = alreadyPicked
+                        if (not pickedUp) and arrived then
+                            task.wait(0.08)
+                            alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                                or (not fruit.Parent)
+                                or (not getFruitHandle(fruit))
+                            pickedUp = alreadyPicked or touchFruit(fruit)
                         end
-                        if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
+                        if pickedUp or (type(isPickedFn) == "function" and isPickedFn(fruit)) or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
                             RuntimeEnv._modeCacheAt = 0
-                            lastFruitStatus = "Đã nhặt " .. fruit.Name
-                            notify("🍎 Đã nhặt trái", fruit.Name, 5)
+                            lastFruitStatus = "Đã nhặt " .. fruitDisplayName
+                            notify("Đã nhặt Trái", fruitDisplayName, 4)
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                            if (_G.AutoStoreFruit or _G.AutoCollectFruit) and FruitStorage and FruitStorage.StoreNow then
-                                task.delay(0.25, function()
-                                    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                                    FruitStorage.StoreNow(false)
-                                end)
-                                task.delay(1.1, function()
+                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.45, function()
+                                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
                                     if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                                     FruitStorage.StoreNow(false)
                                 end)

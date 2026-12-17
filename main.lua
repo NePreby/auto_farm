@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.1.1"
+local RequestedScriptVersion = "5.1.2"
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi người dùng bấm EXECUTE lại trong Delta X: Xóa giao diện cũ và dựng lại giao diện mới 100%
     if type(RuntimeEnv.HAOTOOL_DESTROY_UI) == "function" then
@@ -22,7 +22,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.1.1 — FULL MULTI-WEAPON SKILL SEA BEAST ENGINE & MODERN SLATE UI
+    HAOTOOL | BLOX FRUITS v5.1.2 — SAFE FRUIT PICKUP ANTI-CRASH, MULTI-WEAPON SEA BEAST & SLATE UI
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2389,10 +2389,7 @@ function dismissFruitPromptDialog()
                 end
             end
         end
-        if cancelBtn and type(firesignal) == "function" then
-            pcall(function() firesignal(cancelBtn.MouseButton1Click) end)
-            pcall(function() firesignal(cancelBtn.Activated) end)
-        end
+        -- Không gọi firesignal kép lên nút của Dialogue trên Mobile/Delta X để tránh lỗi bộ nhớ C++ khi UI tự hủy
         dlg.Visible = false
         closed = true
     end)
@@ -2910,10 +2907,19 @@ function attack()
         dismissFruitPromptDialog()
     end
     local tool = char:FindFirstChildOfClass("Tool")
-    -- TUYỆT ĐỐI không kích hoạt trái vật lý (tránh bật bảng "Bạn muốn làm gì với Trái Blox này?" gây treo/ăn nhầm!)
+    -- TUYỆT ĐỐI không kích hoạt trái vật lý; chờ 0.55s cho FruitStorage cất kho xong rồi mới bỏ cầm để tránh xung đột RightGrip gây văng game!
     if tool and isPhysicalFruitTool(tool) then
+        local seenAt = RuntimeEnv._physFruitHeldAt
+        if not seenAt or RuntimeEnv._physFruitHeldRef ~= tool then
+            RuntimeEnv._physFruitHeldRef = tool
+            RuntimeEnv._physFruitHeldAt = now
+            return false
+        end
+        if (now - seenAt) < 0.55 or now < (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
+            return false
+        end
         if humanoid then pcall(function() humanoid:UnequipTools() end) end
-        tool = nil
+        return false
     end
     if not tool and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
@@ -3171,7 +3177,6 @@ equipWeapon = function(weaponType)
 
                     if match then
                         humanoid:EquipTool(tool)
-                        if tool.Parent ~= char then tool.Parent = char end
                         return
                     end
                 end
@@ -3184,7 +3189,6 @@ equipWeapon = function(weaponType)
             for _, tool in ipairs(backpack:GetChildren()) do
                 if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
                     humanoid:EquipTool(tool)
-                    if tool.Parent ~= char then tool.Parent = char end
                     return
                 end
             end
@@ -5246,58 +5250,89 @@ local function findNearestFruit()
     return closest, closestDistance
 end
 
-local function touchFruit(fruit)
+local touchFruit, moveToFruitSafely
+do
+local function isFruitPickedOrGone(fruit)
+    if not fruit or not fruit.Parent then return true end
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    if (char and fruit:IsDescendantOf(char)) or (bp and fruit:IsDescendantOf(bp)) then
+        return true
+    end
+    if not fruit:IsDescendantOf(workspace) then
+        return true
+    end
+    if fruit.Parent:FindFirstChildOfClass("Humanoid") ~= nil then
+        return true
+    end
+    local h = getFruitHandle(fruit)
+    if not h or not h:IsDescendantOf(workspace) then
+        return true
+    end
+    return false
+end
+RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE = isFruitPickedOrGone
+
+touchFruit = function(fruit)
+    if isFruitPickedOrGone(fruit) then return true end
     local handle = getFruitHandle(fruit)
-    local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not handle or not rootPart then return false end
 
-    -- Thu thập tất cả BasePart có TouchInterest bên trong trái (hỗ trợ cả Tool lẫn Model rơi)
-    local touchParts = {}
-    if handle:IsA("BasePart") then table.insert(touchParts, handle) end
-    if fruit:IsA("Model") or fruit:IsA("Tool") then
-        for _, desc in ipairs(fruit:GetDescendants()) do
-            if desc:IsA("BasePart") and desc ~= handle and desc:FindFirstChildOfClass("TouchTransmitter") then
-                table.insert(touchParts, desc)
-            end
-        end
+    -- Bước 1: Chạm vật lý tự nhiên 100% của Roblox (0 gọi hàm C++ firetouchinterest -> tuyệt đối không crash Delta X khi trái vừa nhảy lên tay!)
+    for step = 1, 2 do
+        if isFruitPickedOrGone(fruit) then return true end
+        handle = getFruitHandle(fruit)
+        char = Player.Character
+        rootPart = char and char:FindFirstChild("HumanoidRootPart")
+        if not handle or not rootPart then return isFruitPickedOrGone(fruit) end
+        local yOff = (step == 1) and 1.2 or 0.1
+        rootPart.CFrame = CFrame.new(handle.Position + Vector3.new(0, yOff, 0))
+        rootPart.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
+        rootPart.AssemblyAngularVelocity = Vector3.zero
+        task.wait(0.18)
+        if isFruitPickedOrGone(fruit) then return true end
+    end
+
+    -- Bước 2: Dự phòng ProximityPrompt / firetouchinterest CHỈ KHI trái VẪN CÒN nằm dưới đất trong workspace và còn TouchTransmitter thật!
+    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
+    local pp = (not isFruitPickedOrGone(fruit)) and fruit:FindFirstChildWhichIsA("ProximityPrompt", true) or nil
+    if pp and pp.Parent and pp.Enabled and type(promptFn) == "function" then
+        pcall(function() promptFn(pp) end)
+        task.wait(0.18)
+        if isFruitPickedOrGone(fruit) then return true end
     end
 
     local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
         or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
         or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
-    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
-        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
-        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
-    local pp = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
-
-    for attempt = 1, 3 do
-        if not fruit.Parent or not getFruitHandle(fruit) then return true end
-        local lift = attempt == 2 and 1.2 or 0
-        rootPart.CFrame = handle.CFrame * CFrame.new(0, lift, 0)
-        rootPart.AssemblyLinearVelocity = Vector3.zero
-        rootPart.AssemblyAngularVelocity = Vector3.zero
-        if pp and pp.Parent and type(promptFn) == "function" then
-            pcall(function() promptFn(pp) end)
+    if type(touchFn) == "function" and not isFruitPickedOrGone(fruit) then
+        handle = getFruitHandle(fruit)
+        char = Player.Character
+        rootPart = char and char:FindFirstChild("HumanoidRootPart")
+        if handle and rootPart and handle:IsA("BasePart")
+            and not handle:IsDescendantOf(char)
+            and handle:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+            pcall(function() touchFn(rootPart, handle, 0) end)
+            task.wait(0.05)
+            -- Kiểm tra lại sau 0.05s: nếu trái đã nhảy vào tay nhân vật (mất TouchTransmitter) thì TUYỆT ĐỐI KHÔNG gọi touchFn(..., 1)!
+            if not isFruitPickedOrGone(fruit)
+                and handle.Parent and rootPart.Parent
+                and not handle:IsDescendantOf(char)
+                and handle:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                pcall(function() touchFn(rootPart, handle, 1) end)
+            end
+            task.wait(0.16)
         end
-        if type(touchFn) == "function" then
-            runFeature("Nhặt trái", function()
-                for _, part in ipairs(touchParts) do
-                    if part and part.Parent then
-                        touchFn(rootPart, part, 0)
-                        task.wait(0.05)
-                        touchFn(rootPart, part, 1)
-                    end
-                end
-            end)
-        end
-        task.wait(0.16)
     end
-    return not fruit.Parent or getFruitHandle(fruit) == nil
+
+    return isFruitPickedOrGone(fruit)
 end
 
 -- Khi đang ở dưới biển, nổi thẳng lên rồi ghé bờ trước khi bay tới trái trên đất.
-local moveToFruitSafely
-do
 local WATER_SAMPLE_OFFSETS = {
     Vector2.new(0, 0),
     Vector2.new(12, 0), Vector2.new(-12, 0),
@@ -5390,7 +5425,7 @@ local function findNearestShoreCFrame(position, surfaceY)
 end
 
 local function fruitTravelIsActive(fruit, manual)
-    if not fruit or not fruit.Parent or not getFruitHandle(fruit) then return false end
+    if isFruitPickedOrGone(fruit) then return false end
     if manual then return true end
     return _G.AutoCollectFruit and activeFruitTarget == fruit and modeCanMove("fruit")
 end
@@ -5400,7 +5435,7 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
     local character = Player.Character
     local rootPart = character and character:FindFirstChild("HumanoidRootPart")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not handle or not rootPart or not humanoid then return false end
+    if isFruitPickedOrGone(fruit) or not handle or not rootPart or not humanoid then return false end
 
     local function report(message)
         if type(statusCallback) == "function" then
@@ -5408,9 +5443,12 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         end
     end
     local function travel(targetCFrame)
-        if not fruitTravelIsActive(fruit, manual) then return false end
+        if not fruitTravelIsActive(fruit, manual) then return isFruitPickedOrGone(fruit) end
         if manual then return manualTeleportTo(targetCFrame) end
-        return toTarget(targetCFrame)
+        local done = toTarget(targetCFrame, function()
+            return isFruitPickedOrGone(fruit) or (not _G.AutoCollectFruit) or (activeFruitTarget ~= fruit)
+        end)
+        return done or isFruitPickedOrGone(fruit)
     end
 
     -- Nếu đang ở trong Đảo Ngầm (Submerged Island, Y < -1000) -> KHÔNG bơi thẳng lên xuyên trần hang!
@@ -5438,11 +5476,12 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         end
     end
 
+    if isFruitPickedOrGone(fruit) then return true end
     if not fruitTravelIsActive(fruit, manual) then return false end
     handle = getFruitHandle(fruit)
-    if not handle then return false end
+    if not handle then return isFruitPickedOrGone(fruit) end
     report("Đang di chuyển tới " .. fruit.Name)
-    return travel(handle.CFrame * CFrame.new(0, 2, 0))
+    return travel(CFrame.new(handle.Position + Vector3.new(0, 1.5, 0)))
 end
 end
 
@@ -16264,6 +16303,9 @@ end)()
 local FruitStorage = {}
 do
 local fruitStoreState = setmetatable({}, {__mode = "k"})
+local fruitFirstSeenAt = setmetatable({}, {__mode = "k"})
+local cachedFruitCatalog = nil
+local storeMutexBusy = false
 local lastFruitStoreStatus = "Chưa kiểm tra trái đang giữ"
 
 local FruitIdentityAliases = {
@@ -16386,15 +16428,22 @@ local function resolveFruitInternalName(tool)
         end
     end
 
-    local commF = getFruitRemote()
-    if commF then
-        local ok, catalog = pcall(function() return commF:InvokeServer("GetFruits") end)
-        if ok and type(catalog) == "table" then
-            for _, entry in pairs(catalog) do
-                local name = type(entry) == "table" and (entry.Name or entry.name) or nil
-                if name and wantedBases[fruitBaseName(name)] then
-                    return name
-                end
+    local catalog = cachedFruitCatalog
+    if not catalog then
+        local commF = getFruitRemote()
+        if commF then
+            local ok, res = pcall(function() return commF:InvokeServer("GetFruits") end)
+            if ok and type(res) == "table" then
+                cachedFruitCatalog = res
+                catalog = res
+            end
+        end
+    end
+    if type(catalog) == "table" then
+        for _, entry in pairs(catalog) do
+            local name = type(entry) == "table" and (entry.Name or entry.name) or nil
+            if name and wantedBases[fruitBaseName(name)] then
+                return name
             end
         end
     end
@@ -16446,11 +16495,9 @@ local function unequipPhysicalFruitAndRestoreWeapon(tool)
     local char = Player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if char and tool and tool.Parent == char then
+        -- Chỉ dùng hàm chuẩn UnequipTools của Roblox (KHÔNG ép tool.Parent = bp thủ công gây xung đột RightGrip / crash client!)
         if hum then pcall(function() hum:UnequipTools() end) end
-        local bp = Player:FindFirstChildOfClass("Backpack")
-        if bp and tool.Parent == char then
-            pcall(function() tool.Parent = bp end)
-        end
+        task.wait(0.12)
         if equipWeapon then
             pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
         end
@@ -16573,19 +16620,41 @@ local function storeOwnedFruitTool(tool, force)
 end
 
 local function storeOwnedFruitsNow(force)
+    if storeMutexBusy then
+        return 0, 0, 0
+    end
+    storeMutexBusy = true
     local stored, duplicates, failed = 0, 0, 0
-    for _, tool in ipairs(getOwnedFruitTools()) do
-        local result = storeOwnedFruitTool(tool, force)
-        if result == "stored" then
-            stored = stored + 1
-        elseif result == "duplicate" then
-            duplicates = duplicates + 1
-        elseif result == "failed" then
-            failed = failed + 1
+    local okRun, errRun = pcall(function()
+        local now = os.clock()
+        for _, tool in ipairs(getOwnedFruitTools()) do
+            if not fruitFirstSeenAt[tool] then
+                fruitFirstSeenAt[tool] = now
+            end
+            -- Cho Roblox 0.35s hoàn tất gắn Tool vào nhân vật trước khi gửi StoreFruit / UnequipTools (chống văng client Mobile!)
+            if (not force) and (now - fruitFirstSeenAt[tool]) < 0.35 then
+                task.wait(0.35 - (now - fruitFirstSeenAt[tool]))
+            end
+            if isOwnedPhysicalFruitTool(tool) then
+                local result = storeOwnedFruitTool(tool, force)
+                if result == "stored" then
+                    stored = stored + 1
+                    task.wait(0.15)
+                    if equipWeapon and getActiveMovementMode() ~= nil then
+                        pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+                    end
+                elseif result == "duplicate" then
+                    duplicates = duplicates + 1
+                elseif result == "failed" then
+                    failed = failed + 1
+                    task.wait(0.15)
+                end
+            end
         end
-        if result == "stored" or result == "failed" then
-            task.wait(0.15)
-        end
+    end)
+    storeMutexBusy = false
+    if not okRun then
+        warn("[HAOTOOL] FruitStorage error: " .. tostring(errRun))
     end
     return stored, duplicates, failed
 end
@@ -16593,22 +16662,22 @@ end
 task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        -- Nếu đang Auto Farm/Auto Nhặt mà bảng hỏi "Trái Blox" bị bật lên hoặc trái vật lý lỡ cầm trên tay -> tự bỏ cầm & đóng bảng ngay!
-        -- (Tôn trọng HAOTOOL_PAUSE_FRUIT_STORE_UNTIL để KHÔNG giật trái ra khỏi tay khi đang nộp trái cho Trevor / đổi Chip Raid!)
-        if getActiveMovementMode() ~= nil and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
-            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-            local char = Player.Character
-            local equipped = char and char:FindFirstChildOfClass("Tool")
-            if equipped and isOwnedPhysicalFruitTool(equipped) then
-                unequipPhysicalFruitAndRestoreWeapon(equipped)
+        local now = os.clock()
+        local storeAllowed = now >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0)
+
+        -- Ghi nhận mốc thời gian trái vừa xuất hiện trên tay/balo để giữ 0.4s ổn định tránh xung đột C++ RightGrip
+        for _, t in ipairs(getOwnedFruitTools()) do
+            if not fruitFirstSeenAt[t] then
+                fruitFirstSeenAt[t] = now
             end
         end
-        if _G.AutoStoreFruit and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
-            -- Chỉ gọi kiểm tra khi thật sự có trái vật lý chưa bị khóa trùng trong Backpack/Character (0 spam remote!)
+
+        if _G.AutoStoreFruit and storeAllowed then
             local hasPending = false
             for _, tool in ipairs(getOwnedFruitTools()) do
                 local st = fruitStoreState[tool]
-                if not st or (not st.lockedDuplicate and not st.lockedFailed and os.clock() >= st.nextAttempt) then
+                local settled = (now - (fruitFirstSeenAt[tool] or now)) >= 0.35
+                if settled and (not st or (not st.lockedDuplicate and not st.lockedFailed and now >= st.nextAttempt)) then
                     hasPending = true
                     break
                 end
@@ -16616,10 +16685,25 @@ task.spawn(function()
             if hasPending then
                 runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
             end
-            task.wait(0.8)
-        else
-            task.wait(1.2)
         end
+
+        -- Chỉ bỏ cầm trái vật lý trên tay SAU KHI đã chờ ổn định >= 0.55s và trái không còn chờ cất kho (ví dụ trái trùng hoặc tắt AutoStoreFruit)
+        if getActiveMovementMode() ~= nil and storeAllowed and not storeMutexBusy then
+            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+            local char = Player.Character
+            local equipped = char and char:FindFirstChildOfClass("Tool")
+            if equipped and isOwnedPhysicalFruitTool(equipped) then
+                local seenAt = fruitFirstSeenAt[equipped] or now
+                local st = fruitStoreState[equipped]
+                local doneTryingStore = (not _G.AutoStoreFruit)
+                    or (st and (st.lockedDuplicate or st.lockedFailed or now < st.nextAttempt))
+                if (now - seenAt) >= 0.55 and doneTryingStore then
+                    unequipPhysicalFruitAndRestoreWeapon(equipped)
+                end
+            end
+        end
+
+        task.wait(_G.AutoStoreFruit and 0.45 or 0.9)
     end
 end)
 
@@ -24317,27 +24401,32 @@ task.spawn(function()
                     end
                     local handle = getFruitHandle(fruit)
                     if fruit and handle and modeCanMove("fruit") then
-                        lastFruitStatus = "Đang nhặt " .. fruit.Name
+                        local fruitDisplayName = tostring(fruit.Name)
+                        local isPickedFn = RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE
+                        lastFruitStatus = "Đang nhặt " .. fruitDisplayName
                         local arrived = moveToFruitSafely(fruit, false, function(status)
                             lastFruitStatus = status
                         end)
-                        local pickedUp = false
-                        if arrived then
-                            task.wait(0.1)
-                            pickedUp = touchFruit(fruit)
+                        local alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                            or (not fruit.Parent)
+                            or (not getFruitHandle(fruit))
+                        local pickedUp = alreadyPicked
+                        if (not pickedUp) and arrived then
+                            task.wait(0.08)
+                            alreadyPicked = (type(isPickedFn) == "function" and isPickedFn(fruit))
+                                or (not fruit.Parent)
+                                or (not getFruitHandle(fruit))
+                            pickedUp = alreadyPicked or touchFruit(fruit)
                         end
-                        if pickedUp or not fruit.Parent or not getFruitHandle(fruit) then
+                        if pickedUp or (type(isPickedFn) == "function" and isPickedFn(fruit)) or not fruit.Parent or not getFruitHandle(fruit) then
                             activeFruitTarget = nil
                             RuntimeEnv._modeCacheAt = 0
-                            lastFruitStatus = "Đã nhặt " .. fruit.Name
-                            notify("🍎 Đã nhặt trái", fruit.Name, 5)
+                            lastFruitStatus = "Đã nhặt " .. fruitDisplayName
+                            notify("Đã nhặt Trái", fruitDisplayName, 4)
                             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                            if (_G.AutoStoreFruit or _G.AutoCollectFruit) and FruitStorage and FruitStorage.StoreNow then
-                                task.delay(0.25, function()
-                                    if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                                    FruitStorage.StoreNow(false)
-                                end)
-                                task.delay(1.1, function()
+                            if _G.AutoStoreFruit and FruitStorage and FruitStorage.StoreNow then
+                                task.delay(0.45, function()
+                                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
                                     if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                                     FruitStorage.StoreNow(false)
                                 end)
@@ -26888,11 +26977,15 @@ end)()
                 toTarget(CFrame.new(bestChest.Position + Vector3.new(0, 3, 0)))
                 local ch = Player.Character
                 local r = ch and ch:FindFirstChild("HumanoidRootPart")
-                if r and firetouchinterest and bestChest.Parent then
+                if r and firetouchinterest and bestChest.Parent
+                    and not bestChest:IsDescendantOf(ch)
+                    and bestChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                     pcall(function()
                         firetouchinterest(r, bestChest, 0)
-                        task.wait(0.1)
-                        firetouchinterest(r, bestChest, 1)
+                        task.wait(0.08)
+                        if bestChest.Parent and r.Parent and bestChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                            firetouchinterest(r, bestChest, 1)
+                        end
                     end)
                 end
                 task.wait(0.25)
@@ -26963,11 +27056,14 @@ end)()
             setSeaStatus(string.format("🦊 Đảo Kitsune • Đang bay gom Azure Ember (%dm)...", math.floor(bestDist)))
             toTarget(CFrame.new(emberPart.Position))
             local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if r and firetouchinterest and emberPart.Parent then
+            if r and firetouchinterest and emberPart.Parent
+                and emberPart:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                 pcall(function()
                     firetouchinterest(r, emberPart, 0)
-                    task.wait(0.08)
-                    firetouchinterest(r, emberPart, 1)
+                    task.wait(0.06)
+                    if emberPart.Parent and r.Parent and emberPart:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        firetouchinterest(r, emberPart, 1)
+                    end
                 end)
             end
             return
@@ -27018,11 +27114,14 @@ end)()
                         setSeaStatus("🥚 Đảo Tiền Sử • Phát hiện Trứng Rồng / Xương Khủng Long! Đang nhặt ngay...")
                         toTarget(CFrame.new(p.Position + Vector3.new(0, 3, 0)))
                         firePromptOrClickOn(desc)
-                        if hrp and firetouchinterest then
+                        if hrp and firetouchinterest and p.Parent
+                            and p:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                             pcall(function()
                                 firetouchinterest(hrp, p, 0)
-                                task.wait(0.1)
-                                firetouchinterest(hrp, p, 1)
+                                task.wait(0.08)
+                                if p.Parent and hrp.Parent and p:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    firetouchinterest(hrp, p, 1)
+                                end
                             end)
                         end
                         return
@@ -27400,11 +27499,19 @@ task.spawn(function()
 
                 if targetChest then
                     toTarget(targetChest.CFrame + Vector3.new(0, 2, 0))
-                    if rootPart and firetouchinterest and targetChest.Parent then
+                    local chNow = Player.Character
+                    local rpNow = chNow and chNow:FindFirstChild("HumanoidRootPart")
+                    if rpNow and firetouchinterest and targetChest.Parent
+                        and not targetChest:IsDescendantOf(chNow)
+                        and targetChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                         pcall(function()
-                            firetouchinterest(rootPart, targetChest, 0)
+                            firetouchinterest(rpNow, targetChest, 0)
                             task.wait(0.05)
-                            firetouchinterest(rootPart, targetChest, 1)
+                            if targetChest.Parent and rpNow.Parent
+                                and not targetChest:IsDescendantOf(chNow)
+                                and targetChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                firetouchinterest(rpNow, targetChest, 1)
+                            end
                         end)
                     end
                     task.wait(0.15)

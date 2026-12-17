@@ -10322,6 +10322,9 @@ end)()
 local FruitStorage = {}
 do
 local fruitStoreState = setmetatable({}, {__mode = "k"})
+local fruitFirstSeenAt = setmetatable({}, {__mode = "k"})
+local cachedFruitCatalog = nil
+local storeMutexBusy = false
 local lastFruitStoreStatus = "Chưa kiểm tra trái đang giữ"
 
 local FruitIdentityAliases = {
@@ -10444,15 +10447,22 @@ local function resolveFruitInternalName(tool)
         end
     end
 
-    local commF = getFruitRemote()
-    if commF then
-        local ok, catalog = pcall(function() return commF:InvokeServer("GetFruits") end)
-        if ok and type(catalog) == "table" then
-            for _, entry in pairs(catalog) do
-                local name = type(entry) == "table" and (entry.Name or entry.name) or nil
-                if name and wantedBases[fruitBaseName(name)] then
-                    return name
-                end
+    local catalog = cachedFruitCatalog
+    if not catalog then
+        local commF = getFruitRemote()
+        if commF then
+            local ok, res = pcall(function() return commF:InvokeServer("GetFruits") end)
+            if ok and type(res) == "table" then
+                cachedFruitCatalog = res
+                catalog = res
+            end
+        end
+    end
+    if type(catalog) == "table" then
+        for _, entry in pairs(catalog) do
+            local name = type(entry) == "table" and (entry.Name or entry.name) or nil
+            if name and wantedBases[fruitBaseName(name)] then
+                return name
             end
         end
     end
@@ -10504,11 +10514,9 @@ local function unequipPhysicalFruitAndRestoreWeapon(tool)
     local char = Player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if char and tool and tool.Parent == char then
+        -- Chỉ dùng hàm chuẩn UnequipTools của Roblox (KHÔNG ép tool.Parent = bp thủ công gây xung đột RightGrip / crash client!)
         if hum then pcall(function() hum:UnequipTools() end) end
-        local bp = Player:FindFirstChildOfClass("Backpack")
-        if bp and tool.Parent == char then
-            pcall(function() tool.Parent = bp end)
-        end
+        task.wait(0.12)
         if equipWeapon then
             pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
         end
@@ -10631,19 +10639,41 @@ local function storeOwnedFruitTool(tool, force)
 end
 
 local function storeOwnedFruitsNow(force)
+    if storeMutexBusy then
+        return 0, 0, 0
+    end
+    storeMutexBusy = true
     local stored, duplicates, failed = 0, 0, 0
-    for _, tool in ipairs(getOwnedFruitTools()) do
-        local result = storeOwnedFruitTool(tool, force)
-        if result == "stored" then
-            stored = stored + 1
-        elseif result == "duplicate" then
-            duplicates = duplicates + 1
-        elseif result == "failed" then
-            failed = failed + 1
+    local okRun, errRun = pcall(function()
+        local now = os.clock()
+        for _, tool in ipairs(getOwnedFruitTools()) do
+            if not fruitFirstSeenAt[tool] then
+                fruitFirstSeenAt[tool] = now
+            end
+            -- Cho Roblox 0.35s hoàn tất gắn Tool vào nhân vật trước khi gửi StoreFruit / UnequipTools (chống văng client Mobile!)
+            if (not force) and (now - fruitFirstSeenAt[tool]) < 0.35 then
+                task.wait(0.35 - (now - fruitFirstSeenAt[tool]))
+            end
+            if isOwnedPhysicalFruitTool(tool) then
+                local result = storeOwnedFruitTool(tool, force)
+                if result == "stored" then
+                    stored = stored + 1
+                    task.wait(0.15)
+                    if equipWeapon and getActiveMovementMode() ~= nil then
+                        pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+                    end
+                elseif result == "duplicate" then
+                    duplicates = duplicates + 1
+                elseif result == "failed" then
+                    failed = failed + 1
+                    task.wait(0.15)
+                end
+            end
         end
-        if result == "stored" or result == "failed" then
-            task.wait(0.15)
-        end
+    end)
+    storeMutexBusy = false
+    if not okRun then
+        warn("[HAOTOOL] FruitStorage error: " .. tostring(errRun))
     end
     return stored, duplicates, failed
 end
@@ -10651,22 +10681,22 @@ end
 task.spawn(function()
     task.wait(2)
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        -- Nếu đang Auto Farm/Auto Nhặt mà bảng hỏi "Trái Blox" bị bật lên hoặc trái vật lý lỡ cầm trên tay -> tự bỏ cầm & đóng bảng ngay!
-        -- (Tôn trọng HAOTOOL_PAUSE_FRUIT_STORE_UNTIL để KHÔNG giật trái ra khỏi tay khi đang nộp trái cho Trevor / đổi Chip Raid!)
-        if getActiveMovementMode() ~= nil and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
-            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-            local char = Player.Character
-            local equipped = char and char:FindFirstChildOfClass("Tool")
-            if equipped and isOwnedPhysicalFruitTool(equipped) then
-                unequipPhysicalFruitAndRestoreWeapon(equipped)
+        local now = os.clock()
+        local storeAllowed = now >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0)
+
+        -- Ghi nhận mốc thời gian trái vừa xuất hiện trên tay/balo để giữ 0.4s ổn định tránh xung đột C++ RightGrip
+        for _, t in ipairs(getOwnedFruitTools()) do
+            if not fruitFirstSeenAt[t] then
+                fruitFirstSeenAt[t] = now
             end
         end
-        if _G.AutoStoreFruit and os.clock() >= (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
-            -- Chỉ gọi kiểm tra khi thật sự có trái vật lý chưa bị khóa trùng trong Backpack/Character (0 spam remote!)
+
+        if _G.AutoStoreFruit and storeAllowed then
             local hasPending = false
             for _, tool in ipairs(getOwnedFruitTools()) do
                 local st = fruitStoreState[tool]
-                if not st or (not st.lockedDuplicate and not st.lockedFailed and os.clock() >= st.nextAttempt) then
+                local settled = (now - (fruitFirstSeenAt[tool] or now)) >= 0.35
+                if settled and (not st or (not st.lockedDuplicate and not st.lockedFailed and now >= st.nextAttempt)) then
                     hasPending = true
                     break
                 end
@@ -10674,10 +10704,25 @@ task.spawn(function()
             if hasPending then
                 runFeature("Tự cất trái", function() storeOwnedFruitsNow(false) end)
             end
-            task.wait(0.8)
-        else
-            task.wait(1.2)
         end
+
+        -- Chỉ bỏ cầm trái vật lý trên tay SAU KHI đã chờ ổn định >= 0.55s và trái không còn chờ cất kho (ví dụ trái trùng hoặc tắt AutoStoreFruit)
+        if getActiveMovementMode() ~= nil and storeAllowed and not storeMutexBusy then
+            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+            local char = Player.Character
+            local equipped = char and char:FindFirstChildOfClass("Tool")
+            if equipped and isOwnedPhysicalFruitTool(equipped) then
+                local seenAt = fruitFirstSeenAt[equipped] or now
+                local st = fruitStoreState[equipped]
+                local doneTryingStore = (not _G.AutoStoreFruit)
+                    or (st and (st.lockedDuplicate or st.lockedFailed or now < st.nextAttempt))
+                if (now - seenAt) >= 0.55 and doneTryingStore then
+                    unequipPhysicalFruitAndRestoreWeapon(equipped)
+                end
+            end
+        end
+
+        task.wait(_G.AutoStoreFruit and 0.45 or 0.9)
     end
 end)
 

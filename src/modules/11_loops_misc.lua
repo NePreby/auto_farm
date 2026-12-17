@@ -58,11 +58,19 @@ task.spawn(function()
 
                 if targetChest then
                     toTarget(targetChest.CFrame + Vector3.new(0, 2, 0))
-                    if rootPart and firetouchinterest and targetChest.Parent then
+                    local chNow = Player.Character
+                    local rpNow = chNow and chNow:FindFirstChild("HumanoidRootPart")
+                    if rpNow and firetouchinterest and targetChest.Parent
+                        and not targetChest:IsDescendantOf(chNow)
+                        and targetChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                         pcall(function()
-                            firetouchinterest(rootPart, targetChest, 0)
+                            firetouchinterest(rpNow, targetChest, 0)
                             task.wait(0.05)
-                            firetouchinterest(rootPart, targetChest, 1)
+                            if targetChest.Parent and rpNow.Parent
+                                and not targetChest:IsDescendantOf(chNow)
+                                and targetChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                firetouchinterest(rpNow, targetChest, 1)
+                            end
                         end)
                     end
                     task.wait(0.15)

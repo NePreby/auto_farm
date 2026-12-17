@@ -509,11 +509,15 @@
                 toTarget(CFrame.new(bestChest.Position + Vector3.new(0, 3, 0)))
                 local ch = Player.Character
                 local r = ch and ch:FindFirstChild("HumanoidRootPart")
-                if r and firetouchinterest and bestChest.Parent then
+                if r and firetouchinterest and bestChest.Parent
+                    and not bestChest:IsDescendantOf(ch)
+                    and bestChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                     pcall(function()
                         firetouchinterest(r, bestChest, 0)
-                        task.wait(0.1)
-                        firetouchinterest(r, bestChest, 1)
+                        task.wait(0.08)
+                        if bestChest.Parent and r.Parent and bestChest:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                            firetouchinterest(r, bestChest, 1)
+                        end
                     end)
                 end
                 task.wait(0.25)
@@ -584,11 +588,14 @@
             setSeaStatus(string.format("🦊 Đảo Kitsune • Đang bay gom Azure Ember (%dm)...", math.floor(bestDist)))
             toTarget(CFrame.new(emberPart.Position))
             local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if r and firetouchinterest and emberPart.Parent then
+            if r and firetouchinterest and emberPart.Parent
+                and emberPart:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                 pcall(function()
                     firetouchinterest(r, emberPart, 0)
-                    task.wait(0.08)
-                    firetouchinterest(r, emberPart, 1)
+                    task.wait(0.06)
+                    if emberPart.Parent and r.Parent and emberPart:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        firetouchinterest(r, emberPart, 1)
+                    end
                 end)
             end
             return
@@ -639,11 +646,14 @@
                         setSeaStatus("🥚 Đảo Tiền Sử • Phát hiện Trứng Rồng / Xương Khủng Long! Đang nhặt ngay...")
                         toTarget(CFrame.new(p.Position + Vector3.new(0, 3, 0)))
                         firePromptOrClickOn(desc)
-                        if hrp and firetouchinterest then
+                        if hrp and firetouchinterest and p.Parent
+                            and p:FindFirstChildOfClass("TouchTransmitter") ~= nil then
                             pcall(function()
                                 firetouchinterest(hrp, p, 0)
-                                task.wait(0.1)
-                                firetouchinterest(hrp, p, 1)
+                                task.wait(0.08)
+                                if p.Parent and hrp.Parent and p:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    firetouchinterest(hrp, p, 1)
+                                end
                             end)
                         end
                         return

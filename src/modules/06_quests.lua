@@ -1277,58 +1277,89 @@ local function findNearestFruit()
     return closest, closestDistance
 end
 
-local function touchFruit(fruit)
+local touchFruit, moveToFruitSafely
+do
+local function isFruitPickedOrGone(fruit)
+    if not fruit or not fruit.Parent then return true end
+    local char = Player.Character
+    local bp = Player:FindFirstChildOfClass("Backpack")
+    if (char and fruit:IsDescendantOf(char)) or (bp and fruit:IsDescendantOf(bp)) then
+        return true
+    end
+    if not fruit:IsDescendantOf(workspace) then
+        return true
+    end
+    if fruit.Parent:FindFirstChildOfClass("Humanoid") ~= nil then
+        return true
+    end
+    local h = getFruitHandle(fruit)
+    if not h or not h:IsDescendantOf(workspace) then
+        return true
+    end
+    return false
+end
+RuntimeEnv.HAOTOOL_IS_FRUIT_PICKED_OR_GONE = isFruitPickedOrGone
+
+touchFruit = function(fruit)
+    if isFruitPickedOrGone(fruit) then return true end
     local handle = getFruitHandle(fruit)
-    local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    local char = Player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not handle or not rootPart then return false end
 
-    -- Thu thập tất cả BasePart có TouchInterest bên trong trái (hỗ trợ cả Tool lẫn Model rơi)
-    local touchParts = {}
-    if handle:IsA("BasePart") then table.insert(touchParts, handle) end
-    if fruit:IsA("Model") or fruit:IsA("Tool") then
-        for _, desc in ipairs(fruit:GetDescendants()) do
-            if desc:IsA("BasePart") and desc ~= handle and desc:FindFirstChildOfClass("TouchTransmitter") then
-                table.insert(touchParts, desc)
-            end
-        end
+    -- Bước 1: Chạm vật lý tự nhiên 100% của Roblox (0 gọi hàm C++ firetouchinterest -> tuyệt đối không crash Delta X khi trái vừa nhảy lên tay!)
+    for step = 1, 2 do
+        if isFruitPickedOrGone(fruit) then return true end
+        handle = getFruitHandle(fruit)
+        char = Player.Character
+        rootPart = char and char:FindFirstChild("HumanoidRootPart")
+        if not handle or not rootPart then return isFruitPickedOrGone(fruit) end
+        local yOff = (step == 1) and 1.2 or 0.1
+        rootPart.CFrame = CFrame.new(handle.Position + Vector3.new(0, yOff, 0))
+        rootPart.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
+        rootPart.AssemblyAngularVelocity = Vector3.zero
+        task.wait(0.18)
+        if isFruitPickedOrGone(fruit) then return true end
+    end
+
+    -- Bước 2: Dự phòng ProximityPrompt / firetouchinterest CHỈ KHI trái VẪN CÒN nằm dưới đất trong workspace và còn TouchTransmitter thật!
+    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
+    local pp = (not isFruitPickedOrGone(fruit)) and fruit:FindFirstChildWhichIsA("ProximityPrompt", true) or nil
+    if pp and pp.Parent and pp.Enabled and type(promptFn) == "function" then
+        pcall(function() promptFn(pp) end)
+        task.wait(0.18)
+        if isFruitPickedOrGone(fruit) then return true end
     end
 
     local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
         or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
         or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
-    local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
-        or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
-        or (type(_G.fireproximityprompt) == "function" and _G.fireproximityprompt)
-    local pp = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
-
-    for attempt = 1, 3 do
-        if not fruit.Parent or not getFruitHandle(fruit) then return true end
-        local lift = attempt == 2 and 1.2 or 0
-        rootPart.CFrame = handle.CFrame * CFrame.new(0, lift, 0)
-        rootPart.AssemblyLinearVelocity = Vector3.zero
-        rootPart.AssemblyAngularVelocity = Vector3.zero
-        if pp and pp.Parent and type(promptFn) == "function" then
-            pcall(function() promptFn(pp) end)
+    if type(touchFn) == "function" and not isFruitPickedOrGone(fruit) then
+        handle = getFruitHandle(fruit)
+        char = Player.Character
+        rootPart = char and char:FindFirstChild("HumanoidRootPart")
+        if handle and rootPart and handle:IsA("BasePart")
+            and not handle:IsDescendantOf(char)
+            and handle:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+            pcall(function() touchFn(rootPart, handle, 0) end)
+            task.wait(0.05)
+            -- Kiểm tra lại sau 0.05s: nếu trái đã nhảy vào tay nhân vật (mất TouchTransmitter) thì TUYỆT ĐỐI KHÔNG gọi touchFn(..., 1)!
+            if not isFruitPickedOrGone(fruit)
+                and handle.Parent and rootPart.Parent
+                and not handle:IsDescendantOf(char)
+                and handle:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                pcall(function() touchFn(rootPart, handle, 1) end)
+            end
+            task.wait(0.16)
         end
-        if type(touchFn) == "function" then
-            runFeature("Nhặt trái", function()
-                for _, part in ipairs(touchParts) do
-                    if part and part.Parent then
-                        touchFn(rootPart, part, 0)
-                        task.wait(0.05)
-                        touchFn(rootPart, part, 1)
-                    end
-                end
-            end)
-        end
-        task.wait(0.16)
     end
-    return not fruit.Parent or getFruitHandle(fruit) == nil
+
+    return isFruitPickedOrGone(fruit)
 end
 
 -- Khi đang ở dưới biển, nổi thẳng lên rồi ghé bờ trước khi bay tới trái trên đất.
-local moveToFruitSafely
-do
 local WATER_SAMPLE_OFFSETS = {
     Vector2.new(0, 0),
     Vector2.new(12, 0), Vector2.new(-12, 0),
@@ -1421,7 +1452,7 @@ local function findNearestShoreCFrame(position, surfaceY)
 end
 
 local function fruitTravelIsActive(fruit, manual)
-    if not fruit or not fruit.Parent or not getFruitHandle(fruit) then return false end
+    if isFruitPickedOrGone(fruit) then return false end
     if manual then return true end
     return _G.AutoCollectFruit and activeFruitTarget == fruit and modeCanMove("fruit")
 end
@@ -1431,7 +1462,7 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
     local character = Player.Character
     local rootPart = character and character:FindFirstChild("HumanoidRootPart")
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not handle or not rootPart or not humanoid then return false end
+    if isFruitPickedOrGone(fruit) or not handle or not rootPart or not humanoid then return false end
 
     local function report(message)
         if type(statusCallback) == "function" then
@@ -1439,9 +1470,12 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         end
     end
     local function travel(targetCFrame)
-        if not fruitTravelIsActive(fruit, manual) then return false end
+        if not fruitTravelIsActive(fruit, manual) then return isFruitPickedOrGone(fruit) end
         if manual then return manualTeleportTo(targetCFrame) end
-        return toTarget(targetCFrame)
+        local done = toTarget(targetCFrame, function()
+            return isFruitPickedOrGone(fruit) or (not _G.AutoCollectFruit) or (activeFruitTarget ~= fruit)
+        end)
+        return done or isFruitPickedOrGone(fruit)
     end
 
     -- Nếu đang ở trong Đảo Ngầm (Submerged Island, Y < -1000) -> KHÔNG bơi thẳng lên xuyên trần hang!
@@ -1469,11 +1503,12 @@ moveToFruitSafely = function(fruit, manual, statusCallback)
         end
     end
 
+    if isFruitPickedOrGone(fruit) then return true end
     if not fruitTravelIsActive(fruit, manual) then return false end
     handle = getFruitHandle(fruit)
-    if not handle then return false end
+    if not handle then return isFruitPickedOrGone(fruit) end
     report("Đang di chuyển tới " .. fruit.Name)
-    return travel(handle.CFrame * CFrame.new(0, 2, 0))
+    return travel(CFrame.new(handle.Position + Vector3.new(0, 1.5, 0)))
 end
 end
 

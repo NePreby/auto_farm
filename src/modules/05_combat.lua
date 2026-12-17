@@ -67,10 +67,7 @@ function dismissFruitPromptDialog()
                 end
             end
         end
-        if cancelBtn and type(firesignal) == "function" then
-            pcall(function() firesignal(cancelBtn.MouseButton1Click) end)
-            pcall(function() firesignal(cancelBtn.Activated) end)
-        end
+        -- Không gọi firesignal kép lên nút của Dialogue trên Mobile/Delta X để tránh lỗi bộ nhớ C++ khi UI tự hủy
         dlg.Visible = false
         closed = true
     end)
@@ -588,10 +585,19 @@ function attack()
         dismissFruitPromptDialog()
     end
     local tool = char:FindFirstChildOfClass("Tool")
-    -- TUYỆT ĐỐI không kích hoạt trái vật lý (tránh bật bảng "Bạn muốn làm gì với Trái Blox này?" gây treo/ăn nhầm!)
+    -- TUYỆT ĐỐI không kích hoạt trái vật lý; chờ 0.55s cho FruitStorage cất kho xong rồi mới bỏ cầm để tránh xung đột RightGrip gây văng game!
     if tool and isPhysicalFruitTool(tool) then
+        local seenAt = RuntimeEnv._physFruitHeldAt
+        if not seenAt or RuntimeEnv._physFruitHeldRef ~= tool then
+            RuntimeEnv._physFruitHeldRef = tool
+            RuntimeEnv._physFruitHeldAt = now
+            return false
+        end
+        if (now - seenAt) < 0.55 or now < (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then
+            return false
+        end
         if humanoid then pcall(function() humanoid:UnequipTools() end) end
-        tool = nil
+        return false
     end
     if not tool and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
@@ -849,7 +855,6 @@ equipWeapon = function(weaponType)
 
                     if match then
                         humanoid:EquipTool(tool)
-                        if tool.Parent ~= char then tool.Parent = char end
                         return
                     end
                 end
@@ -862,7 +867,6 @@ equipWeapon = function(weaponType)
             for _, tool in ipairs(backpack:GetChildren()) do
                 if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
                     humanoid:EquipTool(tool)
-                    if tool.Parent ~= char then tool.Parent = char end
                     return
                 end
             end
