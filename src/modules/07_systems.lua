@@ -10567,6 +10567,22 @@ local function isFruitUnder1MForDupChip(tool, toolBase)
     return false
 end
 
+local function activateDupChipRaidIfEnabled(chipLabel)
+    if _G.AutoRaidOnDupFruit ~= true then return false end
+    if WorldSea ~= 2 and WorldSea ~= 3 then return false end
+    if getPlayerLevel() < 1100 then return false end
+    if findSpecialMicrochipTool() == nil then return false end
+    RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
+    RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
+    RuntimeEnv._modeCacheAt = 0
+    local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+    if (not inRaidNow) and type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
+        pcall(RuntimeEnv.HAOTOOL_RESET_RAID_FN)
+    end
+    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đã có Chip Raid (" .. tostring(chipLabel or _G.RaidChip or "Flame") .. ") từ Trái trùng — đang vào Phòng Lab chạy Raid (Đảo 1 → 5)..."
+    return true
+end
+
 local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
     if _G.AutoBuyChipOnDupFruit ~= true then return false end
     if os.clock() < (RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL or 0) then return false end
@@ -10633,12 +10649,22 @@ local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
             pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
         end
         if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-        lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ")"
-        notify(
-            "⚡ Đổi Trái trùng → Chip Raid",
-            toolName .. " đã có trong Kho → đã tự đổi lấy Special Microchip (" .. wantedChip .. ")!",
-            5
-        )
+        local autoRunRaid = activateDupChipRaidIfEnabled(wantedChip)
+        if autoRunRaid then
+            lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ") -> tự vào Raid!"
+            notify(
+                "⚡ Đổi Trái trùng → Tự đi Raid",
+                toolName .. " đã có trong Kho → đã đổi lấy Chip Raid (" .. wantedChip .. ") và đang tự bay vào Phòng Lab chạy Đảo 1 → 5!",
+                6
+            )
+        else
+            lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ")"
+            notify(
+                "⚡ Đổi Trái trùng → Chip Raid",
+                toolName .. " đã có trong Kho → đã tự đổi lấy Special Microchip (" .. wantedChip .. ")!",
+                5
+            )
+        end
         return true
     end
 
@@ -10658,7 +10684,11 @@ local function lockToolAsDuplicate(tool, state, toolBase)
         if state.chipSkippedValuable then
             extraReason = "trái quý ≥ 1M Beli — giữ an toàn trên balo (không đổi Chip)"
         elseif state.chipDeferredHasChip then
-            extraReason = "đang có sẵn Chip Raid trên người — chờ dùng xong sẽ tự đổi tiếp"
+            if activateDupChipRaidIfEnabled(_G.RaidChip) then
+                extraReason = "đang có sẵn Chip Raid trên người — tự vào Raid trước rồi sẽ đổi tiếp trái này"
+            else
+                extraReason = "đang có sẵn Chip Raid trên người — chờ dùng xong sẽ tự đổi tiếp"
+            end
         elseif WorldSea == 1 then
             extraReason = "đang ở Biển 1 (chưa có Raid Lab) — giữ trên balo"
         end
@@ -12342,6 +12372,9 @@ end
 local raidPodIndex = 0
 local raidStartBusy = false
 local raidLaunchingUntil = 0
+RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN = function()
+    return raidStartBusy or (os.clock() < raidLaunchingUntil)
+end
 
 local function findFruitRaidObjects()
     local map = workspace:FindFirstChild("Map")
@@ -12539,6 +12572,13 @@ function startSelectedRaid(manualTrigger)
     local resultOk = false
 
     local okCall, err = pcall(function()
+        if (not manualTrigger) and (not _G.AutoRaid) and (not _G.AutoFarmFragment) and RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true then
+            if not hasRaidChip() then
+                RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
+                RuntimeEnv._modeCacheAt = 0
+                return
+            end
+        end
         if not purchaseRaidChip(manualTrigger) then return end
 
         local detector, podParts, btnPart = findFruitRaidObjects()
@@ -12621,7 +12661,7 @@ function startSelectedRaid(manualTrigger)
                         raidLaunchingUntil = os.clock() + 22
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã nạp Chip — đang tải bản đồ Đột kích..."
                     end
-                    if not manualTrigger and not _G.AutoRaid and not _G.AutoFarmFragment then
+                    if not manualTrigger and not _G.AutoRaid and not _G.AutoFarmFragment and RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE ~= true then
                         break
                     end
                     -- Nếu sau 4 giây kể từ lúc bấm nút mà chip vẫn nguyên vẹn chưa bị nạp -> thoát sớm để thử buồng khác

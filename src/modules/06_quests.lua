@@ -1188,6 +1188,48 @@ local FRUIT_IGNORE_KEYWORDS = {
     "island", "building", "house", "wall", "door", "colosseum", "arena",
 }
 
+local isFruitObject
+local ignoredFruits = setmetatable({}, {__mode = "k"})
+local getSpawnedFruits, findNearestFruit, touchFruit, moveToFruitSafely
+do
+local streamedEmptyFruits = setmetatable({}, {__mode = "k"})
+local hadRealHandleFruits = setmetatable({}, {__mode = "k"})
+local lastFruitCacheJobId = ""
+
+local function syncFruitJobCache()
+    local jid = tostring(game.JobId or "")
+    if jid ~= lastFruitCacheJobId then
+        lastFruitCacheJobId = jid
+        table.clear(streamedEmptyFruits)
+        table.clear(hadRealHandleFruits)
+        table.clear(ignoredFruits)
+    end
+end
+
+local EXCLUDED_FRUIT_CONTAINERS = {
+    "Map", "Characters", "Enemies", "NPCs", "_WorldOrigin", "Effects", "Boats", "SeaBeasts",
+}
+
+local function isAllowedFruitContainer(obj)
+    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
+    if Players:GetPlayerFromCharacter(obj) ~= nil then return false end
+    for _, folderName in ipairs(EXCLUDED_FRUIT_CONTAINERS) do
+        local badFolder = workspace:FindFirstChild(folderName)
+        if badFolder and obj:IsDescendantOf(badFolder) then
+            return false
+        end
+    end
+    local p = obj.Parent
+    if p == workspace then return true end
+    for _, okName in ipairs({"Fruit", "Fruits", "SpawnedFruits"}) do
+        local f = workspace:FindFirstChild(okName)
+        if f and obj:IsDescendantOf(f) then
+            return true
+        end
+    end
+    return false
+end
+
 local function hasVisibleFruitPart(obj, handle)
     if handle and handle:IsA("BasePart") and handle.Transparency < 0.98 then
         return true
@@ -1200,113 +1242,29 @@ local function hasVisibleFruitPart(obj, handle)
     return false
 end
 
-local function isFruitObject(obj)
-    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
-    if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
-    -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
-    if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
-    -- Loại trừ hoàn toàn các vật trang trí nằm trong workspace.Map
-    local mapFolder = workspace:FindFirstChild("Map")
-    if mapFolder and obj:IsDescendantOf(mapFolder) then return false end
-
-    local lowerName = string.lower(obj.Name)
-    for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
-        if lowerName:find(bad, 1, true) then return false end
-    end
-
-    local hasEatRemote = obj:FindFirstChild("EatRemote") ~= nil
-    local hasFruitName = hasEatRemote
-        or string.find(lowerName, "fruit", 1, true) ~= nil
-        or string.find(lowerName, "trái", 1, true) ~= nil
-    if not hasFruitName then return false end
-
-    local handle = getFruitHandle(obj)
-    if not handle or not handle:IsDescendantOf(workspace) then
-        if type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" then
-            local sPos, _, isStreamed = RuntimeEnv.HAOTOOL_GET_FRUIT_POS(obj)
-            if isStreamed and sPos then
-                return true
-            end
-        end
-        return false
-    end
-    if not hasVisibleFruitPart(obj, handle) then return false end
-
-    -- Tool rơi trực tiếp trong workspace (hoặc có EatRemote) là trái thật
-    if obj:IsA("Tool") or hasEatRemote then
-        return true
-    end
-    -- Model trái spawn tự nhiên của Blox Fruits (VD: Model tên "Fruit " chứa Handle/Fruit + TouchTransmitter/ProximityPrompt)
-    if obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
-        or obj:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil then
-        return true
-    end
-    -- Hỗ trợ StreamingEnabled: Model spawn trực tiếp dưới workspace mang tên "Fruit " / "*Fruit" có Handle thật
-    local trimmed = lowerName:gsub("^%s+", ""):gsub("%s+$", "")
-    if (trimmed == "fruit" or trimmed:sub(-5) == "fruit") and obj:FindFirstChild("Handle") then
-        return true
-    end
-    return false
-end
-
-local ignoredFruits = setmetatable({}, {__mode = "k"})
-local function getSpawnedFruits(includeIgnored)
-    local fruits, seen = {}, {}
-    local function addFrom(container, recursive)
-        if not container then return end
-        local objects = recursive and container:GetDescendants() or container:GetChildren()
-        for _, obj in ipairs(objects) do
-            if isFruitObject(obj) and not seen[obj] and (includeIgnored or not ignoredFruits[obj]) then
-                seen[obj] = true
-                table.insert(fruits, obj)
-            end
-        end
-    end
-
-    addFrom(workspace, false)
-    for _, folderName in ipairs({"Fruit", "Fruits", "SpawnedFruits"}) do
-        addFrom(workspace:FindFirstChild(folderName), true)
-    end
-    return fruits
-end
-
-local function findNearestFruit()
-    local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-    local closest, closestDistance = nil, math.huge
-    for _, fruit in ipairs(getSpawnedFruits(false)) do
-        local handle = getFruitHandle(fruit)
-        local pos = (handle and handle.Position)
-            or (type(RuntimeEnv.HAOTOOL_GET_FRUIT_POS) == "function" and (RuntimeEnv.HAOTOOL_GET_FRUIT_POS(fruit)))
-        if pos then
-            local distance = rootPart and (pos - rootPart.Position).Magnitude or 0
-            if distance < closestDistance then
-                closest, closestDistance = fruit, distance
-            end
-        end
-    end
-    return closest, closestDistance
-end
-
-local touchFruit, moveToFruitSafely
-do
-local streamedEmptyFruits = setmetatable({}, {__mode = "k"})
 local function getFruitPositionSafe(obj)
+    syncFruitJobCache()
     if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then
+        return nil, nil, false
+    end
+    if not isAllowedFruitContainer(obj) then
         return nil, nil, false
     end
     local h = getFruitHandle(obj)
     if h and h:IsDescendantOf(workspace) then
+        hadRealHandleFruits[obj] = true
         return h.Position, h, false
+    end
+    if hadRealHandleFruits[obj] then
+        -- Đã từng có Handle thật rồi mất Handle (đã bị nhặt / biến mất trên đảo trước!) -> tuyệt đối không coi là trái ở đảo xa!
+        streamedEmptyFruits[obj] = true
+        ignoredFruits[obj] = true
+        return nil, nil, false
     end
     if streamedEmptyFruits[obj] or not obj:IsA("Model") then
         return nil, nil, false
     end
-    local p = obj.Parent
-    local validContainer = (p == workspace) or (p.Name == "Fruit") or (p.Name == "Fruits") or (p.Name == "SpawnedFruits")
-    if not validContainer then
-        return nil, nil, false
-    end
-    if obj:FindFirstChildOfClass("Humanoid") or p:FindFirstChildOfClass("Humanoid") or Players:GetPlayerFromCharacter(obj) then
+    if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then
         return nil, nil, false
     end
     local lowerName = string.lower(obj.Name)
@@ -1326,12 +1284,131 @@ local function getFruitPositionSafe(obj)
     if okP and typeof(cf) == "CFrame" then
         local pos = cf.Position
         if pos.Magnitude > 5 and pos.Y > -500 and pos.Y < 10000 then
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - pos).Magnitude <= 550 then
+                -- Trong bán kính 550 studs Roblox đã stream đầy đủ mà Model vẫn rỗng 0 part -> vỏ trái cũ đã despawn/nhặt mất!
+                streamedEmptyFruits[obj] = true
+                ignoredFruits[obj] = true
+                return nil, nil, false
+            end
             return pos, nil, true
         end
     end
     return nil, nil, false
 end
 RuntimeEnv.HAOTOOL_GET_FRUIT_POS = getFruitPositionSafe
+
+isFruitObject = function(obj)
+    syncFruitJobCache()
+    if not isAllowedFruitContainer(obj) then return false end
+    if not (obj:IsA("Tool") or obj:IsA("Model")) then return false end
+    -- Loại trừ trái đang cầm trên tay người chơi khác hoặc NPC có Humanoid
+    if obj:FindFirstChildOfClass("Humanoid") or obj.Parent:FindFirstChildOfClass("Humanoid") then return false end
+
+    local lowerName = string.lower(obj.Name)
+    for _, bad in ipairs(FRUIT_IGNORE_KEYWORDS) do
+        if lowerName:find(bad, 1, true) then return false end
+    end
+
+    local hasEatRemote = obj:FindFirstChild("EatRemote") ~= nil
+    local hasFruitName = hasEatRemote
+        or string.find(lowerName, "fruit", 1, true) ~= nil
+        or string.find(lowerName, "trái", 1, true) ~= nil
+    if not hasFruitName then return false end
+
+    local handle = getFruitHandle(obj)
+    if not handle or not handle:IsDescendantOf(workspace) then
+        local sPos, _, isStreamed = getFruitPositionSafe(obj)
+        if isStreamed and sPos then
+            return true
+        end
+        return false
+    end
+    if handle.Size.Magnitude > 38 then return false end
+    if not hasVisibleFruitPart(obj, handle) then return false end
+
+    -- Tool rơi trực tiếp trong workspace (hoặc có EatRemote) là trái thật
+    if obj:IsA("Tool") or hasEatRemote then
+        hadRealHandleFruits[obj] = true
+        return true
+    end
+    -- Model trái spawn tự nhiên của Blox Fruits bắt buộc có Handle/Fruit + TouchTransmitter hoặc ProximityPrompt (loại trừ VFX chiêu thức!)
+    local hasCorePart = (obj:FindFirstChild("Handle") ~= nil) or (obj:FindFirstChild("Fruit") ~= nil)
+    local hasInteraction = (obj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil)
+        or (obj:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil)
+    if hasCorePart and hasInteraction then
+        hadRealHandleFruits[obj] = true
+        return true
+    end
+    return false
+end
+
+local function verifyStreamedFruitCandidate(obj)
+    syncFruitJobCache()
+    if not obj or not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
+    if ignoredFruits[obj] or streamedEmptyFruits[obj] then return false end
+    local h = getFruitHandle(obj)
+    if h and h:IsDescendantOf(workspace) then
+        hadRealHandleFruits[obj] = true
+        return isFruitObject(obj)
+    end
+    local pos, _, isStreamed = getFruitPositionSafe(obj)
+    if not (isStreamed and pos) then return false end
+    if type(Player.RequestStreamAroundAsync) == "function" then
+        pcall(function() Player:RequestStreamAroundAsync(pos, 1.5) end)
+        task.wait(0.18)
+        if not obj.Parent or not obj:IsDescendantOf(workspace) then return false end
+        h = getFruitHandle(obj)
+        if h and h:IsDescendantOf(workspace) then
+            hadRealHandleFruits[obj] = true
+            return isFruitObject(obj)
+        end
+        if #obj:GetChildren() == 0 then
+            streamedEmptyFruits[obj] = true
+            ignoredFruits[obj] = true
+            return false
+        end
+    end
+    return isFruitObject(obj)
+end
+RuntimeEnv.HAOTOOL_VERIFY_FRUIT_CANDIDATE = verifyStreamedFruitCandidate
+
+getSpawnedFruits = function(includeIgnored)
+    syncFruitJobCache()
+    local fruits, seen = {}, {}
+    local function addFrom(container, recursive)
+        if not container then return end
+        local objects = recursive and container:GetDescendants() or container:GetChildren()
+        for _, obj in ipairs(objects) do
+            if isFruitObject(obj) and not seen[obj] and (includeIgnored or not ignoredFruits[obj]) then
+                seen[obj] = true
+                table.insert(fruits, obj)
+            end
+        end
+    end
+
+    addFrom(workspace, false)
+    for _, folderName in ipairs({"Fruit", "Fruits", "SpawnedFruits"}) do
+        addFrom(workspace:FindFirstChild(folderName), true)
+    end
+    return fruits
+end
+
+findNearestFruit = function()
+    local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    local closest, closestDistance = nil, math.huge
+    for _, fruit in ipairs(getSpawnedFruits(false)) do
+        local handle = getFruitHandle(fruit)
+        local pos = (handle and handle.Position) or (getFruitPositionSafe(fruit))
+        if pos then
+            local distance = rootPart and (pos - rootPart.Position).Magnitude or 0
+            if distance < closestDistance then
+                closest, closestDistance = fruit, distance
+            end
+        end
+    end
+    return closest, closestDistance
+end
 
 local function isFruitPickedOrGone(fruit)
     if not fruit or not fruit.Parent then return true end
@@ -1348,6 +1425,11 @@ local function isFruitPickedOrGone(fruit)
     end
     local h = getFruitHandle(fruit)
     if not h or not h:IsDescendantOf(workspace) then
+        if hadRealHandleFruits[fruit] then
+            streamedEmptyFruits[fruit] = true
+            ignoredFruits[fruit] = true
+            return true
+        end
         if not streamedEmptyFruits[fruit] then
             local sPos, _, isStreamed = getFruitPositionSafe(fruit)
             if isStreamed and sPos then
@@ -1709,14 +1791,17 @@ findBoss = function(bossName, includeReplicated)
     end
 
     if includeReplicated then
-        for _, mob in ipairs(ReplicatedStorage:GetChildren()) do
-            if mob:IsA("Model") then
-                local ghostUntil = ghostTable and ghostTable[mob]
-                local hum = mob:FindFirstChildOfClass("Humanoid")
-                local root = mob:FindFirstChild("HumanoidRootPart")
-                if (not ghostUntil or now >= ghostUntil) and root and (not hum or hum.Health > 0) then
-                    if matchesAlias(mob) then
-                        return mob
+        local rsEnemies = ReplicatedStorage:FindFirstChild("Enemies")
+        local rsContainers = rsEnemies and { ReplicatedStorage, rsEnemies } or { ReplicatedStorage }
+        for _, container in ipairs(rsContainers) do
+            for _, mob in ipairs(container:GetChildren()) do
+                if mob:IsA("Model") then
+                    local ghostUntil = ghostTable and ghostTable[mob]
+                    local hum = mob:FindFirstChildOfClass("Humanoid")
+                    if (not ghostUntil or now >= ghostUntil) and (not hum or hum.Health > 0) then
+                        if matchesAlias(mob) then
+                            return mob
+                        end
                     end
                 end
             end

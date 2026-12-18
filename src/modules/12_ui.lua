@@ -55,6 +55,13 @@ local function hasAnyRunningAutoNow()
             end
         end
     end
+    if RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true then
+        return true
+    end
+    if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
+        and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() ~= nil then
+        return true
+    end
     return false
 end
 
@@ -126,6 +133,7 @@ local function stopAllAutosEmergency()
 
     RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
     RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
+    RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
     RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
@@ -135,8 +143,12 @@ local function stopAllAutosEmergency()
     RuntimeEnv._modeCacheAt = 0
 
     pcall(function()
-        if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot then
-            RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot()
+        if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS then
+            if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.PauseCurrentItems then
+                RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.PauseCurrentItems()
+            elseif RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot then
+                RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot()
+            end
         end
         if RuntimeEnv.HAOTOOL_SECRET3000 then
             if RuntimeEnv.HAOTOOL_SECRET3000.ResetModeState then
@@ -1516,7 +1528,7 @@ runFeature("Giao diện Xương & Đồ", function()
 
     SpecialItemSection:AddToggle("AutoSummonBossItemsToggle", {
         Title = "Tự dùng vật phẩm triệu hồi & đánh Boss",
-        Description = "Hallow Essence (Soul Reaper), Fist of Darkness (Darkbeard), Chalice (rip_indra / Dough King).",
+        Description = "Mặc định BẬT — Hallow Essence (Soul Reaper), Fist of Darkness (nạp máy Cyborg / mở Darkbeard), Sweet & God's Chalice (Dough King / rip_indra).",
         Default = _G.AutoSummonBossItems,
         Callback = function(v)
             _G.AutoSummonBossItems = v
@@ -1532,9 +1544,22 @@ runFeature("Giao diện Xương & Đồ", function()
         end,
     })
 
+    SpecialItemSection:AddToggle("PreferFistForCyborgToggle", {
+        Title = "🤖 Ưu tiên nạp Fist of Darkness mở máy Cyborg trước (nếu chưa mở)",
+        Description = "Mặc định BẬT — nhặt được Fist of Darkness sẽ tự kiểm tra & nạp máy Order (Hot & Cold) lưu vĩnh viễn cho Tộc Cyborg trước; nếu máy đã nạp sẵn sẽ mang đi triệu hồi Darkbeard.",
+        Default = _G.PreferFistForCyborg,
+        Callback = function(v)
+            _G.PreferFistForCyborg = v
+            if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.ClearBackoff then
+                RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.ClearBackoff()
+            end
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
     SpecialItemSection:AddToggle("AutoUnlockMeleeItemsToggle", {
-        Title = "Tự nộp vật phẩm mở khóa Võ",
-        Description = "Fire Essence (Uzoth), Water Key (Daigrock), Library Key (Ice Castle).",
+        Title = "🗝️ Tự dùng Chìa khóa & Vật phẩm rơi ra (Mở Võ V2 / Kiếm / Tộc / Raid)",
+        Description = "Mặc định BẬT — tự dùng ngay Library Key (Võ Chân V2), Water Key (Võ Cá V2), Hidden Key (Kiếm Rengoku), Fire Essence (Dragon Talon), Core Brain (Tộc Cyborg), Red Key (Raid Dough), Holy Torch (5 đuốc Tushita), Relic (Saber).",
         Default = _G.AutoUnlockMeleeItems,
         Callback = function(v)
             _G.AutoUnlockMeleeItems = v
@@ -1542,7 +1567,7 @@ runFeature("Giao diện Xương & Đồ", function()
             if v then
                 if sp and sp.ClearBackoff then sp.ClearBackoff() end
                 RuntimeEnv._modeCacheAt = 0
-                notify("Vật phẩm mở Võ", "Đã bật tự mang đi nộp ngay khi nhận được vật phẩm.", 5)
+                notify("Chìa khóa & Vật phẩm rơi", "Đã bật tự dùng ngay mọi chìa khóa mở Võ V2 / Kiếm / Tộc / Raid khi rơi vào túi.", 5)
             else
                 if sp and sp.StopOneShot then sp.StopOneShot() end
                 stopFarmMovement()
@@ -2520,6 +2545,26 @@ runFeature("Giao diện Trái ác quỷ", function()
             _G.AutoBuyChipOnDupFruit = v
             if v and FruitStorage and FruitStorage.ExchangeHeldDuplicatesNow then
                 task.spawn(function() FruitStorage.ExchangeHeldDuplicatesNow(true) end)
+            end
+        end,
+    })
+
+    FruitAutoSection:AddToggle("AutoRaidOnDupFruitToggle", {
+        Title = "⚡ Tự động đi Raid luôn (Đảo 1 → 5) khi đổi Trái trùng ra Chip",
+        Description = "Mặc định BẬT — vừa đổi Trái trùng ra Special Microchip (hoặc đang cầm sẵn Chip khi Hop) sẽ tạm dừng Hop, tự vào Phòng Lab chạy xong Raid 5 đảo nhận 1.000 Fragments rồi mới đi tiếp.",
+        Default = _G.AutoRaidOnDupFruit,
+        Callback = function(v)
+            _G.AutoRaidOnDupFruit = v
+            if v and (WorldSea == 2 or WorldSea == 3) and getPlayerLevel() >= 1100
+                and type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function"
+                and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN() then
+                RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
+                RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
+                RuntimeEnv._modeCacheAt = 0
+                notify("⚡ Tự chạy Raid từ Chip đang giữ", "Phát hiện Special Microchip trong túi — đang tự bay vào Phòng Lab chạy Raid (Đảo 1 → 5)!", 5)
+            elseif not v then
+                RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
+                RuntimeEnv._modeCacheAt = 0
             end
         end,
     })
@@ -4787,6 +4832,7 @@ local teleportOptionMap = {
         AutoFarmBone = "AutoFarmBone",
         AutoRandomBoneToggle = "AutoRandomBone",
         AutoSummonBossItemsToggle = "AutoSummonBossItems",
+        PreferFistForCyborgToggle = "PreferFistForCyborg",
         AutoUnlockMeleeItemsToggle = "AutoUnlockMeleeItems",
         AutoFarmFragment = "AutoFarmFragment",
         AutoFarmChest = "AutoFarmChest",
@@ -4801,6 +4847,7 @@ local teleportOptionMap = {
         AutoCollectFruitToggle = "AutoCollectFruit",
         AutoStoreFruitToggle = "AutoStoreFruit",
         AutoBuyChipOnDupFruitToggle = "AutoBuyChipOnDupFruit",
+        AutoRaidOnDupFruitToggle = "AutoRaidOnDupFruit",
         FruitESPToggle = "FruitESP",
         AutoGachaToggle = "AutoGachaFruit",
         ESPPlayerToggle = "ESPPlayer",

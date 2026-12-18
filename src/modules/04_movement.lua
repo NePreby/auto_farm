@@ -151,31 +151,34 @@ local function getActiveMovementMode(forceRefresh)
 
     local resolved = nil
     local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+    local dupRaidPending = (RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true) and (WorldSea == 2 or WorldSea == 3)
     -- Đang ở BÊN TRONG khu Đột kích -> ưu tiên hoàn thành Đột kích trước, KHÔNG để Auto Nhặt Trái / Sự kiện kéo văng khỏi Raid!
     if inRaidNow and _G.AutoFarmFragment then
         resolved = "fragment"
-    elseif inRaidNow and _G.AutoRaidFarm then
+    elseif inRaidNow and (_G.AutoRaidFarm or dupRaidPending) then
         resolved = "raid"
-    -- Trái đang tồn tại được nhặt trước, sau đó tự trả quyền di chuyển cho sự kiện / nâng tộc / farm.
+    -- Trái đang tồn tại được nhặt trước, sau đó ưu tiên nộp Chìa khóa / Vật phẩm rơi (tránh mất khi chết) -> Raid Trái trùng -> Nhà Máy / Hop Hunt.
     elseif (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget and activeFruitTarget.Parent then
         resolved = "fruit"
-    elseif (_G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)) and WorldSea == 2 and isFactoryCoreActive() then
-        resolved = "factory"
     else
-        local hopHuntMode = (_G.ServerHopNoFruit == true)
-            and RuntimeEnv.HAOTOOL_HOP_HUNT
-            and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode
-            and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode() or nil
-        if hopHuntMode then
-            resolved = hopHuntMode
-        else
         local specialMode = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
             and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
             and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() or nil
         if specialMode then
             resolved = specialMode
+        elseif dupRaidPending then
+            resolved = "raid"
+        elseif (_G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)) and WorldSea == 2 and isFactoryCoreActive() then
+            resolved = "factory"
         else
-            local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
+            local hopHuntMode = (_G.ServerHopNoFruit == true)
+                and RuntimeEnv.HAOTOOL_HOP_HUNT
+                and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode
+                and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode() or nil
+            if hopHuntMode then
+                resolved = hopHuntMode
+            else
+                local eventMode = EventModule.GetPriorityMode and EventModule.GetPriorityMode() or nil
             if eventMode then
                 resolved = eventMode
             else
@@ -584,14 +587,22 @@ do
         end
 
         local tPos = targetRoot.Position
+        local inCursedShipInterior = (WorldSea == 2 and tPos.Z > 25000)
         local hBase = math.clamp(tonumber(baseHeight) or 24, 16, 28)
-        local overWater = onSeaMode or (WorldSea ~= 1 and tPos.Y < 26)
+        if inCursedShipInterior then
+            hBase = math.min(hBase, 11)
+        end
+        local overWater = (not inCursedShipInterior) and (onSeaMode or (WorldSea ~= 1 and tPos.Y < 26))
 
-        -- Né theo phương NGANG ưu tiên + nâng trần vừa phải (KHÔNG bay tít lên trời!)
+        -- Né theo phương NGANG ưu tiên + nâng trần vừa phải (KHÔNG bay tít lên trời hoặc xuyên trần Thuyền Ma!)
         if safeEvadingLowHP then
             local angle = now * 1.9
             local r = isBoss and 42 or 26
             local y = math.clamp(tPos.Y + hBase + 22, overWater and 44 or (tPos.Y + 38), tPos.Y + 52)
+            if inCursedShipInterior then
+                r = math.min(r, 15)
+                y = math.min(y, tPos.Y + 13, 193)
+            end
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
             return {
                 active = true,
@@ -608,6 +619,10 @@ do
             local angle = now * 2.5
             local r = 42
             local y = math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
+            if inCursedShipInterior then
+                r = math.min(r, 15)
+                y = math.min(y, tPos.Y + 13, 193)
+            end
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
             return {
                 active = true,
@@ -624,7 +639,10 @@ do
             local angle = now * 2.0
             local r = (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true) and 6.5 or 11.0
             local y = tPos.Y + hBase
-            if onSeaMode then
+            if inCursedShipInterior then
+                r = math.min(r, 11.0)
+                y = math.min(y, tPos.Y + 13, 193)
+            elseif onSeaMode then
                 y = math.max(y, 22)
             end
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
@@ -651,6 +669,7 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     -- Quái thường đứng cao ~24 studs; Boss/Elite Boss giữ đúng vùng ngọt 22–28 studs (trong tầm duyệt RE/RegisterHit server Update 30)
     -- Nếu 1.8s chưa dính sát thương Boss -> tự hạ xuống 18 studs để bảo đảm đánh trúng 100%!
     local isBoss = isBossHoverTarget(targetModel, targetHumanoid)
+    local inCursedShipInterior = (WorldSea == 2 and targetRoot.Position.Z > 25000)
     local effectiveHeight
     if isBoss then
         if RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true then
@@ -660,6 +679,9 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
         end
     else
         effectiveHeight = height
+    end
+    if inCursedShipInterior then
+        effectiveHeight = math.min(effectiveHeight, 12)
     end
 
     local dodgeState = evaluateBossDodgeState(targetModel, targetRoot, humanoid, effectiveHeight)
@@ -690,6 +712,9 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
 
     -- Giữ nhân vật đứng thẳng (không nghiêng trục pitch tránh Humanoid giật/lật hitbox)
     local hoverPos = targetRoot.Position + Vector3.new(0, effectiveHeight, distance)
+    if inCursedShipInterior then
+        hoverPos = Vector3.new(hoverPos.X, math.min(hoverPos.Y, targetRoot.Position.Y + 13, 193), hoverPos.Z)
+    end
     local activeMode = RuntimeEnv._modeCacheVal
     if activeMode == "sea_hunt" or activeMode == "sea_beast" then
         hoverPos = Vector3.new(hoverPos.X, math.max(hoverPos.Y, 18), hoverPos.Z)
@@ -926,22 +951,34 @@ function toTarget(targetCFrame, earlyStopCheck)
         local meInside = isInsideCursedShipPos(rootPart.Position)
         local targetInside = isInsideCursedShipPos(targetPos)
         if (not meInside) and targetInside then
-            -- Đang ở ngoài biển, cần vào trong khoang Thuyền Ma -> PHẢI bay ra Thuyền Ma ngoài biển trước rồi mới xuống khoang!
+            -- Đang ở ngoài biển, cần vào trong khoang Thuyền Ma -> thử cổng dịch chuyển tức thì trước (0.3s), không được mới bay ra ngoài tàu!
             cursedShipTransitioning = true
-            local arrivedShip = true
-            if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
-                arrivedShip = toTarget(CFrame.new(CURSED_SHIP_OUTSIDE_POS), earlyStopCheck)
+            safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
+            local tFast = os.clock()
+            while os.clock() - tFast < 1.0 do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and isInsideCursedShipPos(r.Position) then break end
+                task.wait(0.1)
             end
-            if arrivedShip then
-                task.wait(0.25)
-                safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
-                touchCursedShipDoor(CURSED_SHIP_OUTSIDE_POS)
-                local t0 = os.clock()
-                while os.clock() - t0 < 1.6 do
-                    local c = Player.Character
-                    local r = c and c:FindFirstChild("HumanoidRootPart")
-                    if r and isInsideCursedShipPos(r.Position) then break end
-                    task.wait(0.1)
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not rootPart or not isInsideCursedShipPos(rootPart.Position) then
+                local arrivedShip = true
+                if rootPart and (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
+                    arrivedShip = toTarget(CFrame.new(CURSED_SHIP_OUTSIDE_POS), earlyStopCheck)
+                end
+                if arrivedShip then
+                    task.wait(0.25)
+                    safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
+                    touchCursedShipDoor(CURSED_SHIP_OUTSIDE_POS)
+                    local t0 = os.clock()
+                    while os.clock() - t0 < 1.6 do
+                        local c = Player.Character
+                        local r = c and c:FindFirstChild("HumanoidRootPart")
+                        if r and isInsideCursedShipPos(r.Position) then break end
+                        task.wait(0.1)
+                    end
                 end
             end
             cursedShipTransitioning = false
@@ -949,22 +986,34 @@ function toTarget(targetCFrame, earlyStopCheck)
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if not rootPart or not isInsideCursedShipPos(rootPart.Position) then return false end
         elseif meInside and (not targetInside) then
-            -- Đang ở trong khoang Thuyền Ma, cần đi ra ngoài biển -> PHẢI ra cửa khoang trong rồi mới bay đi đảo khác!
+            -- Đang ở trong khoang Thuyền Ma, cần đi ra ngoài biển -> thử cổng dịch chuyển ra ngoài trước, không được mới chạy ra cửa khoang trong!
             cursedShipTransitioning = true
-            local arrivedDoor = true
-            if (rootPart.Position - CURSED_SHIP_INSIDE_DOOR_POS).Magnitude > 45 then
-                arrivedDoor = toTarget(CFrame.new(CURSED_SHIP_INSIDE_DOOR_POS), earlyStopCheck)
+            safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
+            local tFastOut = os.clock()
+            while os.clock() - tFastOut < 1.0 do
+                local c = Player.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if r and not isInsideCursedShipPos(r.Position) then break end
+                task.wait(0.1)
             end
-            if arrivedDoor then
-                task.wait(0.25)
-                safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
-                touchCursedShipDoor(CURSED_SHIP_INSIDE_DOOR_POS)
-                local t0 = os.clock()
-                while os.clock() - t0 < 1.6 do
-                    local c = Player.Character
-                    local r = c and c:FindFirstChild("HumanoidRootPart")
-                    if r and not isInsideCursedShipPos(r.Position) then break end
-                    task.wait(0.1)
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if rootPart and isInsideCursedShipPos(rootPart.Position) then
+                local arrivedDoor = true
+                if (rootPart.Position - CURSED_SHIP_INSIDE_DOOR_POS).Magnitude > 45 then
+                    arrivedDoor = toTarget(CFrame.new(CURSED_SHIP_INSIDE_DOOR_POS), earlyStopCheck)
+                end
+                if arrivedDoor then
+                    task.wait(0.25)
+                    safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
+                    touchCursedShipDoor(CURSED_SHIP_INSIDE_DOOR_POS)
+                    local t0 = os.clock()
+                    while os.clock() - t0 < 1.6 do
+                        local c = Player.Character
+                        local r = c and c:FindFirstChild("HumanoidRootPart")
+                        if r and not isInsideCursedShipPos(r.Position) then break end
+                        task.wait(0.1)
+                    end
                 end
             end
             cursedShipTransitioning = false
@@ -1070,6 +1119,9 @@ function toTarget(targetCFrame, earlyStopCheck)
     bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
     bv.Velocity = Vector3.zero
 
+    local startPos = rootPart.Position
+    local isCursedShipIndoor = (WorldSea == 2 and startPos.Z > 25000 and targetPos.Z > 25000)
+
     local earlyStopped = false
     local lastEarlyCheckAt = 0
     local function flyStepTo(goalPos, arriveRadius, timeoutSec)
@@ -1105,7 +1157,8 @@ function toTarget(targetCFrame, earlyStopCheck)
             local offset = goalPos - curPos
             local dist = offset.Magnitude
             if dist <= arriveRadius then
-                rootPart.CFrame = CFrame.new(goalPos)
+                local finalPos = isCursedShipIndoor and Vector3.new(goalPos.X, math.clamp(goalPos.Y, 38, 193), goalPos.Z) or goalPos
+                rootPart.CFrame = CFrame.new(finalPos)
                 rootPart.AssemblyLinearVelocity = Vector3.zero
                 rootPart.AssemblyAngularVelocity = Vector3.zero
                 return true
@@ -1115,6 +1168,9 @@ function toTarget(targetCFrame, earlyStopCheck)
             local clampedDt = math.clamp(dt or 0.016, 0.001, 0.05)
             local step = math.min(dist, speed * clampedDt)
             local nextPos = curPos + offset.Unit * step
+            if isCursedShipIndoor then
+                nextPos = Vector3.new(nextPos.X, math.clamp(nextPos.Y, 38, 193), nextPos.Z)
+            end
             rootPart.CFrame = CFrame.new(nextPos)
             rootPart.AssemblyLinearVelocity = Vector3.zero
             rootPart.AssemblyAngularVelocity = Vector3.zero
@@ -1124,11 +1180,10 @@ function toTarget(targetCFrame, earlyStopCheck)
 
     setNoclip(true)
 
-    local startPos = rootPart.Position
     local horizDist = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z).Magnitude
     local arrived = true
 
-    if horizDist >= LONG_TRAVEL_DISTANCE then
+    if horizDist >= LONG_TRAVEL_DISTANCE and not isCursedShipIndoor then
         local isUndergroundTravel = (startPos.Y < -500 and targetPos.Y < -500)
         local cruiseY
         if isUndergroundTravel then
@@ -1153,7 +1208,8 @@ function toTarget(targetCFrame, earlyStopCheck)
 
     -- 3. Hạ cánh chính xác xuống ĐÚNG điểm đích (sai số <= 4 studs, không đi quá, không đi lệch!)
     if arrived and not earlyStopped then
-        arrived = flyStepTo(targetPos, 4, 18)
+        local finalTimeout = isCursedShipIndoor and math.max(20, (horizDist / speed) * 2.2 + 8) or 18
+        arrived = flyStepTo(targetPos, 4, finalTimeout)
     end
 
     if requestId ~= movementSerial then

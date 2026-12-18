@@ -2485,7 +2485,7 @@ do
     end)
 end
 
--- ====== LOOP 6C: Auto Dùng Vật Phẩm Mở Boss & Mở Võ (Hallow Essence, Fire Essence, Fist of Darkness, Chalice, Water/Library Key) ======
+-- ====== LOOP 6C: Auto Dùng Vật Phẩm Mở Boss, Chìa Khóa Mở Võ V2 / Kiếm / Tộc / Raid (13 vật phẩm rơi) ======
 do
     local HALLOW_ALTAR_FALLBACK = Vector3.new(-8932.32, 146.83, 6062.55)
     local SOUL_REAPER_SPAWN_POS = Vector3.new(-9516, 316, 6691)
@@ -2499,29 +2499,98 @@ do
     local DOUGH_KING_POS = Vector3.new(-2021, 45, -12028)
     local DAIGROCK_POS = Vector3.new(-2604, 239, -10315)
     local LIBRARY_DOOR_POS = Vector3.new(6371, 297, -6842)
+    local PHOEYU_LIBRARY_POS = Vector3.new(6355, 297, -6867)
+    local RENGOKU_CHEST_POS = Vector3.new(6571, 299, -6967)
+    local HOT_COLD_ORDER_POS = Vector3.new(-6217, 16, -5040)
+    local RED_KEY_DOOR_POS = Vector3.new(-2681, 64, -12852)
+    local SHANKS_RELIC_DOOR_POS = Vector3.new(-1406.6, 29.9, 4.9)
+    local CURSED_SHIP_EXPERIMIC_POS = Vector3.new(904.6, 181.1, 33315.4)
+    local TUSHITA_TORCH_POSITIONS = {
+        Vector3.new(-10752, 417, -9366),
+        Vector3.new(-11672, 334, -9474),
+        Vector3.new(-12132, 521, -10655),
+        Vector3.new(-13336, 486, -6985),
+        Vector3.new(-13489, 332, -7925),
+    }
 
     local ITEM_DEFS = {
-        hallow = {
-            Id = "hallow",
-            Category = "boss",
+        holy_torch = {
+            Id = "holy_torch",
+            Category = "melee",
             Sea = 3,
-            Label = "👻 Hallow Essence (Tinh Chất Linh Thiêng)",
-            BossName = "Soul Reaper",
-            BossPos = SOUL_REAPER_SPAWN_POS,
-            Keywords = { "hallow essence", "tinh chất linh thiêng", "tinh chat linh thieng", "linh thiêng", "linh thieng" },
+            Label = "✨ Holy Torch (Đuốc Thánh -> Thắp 5 Đuốc Tushita)",
+            Keywords = { "holy torch", "đuốc thánh", "duoc thanh" },
+        },
+        core_brain = {
+            Id = "core_brain",
+            Category = "melee",
+            Sea = 2,
+            Label = "🧠 Core Brain (Lõi Não -> Mở phòng Tộc Cyborg)",
+            Keywords = { "core brain", "lõi não", "loi nao" },
+        },
+        library_key = {
+            Id = "library_key",
+            Category = "melee",
+            Sea = 2,
+            Label = "🗝️ Library Key (Chìa Khóa Thư Viện -> Võ Chân V2 Death Step)",
+            Keywords = { "library key", "chìa khóa thư viện", "chia khoa thu vien" },
+        },
+        water_key = {
+            Id = "water_key",
+            Category = "melee",
+            Sea = 2,
+            Label = "🔑 Water Key (Chìa Khóa Nước -> Võ Người Cá V2 Sharkman Karate)",
+            Keywords = { "water key", "chìa khóa nước", "chia khoa nuoc" },
+        },
+        hidden_key = {
+            Id = "hidden_key",
+            Category = "melee",
+            Sea = 2,
+            Label = "🔥 Hidden Key (Chìa Khóa Ẩn -> Rương Kiếm Rengoku)",
+            Keywords = { "hidden key", "chìa khóa ẩn", "chia khoa an" },
         },
         fire = {
             Id = "fire",
             Category = "melee",
             Sea = 3,
-            Label = "🔥 Fire Essence (Tinh Chất Lửa -> Dragon Talon)",
+            Label = "🔥 Fire Essence (Tinh Chất Lửa -> Võ Rồng V2 Dragon Talon)",
             Keywords = { "fire essence", "tinh chất lửa", "tinh chat lua", "tinh hoa lửa", "tinh hoa lua" },
+        },
+        red_key = {
+            Id = "red_key",
+            Category = "melee",
+            Sea = 3,
+            Label = "🔴 Red Key (Chìa Khóa Đỏ -> Mở Raid Dough)",
+            Keywords = { "red key", "chìa khóa đỏ", "chia khoa do" },
+        },
+        hellfire_torch = {
+            Id = "hellfire_torch",
+            Category = "melee",
+            Sea = 2,
+            Label = "👻 Hellfire Torch (Đuốc Địa Ngục -> Tộc Quỷ Ghoul)",
+            Keywords = { "hellfire torch", "ngọn đuốc địa ngục", "ngon duoc dia nguc", "hellfire" },
+        },
+        relic = {
+            Id = "relic",
+            Category = "melee",
+            Sea = 1,
+            Label = "⚡ Relic (Thánh Tích -> Mở cửa phòng Shanks / Saber)",
+            Keywords = { "relic", "thánh tích", "thanh tich" },
+        },
+        hallow = {
+            Id = "hallow",
+            Category = "boss",
+            Sea = 3,
+            Label = "👻 Hallow Essence (Tinh Chất Linh Thiêng -> Soul Reaper)",
+            BossName = "Soul Reaper",
+            BossPos = SOUL_REAPER_SPAWN_POS,
+            Keywords = { "hallow essence", "tinh chất linh thiêng", "tinh chat linh thieng", "linh thiêng", "linh thieng" },
         },
         fist = {
             Id = "fist",
             Category = "boss",
             Sea = 2,
-            Label = "☠️ Fist of Darkness (Nắm Đấm Bóng Tối -> Darkbeard)",
+            Label = "☠️ Fist of Darkness (Nắm Đấm Bóng Tối -> Máy Cyborg / Darkbeard)",
             BossName = "Darkbeard",
             BossPos = DARKBEARD_BOSS_POS,
             Keywords = { "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi", "nắm đấm đen", "nam dam den" },
@@ -2545,25 +2614,14 @@ do
             Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh" },
             Exclude = { "sweet", "ngọt", "ngot" },
         },
-        water_key = {
-            Id = "water_key",
-            Category = "melee",
-            Sea = 2,
-            Label = "🔑 Water Key (Chìa Khóa Nước -> Sharkman Karate)",
-            Keywords = { "water key", "chìa khóa nước", "chia khoa nuoc" },
-        },
-        library_key = {
-            Id = "library_key",
-            Category = "melee",
-            Sea = 2,
-            Label = "🗝️ Library Key (Chìa Khóa Thư Viện -> Death Step)",
-            Keywords = { "library key", "chìa khóa thư viện", "chia khoa thu vien" },
-        },
     }
 
     local ITEM_ORDER_BOSS = { "hallow", "fist", "sweet_chalice", "gods_chalice" }
-    local ITEM_ORDER_MELEE = { "fire", "water_key", "library_key" }
-    local ITEM_ORDER_ALL = { "hallow", "fire", "fist", "sweet_chalice", "gods_chalice", "water_key", "library_key" }
+    local ITEM_ORDER_MELEE = { "holy_torch", "core_brain", "library_key", "water_key", "hidden_key", "fire", "red_key", "hellfire_torch", "relic" }
+    local ITEM_ORDER_ALL = {
+        "holy_torch", "core_brain", "library_key", "water_key", "hidden_key", "fire", "red_key", "hellfire_torch", "relic",
+        "hallow", "fist", "sweet_chalice", "gods_chalice",
+    }
 
     local specialStatusText = "Chưa có vật phẩm mở Boss / Mở Võ trong túi."
     RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS = specialStatusText
@@ -2857,6 +2915,178 @@ do
         return true
     end
 
+    local function findNearbyInteractiveParts(mapFolderNames, centerPos, maxRadius, keywords)
+        local mapFolder = workspace:FindFirstChild("Map")
+        if not mapFolder or not centerPos then return {} end
+        local scored = {}
+        local function scanContainer(area)
+            if not area then return end
+            for _, desc in ipairs(area:GetDescendants()) do
+                if desc:IsA("BasePart") then
+                    local dist = (desc.Position - centerPos).Magnitude
+                    if dist <= (maxRadius or 45) then
+                        local score = 0
+                        if desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChild("TouchInterest") then
+                            score = score + 100
+                        end
+                        if desc:FindFirstChildOfClass("ProximityPrompt") or desc:FindFirstChildOfClass("ClickDetector") then
+                            score = score + 90
+                        end
+                        local ln = string.lower(desc.Name)
+                        if keywords then
+                            for _, kw in ipairs(keywords) do
+                                if ln:find(kw, 1, true) then
+                                    score = score + 40
+                                    break
+                                end
+                            end
+                        end
+                        if score > 0 then
+                            table.insert(scored, { Part = desc, Score = score, Dist = dist })
+                        end
+                    end
+                end
+            end
+        end
+        for _, fname in ipairs(mapFolderNames or {}) do
+            scanContainer(mapFolder:FindFirstChild(fname))
+        end
+        if #scored == 0 then
+            for _, area in ipairs(mapFolder:GetChildren()) do
+                local okP, cf = pcall(function() return area:GetPivot() end)
+                if (not okP) or (not cf) or (cf.Position - centerPos).Magnitude <= 1400 then
+                    scanContainer(area)
+                end
+            end
+        end
+        table.sort(scored, function(a, b)
+            if a.Score ~= b.Score then return a.Score > b.Score end
+            return a.Dist < b.Dist
+        end)
+        local out = {}
+        for i = 1, math.min(#scored, 5) do
+            table.insert(out, scored[i].Part)
+        end
+        return out
+    end
+
+    local function touchInteractiveZoneWithTool(parts, fallbackPos, tool)
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hrp then return false end
+
+        local anchorPos = (parts and parts[1] and parts[1].Position) or fallbackPos
+        if (hrp.Position - anchorPos).Magnitude > 14 then
+            toTarget(CFrame.new(anchorPos + Vector3.new(0, 2.2, 0)))
+            return false
+        end
+
+        stopFarmMovement()
+        equipSpecialTool(tool)
+
+        local handle = tool and tool:FindFirstChild("Handle")
+        local touchFn = (type(firetouchinterest) == "function" and firetouchinterest)
+            or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+            or (type(_G.firetouchinterest) == "function" and _G.firetouchinterest)
+        local promptFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+            or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+        local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+            or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+
+        local targets = (parts and #parts > 0) and parts or {}
+        for _, part in ipairs(targets) do
+            if part and part.Parent and part:IsA("BasePart") then
+                pcall(function()
+                    hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 1.5, 0))
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                end)
+                if type(touchFn) == "function" and (part:FindFirstChildOfClass("TouchTransmitter") or part:FindFirstChild("TouchInterest")) then
+                    pcall(function()
+                        touchFn(hrp, part, 0)
+                        if handle and handle:IsA("BasePart") then touchFn(handle, part, 0) end
+                    end)
+                    task.wait(0.12)
+                    pcall(function()
+                        if part.Parent and hrp.Parent then touchFn(hrp, part, 1) end
+                        if part.Parent and handle and handle.Parent and handle:IsA("BasePart") then touchFn(handle, part, 1) end
+                    end)
+                end
+                pcall(function()
+                    for _, d in ipairs(part:GetDescendants()) do
+                        if d:IsA("ProximityPrompt") and type(promptFn) == "function" then
+                            promptFn(d)
+                        elseif d:IsA("ClickDetector") and type(clickFn) == "function" then
+                            clickFn(d)
+                        end
+                    end
+                    local pm = part.Parent
+                    if pm and pm ~= workspace then
+                        local pp = pm:FindFirstChildOfClass("ProximityPrompt")
+                        if pp and type(promptFn) == "function" then promptFn(pp) end
+                        local cd = pm:FindFirstChildOfClass("ClickDetector")
+                        if cd and type(clickFn) == "function" then clickFn(cd) end
+                    end
+                end)
+                task.wait(0.12)
+            end
+        end
+
+        if #targets == 0 and fallbackPos then
+            pcall(function()
+                hrp.CFrame = CFrame.new(fallbackPos + Vector3.new(0, 1.6, 0))
+                hrp.AssemblyLinearVelocity = Vector3.zero
+            end)
+            task.wait(0.25)
+        end
+        return true
+    end
+
+    local function findOrderMachineDetectorAndPart()
+        local map = workspace:FindFirstChild("Map")
+        local ci = map and map:FindFirstChild("CircleIsland")
+        local raidSummon = ci and ci:FindFirstChild("RaidSummon")
+        if not raidSummon then return nil, nil end
+        local btnFolder = raidSummon:FindFirstChild("Button")
+        local btnMain = btnFolder and (btnFolder:FindFirstChild("Main") or btnFolder)
+        local detector = (btnMain and btnMain:FindFirstChildWhichIsA("ClickDetector", true))
+            or raidSummon:FindFirstChildWhichIsA("ClickDetector", true)
+        local part = detector and detector.Parent
+        if part and not part:IsA("BasePart") then
+            part = (btnMain and btnMain:IsA("BasePart") and btnMain) or raidSummon:FindFirstChildWhichIsA("BasePart", true)
+        end
+        return detector, part
+    end
+
+    local function tryAutoBuyFightingStyleOnce(remoteName)
+        local okChk, chkRes = safeCommF(remoteName, true)
+        if okChk and chkRes == 1 then
+            -- Đã sở hữu từ trước -> không đổi đè Võ hiện tại của người chơi!
+            return false
+        end
+        safeCommF(remoteName)
+        return true
+    end
+
+    local function findTushitaTorchPartByIdx(idx)
+        local mapFolder = workspace:FindFirstChild("Map")
+        local turtle = mapFolder and mapFolder:FindFirstChild("Turtle")
+        local torches = turtle and turtle:FindFirstChild("QuestTorches")
+        local tObj = torches and torches:FindFirstChild("Torch" .. tostring(idx))
+        if tObj then
+            if tObj:IsA("BasePart") then return tObj end
+            return tObj:FindFirstChildWhichIsA("BasePart", true)
+        end
+        return nil
+    end
+
+    local function getSpecialRaceName()
+        local data = getPlayerData()
+        local rv = data and data:FindFirstChild("Race")
+        return (rv and tostring(rv.Value)) or ""
+    end
+
+    local fistCyborgClickAttempts = 0
+
     local function fightSpecialBoss(bossName, fallbackPos)
         local boss, inRS = findSpecialBossEntity(bossName)
         if not boss then
@@ -2875,6 +3105,9 @@ do
 
     local function resolveActiveSpecialTask()
         local now = os.clock()
+        if now < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+            return nil
+        end
         if activeOneShotKind and now >= activeOneShotUntil then
             activeOneShotKind = nil
         end
@@ -2902,7 +3135,9 @@ do
         if allowMelee then
             for _, id in ipairs(ITEM_ORDER_MELEE) do
                 local def = ITEM_DEFS[id]
-                if held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
+                local skipGhoul = (id == "hellfire_torch")
+                    and ((_G.FruitHopAutoBuyGhoul ~= true) or (_G.ServerHopNoFruit == true) or getPlayerLevel() < 1000 or getSpecialRaceName() == "Ghoul")
+                if (not skipGhoul) and held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
                     return "special_item_melee", "item", id, held[id]
                 end
             end
@@ -2917,7 +3152,7 @@ do
                 end
             end
 
-            -- 2. Nếu vừa triệu hồi Boss (hoặc Soul Reaper đang sống ở Sea 3 khi bật AutoSummonBossItems) -> đánh hạ Boss ngay!
+            -- 2. Nếu vừa triệu hồi Boss (hoặc Soul Reaper đang sống ở Sea 3 khi người dùng đã bật Auto) -> đánh hạ Boss ngay!
             for bossName, watchUntil in pairs(summonedBossWatch) do
                 if now <= watchUntil then
                     local boss = findSpecialBossEntity(bossName)
@@ -2933,7 +3168,7 @@ do
                 end
             end
 
-            if WorldSea == 3 and findSpecialBossEntity("Soul Reaper") then
+            if WorldSea == 3 and RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and findSpecialBossEntity("Soul Reaper") then
                 return "special_item_boss", "boss", "Soul Reaper", SOUL_REAPER_SPAWN_POS
             end
         end
@@ -3001,11 +3236,11 @@ do
             local stillFire = scanHeldSpecialItems(true).fire
             if not stillFire then
                 itemFailCount.fire = 0
-                -- Thử mua luôn Dragon Talon nếu đã đủ 400 Dragon Breath + 3M Beli + 5000 Fragments
-                safeCommF("BuyDragonTalon")
+                -- Tự mua luôn Dragon Talon nếu lần đầu mở khóa (chưa sở hữu) và đủ điều kiện
+                tryAutoBuyFightingStyleOnce("BuyDragonTalon")
                 if activeOneShotKind == "fire" then activeOneShotKind = nil end
                 setSpecialStatus("🔥 Đã nộp Fire Essence cho Uzoth — Mở khóa vĩnh viễn Võ Dragon Talon!")
-                notify("🔥 ĐÃ NỘP FIRE ESSENCE!", "Đã nộp Tinh Chất Lửa cho Uzoth (Hydra Island) mở khóa vĩnh viễn Dragon Talon & tự thử mua Võ!", 9)
+                notify("🔥 ĐÃ NỘP FIRE ESSENCE!", "Đã nộp Tinh Chất Lửa cho Uzoth (Hydra Island) mở khóa vĩnh viễn Dragon Talon!", 9)
             else
                 itemFailCount.fire = (itemFailCount.fire or 0) + 1
                 if itemFailCount.fire >= 4 then
@@ -3018,6 +3253,51 @@ do
         end
 
         if id == "fist" then
+            -- Nếu bật ưu tiên nạp Fist of Darkness mở khóa máy Cyborg (Hot & Cold) trước và chưa xác nhận đã nạp -> thử nạp máy Order trước!
+            if _G.PreferFistForCyborg ~= false and _G.CyborgFistInserted ~= true then
+                local okC, resC = safeCommF("CyborgTrainer", "Check")
+                local lowC = type(resC) == "string" and string.lower(resC) or ""
+                if okC and (resC == 1 or resC == 2 or resC == true or lowC:find("2,500", 1, true) or lowC:find("cyborg", 1, true) or lowC:find("fragment", 1, true)) then
+                    _G.CyborgFistInserted = true
+                    fistCyborgClickAttempts = 0
+                else
+                    setSpecialStatus("🤖 Đang mang Fist of Darkness tới máy Order (Hot & Cold) nạp mở khóa Cyborg...")
+                    local det, btnPart = findOrderMachineDetectorAndPart()
+                    local targetPos = (btnPart and btnPart.Position) or HOT_COLD_ORDER_POS
+                    local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if (not det) or (hrp and (hrp.Position - targetPos).Magnitude > 14) then
+                        toTarget(CFrame.new(targetPos + Vector3.new(0, 2, 0)))
+                        return
+                    end
+                    stopFarmMovement()
+                    equipSpecialTool(tool)
+                    local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+                        or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+                        or (type(_G.fireclickdetector) == "function" and _G.fireclickdetector)
+                    if type(clickFn) == "function" then
+                        pcall(function() clickFn(det) end)
+                    end
+                    task.wait(0.65)
+                    local stillFist = scanHeldSpecialItems(true).fist
+                    if not stillFist then
+                        _G.CyborgFistInserted = true
+                        fistCyborgClickAttempts = 0
+                        itemFailCount.fist = 0
+                        setSpecialStatus("🤖 Đã nạp Fist of Darkness vào máy Order (Hot & Cold) — Mở khóa bước 1 Tộc Cyborg vĩnh viễn!")
+                        notify("🤖 ĐÃ NẠP FIST CHO CYBORG!", "Fist of Darkness đã được lưu vĩnh viễn vào máy Order tại Hot & Cold (chỉ cần thêm Core Brain để mở Tộc Cyborg)!", 9)
+                        return
+                    end
+                    fistCyborgClickAttempts = fistCyborgClickAttempts + 1
+                    if fistCyborgClickAttempts >= 2 then
+                        -- Máy Order đã nạp Fist từ trước -> tự chuyển sang Dark Arena triệu hồi Râu Đen!
+                        _G.CyborgFistInserted = true
+                        fistCyborgClickAttempts = 0
+                    else
+                        return
+                    end
+                end
+            end
+
             local pedPart = findPedestalPart({ "DarkbeardArena", "Dark Arena" }, DARKBEARD_ALTAR_POS, 900)
             local pedPos = (pedPart and pedPart.Position) or DARKBEARD_ALTAR_POS
             setSpecialStatus("☠️ Đang mang Fist of Darkness tới Dark Arena triệu hồi Râu Đen (Darkbeard)...")
@@ -3090,7 +3370,7 @@ do
         end
 
         if id == "water_key" then
-            setSpecialStatus("🔑 Đang mang Water Key tới Daigrock (Forgotten Island) mở khóa Võ Sharkman Karate...")
+            setSpecialStatus("🔑 Đang mang Water Key tới Daigrock (Forgotten Island) mở khóa Võ Người Cá V2 (Sharkman Karate)...")
             local npc, part = findNpcModelByKeywords({ "daigrock", "sharkman" })
             local targetPos = (part and part.Position) or DAIGROCK_POS
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -3106,29 +3386,200 @@ do
             local stillKey = scanHeldSpecialItems(true).water_key
             if not stillKey then
                 itemFailCount.water_key = 0
-                safeCommF("BuySharkmanKarate")
-                setSpecialStatus("🔑 Đã nộp Water Key cho Daigrock — Mở khóa vĩnh viễn Sharkman Karate!")
-                notify("🔑 ĐÃ NỘP WATER KEY!", "Đã nộp Chìa Khóa Nước cho Daigrock mở khóa vĩnh viễn Võ Sharkman Karate!", 8)
+                local boughtNow = tryAutoBuyFightingStyleOnce("BuySharkmanKarate")
+                setSpecialStatus("🔑 Đã nộp Water Key cho Daigrock — Mở khóa vĩnh viễn Võ Người Cá V2 (Sharkman Karate)!")
+                notify(
+                    "🔑 ĐÃ NỘP WATER KEY!",
+                    boughtNow and "Đã nộp Chìa Khóa Nước cho Daigrock & tự kiểm tra mua Võ Người Cá V2 (Sharkman Karate)!"
+                        or "Đã nộp Chìa Khóa Nước cho Daigrock mở khóa vĩnh viễn Võ Sharkman Karate!",
+                    9
+                )
             else
-                itemRetryBlockedUntil.water_key = os.clock() + 25
+                itemFailCount.water_key = (itemFailCount.water_key or 0) + 1
+                if itemFailCount.water_key >= 4 then
+                    itemFailCount.water_key = 0
+                    itemRetryBlockedUntil.water_key = os.clock() + 25
+                end
             end
             return
         end
 
         if id == "library_key" then
-            setSpecialStatus("🗝️ Đang mang Library Key tới cửa Thư viện (Ice Castle) mở phòng Võ Death Step...")
-            local doorPart = findPedestalPart({ "IceCastle", "Ice Castle" }, LIBRARY_DOOR_POS, 500)
-            local doorPos = (doorPart and doorPart.Position) or LIBRARY_DOOR_POS
-            if touchPedestalWithTool(doorPart, doorPos, tool) then
+            setSpecialStatus("🗝️ Đang mang Library Key tới cửa Thư viện Ice Castle mở khóa Võ Chân V2 (Death Step)...")
+            local doorParts = findNearbyInteractiveParts({ "IceCastle", "Ice Castle" }, LIBRARY_DOOR_POS, 48, { "door", "library", "lock", "key", "gate" })
+            if touchInteractiveZoneWithTool(doorParts, LIBRARY_DOOR_POS, tool) then
                 task.wait(0.45)
                 local stillKey = scanHeldSpecialItems(true).library_key
                 if not stillKey then
                     itemFailCount.library_key = 0
-                    safeCommF("BuyDeathStep")
-                    setSpecialStatus("🗝️ Đã mở cửa Thư viện Ice Castle — Mở khóa phòng Võ Death Step!")
-                    notify("🗝️ ĐÃ MỞ THƯ VIỆN DEATH STEP!", "Đã dùng Library Key mở khóa vĩnh viễn phòng Phoeyu (Death Step)!", 8)
+                    -- Vào gặp Phoeyu trong thư viện kiểm tra & tự mua Death Step V2 nếu chưa sở hữu!
+                    toTarget(CFrame.new(PHOEYU_LIBRARY_POS + Vector3.new(0, 2, 2)))
+                    task.wait(0.25)
+                    local boughtNow = tryAutoBuyFightingStyleOnce("BuyDeathStep")
+                    setSpecialStatus("🗝️ Đã mở cửa Thư viện Ice Castle — Mở khóa vĩnh viễn phòng Võ Chân V2 (Death Step)!")
+                    notify(
+                        "🗝️ ĐÃ MỞ THƯ VIỆN DEATH STEP!",
+                        boughtNow and "Đã dùng Library Key mở phòng Phoeyu & tự kiểm tra mua Võ Chân V2 (Death Step)!"
+                            or "Đã dùng Library Key mở khóa vĩnh viễn phòng Phoeyu (Death Step)!",
+                        9
+                    )
                 else
-                    itemRetryBlockedUntil.library_key = os.clock() + 20
+                    itemFailCount.library_key = (itemFailCount.library_key or 0) + 1
+                    if itemFailCount.library_key >= 5 then
+                        itemFailCount.library_key = 0
+                        itemRetryBlockedUntil.library_key = os.clock() + 20
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "hidden_key" then
+            setSpecialStatus("🔥 Đang mang Hidden Key tới rương bí mật Ice Castle mở khóa Kiếm Rengoku...")
+            local chestParts = findNearbyInteractiveParts({ "IceCastle", "Ice Castle" }, RENGOKU_CHEST_POS, 38, { "chest", "rengoku", "key", "box", "secret", "door" })
+            if touchInteractiveZoneWithTool(chestParts, RENGOKU_CHEST_POS, tool) then
+                task.wait(0.45)
+                local stillKey = scanHeldSpecialItems(true).hidden_key
+                if not stillKey then
+                    itemFailCount.hidden_key = 0
+                    setSpecialStatus("🔥 Đã mở rương bí mật Ice Castle — Nhận thành công Kiếm Rengoku!")
+                    notify("🔥 ĐÃ MỞ RƯƠNG RENGOKU!", "Đã dùng Hidden Key mở rương bí mật sau cầu thang Ice Castle nhận Kiếm Rengoku!", 9)
+                else
+                    itemFailCount.hidden_key = (itemFailCount.hidden_key or 0) + 1
+                    if itemFailCount.hidden_key >= 5 then
+                        itemFailCount.hidden_key = 0
+                        itemRetryBlockedUntil.hidden_key = os.clock() + 20
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "core_brain" then
+            setSpecialStatus("🧠 Đang mang Core Brain tới máy Order (Hot & Cold) mở cầu thang bí mật Tộc Cyborg...")
+            local det, btnPart = findOrderMachineDetectorAndPart()
+            local targetPos = (btnPart and btnPart.Position) or HOT_COLD_ORDER_POS
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if (not det) or (hrp and (hrp.Position - targetPos).Magnitude > 14) then
+                toTarget(CFrame.new(targetPos + Vector3.new(0, 2, 0)))
+                return
+            end
+            stopFarmMovement()
+            equipSpecialTool(tool)
+            local clickFn = (type(fireclickdetector) == "function" and fireclickdetector)
+                or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+                or (type(_G.fireclickdetector) == "function" and _G.fireclickdetector)
+            if type(clickFn) == "function" then
+                pcall(function() clickFn(det) end)
+            end
+            task.wait(0.6)
+            local stillCore = scanHeldSpecialItems(true).core_brain
+            if not stillCore then
+                _G.CyborgFistInserted = true
+                itemFailCount.core_brain = 0
+                setSpecialStatus("🧠 Đã nạp Core Brain — Cửa bí mật Tộc Cyborg tại Hot & Cold đã mở vĩnh viễn!")
+                notify("🧠 ĐÃ NẠP CORE BRAIN!", "Cầu thang bí mật Tộc Cyborg đã mở vĩnh viễn — có thể mua Tộc Cyborg với 2.500 Fragments!", 10)
+            else
+                itemFailCount.core_brain = (itemFailCount.core_brain or 0) + 1
+                if itemFailCount.core_brain >= 4 then
+                    itemFailCount.core_brain = 0
+                    itemRetryBlockedUntil.core_brain = os.clock() + 25
+                end
+            end
+            return
+        end
+
+        if id == "red_key" then
+            setSpecialStatus("🔴 Đang mang Red Key tới đền Cake Scientist (Cake Land) mở khóa Raid Dough...")
+            local doorParts = findNearbyInteractiveParts({ "CakeLoaf", "CakeLand", "Sea of Treats", "Treats" }, RED_KEY_DOOR_POS, 50, { "door", "red", "key", "lock", "cake", "dough" })
+            if touchInteractiveZoneWithTool(doorParts, RED_KEY_DOOR_POS, tool) then
+                safeCommF("CakeScientist", "Check")
+                task.wait(0.45)
+                local stillKey = scanHeldSpecialItems(true).red_key
+                if not stillKey then
+                    itemFailCount.red_key = 0
+                    setSpecialStatus("🔴 Đã mở cửa Cake Scientist — Mở khóa vĩnh viễn Raid Dough (Mochi)!")
+                    notify("🔴 ĐÃ MỞ RAID DOUGH!", "Đã dùng Red Key mở cửa đền Cake Scientist mở khóa vĩnh viễn Đột kích Dough!", 9)
+                else
+                    itemFailCount.red_key = (itemFailCount.red_key or 0) + 1
+                    if itemFailCount.red_key >= 5 then
+                        itemFailCount.red_key = 0
+                        itemRetryBlockedUntil.red_key = os.clock() + 25
+                    end
+                end
+            end
+            return
+        end
+
+        if id == "holy_torch" then
+            for i = 1, 5 do
+                local tPart = findTushitaTorchPartByIdx(i)
+                local alreadyLit = false
+                if tPart then
+                    local fx = tPart:FindFirstChild("Particles") or tPart:FindFirstChildWhichIsA("Fire", true) or tPart:FindFirstChildWhichIsA("PointLight", true)
+                    if fx and ((fx:IsA("ParticleEmitter") and fx.Enabled) or (fx:IsA("Fire") and fx.Enabled) or (fx:IsA("PointLight") and fx.Enabled)) then
+                        alreadyLit = true
+                    end
+                end
+                if not alreadyLit then
+                    setSpecialStatus(string.format("✨ Đang cầm Holy Torch thắp Đuốc Thánh %d/5 (Floating Turtle -> Tushita)...", i))
+                    touchInteractiveZoneWithTool(tPart and { tPart } or {}, TUSHITA_TORCH_POSITIONS[i], tool)
+                    task.wait(0.25)
+                    return
+                end
+            end
+            itemRetryBlockedUntil.holy_torch = os.clock() + 10
+            setSpecialStatus("✨ Đã thắp đủ 5 Đuốc Thánh Tushita! Phòng Boss Longma đã mở!")
+            notify("✨ ĐÃ THẮP 5 ĐUỐC TUSHITA!", "Đã thắp sáng toàn bộ 5 Đuốc Thánh trên Floating Turtle — cửa Boss Longma đã mở!", 9)
+            return
+        end
+
+        if id == "hellfire_torch" then
+            setSpecialStatus("👻 Đang mang Hellfire Torch tới Experimic (Thuyền Ma) kiểm tra đổi Tộc Quỷ (Ghoul)...")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - CURSED_SHIP_EXPERIMIC_POS).Magnitude > 14 then
+                toTarget(CFrame.new(CURSED_SHIP_EXPERIMIC_POS + Vector3.new(0, 2, 3)))
+                return
+            end
+            stopFarmMovement()
+            equipSpecialTool(tool)
+            local okE, ectoVal = safeCommF("Ectoplasm", "Check")
+            local ecto = (okE and type(ectoVal) == "number") and ectoVal or 0
+            if ecto < 100 then
+                itemRetryBlockedUntil.hellfire_torch = os.clock() + 40
+                setSpecialStatus(string.format("👻 Đang có Hellfire Torch nhưng mới có %d/100 Ectoplasm để đổi Tộc Quỷ.", ecto))
+                notifyThrottled("torch_ecto", "👻 Thiếu Ectoplasm", string.format("Đang cầm Hellfire Torch nhưng mới có %d/100 Ectoplasm — hãy cày đủ 100 Ectoplasm trên Thuyền Ma để đổi Tộc Ghoul!", ecto), 7, 45)
+                return
+            end
+            safeCommF("Ectoplasm", "BuyCheck", 4)
+            safeCommF("Ectoplasm", "Change", 4)
+            task.wait(0.55)
+            if getSpecialRaceName() == "Ghoul" or (not scanHeldSpecialItems(true).hellfire_torch) then
+                itemFailCount.hellfire_torch = 0
+                setSpecialStatus("👻 Đã nộp Hellfire Torch + 100 Ectoplasm — Đổi thành công Tộc Quỷ (Ghoul)!")
+                notify("👻 ĐÃ ĐỔI TỘC QUỶ (GHOUL)!", "Đã nộp Hellfire Torch tại Experimic thành công!", 9)
+            else
+                itemRetryBlockedUntil.hellfire_torch = os.clock() + 30
+            end
+            return
+        end
+
+        if id == "relic" then
+            setSpecialStatus("⚡ Đang mang Relic tới cửa phòng Shanks (Jungle Biển 1) mở khóa Boss Saber Expert...")
+            local doorParts = findNearbyInteractiveParts({ "Jungle" }, SHANKS_RELIC_DOOR_POS, 35, { "door", "relic", "lock", "key", "hole" })
+            if touchInteractiveZoneWithTool(doorParts, SHANKS_RELIC_DOOR_POS, tool) then
+                task.wait(0.45)
+                local stillRelic = scanHeldSpecialItems(true).relic
+                if not stillRelic then
+                    itemFailCount.relic = 0
+                    setSpecialStatus("⚡ Đã mở cửa phòng Shanks bằng Relic — Có thể vào đánh Saber Expert!")
+                    notify("⚡ ĐÃ MỞ CỬA PHÒNG SHANKS!", "Đã dùng Relic mở khóa phòng Boss Saber Expert tại Jungle!", 9)
+                else
+                    itemFailCount.relic = (itemFailCount.relic or 0) + 1
+                    if itemFailCount.relic >= 5 then
+                        itemFailCount.relic = 0
+                        itemRetryBlockedUntil.relic = os.clock() + 25
+                    end
                 end
             end
             return
@@ -3236,6 +3687,18 @@ do
         RuntimeEnv._modeCacheAt = 0
     end
 
+    SpecialItems.PauseCurrentItems = function()
+        activeOneShotKind = nil
+        activeOneShotUntil = 0
+        table.clear(summonedBossWatch)
+        local held = scanHeldSpecialItems(true)
+        local untilAt = os.clock() + 300
+        for id in pairs(held) do
+            itemRetryBlockedUntil[id] = untilAt
+        end
+        RuntimeEnv._modeCacheAt = 0
+    end
+
     RuntimeEnv.HAOTOOL_SPECIAL_ITEMS = SpecialItems
 
     task.spawn(function()
@@ -3320,6 +3783,8 @@ do
     local lastTaskScanAt = 0
     local cachedTaskKind = nil
     local cachedTaskPayload = nil
+    local cursedShipPeekedThisServer = false
+    local lastHopHuntJobId = tostring(game.JobId or "")
 
     local function getCurrentRaceName()
         local data = getPlayerData()
@@ -3837,21 +4302,28 @@ do
                 local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 local dist = myRoot and (myRoot.Position - destPos).Magnitude or math.huge
                 local icon = payload.IsGhoulBoss and "👻" or "👑"
+                local hoverY = payload.CursedShip and 11 or 16
                 RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
+                pcall(function()
+                    if Player.RequestStreamAroundAsync then
+                        task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, destPos, 1.5) end)
+                    end
+                end)
                 if dist > 140 then
                     arrivedNearSpawnAt = 0
-                    toTarget(CFrame.new(destPos + Vector3.new(0, 16, 0)), function()
+                    toTarget(CFrame.new(destPos + Vector3.new(0, hoverY, 0)), function()
                         return (not _G.ServerHopNoFruit) or (findBoss(bossName, false) ~= nil)
                     end)
                 else
+                    local graceSec = payload.CursedShip and 3.5 or 2.2
                     if arrivedNearSpawnAt == 0 then
                         arrivedNearSpawnAt = now
-                    elseif (now - arrivedNearSpawnAt) >= 2.2 then
-                        -- Đã tới sát bãi > 2.2s mà không có Boss sống trong workspace.Enemies (template ảo / phòng khóa) -> bỏ qua ngay!
+                    elseif (now - arrivedNearSpawnAt) >= graceSec then
+                        -- Đã tới sát bãi > graceSec mà không có Boss sống trong workspace.Enemies (template ảo / phòng khóa) -> bỏ qua ngay!
                         markBossIgnored(boss, bossName, 120)
                         return
                     end
-                    holdWaitHover(destPos + Vector3.new(0, 16, 0))
+                    holdWaitHover(destPos + Vector3.new(0, hoverY, 0))
                 end
             else
                 markBossIgnored(boss, bossName, 120)
@@ -3921,6 +4393,11 @@ do
 
     local HopHunt = {}
     HopHunt.GetPriorityMode = function()
+        local curJob = tostring(game.JobId or "")
+        if curJob ~= lastHopHuntJobId then
+            lastHopHuntJobId = curJob
+            cursedShipPeekedThisServer = false
+        end
         local kind = resolveActiveHopTask(false)
         return kind ~= nil and "hop_hunt" or nil
     end
@@ -3929,6 +4406,34 @@ do
         local kind = resolveActiveHopTask(true)
         return kind ~= nil
     end
+    HopHunt.PeekCursedShipIfNeeded = function()
+        if _G.ServerHopNoFruit ~= true or WorldSea ~= 2 then return false end
+        if _G.FruitHopGhoulBoss ~= true and _G.FruitHopServerBoss ~= true then return false end
+        local curJob = tostring(game.JobId or "")
+        if curJob ~= lastHopHuntJobId then
+            lastHopHuntJobId = curJob
+            cursedShipPeekedThisServer = false
+        end
+        if cursedShipPeekedThisServer or isBossIgnoredNow("Cursed Captain") then return false end
+        if findBoss("Cursed Captain", true) ~= nil then
+            cursedShipPeekedThisServer = true
+            lastTaskScanAt = 0
+            RuntimeEnv._modeCacheAt = 0
+            return true
+        end
+        cursedShipPeekedThisServer = true
+        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang ghé Thuyền Ma (0.5s) kiểm tra Boss Tộc Quỷ (Cursed Captain)..."
+        safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+        pcall(function()
+            if Player.RequestStreamAroundAsync then
+                task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, CURSED_CAPTAIN_POS, 2) end)
+            end
+        end)
+        task.wait(0.55)
+        lastTaskScanAt = 0
+        RuntimeEnv._modeCacheAt = 0
+        return findBoss("Cursed Captain", true) ~= nil
+    end
     HopHunt.Reset = function()
         table.clear(ignoredHopBosses)
         trackedBossKey = nil
@@ -3936,6 +4441,8 @@ do
         pirateRaidHoldUntil = 0
         lastTaskScanAt = 0
         cachedTaskKind, cachedTaskPayload = nil, nil
+        cursedShipPeekedThisServer = false
+        lastHopHuntJobId = tostring(game.JobId or "")
     end
     RuntimeEnv.HAOTOOL_HOP_HUNT = HopHunt
 
@@ -3968,11 +4475,19 @@ task.spawn(function()
     local fruitHopScanStart = os.clock()
     local lastHopAttemptAt = 0
     local pickedThisServer = 0
+    local lastLoop7JobId = tostring(game.JobId or "")
     local PRECIOUS_KEEP_KEYWORDS = {
         "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi",
         "god's chalice", "sweet chalice", "chén thánh", "chen thanh",
         "core brain", "lõi não", "loi nao",
         "hallow essence", "fire essence",
+        "library key", "chìa khóa thư viện", "chia khoa thu vien",
+        "water key", "chìa khóa nước", "chia khoa nuoc",
+        "hidden key", "chìa khóa ẩn", "chia khoa an",
+        "red key", "chìa khóa đỏ", "chia khoa do",
+        "holy torch", "đuốc thánh", "duoc thanh",
+        "relic", "thánh tích", "thanh tich",
+        "special microchip",
     }
 
     RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = _G.ServerHopNoFruit
@@ -4036,18 +4551,45 @@ task.spawn(function()
 
         if fruitActive then
             runFeature("Theo dõi & Hop Trái", function()
-                local fruits = getSpawnedFruits(false)
+                local curJobId = tostring(game.JobId or "")
+                if curJobId ~= lastLoop7JobId then
+                    lastLoop7JobId = curJobId
+                    pickedThisServer = 0
+                    fruitHopScanStart = os.clock()
+                    lastHopAttemptAt = 0
+                    table.clear(announcedFruits)
+                    table.clear(fruitFailCounts)
+                    if RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.Reset then
+                        RuntimeEnv.HAOTOOL_HOP_HUNT.Reset()
+                    end
+                end
+
+                local rawFruits = getSpawnedFruits(false)
+                local verifyFn = RuntimeEnv.HAOTOOL_VERIFY_FRUIT_CANDIDATE
+                local fruits = {}
+                for _, fruit in ipairs(rawFruits) do
+                    local handleNow = getFruitHandle(fruit)
+                    if handleNow and handleNow:IsDescendantOf(workspace) then
+                        table.insert(fruits, fruit)
+                    elseif type(verifyFn) == "function" then
+                        if verifyFn(fruit) then
+                            table.insert(fruits, fruit)
+                        end
+                    else
+                        table.insert(fruits, fruit)
+                    end
+                end
                 local rootPart = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 lastFruitStatus = #fruits > 0 and ("Tìm thấy " .. #fruits .. " trái") or "Không có trái trên bản đồ"
 
                 if _G.AutoFruitFinder or _G.ServerHopNoFruit then
                     for _, fruit in ipairs(fruits) do
-                        if not announcedFruits[fruit] then
+                        local handleNow = getFruitHandle(fruit)
+                        if not announcedFruits[fruit] and handleNow and handleNow:IsDescendantOf(workspace) then
                             announcedFruits[fruit] = true
-                            local pos, isStreamed = getFruitDistPos(fruit)
+                            local pos = handleNow.Position
                             local distance = (rootPart and pos) and math.floor((pos - rootPart.Position).Magnitude) or 0
-                            local distTag = isStreamed and (" [" .. distance .. "m · đảo xa]") or (" [" .. distance .. "m]")
-                            notify("🍎 Phát hiện trái", fruit.Name .. distTag, 6)
+                            notify("🍎 Phát hiện trái", fruit.Name .. " [" .. distance .. "m]", 6)
                         end
                     end
                 end
@@ -4153,16 +4695,38 @@ task.spawn(function()
                 end
 
                 -- Pha Hop Server Nhặt Trái khi bản đồ không còn Trái nào
-                if _G.ServerHopNoFruit == true and #getSpawnedFruits(false) == 0 then
-                    if type(isInRaid) == "function" and isInRaid() then
-                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đang trong Đột kích (Raid) — tạm hoãn Hop Server tìm Trái."
+                if _G.ServerHopNoFruit == true and #fruits == 0 and #getSpawnedFruits(false) == 0 then
+                    local raidLaunchingNow = type(RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN) == "function" and RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN() or false
+                    if (type(isInRaid) == "function" and isInRaid()) or RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true or raidLaunchingNow then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đang tự chạy Đột kích (Raid) — xong Đảo 5 sẽ tự tiếp tục Hop Server!"
+                        fruitHopScanStart = os.clock()
                         return
                     end
-                    if (_G.AutoRaid or _G.AutoFarmFragment)
+                    if (_G.AutoRaid or _G.AutoFarmFragment or _G.AutoRaidOnDupFruit)
+                        and WorldSea ~= 1 and getPlayerLevel() >= 1100
                         and type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function"
                         and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN() then
-                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đã có Chip Raid & đang bật Auto Đột kích — chờ chạy xong Raid rồi mới Hop Server."
+                        if _G.AutoRaidOnDupFruit == true and (not _G.AutoRaid) and (not _G.AutoFarmFragment) then
+                            RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
+                            RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
+                            RuntimeEnv._modeCacheAt = 0
+                        end
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đã có Chip Raid — đang tự vào Phòng Lab chạy Raid (Đảo 1 → 5) rồi mới Hop Server!"
+                        fruitHopScanStart = os.clock()
                         return
+                    end
+                    if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
+                        and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() ~= nil then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🗝️ " .. tostring(RuntimeEnv.HAOTOOL_SPECIAL_ITEM_STATUS or "Đang tự dùng Chìa khóa / Vật phẩm rơi ra trước khi Hop...")
+                        fruitHopScanStart = os.clock()
+                        return
+                    end
+                    -- Biển 2: Ghé Thuyền Ma 0.5s 1 lần/phòng để stream & phát hiện Boss Tộc Quỷ (Cursed Captain) nếu đang có mặt!
+                    if WorldSea == 2 and RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.PeekCursedShipIfNeeded then
+                        if RuntimeEnv.HAOTOOL_HOP_HUNT.PeekCursedShipIfNeeded() then
+                            fruitHopScanStart = os.clock()
+                            return
+                        end
                     end
                     -- Tạm hoãn Hop nếu Nhà Máy, Boss Tộc Quỷ, Boss Server hoặc Pirate Raid đang hoạt động trong phòng
                     if (WorldSea == 2 and _G.FruitHopFactory == true and isFactoryCoreActive())
@@ -4222,6 +4786,8 @@ task.spawn(function()
                         return
                     end
                     if (WorldSea == 2 and _G.FruitHopFactory == true and isFactoryCoreActive())
+                        or RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true
+                        or (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() ~= nil)
                         or (RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork())
                         or findPreciousHeldItem() ~= nil then
                         fruitHopScanStart = os.clock()
@@ -4243,15 +4809,16 @@ task.spawn(function()
         end
     end
 end)
--- ====== LOOP 8: Auto Raid / Farm Fragment ======
+-- ====== LOOP 8: Auto Raid / Farm Fragment / Tự Chạy Raid Khi Đổi Trái Trùng ======
 task.spawn(function()
     local wasInRaid = false
     local raidEmptySince = 0
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local movementMode = getActiveMovementMode()
+        local dupRaid = (RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true) and (WorldSea == 2 or WorldSea == 3)
         local wantsStart = (_G.AutoFarmFragment and movementMode == "fragment")
-            or (_G.AutoRaid and (movementMode == nil or movementMode == "raid"))
-        local wantsCombat = (_G.AutoRaidFarm and (movementMode == "raid" or movementMode == nil))
+            or ((_G.AutoRaid or dupRaid) and (movementMode == nil or movementMode == "raid"))
+        local wantsCombat = ((_G.AutoRaidFarm or dupRaid) and (movementMode == "raid" or movementMode == nil))
             or (_G.AutoFarmFragment and movementMode == "fragment")
         local activeNow = wantsStart or wantsCombat
         task.wait((activeNow and wantsCombat) and 0.05 or 0.5)
@@ -4263,9 +4830,20 @@ task.spawn(function()
                     -- Vừa kết thúc lượt Đột kích trước (xong Đảo 5 hoặc hồi sinh về đảo chính): dọn sạch trạng thái bay/khóa mục tiêu để bắt đầu lượt mới mượt mà!
                     wasInRaid = false
                     raidEmptySince = 0
+                    local finishedDupRaid = (RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true)
+                    if finishedDupRaid then
+                        RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
+                        RuntimeEnv._modeCacheAt = 0
+                    end
                     clearFarmTarget()
                     stopFarmMovement()
-                    RuntimeEnv.HAOTOOL_RAID_STATUS = "Hoàn thành Đột kích — đang chuẩn bị lượt kế tiếp..."
+                    RuntimeEnv.HAOTOOL_RAID_STATUS = finishedDupRaid
+                        and "Hoàn thành Đột kích Trái trùng — đang kiểm tra tiếp..."
+                        or "Hoàn thành Đột kích — đang chuẩn bị lượt kế tiếp..."
+                    if finishedDupRaid then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🎉 Đã hoàn thành Raid Trái trùng (+Fragments) — tiếp tục săn Trái & Hop Server!"
+                        notify("🎉 Hoàn thành Raid Trái trùng!", "Đã dọn xong Đột kích (Đảo 1 → 5) từ Chip Trái trùng — tự quay lại Farm / Hop Server!", 6)
+                    end
                     if _G.AutoAwakening then
                         pcall(function()
                             safeCommF("Awakener", "Check")
@@ -4276,13 +4854,31 @@ task.spawn(function()
                     if type(RuntimeEnv.HAOTOOL_RESET_RAID_FN) == "function" then
                         RuntimeEnv.HAOTOOL_RESET_RAID_FN()
                     end
+                    -- Nếu trong Balo vẫn còn trái trùng chờ đổi Chip tiếp theo -> tự đổi & chạy tiếp ngay!
+                    if finishedDupRaid and _G.AutoBuyChipOnDupFruit == true
+                        and FruitStorage and FruitStorage.ExchangeHeldDuplicatesNow then
+                        pcall(function() FruitStorage.ExchangeHeldDuplicatesNow(false) end)
+                    end
                     return
                 end
 
                 if not inRaidNow then
                     raidEmptySince = 0
+                    if dupRaid and (not _G.AutoRaid) and (not _G.AutoFarmFragment) then
+                        local launching = type(RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN) == "function" and RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN() or false
+                        local hasChip = type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN() or false
+                        local armedElapsed = os.clock() - (RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT or os.clock())
+                        if ((not hasChip) and (not launching)) or (armedElapsed > 120 and not launching) then
+                            RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
+                            RuntimeEnv._modeCacheAt = 0
+                            return
+                        end
+                    end
                     if wantsStart then
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chuẩn bị chip & vào Raid " .. tostring(_G.RaidChip or "")
+                        if dupRaid then
+                            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Raid Trái trùng: " .. RuntimeEnv.HAOTOOL_RAID_STATUS
+                        end
                         startSelectedRaid(false)
                     else
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang chờ Raid bắt đầu..."
@@ -4297,6 +4893,9 @@ task.spawn(function()
                     if targetMob then
                         raidEmptySince = 0
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang đánh " .. tostring(targetMob.Name)
+                        if dupRaid then
+                            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Raid Trái trùng: " .. RuntimeEnv.HAOTOOL_RAID_STATUS
+                        end
                         engageTarget(targetMob, targetMob.Name, _G.SelectWeapon)
                     else
                         clearFarmTarget()
@@ -4309,6 +4908,9 @@ task.spawn(function()
                         end
                         if nextIslandCF then
                             RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bay tới Đảo " .. tostring(nextIdx or "?") .. " trong Raid..."
+                            if dupRaid then
+                                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Raid Trái trùng: " .. RuntimeEnv.HAOTOOL_RAID_STATUS
+                            end
                             local safeRaidPos = nextIslandCF.Position + Vector3.new(0, 48, 0)
                             local char = Player.Character
                             local hrp = char and char:FindFirstChild("HumanoidRootPart")
