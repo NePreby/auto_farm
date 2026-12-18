@@ -1818,6 +1818,10 @@ end
 -- ====== Chuyển máy chủ ổn định (ưu tiên __ServerBrowser nội bộ Blox Fruits -> dự phòng API Roblox + tự thử lại nếu đầy) ======
 local serverHopBusy = false
 local function serverHop(preferLowPopulation, wantedMaximum)
+    if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+        pcall(saveTeleportState, false)
+        return false, "Đã hủy đổi máy chủ theo lệnh Tắt Auto."
+    end
     if serverHopBusy then return false, "Hệ thống đang tìm máy chủ, vui lòng chờ giây lát..." end
     serverHopBusy = true
 
@@ -1848,6 +1852,13 @@ local function serverHop(preferLowPopulation, wantedMaximum)
     end
 
     local ok, result = pcall(function()
+        local function checkEmergencyAbort()
+            if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+                pcall(saveTeleportState, false)
+                error("Đã hủy đổi máy chủ theo lệnh Tắt Auto.")
+            end
+        end
+        checkEmergencyAbort()
         local available, visitedFallback = {}, {}
         local seenIds = {}
         local visited = RuntimeEnv.HAOTOOL_VISITED_SERVERS or {}
@@ -1867,6 +1878,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         local serverBrowser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
         if serverBrowser and serverBrowser:IsA("RemoteFunction") then
             for page = 1, 6 do
+                checkEmergencyAbort()
                 local okPage, pageData = pcall(function()
                     return serverBrowser:InvokeServer(page)
                 end)
@@ -1938,6 +1950,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         if #candidates == 0 then
             -- TẦNG 3 (Dự phòng cuối cho Đổi máy chủ ngẫu nhiên): để Roblox tự ghép server khác khi bị giới hạn API
             if not preferLowPopulation then
+                checkEmergencyAbort()
                 saveTeleportState(true, true)
                 if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
                     pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false, true)
@@ -2026,6 +2039,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         end
 
         -- Thực thi dịch chuyển sạch 1 luồng duy nhất (ưu tiên TeleportToPlaceInstance gốc Roblox -> chỉ dùng __ServerBrowser nếu lỗi, TUYỆT ĐỐI không bắn chồng 2 lệnh làm kẹt màn hình biển xanh!)
+        checkEmergencyAbort()
         saveTeleportState(true)
         if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
             pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
@@ -2040,6 +2054,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
 
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
+            checkEmergencyAbort()
             if attempt > 1 and type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
                 pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
             end
@@ -2088,6 +2103,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             -- Bước 2 (Dự phòng): CHỈ gọi __ServerBrowser("teleport") nếu TeleportToPlaceInstance thực sự lỗi và chưa bắt đầu dịch chuyển
             local sentNative = false
             if failedThisTry and (not tpStarted) and serverBrowser and serverBrowser:IsA("RemoteFunction") then
+                checkEmergencyAbort()
                 failedThisTry = false
                 local nativeDone = false
                 task.spawn(function()

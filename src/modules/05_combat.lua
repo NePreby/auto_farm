@@ -577,6 +577,9 @@ function attack()
         return false
     end
     local now = os.clock()
+    if now < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0) or now < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+        return false
+    end
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.03, 0.01, 0.50)
     if _G.SafetyMode then
         delay = math.max(delay, 0.04) + nextAttackJitter
@@ -782,11 +785,14 @@ function attack()
         lastVirtualTapAt = now
         local needTapFallback = noDamageFor >= 0.35
         task.spawn(function()
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                or os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
                 virtualTapBusy = false
                 return
             end
             sendingVirtualAttack = true
+            RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
             pcall(function()
                 local camera = workspace.CurrentCamera
                 local cameraCFrame = camera and camera.CFrame or CFrame.new()
@@ -794,7 +800,9 @@ function attack()
                 task.wait(0.01)
                 VirtualUser:Button1Up(Vector2.new(0, 0), cameraCFrame)
             end)
-            if needTapFallback and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true then
+            if needTapFallback and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
                 local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.28)
@@ -810,6 +818,7 @@ function attack()
                     end
                 end)
             end
+            RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             sendingVirtualAttack = false
             virtualTapBusy = false
         end)
@@ -1627,6 +1636,8 @@ do
                 end
 
                 if UserInputService.TouchEnabled and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
                     and guiBtn.Visible and guiBtn.AbsoluteSize.X > 6 and guiBtn.AbsoluteSize.Y > 6 then
                     local insetY = 36
                     pcall(function()
@@ -1637,9 +1648,11 @@ do
                     local cx = math.floor(guiBtn.AbsolutePosition.X + guiBtn.AbsoluteSize.X * 0.5)
                     local cy = math.floor(guiBtn.AbsolutePosition.Y + guiBtn.AbsoluteSize.Y * 0.5 + insetY)
                     tappedPos = { cx, cy }
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function()
                         VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
                     end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
         end)
@@ -1658,9 +1671,11 @@ do
         pcall(function()
             VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
             if tappedPos then
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                 pcall(function()
                     VirtualInputManager:SendMouseButtonEvent(tappedPos[1], tappedPos[2], 0, false, game, 1)
                 end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             end
             if guiBtn and guiBtn.Parent then
                 local gc = getconnections or (getgenv and getgenv().getconnections)

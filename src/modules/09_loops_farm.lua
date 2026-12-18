@@ -830,6 +830,8 @@ do
 
                 -- Đường 3: Chạm trực tiếp vào tọa độ tâm nút "Dùng" khi Menu đang thu gọn (bảo đảm 100% ăn nút trên Delta X Mobile!)
                 if UserInputService.TouchEnabled and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
                     and guiBtn.Visible and guiBtn.AbsoluteSize.X > 6 and guiBtn.AbsoluteSize.Y > 6 then
                     local insetY = 36
                     pcall(function()
@@ -840,18 +842,22 @@ do
                     local cx = math.floor(guiBtn.AbsolutePosition.X + guiBtn.AbsoluteSize.X * 0.5)
                     local cy = math.floor(guiBtn.AbsolutePosition.Y + guiBtn.AbsoluteSize.Y * 0.5 + insetY)
                     tappedTouchPos = { cx, cy }
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function()
                         VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
                     end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
 
             task.wait(0.18)
             VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
             if tappedTouchPos then
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                 pcall(function()
                     VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, false, game, 1)
                 end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             end
             if guiBtn and guiBtn.Parent then
                 local gc = getconnections or (getgenv and getgenv().getconnections)
@@ -873,13 +879,17 @@ do
             if isPortalFruitName(fruitName) and keyDef.Key == "X" then
                 task.wait(0.18)
                 VirtualInputManager:SendKeyEvent(true, keyDef.Code, false, game)
-                if tappedTouchPos then
+                if tappedTouchPos and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0) then
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, true, game, 1) end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
                 task.wait(0.10)
                 VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
                 if tappedTouchPos then
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, false, game, 1) end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
         end)

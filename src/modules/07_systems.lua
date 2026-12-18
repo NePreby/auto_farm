@@ -2384,10 +2384,14 @@ local function interactTarget(obj)
                         local p, s = root.AbsolutePosition, root.AbsoluteSize
                         blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
                     end
-                    if not blocked then
+                    if not blocked
+                        and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                        and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+                        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, true, game, 0)
                         task.wait(0.05)
                         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, false, game, 0)
+                        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                     end
                 end
             end
@@ -6042,9 +6046,15 @@ local function tapWorldPartOnScreen(part)
                 return false
             end
         end
+        if os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+            or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+            return false
+        end
+        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, true, game, 0)
         task.wait(0.05)
         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, false, game, 0)
+        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
         return true
     end)
     return ok and tapped == true

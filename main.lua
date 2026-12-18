@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.1"
+local RequestedScriptVersion = "5.3.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.1 — ULTRA-SMOOTH HOP HUNT (FRUIT / GHOUL / BOSS / FACTORY)
+    HAOTOOL | BLOX FRUITS v5.3.2 — ULTRA-SMOOTH HOP HUNT & EMERGENCY STOP HUD
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1064,6 +1064,7 @@ setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
 setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
+setDefault("ShowCenterStopButton", true)
 setDefault("AutoHopAdmin", true)
 setDefault("AutoAntiCrash", true)
 setDefault("AutoReconnect", true)
@@ -1174,7 +1175,7 @@ local TELEPORT_STATE_KEYS = {
     "InfiniteJump", "InfiniteEnergy", "AntiAFK",
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "FruitHopDelay", "FruitHopPreferLow", "FruitHopGhoulBoss", "FruitHopAutoBuyGhoul", "FruitHopFactory", "FruitHopServerBoss", "FruitHopPirateRaid", "FruitHopAllMapBoss", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
-    "AutoChooseTeam", "PreferredTeam",
+    "AutoChooseTeam", "PreferredTeam", "ShowCenterStopButton",
     "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
@@ -1732,8 +1733,12 @@ pcall(function()
         if tpState == Enum.TeleportState.Started
             or tpState == Enum.TeleportState.InProgress
             or tpState == Enum.TeleportState.WaitingForServer then
-            saveTeleportState(true, false)
-            ensureAutoloadScriptOnDisk(true)
+            if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+                saveTeleportState(false)
+            else
+                saveTeleportState(true, false)
+                ensureAutoloadScriptOnDisk(true)
+            end
         elseif tpState == Enum.TeleportState.Failed then
             setupTeleportReload(true, true)
         end
@@ -3643,6 +3648,9 @@ function attack()
         return false
     end
     local now = os.clock()
+    if now < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0) or now < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+        return false
+    end
     local delay = math.clamp(tonumber(_G.AttackDelay) or 0.03, 0.01, 0.50)
     if _G.SafetyMode then
         delay = math.max(delay, 0.04) + nextAttackJitter
@@ -3826,11 +3834,14 @@ function attack()
         lastVirtualTapAt = now
         local needTapFallback = noDamageFor >= 0.35
         task.spawn(function()
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                or os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
                 virtualTapBusy = false
                 return
             end
             sendingVirtualAttack = true
+            RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
             pcall(function()
                 local camera = workspace.CurrentCamera
                 local cameraCFrame = camera and camera.CFrame or CFrame.new()
@@ -3838,7 +3849,9 @@ function attack()
                 task.wait(0.01)
                 VirtualUser:Button1Up(Vector2.new(0, 0), cameraCFrame)
             end)
-            if needTapFallback and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true then
+            if needTapFallback and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
                 local camera = workspace.CurrentCamera
                 local size = camera and camera.ViewportSize or Vector2.new(800, 600)
                 local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.28)
@@ -3854,6 +3867,7 @@ function attack()
                     end
                 end)
             end
+            RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             sendingVirtualAttack = false
             virtualTapBusy = false
         end)
@@ -4575,6 +4589,8 @@ do
                     pcall(fireSig, guiBtn.Activated)
                 end
                 if UserInputService.TouchEnabled and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
                     and guiBtn.Visible and guiBtn.AbsoluteSize.X > 6 and guiBtn.AbsoluteSize.Y > 6 then
                     local insetY = 36
                     pcall(function()
@@ -4585,9 +4601,11 @@ do
                     local cx = math.floor(guiBtn.AbsolutePosition.X + guiBtn.AbsoluteSize.X * 0.5)
                     local cy = math.floor(guiBtn.AbsolutePosition.Y + guiBtn.AbsoluteSize.Y * 0.5 + insetY)
                     tappedPos = { cx, cy }
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function()
                         VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
                     end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
         end)
@@ -4604,9 +4622,11 @@ do
         pcall(function()
             VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
             if tappedPos then
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                 pcall(function()
                     VirtualInputManager:SendMouseButtonEvent(tappedPos[1], tappedPos[2], 0, false, game, 1)
                 end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             end
             if guiBtn and guiBtn.Parent then
                 local gc = getconnections or (getgenv and getgenv().getconnections)
@@ -6341,6 +6361,10 @@ local function getBossStatusList(bossNames)
 end
 local serverHopBusy = false
 local function serverHop(preferLowPopulation, wantedMaximum)
+    if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+        pcall(saveTeleportState, false)
+        return false, "Đã hủy đổi máy chủ theo lệnh Tắt Auto."
+    end
     if serverHopBusy then return false, "Hệ thống đang tìm máy chủ, vui lòng chờ giây lát..." end
     serverHopBusy = true
     local targetPlaceId = getCurrentSeaPlaceId()
@@ -6368,6 +6392,13 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         return false, tostring(body or "Không tải được danh sách máy chủ")
     end
     local ok, result = pcall(function()
+        local function checkEmergencyAbort()
+            if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+                pcall(saveTeleportState, false)
+                error("Đã hủy đổi máy chủ theo lệnh Tắt Auto.")
+            end
+        end
+        checkEmergencyAbort()
         local available, visitedFallback = {}, {}
         local seenIds = {}
         local visited = RuntimeEnv.HAOTOOL_VISITED_SERVERS or {}
@@ -6384,6 +6415,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         local serverBrowser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
         if serverBrowser and serverBrowser:IsA("RemoteFunction") then
             for page = 1, 6 do
+                checkEmergencyAbort()
                 local okPage, pageData = pcall(function()
                     return serverBrowser:InvokeServer(page)
                 end)
@@ -6450,6 +6482,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         local candidates = #available > 0 and available or visitedFallback
         if #candidates == 0 then
             if not preferLowPopulation then
+                checkEmergencyAbort()
                 saveTeleportState(true, true)
                 if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
                     pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false, true)
@@ -6531,6 +6564,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
                 if #pickQueue >= 3 then break end
             end
         end
+        checkEmergencyAbort()
         saveTeleportState(true)
         if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
             pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, false)
@@ -6544,6 +6578,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
         end)
         local lastFailReason = nil
         for attempt, chosen in ipairs(pickQueue) do
+            checkEmergencyAbort()
             if attempt > 1 and type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
                 pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true)
             end
@@ -6588,6 +6623,7 @@ local function serverHop(preferLowPopulation, wantedMaximum)
             end
             local sentNative = false
             if failedThisTry and (not tpStarted) and serverBrowser and serverBrowser:IsA("RemoteFunction") then
+                checkEmergencyAbort()
                 failedThisTry = false
                 local nativeDone = false
                 task.spawn(function()
@@ -8781,10 +8817,14 @@ local function interactTarget(obj)
                         local p, s = root.AbsolutePosition, root.AbsoluteSize
                         blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
                     end
-                    if not blocked then
+                    if not blocked
+                        and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                        and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+                        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, true, game, 0)
                         task.wait(0.05)
                         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, false, game, 0)
+                        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                     end
                 end
             end
@@ -12091,9 +12131,15 @@ local function tapWorldPartOnScreen(part)
                 return false
             end
         end
+        if os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+            or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
+            return false
+        end
+        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, true, game, 0)
         task.wait(0.05)
         VirtualInputManager:SendMouseButtonEvent(math.floor(vp.X), math.floor(vp.Y), 0, false, game, 0)
+        RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
         return true
     end)
     return ok and tapped == true
@@ -21319,6 +21365,8 @@ do
                     pcall(fireSig, guiBtn.Activated)
                 end
                 if UserInputService.TouchEnabled and RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+                    and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
                     and guiBtn.Visible and guiBtn.AbsoluteSize.X > 6 and guiBtn.AbsoluteSize.Y > 6 then
                     local insetY = 36
                     pcall(function()
@@ -21329,17 +21377,21 @@ do
                     local cx = math.floor(guiBtn.AbsolutePosition.X + guiBtn.AbsoluteSize.X * 0.5)
                     local cy = math.floor(guiBtn.AbsolutePosition.Y + guiBtn.AbsoluteSize.Y * 0.5 + insetY)
                     tappedTouchPos = { cx, cy }
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function()
                         VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
                     end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
             task.wait(0.18)
             VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
             if tappedTouchPos then
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                 pcall(function()
                     VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, false, game, 1)
                 end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
             end
             if guiBtn and guiBtn.Parent then
                 local gc = getconnections or (getgenv and getgenv().getconnections)
@@ -21358,13 +21410,17 @@ do
             if isPortalFruitName(fruitName) and keyDef.Key == "X" then
                 task.wait(0.18)
                 VirtualInputManager:SendKeyEvent(true, keyDef.Code, false, game)
-                if tappedTouchPos then
+                if tappedTouchPos and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0) then
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, true, game, 1) end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
                 task.wait(0.10)
                 VirtualInputManager:SendKeyEvent(false, keyDef.Code, false, game)
                 if tappedTouchPos then
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
                     pcall(function() VirtualInputManager:SendMouseButtonEvent(tappedTouchPos[1], tappedTouchPos[2], 0, false, game, 1) end)
+                    RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 end
             end
         end)
@@ -28874,7 +28930,132 @@ pcall(function()
     end
 end)
 local launcherStatusDot = nil
+local stopAutoButton = nil
+local stopAutoStroke = nil
+local stopAutoFlashUntil = 0
 local launcherConnections = {}
+local function hasAnyRunningAutoNow()
+    local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+    if type(actionKeys) == "table" then
+        for _, k in ipairs(actionKeys) do
+            if _G[k] == true then
+                return true
+            end
+        end
+    end
+    return false
+end
+local function refreshStopAutoButtonVisibility()
+    if not stopAutoButton or not stopAutoButton.Parent then return end
+    local now = os.clock()
+    if now < stopAutoFlashUntil then
+        stopAutoButton.Visible = true
+        return
+    end
+    local shouldShow = (_G.ShowCenterStopButton ~= false) and hasAnyRunningAutoNow()
+    if shouldShow then
+        pcall(function()
+            stopAutoButton.Text = "⏹  TẮT AUTO"
+            stopAutoButton.BackgroundColor3 = Color3.fromRGB(36, 14, 18)
+            stopAutoButton.TextColor3 = Color3.fromRGB(255, 241, 242)
+            if stopAutoStroke then
+                stopAutoStroke.Color = Color3.fromRGB(239, 68, 68)
+            end
+        end)
+    end
+    stopAutoButton.Visible = shouldShow
+end
+local function clearStackedToasts()
+    pcall(function()
+        if not (Fluent and Fluent.GUI and typeof(Fluent.GUI) == "Instance") then return end
+        for _, child in ipairs(Fluent.GUI:GetChildren()) do
+            if child:IsA("Frame") and child.AnchorPoint.X > 0.9 and child.AnchorPoint.Y > 0.9 then
+                for _, item in ipairs(child:GetChildren()) do
+                    if item:IsA("Frame") then
+                        pcall(function() item:Destroy() end)
+                    end
+                end
+            end
+        end
+    end)
+end
+local function stopAllAutosEmergency()
+    RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL = os.clock() + 8.0
+    RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL = 0
+    suppressUserAutoMark = true
+    local prevFast = Fluent.FastInit
+    local prevSafeCb = Fluent.SafeCallback
+    Fluent.FastInit = true
+    Fluent.SafeCallback = function() end
+    local actionKeys = RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS
+    if type(actionKeys) == "table" then
+        for _, autoKey in ipairs(actionKeys) do
+            _G[autoKey] = false
+        end
+    end
+    if Fluent and Fluent.Options then
+        for optId, stateKey in pairs(actionAutoOptionToKey) do
+            _G[stateKey] = false
+            local opt = Fluent.Options[optId]
+            if opt and opt.Value == true and opt.SetValue then
+                pcall(function() opt:SetValue(false) end)
+            end
+        end
+    end
+    Fluent.FastInit = prevFast
+    Fluent.SafeCallback = prevSafeCb
+    suppressUserAutoMark = false
+    RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
+    RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
+    RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CASTING = false
+    RuntimeEnv.HAOTOOL_FRUIT_SKILL_CLOSE = false
+    RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL = 0
+    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Đã tắt Hop Server Nhặt Trái."
+    activeFruitTarget = nil
+    RuntimeEnv._modeCacheAt = 0
+    pcall(function()
+        if RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot then
+            RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.StopOneShot()
+        end
+        if RuntimeEnv.HAOTOOL_SECRET3000 then
+            if RuntimeEnv.HAOTOOL_SECRET3000.ResetModeState then
+                RuntimeEnv.HAOTOOL_SECRET3000.ResetModeState("stop_all")
+            end
+            if RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD then
+                RuntimeEnv.HAOTOOL_SECRET3000.CleanupHUD()
+            end
+        end
+    end)
+    pcall(function()
+        for _, kc in ipairs({Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V, Enum.KeyCode.F}) do
+            VirtualInputManager:SendKeyEvent(false, kc, false, game)
+        end
+    end)
+    pcall(clearFarmTarget)
+    pcall(stopFarmMovement)
+    pcall(function() setNoclip(false) end)
+    pcall(saveTeleportState, false)
+    clearStackedToasts()
+    if stopAutoButton and stopAutoButton.Parent then
+        stopAutoFlashUntil = os.clock() + 0.95
+        pcall(function()
+            stopAutoButton.Text = "✓  ĐÃ TẮT AUTO"
+            stopAutoButton.BackgroundColor3 = Color3.fromRGB(16, 42, 29)
+            stopAutoButton.TextColor3 = Color3.fromRGB(220, 252, 231)
+            if stopAutoStroke then
+                stopAutoStroke.Color = Color3.fromRGB(34, 197, 94)
+            end
+            stopAutoButton.Visible = true
+        end)
+        task.delay(0.98, function()
+            if RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken then
+                refreshStopAutoButtonVisibility()
+            end
+        end)
+    end
+    notify("⏹ Đã tắt toàn bộ Auto", "Đã dừng mọi chức năng tự động và hủy chuyển máy chủ.", 3)
+end
 local function updateLauncherStatusDot(visible)
     if launcherStatusDot then
         pcall(function()
@@ -29098,6 +29279,85 @@ local function createLauncherButton()
         lastLauncherToggle = now
         toggleMainWindow()
     end))
+    local stopBtn = Instance.new("TextButton")
+    stopBtn.Name = "CenterStopAutoButton"
+    stopBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+    stopBtn.Size = isMobileUI and UDim2.fromOffset(142, 36) or UDim2.fromOffset(154, 38)
+    stopBtn.Position = UDim2.new(0.5, 0, isMobileUI and 0.14 or 0.11, 0)
+    stopBtn.BackgroundColor3 = Color3.fromRGB(36, 14, 18)
+    stopBtn.BackgroundTransparency = 0.06
+    stopBtn.BorderSizePixel = 0
+    stopBtn.AutoButtonColor = false
+    stopBtn.Text = "⏹  TẮT AUTO"
+    stopBtn.TextColor3 = Color3.fromRGB(255, 241, 242)
+    stopBtn.TextSize = isMobileUI and 13 or 14
+    stopBtn.Font = Enum.Font.GothamBold
+    stopBtn.Active = true
+    stopBtn.Visible = false
+    stopBtn.ZIndex = 100050
+    stopBtn.Parent = launcherGui
+    local stopCorner = Instance.new("UICorner")
+    stopCorner.CornerRadius = UDim.new(0, 10)
+    stopCorner.Parent = stopBtn
+    local sStroke = Instance.new("UIStroke")
+    sStroke.Color = Color3.fromRGB(239, 68, 68)
+    sStroke.Thickness = 1.6
+    sStroke.Transparency = 0.05
+    sStroke.Parent = stopBtn
+    stopAutoButton = stopBtn
+    stopAutoStroke = sStroke
+    local stopDragging = false
+    local stopDragDistance = 0
+    local stopDragStart, stopStartPos = nil, nil
+    local lastEmergencyTapAt = 0
+    local function triggerEmergencyStopTap()
+        if sendingVirtualAttack or RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT == true then return end
+        local now = os.clock()
+        if now - lastEmergencyTapAt < 0.25 then return end
+        lastEmergencyTapAt = now
+        stopAllAutosEmergency()
+    end
+    table.insert(launcherConnections, stopBtn.InputBegan:Connect(function(input)
+        if sendingVirtualAttack or RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT == true then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL = os.clock() + 1.2
+            stopDragging = true
+            stopDragDistance = 0
+            stopDragStart = input.Position
+            stopStartPos = stopBtn.Position
+        end
+    end))
+    table.insert(launcherConnections, UserInputService.InputChanged:Connect(function(input)
+        if stopDragging and stopDragStart
+            and (input.UserInputType == Enum.UserInputType.MouseMovement
+                or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - stopDragStart
+            stopDragDistance = math.max(stopDragDistance, delta.Magnitude)
+            if stopDragDistance >= 14 then
+                stopBtn.Position = UDim2.new(
+                    stopStartPos.X.Scale, stopStartPos.X.Offset + delta.X,
+                    stopStartPos.Y.Scale, stopStartPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end))
+    table.insert(launcherConnections, UserInputService.InputEnded:Connect(function(input)
+        if stopDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            local moved = stopDragDistance
+            stopDragging = false
+            stopDragDistance = 0
+            if moved < 14 then
+                triggerEmergencyStopTap()
+            end
+        end
+    end))
+    table.insert(launcherConnections, stopBtn.Activated:Connect(function()
+        if stopDragDistance >= 14 then
+            stopDragDistance = 0
+            return
+        end
+        triggerEmergencyStopTap()
+    end))
     return launcherGui
 end
 local LauncherGui = createLauncherButton()
@@ -29110,6 +29370,8 @@ RuntimeEnv.HAOTOOL_DESTROY_UI = function()
     RuntimeEnv.HAOTOOL_MENU_VISIBLE = nil
     RuntimeEnv.HAOTOOL_WINDOW = nil
     launcherStatusDot = nil
+    stopAutoButton = nil
+    stopAutoStroke = nil
     pcall(stopFarmMovement)
     pcall(function() setNoclip(false) end)
     pcall(function()
@@ -29494,59 +29756,18 @@ runFeature("Giao diện Tổng quan", function()
     local QuickActionSection = MainTab:AddSection("Điều khiển nhanh")
     QuickActionSection:AddButton({
         Title = "Dừng toàn bộ Auto đang chạy",
-        Description = "Tắt nhanh các công tắc farm, boss, săn biển, đột kích và dừng di chuyển.",
+        Description = "Tắt nhanh toàn bộ farm, boss, sự kiện, săn biển, đột kích, hủy Hop Server và dừng di chuyển.",
         Callback = function()
-            local stopToggles = {
-                {"AutoFarmLevel", "AutoFarmLevel"},
-                {"AutoFarmMastery", "AutoFarmMastery"},
-                {"AutoFarmFruitMasteryToggle", "AutoFarmFruitMastery"},
-                {"AutoFarmBone", "AutoFarmBone"},
-                {"AutoFarmChest", "AutoFarmChest"},
-                {"AutoFarmObs", "AutoFarmObs"},
-                {"AutoFarmFragment", "AutoFarmFragment"},
-                {"AutoFarmBoss", "AutoFarmBoss"},
-                {"AutoFarmSeaBeast", "AutoFarmSeaBeast"},
-                {"AutoSailSeaEventToggle", "AutoSailSeaEvent"},
-                {"AutoMirageIslandToggle", "AutoMirageIsland"},
-                {"AutoKitsuneIslandToggle", "AutoKitsuneIsland"},
-                {"AutoPrehistoricIslandToggle", "AutoPrehistoricIsland"},
-                {"AutoFrozenDimensionToggle", "AutoFrozenDimension"},
-                {"AutoFactory", "AutoFactory"},
-                {"AutoRaidToggle", "AutoRaid"},
-                {"AutoRaidFarmToggle", "AutoRaidFarm"},
-                {"AutoLawRaidToggle", "AutoLawRaid"},
-                {"AutoSaberQuestToggle", "AutoSaberQuest"},
-                {"AutoSwordQuestToggle", "AutoSwordQuest"},
-                {"AutoFightingStyleQuestToggle", "AutoFightingStyleQuest"},
-                {"AutoElectricV1QuestToggle", "AutoElectricV1Quest"},
-                {"AutoSecret3000Toggle", "AutoSecret3000"},
-                {"AutoSecret3000DoNowToggle", "AutoSecret3000DoNow"},
-                {"AutoSecret3000ByMapToggle", "AutoSecret3000ByMap"},
-                {"AutoSea2QuestToggle", "AutoSea2Quest"},
-                {"AutoSea3QuestToggle", "AutoSea3Quest"},
-                {"AutoRaceV2Toggle", "AutoRaceV2"},
-                {"AutoRaceV3Toggle", "AutoRaceV3"},
-                {"AutoCyborgRaceToggle", "AutoCyborgRace"},
-                {"AutoFistOfDarknessToggle", "AutoFistOfDarkness"},
-                {"AutoMirageGearToggle", "AutoMirageGear"},
-                {"AutoRaceTrialToggle", "AutoRaceTrial"},
-                {"AutoCollectFruitToggle", "AutoCollectFruit"},
-                {"ServerHopNoFruitToggle", "ServerHopNoFruit"},
-            }
-            for _, pair in ipairs(stopToggles) do
-                _G[pair[2]] = false
-                local opt = Fluent.Options and Fluent.Options[pair[1]]
-                if opt and opt.SetValue then
-                    pcall(function() opt:SetValue(false) end)
-                end
-            end
-            RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
-            RuntimeEnv.HAOTOOL_SERVER_HOP_CACHE = nil
-            RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
-            RuntimeEnv._modeCacheAt = 0
-            stopFarmMovement()
-            pcall(saveTeleportState, false)
-            notify("HAOTOOL", "Đã dừng toàn bộ chế độ tự động.", 3)
+            stopAllAutosEmergency()
+        end,
+    })
+    QuickActionSection:AddToggle("ShowCenterStopButtonToggle", {
+        Title = "Hiện nút [⏹ TẮT AUTO] nổi giữa màn hình khi chạy Auto",
+        Description = "Mặc định BẬT — tự nổi giữa màn hình khi có bất kỳ Auto nào chạy để chạm tắt 1 phát (kéo thả được, tự ẩn khi tắt hết Auto).",
+        Default = _G.ShowCenterStopButton,
+        Callback = function(v)
+            _G.ShowCenterStopButton = v
+            refreshStopAutoButtonVisibility()
         end,
     })
     QuickActionSection:AddButton({
@@ -33072,6 +33293,7 @@ local teleportOptionMap = {
         AutoRedeemResetCodesToggle = "AutoRedeemResetCodes",
         AutoChooseTeamToggle = "AutoChooseTeam",
         PreferredTeamDrop = "PreferredTeam",
+        ShowCenterStopButtonToggle = "ShowCenterStopButton",
         ESPPlayerColor = "ESPPlayerColor",
         ESPMobColorPick = "ESPMobColor",
         ESPBossColorPick = "ESPBossColor",
@@ -33173,6 +33395,7 @@ if Fluent and Fluent.Options then
             option.Callback = function(v)
                 if (not uiInitializing) and (not suppressUserAutoMark) and v == true then
                     RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = true
+                    RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL = 0
                 end
                 local res = origCb(v)
                 if (not uiInitializing) and (not suppressUserAutoMark) and v == false then
@@ -33191,6 +33414,9 @@ if Fluent and Fluent.Options then
                         RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO = false
                         pcall(saveTeleportState, false)
                     end
+                end
+                if not uiInitializing then
+                    refreshStopAutoButtonVisibility()
                 end
                 return res
             end
@@ -33218,6 +33444,13 @@ if type(teleportState) == "table" then
 end
 RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == EXPECTED_TAB_COUNT
 RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
+refreshStopAutoButtonVisibility()
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(0.6)
+        refreshStopAutoButtonVisibility()
+    end
+end)
 notify(
     "HAOTOOL v" .. RequestedScriptVersion,
     "Biển " .. WorldSea

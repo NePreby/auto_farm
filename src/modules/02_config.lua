@@ -189,6 +189,7 @@ setDefault("AutoRedeemExpCodes", false)
 setDefault("AutoRedeemResetCodes", false)
 setDefault("AutoChooseTeam", true)
 setDefault("PreferredTeam", "Pirates")
+setDefault("ShowCenterStopButton", true)
 setDefault("AutoHopAdmin", true)
 setDefault("AutoAntiCrash", true)
 setDefault("AutoReconnect", true)
@@ -308,7 +309,7 @@ local TELEPORT_STATE_KEYS = {
     "InfiniteJump", "InfiniteEnergy", "AntiAFK",
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "FruitHopDelay", "FruitHopPreferLow", "FruitHopGhoulBoss", "FruitHopAutoBuyGhoul", "FruitHopFactory", "FruitHopServerBoss", "FruitHopPirateRaid", "FruitHopAllMapBoss", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
-    "AutoChooseTeam", "PreferredTeam",
+    "AutoChooseTeam", "PreferredTeam", "ShowCenterStopButton",
     "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
@@ -880,8 +881,12 @@ pcall(function()
         if tpState == Enum.TeleportState.Started
             or tpState == Enum.TeleportState.InProgress
             or tpState == Enum.TeleportState.WaitingForServer then
-            saveTeleportState(true, false)
-            ensureAutoloadScriptOnDisk(true)
+            if (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) > os.clock() then
+                saveTeleportState(false)
+            else
+                saveTeleportState(true, false)
+                ensureAutoloadScriptOnDisk(true)
+            end
         elseif tpState == Enum.TeleportState.Failed then
             setupTeleportReload(true, true)
         end
