@@ -10329,26 +10329,145 @@ end)()
 
 -- ====== Tự cất trái: bỏ qua trái trùng và giữ trái trùng trên tay ======
 local FruitStorage = {}
-do
+;(function()
 local fruitStoreState = setmetatable({}, {__mode = "k"})
 local fruitFirstSeenAt = setmetatable({}, {__mode = "k"})
 local cachedFruitCatalog = nil
 local storeMutexBusy = false
 local lastFruitStoreStatus = "Chưa kiểm tra trái đang giữ"
 
+local VI_UTF8_MAP = {
+    ["À"]="a",["Á"]="a",["Ạ"]="a",["Ả"]="a",["Ã"]="a",
+    ["Â"]="a",["Ầ"]="a",["Ấ"]="a",["Ậ"]="a",["Ẩ"]="a",["Ẫ"]="a",
+    ["Ă"]="a",["Ằ"]="a",["Ắ"]="a",["Ặ"]="a",["Ẳ"]="a",["Ẵ"]="a",
+    ["à"]="a",["á"]="a",["ạ"]="a",["ả"]="a",["ã"]="a",
+    ["â"]="a",["ầ"]="a",["ấ"]="a",["ậ"]="a",["ẩ"]="a",["ẫ"]="a",
+    ["ă"]="a",["ằ"]="a",["ắ"]="a",["ặ"]="a",["ẳ"]="a",["ẵ"]="a",
+    ["Đ"]="d",["đ"]="d",
+    ["È"]="e",["É"]="e",["Ẹ"]="e",["Ẻ"]="e",["Ẽ"]="e",
+    ["Ê"]="e",["Ề"]="e",["Ế"]="e",["Ệ"]="e",["Ể"]="e",["Ễ"]="e",
+    ["è"]="e",["é"]="e",["ẹ"]="e",["ẻ"]="e",["ẽ"]="e",
+    ["ê"]="e",["ề"]="e",["ế"]="e",["ệ"]="e",["ể"]="e",["ễ"]="e",
+    ["Ì"]="i",["Í"]="i",["Ị"]="i",["Ỉ"]="i",["Ĩ"]="i",
+    ["ì"]="i",["í"]="i",["ị"]="i",["ỉ"]="i",["ĩ"]="i",
+    ["Ò"]="o",["Ó"]="o",["Ọ"]="o",["Ỏ"]="o",["Õ"]="o",
+    ["Ô"]="o",["Ồ"]="o",["Ố"]="o",["Ộ"]="o",["Ổ"]="o",["Ỗ"]="o",
+    ["Ơ"]="o",["Ờ"]="o",["Ớ"]="o",["Ợ"]="o",["Ở"]="o",["Ỡ"]="o",
+    ["ò"]="o",["ó"]="o",["ọ"]="o",["ỏ"]="o",["õ"]="o",
+    ["ô"]="o",["ồ"]="o",["ố"]="o",["ộ"]="o",["ổ"]="o",["ỗ"]="o",
+    ["ơ"]="o",["ờ"]="o",["ớ"]="o",["ợ"]="o",["ở"]="o",["ỡ"]="o",
+    ["Ù"]="u",["Ú"]="u",["Ụ"]="u",["Ủ"]="u",["Ũ"]="u",
+    ["Ư"]="u",["Ừ"]="u",["Ứ"]="u",["Ự"]="u",["Ử"]="u",["Ữ"]="u",
+    ["ù"]="u",["ú"]="u",["ụ"]="u",["ủ"]="u",["ũ"]="u",
+    ["ư"]="u",["ừ"]="u",["ứ"]="u",["ự"]="u",["ử"]="u",["ữ"]="u",
+    ["Ỳ"]="y",["Ý"]="y",["Ỵ"]="y",["Ỷ"]="y",["Ỹ"]="y",
+    ["ỳ"]="y",["ý"]="y",["ỵ"]="y",["ỷ"]="y",["ỹ"]="y",
+}
+
+local function stripVietnameseAccents(value)
+    if type(value) ~= "string" or value == "" then return "" end
+    local out = value:gsub("[%z\1-\127\194-\244][\128-\191]*", function(ch)
+        return VI_UTF8_MAP[ch] or ch
+    end)
+    return string.lower(out)
+end
+RuntimeEnv.HAOTOOL_STRIP_VI_FN = stripVietnameseAccents
+
 local FruitIdentityAliases = {
-    kilo = "rocket", rocket = "rocket",
-    chop = "blade", blade = "blade",
-    falcon = "eagle", eagle = "eagle",
-    barrier = "creation", creation = "creation",
-    door = "portal", portal = "portal",
-    paw = "pain", pain = "pain",
-    soul = "spirit", spirit = "spirit",
-    revive = "ghost", ghost = "ghost",
-    string = "spider", spider = "spider",
-    rumble = "lightning", lightning = "lightning",
+    -- Common (< 1M)
+    kilo = "rocket", rocket = "rocket", tenlua = "rocket",
+    spin = "spin", quay = "spin", xoay = "spin",
+    chop = "blade", blade = "blade", luoidao = "blade", tach = "blade", chat = "blade",
+    spring = "spring", loxo = "spring",
+    bomb = "bomb", bom = "bomb",
+    smoke = "smoke", khoi = "smoke",
+    spike = "spike", gai = "spike",
+    -- Uncommon (< 1M)
+    flame = "flame", lua = "flame",
+    falcon = "eagle", eagle = "eagle", daibang = "eagle", chimung = "eagle",
+    ice = "ice", bang = "ice",
+    sand = "sand", cat = "sand",
+    dark = "dark", bongtoi = "dark",
+    diamond = "diamond", kimcuong = "diamond",
+    -- Rare (< 1M)
+    light = "light", anhsang = "light",
+    rubber = "rubber", caosu = "rubber",
+    barrier = "creation", creation = "creation", sangtao = "creation", raochan = "creation",
+    revive = "ghost", ghost = "ghost", bongma = "ghost", linhhonma = "ghost", hoisinh = "ghost",
+    magma = "magma", dungnham = "magma",
+    -- Legendary (>= 1M)
+    quake = "quake", chandong = "quake",
+    buddha = "buddha", phatto = "buddha", phat = "buddha", connguoiphatto = "buddha",
+    love = "love", tinhyeu = "love",
+    string = "spider", spider = "spider", nhen = "spider", to = "spider",
+    sound = "sound", amthanh = "sound",
+    phoenix = "phoenix", phuonghoang = "phoenix", chimphuonghoang = "phoenix",
+    door = "portal", portal = "portal", congkhonggian = "portal", cong = "portal",
+    rumble = "lightning", lightning = "lightning", samset = "lightning", loi = "lightning",
+    paw = "pain", pain = "pain", daudon = "pain", demthit = "pain",
+    blizzard = "blizzard", baotuyet = "blizzard",
+    -- Mythical (>= 2.5M)
+    gravity = "gravity", trongluc = "gravity",
+    mammoth = "mammoth", voimamut = "mammoth", mamut = "mammoth",
+    trex = "trex", khunglong = "trex",
+    dough = "dough", bot = "dough",
+    shadow = "shadow", bongdem = "shadow",
+    venom = "venom", doc = "venom",
+    control = "control", kiemsoat = "control",
+    gas = "gas", khi = "gas", khigas = "gas",
+    soul = "spirit", spirit = "spirit", linhhon = "spirit",
+    leopard = "leopard", baodom = "leopard", bao = "leopard",
+    yeti = "yeti", nguoituyet = "yeti",
+    kitsune = "kitsune", caochinduoi = "kitsune", holy = "kitsune",
     dragon = "dragon", dragoneast = "dragon", dragonwest = "dragon",
-    magnet = "magnet", yeti = "yeti", gas = "gas",
+    rong = "dragon", rongdong = "dragon", rongtay = "dragon",
+    rongphuongdong = "dragon", rongphuongtay = "dragon",
+    magnet = "magnet", tutruong = "magnet", namcham = "magnet",
+}
+
+local CanonicalFruitInternalNames = {
+    rocket = "Rocket-Rocket",
+    spin = "Spin-Spin",
+    blade = "Blade-Blade",
+    spring = "Spring-Spring",
+    bomb = "Bomb-Bomb",
+    smoke = "Smoke-Smoke",
+    spike = "Spike-Spike",
+    flame = "Flame-Flame",
+    eagle = "Eagle-Eagle",
+    ice = "Ice-Ice",
+    sand = "Sand-Sand",
+    dark = "Dark-Dark",
+    diamond = "Diamond-Diamond",
+    light = "Light-Light",
+    rubber = "Rubber-Rubber",
+    creation = "Creation-Creation",
+    ghost = "Ghost-Ghost",
+    magma = "Magma-Magma",
+    quake = "Quake-Quake",
+    buddha = "Human-Human: Buddha",
+    love = "Love-Love",
+    spider = "Spider-Spider",
+    sound = "Sound-Sound",
+    phoenix = "Bird-Bird: Phoenix",
+    portal = "Portal-Portal",
+    lightning = "Lightning-Lightning",
+    pain = "Pain-Pain",
+    blizzard = "Blizzard-Blizzard",
+    gravity = "Gravity-Gravity",
+    mammoth = "Mammoth-Mammoth",
+    trex = "T-Rex-T-Rex",
+    dough = "Dough-Dough",
+    shadow = "Shadow-Shadow",
+    venom = "Venom-Venom",
+    control = "Control-Control",
+    gas = "Gas-Gas",
+    spirit = "Spirit-Spirit",
+    leopard = "Leopard-Leopard",
+    yeti = "Yeti-Yeti",
+    kitsune = "Kitsune-Kitsune",
+    dragon = "Dragon-Dragon",
+    magnet = "Magnet-Magnet",
 }
 
 local LegacyFruitInternalNames = {
@@ -10358,21 +10477,35 @@ local LegacyFruitInternalNames = {
 }
 
 local function fruitBaseName(value)
-    if type(value) ~= "string" then return "" end
-    local text = string.lower(value)
+    if type(value) ~= "string" or value == "" then return "" end
+    local text = stripVietnameseAccents(value)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
+
+    -- Xử lý định dạng lặp "X-X" (vd: "T-Rex-T-Rex", "Cổng Không Gian-Cổng Không Gian", "Bomb-Bomb")
+    local repeatedHalf = text:match("^(.+)%-%1$")
+    if repeatedHalf and repeatedHalf ~= "" then
+        text = repeatedHalf
+    end
+
+    text = text:gsub("^trai%s+ac%s+quy%s+", "")
+    text = text:gsub("^trai%s+blox%s+", "")
+    text = text:gsub("^trai%s+", "")
+    text = text:gsub("%s+blox%s+fruit%s*$", "")
     text = text:gsub("%s+fruit%s*$", "")
+    text = text:gsub("%s+blox%s*$", "")
+    text = text:gsub("^%s+", ""):gsub("%s+$", "")
 
     local afterColon = text:match(":%s*(.+)$")
     if afterColon and afterColon ~= "" then
         text = afterColon
-    elseif string.find(text, "-", 1, true) then
+    elseif (not string.find(text, "t-rex", 1, true)) and string.find(text, "-", 1, true) then
         text = text:match("^([^%-]+)") or text
     end
 
     text = text:gsub("[^%w]", "")
     return FruitIdentityAliases[text] or text
 end
+RuntimeEnv.HAOTOOL_FRUIT_BASE_FN = fruitBaseName
 
 local function fruitToolIdentityValues(tool)
     local values, seen = {}, {}
@@ -10446,6 +10579,7 @@ local function resolveFruitInternalName(tool)
         if base ~= "" then wantedBases[base] = true end
         local lowerValue = string.lower(value)
         if string.find(value, "-", 1, true)
+            and (not string.find(value, "[\128-\255]"))
             and not string.find(lowerValue, " fruit", 1, true) then
             directInternalName = directInternalName or value
         end
@@ -10474,6 +10608,9 @@ local function resolveFruitInternalName(tool)
     if directInternalName then return directInternalName end
 
     for base in pairs(wantedBases) do
+        if CanonicalFruitInternalNames[base] then
+            return CanonicalFruitInternalNames[base]
+        end
         if LegacyFruitInternalNames[base] then
             return LegacyFruitInternalNames[base]
         end
@@ -10538,15 +10675,38 @@ local DUP_CHIP_UNDER_1M_BASES = {
     ghost = true, magma = true,
 }
 
+local FRUIT_RAID_LAB_CFRAMES = {
+    [2] = CFrame.new(-6438.735, 250.645, -4501.506), -- Hot & Cold Raid Lab (Sea 2)
+    [3] = CFrame.new(-5057.146, 314.541, -2934.799), -- Castle on the Sea Raid Lab (Sea 3)
+}
+
+local function isSpecialMicrochipTool(item)
+    if not item or not item:IsA("Tool") then return false end
+    local candidates = { item.Name }
+    for _, attrName in ipairs({ "OriginalName", "ItemName" }) do
+        local okAttr, val = pcall(function() return item:GetAttribute(attrName) end)
+        if okAttr and type(val) == "string" and val ~= "" then
+            table.insert(candidates, val)
+        end
+    end
+    for _, raw in ipairs(candidates) do
+        local norm = stripVietnameseAccents(raw)
+        if (string.find(norm, "special", 1, true) and (string.find(norm, "microchip", 1, true) or string.find(norm, "chip", 1, true)))
+            or ((string.find(norm, "vi mach", 1, true) or string.find(norm, "microchip", 1, true) or string.find(norm, "chip", 1, true))
+                and string.find(norm, "dac biet", 1, true)) then
+            return true
+        end
+    end
+    return false
+end
+RuntimeEnv.HAOTOOL_IS_SPECIAL_CHIP_FN = isSpecialMicrochipTool
+
 local function findSpecialMicrochipTool()
     for _, container in ipairs({Player.Character, Player:FindFirstChildOfClass("Backpack")}) do
         if container then
             for _, item in ipairs(container:GetChildren()) do
-                if item:IsA("Tool") then
-                    local low = string.lower(item.Name or "")
-                    if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
-                        return item
-                    end
+                if isSpecialMicrochipTool(item) then
+                    return item
                 end
             end
         end
@@ -10567,11 +10727,11 @@ local function isFruitUnder1MForDupChip(tool, toolBase)
     return false
 end
 
-local function activateDupChipRaidIfEnabled(chipLabel)
+local function activateDupChipRaidIfEnabled(chipLabel, allowConsumedGrace)
     if _G.AutoRaidOnDupFruit ~= true then return false end
     if WorldSea ~= 2 and WorldSea ~= 3 then return false end
     if getPlayerLevel() < 1100 then return false end
-    if findSpecialMicrochipTool() == nil then return false end
+    if findSpecialMicrochipTool() == nil and allowConsumedGrace ~= true then return false end
     RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
     RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
     RuntimeEnv._modeCacheAt = 0
@@ -10581,6 +10741,24 @@ local function activateDupChipRaidIfEnabled(chipLabel)
     end
     RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đã có Chip Raid (" .. tostring(chipLabel or _G.RaidChip or "Flame") .. ") từ Trái trùng — đang vào Phòng Lab chạy Raid (Đảo 1 → 5)..."
     return true
+end
+
+local function findMysteriousScientistNear(labPos)
+    local npcs = workspace:FindFirstChild("NPCs")
+    if not npcs then return nil end
+    for _, npc in ipairs(npcs:GetChildren()) do
+        if npc:IsA("Model") then
+            local low = stripVietnameseAccents(npc.Name or "")
+            if string.find(low, "mysterious scientist", 1, true)
+                or string.find(low, "nha khoa hoc bi an", 1, true) then
+                local root = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
+                if root and (not labPos or (root.Position - labPos).Magnitude <= 320) then
+                    return root
+                end
+            end
+        end
+    end
+    return nil
 end
 
 local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
@@ -10598,6 +10776,7 @@ local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
 
     if findSpecialMicrochipTool() ~= nil then
         if state then state.chipDeferredHasChip = true end
+        activateDupChipRaidIfEnabled(_G.RaidChip, false)
         return false
     end
 
@@ -10605,70 +10784,145 @@ local function tryExchangeDuplicateFruitForRaidChip(tool, state, toolBase)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not hum or hum.Health <= 0 then return false end
 
-    if state then
-        state.chipAttempted = true
-        state.chipDeferredHasChip = false
-    end
-
     if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-
-    -- Bắt buộc cầm trái vật lý trên tay trước khi gọi RaidsNpc để game đổi trái (0 Beli), TUYỆT ĐỐI không trừ nhầm 100k Beli!
-    if tool.Parent ~= char then
-        pcall(function() hum:EquipTool(tool) end)
-        task.wait(0.28)
-    end
-    if tool.Parent ~= char then
-        return false
-    end
 
     local toolName = tostring(tool.Name or "Fruit")
     local wantedChip = (type(_G.RaidChip) == "string" and _G.RaidChip ~= "") and _G.RaidChip or "Flame"
+    local exchangedOk = false
 
-    safeCommF("RaidsNpc", "Check")
-    safeCommF("RaidsNpc", "Select", wantedChip)
-    task.wait(0.35)
+    local okCall, errCall = pcall(function()
+        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 15
 
-    -- Nếu đang chọn Chip nâng cao (Dough / Phoenix) mà chưa mở khóa Raid nâng cao -> fallback sang Flame 1 lần để không phí trái trùng
-    if findSpecialMicrochipTool() == nil and tool.Parent == char and (wantedChip == "Dough" or wantedChip == "Phoenix") then
-        wantedChip = "Flame"
-        safeCommF("RaidsNpc", "Select", "Flame")
-        task.wait(0.35)
-    end
+        local function ensureFruitEquipped()
+            local cNow = Player.Character
+            local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
+            if not cNow or not hNow or hNow.Health <= 0 then return false end
+            if hNow.Sit then pcall(function() hNow.Sit = false end) end
+            for _ = 1, 3 do
+                if tool.Parent == cNow then return true end
+                pcall(function() hNow:EquipTool(tool) end)
+                local waitEnd = os.clock() + 0.25
+                while os.clock() < waitEnd and tool.Parent ~= cNow do
+                    task.wait(0.05)
+                end
+            end
+            return tool.Parent == cNow
+        end
 
-    local bpNow = Player:FindFirstChildOfClass("Backpack")
-    local consumed = (not tool.Parent) or (tool.Parent ~= char and tool.Parent ~= bpNow)
-    local chipNow = findSpecialMicrochipTool()
-    if chipNow ~= nil or consumed then
-        if chipNow and chipNow.Parent == char then
-            pcall(function() hum:UnequipTools() end)
-            task.wait(0.1)
+        local function isConsumedOrChipReady()
+            local cNow = Player.Character
+            local bpNow = Player:FindFirstChildOfClass("Backpack")
+            local consumed = (not tool.Parent) or (tool.Parent ~= cNow and tool.Parent ~= bpNow)
+            local chipNow = findSpecialMicrochipTool()
+            return consumed, chipNow
+        end
+
+        local function invokeTradePass()
+            safeCommF("RaidsNpc", "Check")
+            safeCommF("RaidsNpc", "Select", wantedChip)
+            task.wait(0.45)
+            local consumed, chipNow = isConsumedOrChipReady()
+            -- Nếu đang chọn Chip nâng cao (Dough / Phoenix) mà chưa mở khóa Raid nâng cao -> fallback sang Flame 1 lần để không phí trái trùng
+            if (not consumed) and chipNow == nil and (wantedChip == "Dough" or wantedChip == "Phoenix") then
+                wantedChip = "Flame"
+                safeCommF("RaidsNpc", "Select", "Flame")
+                task.wait(0.45)
+                consumed, chipNow = isConsumedOrChipReady()
+            end
+            return consumed, chipNow
+        end
+
+        -- Bắt buộc cầm trái vật lý trên tay trước khi gọi RaidsNpc để game đổi trái (0 Beli), TUYỆT ĐỐI không trừ nhầm 100k Beli!
+        if not ensureFruitEquipped() then
+            return
+        end
+
+        if state then
+            state.chipAttempted = true
+            state.chipDeferredHasChip = false
+        end
+
+        -- Lượt 1: Đổi nhanh từ xa
+        local consumed, chipNow = invokeTradePass()
+
+        -- Lượt 2 (Update 30 Fallback): Nếu đứng quá xa Mysterious Scientist (> 45 studs) nên server từ chối đổi từ xa -> tự bay thẳng tới Phòng Lab Đột kích!
+        if (not consumed) and chipNow == nil then
+            local labCF = FRUIT_RAID_LAB_CFRAMES[WorldSea]
+            local cNow = Player.Character
+            local hrpNow = cNow and cNow:FindFirstChild("HumanoidRootPart")
+            if labCF and toTarget and hrpNow then
+                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 30
+                if (hrpNow.Position - labCF.Position).Magnitude > 45 then
+                    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đang mang " .. toolName .. " tới Phòng Lab đổi Chip Raid..."
+                    toTarget(labCF)
+                    task.wait(0.35)
+                end
+                local sciRoot = findMysteriousScientistNear(labCF.Position)
+                cNow = Player.Character
+                hrpNow = cNow and cNow:FindFirstChild("HumanoidRootPart")
+                if sciRoot and hrpNow and (hrpNow.Position - sciRoot.Position).Magnitude > 14 then
+                    toTarget(sciRoot.CFrame * CFrame.new(0, 1.5, 4))
+                    task.wait(0.25)
+                end
+                if ensureFruitEquipped() then
+                    consumed, chipNow = invokeTradePass()
+                end
+                -- Lượt 3 dự phòng tại Lab: nếu server check trái nằm trong Backpack thay vì trên tay
+                if (not consumed) and chipNow == nil then
+                    local hNow = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
+                    if hNow then pcall(function() hNow:UnequipTools() end) end
+                    task.wait(0.2)
+                    consumed, chipNow = invokeTradePass()
+                end
+            end
+        end
+
+        -- Chờ Roblox replicate Special Microchip / Vi Mạch Đặc Biệt vào Backpack nếu trái vừa bị tiêu thụ
+        if consumed and chipNow == nil then
+            for _ = 1, 6 do
+                task.wait(0.2)
+                chipNow = findSpecialMicrochipTool()
+                if chipNow ~= nil then break end
+            end
+        end
+
+        if chipNow ~= nil or consumed then
+            local cNow = Player.Character
+            local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
+            if chipNow and chipNow.Parent == cNow and hNow then
+                pcall(function() hNow:UnequipTools() end)
+                task.wait(0.1)
+            end
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
             if equipWeapon and getActiveMovementMode() ~= nil then
                 pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
             end
-        elseif consumed and equipWeapon and getActiveMovementMode() ~= nil then
-            pcall(function() equipWeapon(_G.SelectWeapon or "Melee") end)
+            if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+            local autoRunRaid = activateDupChipRaidIfEnabled(wantedChip, true)
+            if autoRunRaid then
+                lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ") -> tự vào Raid!"
+                notify(
+                    "⚡ Đổi Trái trùng → Tự đi Raid",
+                    toolName .. " đã có trong Kho → đã đổi lấy Chip Raid (" .. wantedChip .. ") và đang tự bay vào Phòng Lab chạy Đảo 1 → 5!",
+                    6
+                )
+            else
+                lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ")"
+                notify(
+                    "⚡ Đổi Trái trùng → Chip Raid",
+                    toolName .. " đã có trong Kho → đã tự đổi lấy Special Microchip (" .. wantedChip .. ")!",
+                    5
+                )
+            end
+            exchangedOk = true
         end
-        if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-        local autoRunRaid = activateDupChipRaidIfEnabled(wantedChip)
-        if autoRunRaid then
-            lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ") -> tự vào Raid!"
-            notify(
-                "⚡ Đổi Trái trùng → Tự đi Raid",
-                toolName .. " đã có trong Kho → đã đổi lấy Chip Raid (" .. wantedChip .. ") và đang tự bay vào Phòng Lab chạy Đảo 1 → 5!",
-                6
-            )
-        else
-            lastFruitStoreStatus = "Đã đổi trái trùng " .. toolName .. " lấy Chip Raid (" .. wantedChip .. ")"
-            notify(
-                "⚡ Đổi Trái trùng → Chip Raid",
-                toolName .. " đã có trong Kho → đã tự đổi lấy Special Microchip (" .. wantedChip .. ")!",
-                5
-            )
-        end
-        return true
-    end
+    end)
 
-    return false
+    RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+    if not okCall then
+        warn("[HAOTOOL] tryExchangeDuplicateFruitForRaidChip error: " .. tostring(errCall))
+    end
+    return exchangedOk
 end
 
 local function lockToolAsDuplicate(tool, state, toolBase)
@@ -10684,7 +10938,7 @@ local function lockToolAsDuplicate(tool, state, toolBase)
         if state.chipSkippedValuable then
             extraReason = "trái quý ≥ 1M Beli — giữ an toàn trên balo (không đổi Chip)"
         elseif state.chipDeferredHasChip then
-            if activateDupChipRaidIfEnabled(_G.RaidChip) then
+            if activateDupChipRaidIfEnabled(_G.RaidChip, false) then
                 extraReason = "đang có sẵn Chip Raid trên người — tự vào Raid trước rồi sẽ đổi tiếp trái này"
             else
                 extraReason = "đang có sẵn Chip Raid trên người — chờ dùng xong sẽ tự đổi tiếp"
@@ -10795,14 +11049,46 @@ local function storeOwnedFruitTool(tool, force)
         end
     end)
 
-    local resultText = (type(result) == "string") and string.lower(result) or ""
+    local function hasDuplicateFruitHudNotification()
+        local foundDup = false
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            local notifGui = pg and pg:FindFirstChild("Notifications")
+            if not notifGui then return end
+            for _, desc in ipairs(notifGui:GetDescendants()) do
+                if desc:IsA("TextLabel") and desc.Visible and type(desc.Text) == "string" and desc.Text ~= "" then
+                    local norm = stripVietnameseAccents(desc.Text)
+                    if string.find(norm, "chi co the chua", 1, true)
+                        or string.find(norm, "moi loai trai", 1, true)
+                        or string.find(norm, "only store", 1, true)
+                        or string.find(norm, "each blox fruit", 1, true)
+                        or string.find(norm, "khong du cho", 1, true)
+                        or string.find(norm, "already have", 1, true)
+                        or string.find(norm, "max storage", 1, true) then
+                        foundDup = true
+                        return
+                    end
+                end
+            end
+        end)
+        return foundDup
+    end
+
+    local resultText = (type(result) == "string") and stripVietnameseAccents(result) or ""
     if alreadyInBag
         or (result == false and not inPvpCombat)
+        or ((not inPvpCombat) and hasDuplicateFruitHudNotification())
         or string.find(resultText, "already", 1, true)
-        or string.find(resultText, "đã có", 1, true)
-        or string.find(resultText, "sở hữu", 1, true)
-        or string.find(resultText, "đầy", 1, true)
-        or string.find(resultText, "tối đa", 1, true)
+        or string.find(resultText, "da co", 1, true)
+        or string.find(resultText, "so huu", 1, true)
+        or string.find(resultText, "chi co the chua", 1, true)
+        or string.find(resultText, "moi loai", 1, true)
+        or string.find(resultText, "only store", 1, true)
+        or string.find(resultText, "each blox fruit", 1, true)
+        or string.find(resultText, "khong du", 1, true)
+        or string.find(resultText, "not enough", 1, true)
+        or string.find(resultText, "day", 1, true)
+        or string.find(resultText, "toi da", 1, true)
         or string.find(resultText, "max", 1, true)
         or string.find(resultText, "full", 1, true)
         or string.find(resultText, "storage", 1, true)
@@ -10938,7 +11224,8 @@ task.spawn(function()
         end
 
         -- Chỉ bỏ cầm trái vật lý trên tay SAU KHI đã chờ ổn định >= 0.55s và trái không còn chờ cất kho (ví dụ trái trùng hoặc tắt AutoStoreFruit)
-        if getActiveMovementMode() ~= nil and storeAllowed and not storeMutexBusy then
+        if getActiveMovementMode() ~= nil and storeAllowed and not storeMutexBusy
+            and now >= (RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL or 0) then
             if dismissFruitPromptDialog then dismissFruitPromptDialog() end
             local char = Player.Character
             local equipped = char and char:FindFirstChildOfClass("Tool")
@@ -10962,8 +11249,16 @@ FruitStorage.ExchangeHeldDuplicatesNow = exchangeHeldDuplicatesNow
 FruitStorage.GetStatus = function() return lastFruitStoreStatus end
 FruitStorage.CountHeldFruits = function() return #getOwnedFruitTools() end
 FruitStorage.FlushBeforeHop = function()
+    -- Không để đồng hồ tạm hoãn sau Gacha cản trở việc cất trái hoặc đổi trái trùng lấy Chip Raid trước khi rời phòng!
+    RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+
     local tools = getOwnedFruitTools()
-    if #tools == 0 then return 0, 0, 0 end
+    if #tools == 0 then
+        if _G.AutoRaidOnDupFruit == true and findSpecialMicrochipTool() ~= nil then
+            activateDupChipRaidIfEnabled(_G.RaidChip, false)
+        end
+        return 0, 0, 0
+    end
 
     if dismissFruitPromptDialog then dismissFruitPromptDialog() end
 
@@ -11006,6 +11301,16 @@ FruitStorage.FlushBeforeHop = function()
         f1 = (f1 or 0) + (f2 or 0)
     end
 
+    -- Nếu vẫn còn trái trùng < 1M chưa đổi Chip (ví dụ trước đó bị hoãn do Gacha/đứng xa Lab) -> đổi Chip & kích hoạt Raid NGAY trước khi Hop!
+    if _G.AutoBuyChipOnDupFruit == true and (WorldSea == 2 or WorldSea == 3) and getPlayerLevel() >= 1100 then
+        if findSpecialMicrochipTool() == nil then
+            exchangeHeldDuplicatesNow(true)
+        end
+        if findSpecialMicrochipTool() ~= nil then
+            activateDupChipRaidIfEnabled(_G.RaidChip, false)
+        end
+    end
+
     -- Nếu vẫn còn trái trùng kho đang cầm trên tay -> hạ xuống Balo an toàn
     local char = Player.Character
     local equipped = char and char:FindFirstChildOfClass("Tool")
@@ -11016,7 +11321,7 @@ FruitStorage.FlushBeforeHop = function()
 
     return s1, d1, f1
 end
-end
+end)()
 
 -- ====== HỆ THỐNG RANDOM TRÁI ÁC QUỶ (GACHA 2 GIỜ/LẦN — KIỂM TRA CẤP, BELI, TÚI ĐỒ & ZIOLES) ======
 ;(function()
@@ -11965,9 +12270,14 @@ local RAID_LAB_CFRAMES = {
 
 local function matchCheapFruitTier(rawName, maxPrice)
     if type(rawName) ~= "string" or rawName == "" then return nil end
+    local baseFn = RuntimeEnv.HAOTOOL_FRUIT_BASE_FN
+    local canonicalBase = type(baseFn) == "function" and baseFn(rawName) or ""
     local low = string.lower(rawName)
     for _, tier in ipairs(CHEAP_RAID_FRUITS) do
         if tier.Price <= maxPrice then
+            if canonicalBase ~= "" and tier.Key == canonicalBase then
+                return tier
+            end
             for _, alias in ipairs(tier.Names) do
                 if string.find(low, alias, 1, true) then
                     return tier
@@ -12321,14 +12631,21 @@ end
 RuntimeEnv.HAOTOOL_FIND_RAID_MOB_FN = findRaidMob
 
 local function findRaidChipTool()
+    local isSpecFn = RuntimeEnv.HAOTOOL_IS_SPECIAL_CHIP_FN
+    local stripFn = RuntimeEnv.HAOTOOL_STRIP_VI_FN
     for _, container in ipairs({Player.Character, Player:FindFirstChild("Backpack")}) do
         if container then
             for _, item in ipairs(container:GetChildren()) do
                 if item:IsA("Tool") then
-                    local low = string.lower(item.Name)
-                    -- Fruit Raid dùng "Special Microchip" (phân biệt rõ với "Microchip" của Law Raid!)
-                    if string.find(low, "special", 1, true) and string.find(low, "microchip", 1, true) then
-                        return item
+                    if type(isSpecFn) == "function" then
+                        if isSpecFn(item) then return item end
+                    else
+                        local norm = type(stripFn) == "function" and stripFn(item.Name or "") or string.lower(item.Name or "")
+                        -- Fruit Raid dùng "Special Microchip" / "Vi Mạch Đặc Biệt" (phân biệt rõ với "Microchip" của Law Raid!)
+                        if (string.find(norm, "special", 1, true) and string.find(norm, "microchip", 1, true))
+                            or ((string.find(norm, "vi mach", 1, true) or string.find(norm, "chip", 1, true)) and string.find(norm, "dac biet", 1, true)) then
+                            return item
+                        end
                     end
                 end
             end
@@ -12343,13 +12660,20 @@ end
 RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN = hasRaidChip
 
 local function findLawMicrochipTool()
+    local isSpecFn = RuntimeEnv.HAOTOOL_IS_SPECIAL_CHIP_FN
+    local stripFn = RuntimeEnv.HAOTOOL_STRIP_VI_FN
     for _, container in ipairs({Player.Character, Player:FindFirstChild("Backpack")}) do
         if container then
             for _, item in ipairs(container:GetChildren()) do
                 if item:IsA("Tool") then
-                    local low = string.lower(item.Name)
-                    if string.find(low, "microchip", 1, true) and not string.find(low, "special", 1, true) then
-                        return item
+                    local isSpec = type(isSpecFn) == "function" and isSpecFn(item) or false
+                    if not isSpec then
+                        local norm = type(stripFn) == "function" and stripFn(item.Name or "") or string.lower(item.Name or "")
+                        if (string.find(norm, "microchip", 1, true) or string.find(norm, "vi mach", 1, true))
+                            and (not string.find(norm, "special", 1, true))
+                            and (not string.find(norm, "dac biet", 1, true)) then
+                            return item
+                        end
                     end
                 end
             end
@@ -12474,6 +12798,7 @@ local function purchaseRaidChip(manualTrigger)
     -- QUAN TRỌNG: Trong Blox Fruits, đổi trái vật lý lấy Chip Raid (bỏ qua hồi chiêu 2h Beli) yêu cầu CẦM TRÁI TRÊN TAY trước khi gọi RaidsNpc!
     if cheapTool and cheapTool.Parent and hum and hum.Health > 0 then
         RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 18
+        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 8
         pcall(function() hum:EquipTool(cheapTool) end)
         task.wait(0.25)
     end
@@ -12501,6 +12826,7 @@ local function purchaseRaidChip(manualTrigger)
         task.wait(0.6)
     end
 
+    RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
     if hasRaidChip() then
         -- Nếu còn trái vật lý chưa tiêu thụ trên tay (trường hợp mua bằng 100k Beli), bỏ cầm & mở khóa AutoStoreFruit ngay
         if hum and cheapTool and cheapTool.Parent == char then
@@ -12629,14 +12955,14 @@ function startSelectedRaid(manualTrigger)
                 task.wait(0.2)
             end
 
-            -- Cầm Special Microchip trên tay trước khi bấm nút xanh RaidSummon2
+            -- Bấm nút xanh RaidSummon2: thử để Chip trong Balo trước (chuẩn ClickDetector Roblox), nếu sau 1.25s chưa nạp thì cầm Chip trên tay bấm lại 1 lần!
             local chipTool = findRaidChipTool()
             local hadChipBeforeClick = chipTool ~= nil
             local char = Player.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if chipTool and hum and chipTool.Parent ~= char then
-                pcall(function() hum:EquipTool(chipTool) end)
-                task.wait(0.25)
+            if hum then
+                pcall(function() hum:UnequipTools() end)
+                task.wait(0.12)
             end
 
             RuntimeEnv.HAOTOOL_RAID_STATUS = "Đang bấm nút kích hoạt Raid " .. tostring(_G.RaidChip or "") .. "..."
@@ -12644,6 +12970,8 @@ function startSelectedRaid(manualTrigger)
                 clickFn(detector)
             end)
             if ok then
+                -- Nếu sau 1.25s bấm nút (để Chip trong Balo) mà Chip vẫn chưa bị nạp -> cầm Special Microchip / Vi Mạch Đặc Biệt trên tay bấm lại 1 lần!
+                local triedEquipRetry = false
                 -- Sau khi bấm nút, chờ tối đa 20 giây để game tiêu thụ chip -> tải bản đồ -> dịch chuyển vào Đảo 1!
                 -- TUYỆT ĐỐI KHÔNG mua thêm chip mới trong lúc chip vừa bị tiêu thụ & bản đồ đang tải!
                 local clickAt = os.clock()
@@ -12651,12 +12979,14 @@ function startSelectedRaid(manualTrigger)
                 for _ = 1, 80 do
                     task.wait(0.25)
                     if isInRaid() then
+                        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
                         raidLaunchingUntil = 0
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã vào Đột kích " .. tostring(_G.RaidChip or "")
                         resultOk = true
                         return
                     end
                     if hadChipBeforeClick and not chipConsumed and not hasRaidChip() then
+                        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
                         chipConsumed = true
                         raidLaunchingUntil = os.clock() + 22
                         RuntimeEnv.HAOTOOL_RAID_STATUS = "Đã nạp Chip — đang tải bản đồ Đột kích..."
@@ -12664,16 +12994,32 @@ function startSelectedRaid(manualTrigger)
                     if not manualTrigger and not _G.AutoRaid and not _G.AutoFarmFragment and RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE ~= true then
                         break
                     end
-                    -- Nếu sau 4 giây kể từ lúc bấm nút mà chip vẫn nguyên vẹn chưa bị nạp -> thoát sớm để thử buồng khác
-                    if not chipConsumed and (os.clock() - clickAt) >= 4.0 and hasRaidChip() then
+                    if (not chipConsumed) and (not triedEquipRetry) and (os.clock() - clickAt) >= 1.25 and hasRaidChip() then
+                        triedEquipRetry = true
+                        local chipRetry = findRaidChipTool()
+                        local cNow = Player.Character
+                        local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
+                        if chipRetry and hNow then
+                            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 3
+                            pcall(function() hNow:EquipTool(chipRetry) end)
+                            task.wait(0.22)
+                            pcall(function() clickFn(detector) end)
+                            task.wait(0.25)
+                            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+                        end
+                    end
+                    -- Nếu sau 4.5 giây kể từ lúc bấm nút mà chip vẫn nguyên vẹn chưa bị nạp -> thoát sớm để thử buồng khác
+                    if not chipConsumed and (os.clock() - clickAt) >= 4.5 and hasRaidChip() then
                         break
                     end
                 end
+                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
                 if chipConsumed then
                     raidLaunchingUntil = math.max(raidLaunchingUntil, os.clock() + 10)
                     resultOk = true
                 end
             end
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
             return
         end
 

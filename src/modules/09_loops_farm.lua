@@ -4611,7 +4611,7 @@ task.spawn(function()
         "red key", "chìa khóa đỏ", "chia khoa do",
         "holy torch", "đuốc thánh", "duoc thanh",
         "relic", "thánh tích", "thanh tich",
-        "special microchip",
+        "special microchip", "vi mạch đặc biệt", "vi mach dac biet", "chip đặc biệt", "chip dac biet",
     }
 
     RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = _G.ServerHopNoFruit
@@ -4782,6 +4782,19 @@ task.spawn(function()
                                 FruitStorage.FlushBeforeHop()
                                 local postStatus = (FruitStorage.GetStatus and FruitStorage.GetStatus()) or ("Đã nhặt & xử lý kho: " .. fruitDisplayName)
                                 RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "✅ " .. tostring(postStatus) .. " (tổng phòng này: " .. pickedThisServer .. ")"
+                                local hasChipAfterPick = (WorldSea ~= 1 and getPlayerLevel() >= 1100
+                                    and type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function"
+                                    and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN())
+                                if RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true or (hasChipAfterPick and _G.AutoRaidOnDupFruit == true) then
+                                    if hasChipAfterPick and _G.AutoRaidOnDupFruit == true and (not _G.AutoRaid) and (not _G.AutoFarmFragment) then
+                                        RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
+                                        RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
+                                        RuntimeEnv._modeCacheAt = 0
+                                    end
+                                    RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đã đổi " .. fruitDisplayName .. " lấy Chip Raid — đang tự vào Phòng Lab chạy Raid (Đảo 1 → 5)!"
+                                    fruitHopScanStart = os.clock()
+                                    return
+                                end
                             elseif shouldStore and FruitStorage and FruitStorage.StoreNow then
                                 task.delay(0.45, function()
                                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
@@ -4909,11 +4922,24 @@ task.spawn(function()
                     if not _G.ServerHopNoFruit or #getSpawnedFruits(false) > 0 then
                         return
                     end
+                    local hasChipPreHop = WorldSea ~= 1 and getPlayerLevel() >= 1100
+                        and (_G.AutoRaid or _G.AutoFarmFragment or _G.AutoRaidOnDupFruit)
+                        and type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function"
+                        and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN()
+                    if hasChipPreHop and _G.AutoRaidOnDupFruit == true and (not _G.AutoRaid) and (not _G.AutoFarmFragment) then
+                        RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = true
+                        RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT = os.clock()
+                        RuntimeEnv._modeCacheAt = 0
+                    end
                     if (WorldSea == 2 and _G.FruitHopFactory == true and isFactoryCoreActive())
+                        or hasChipPreHop
                         or RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true
                         or (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() ~= nil)
                         or (RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork())
                         or findPreciousHeldItem() ~= nil then
+                        if hasChipPreHop or RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE == true then
+                            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚡ Đã có Chip Raid từ Trái trùng — đang tự vào Phòng Lab chạy Raid (Đảo 1 → 5) rồi mới Hop!"
+                        end
                         fruitHopScanStart = os.clock()
                         return
                     end
@@ -4992,7 +5018,7 @@ task.spawn(function()
                         local launching = type(RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN) == "function" and RuntimeEnv.HAOTOOL_IS_RAID_LAUNCHING_FN() or false
                         local hasChip = type(RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_RAID_CHIP_FN() or false
                         local armedElapsed = os.clock() - (RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ARMED_AT or os.clock())
-                        if ((not hasChip) and (not launching)) or (armedElapsed > 120 and not launching) then
+                        if (((not hasChip) and armedElapsed >= 5.0) and (not launching)) or (armedElapsed > 120 and not launching) then
                             RuntimeEnv.HAOTOOL_DUP_CHIP_RAID_ACTIVE = false
                             RuntimeEnv._modeCacheAt = 0
                             return

@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.6"
+local RequestedScriptVersion = "5.3.7"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.6 — LOCKED BOSS ROOM GUARD & 6S ZERO-DAMAGE BAILOUT
+    HAOTOOL | BLOX FRUITS v5.3.7 — FIX BOTTOM HOTBAR OVERLAY & VI/EN DUP-FRUIT AUTO RAID
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -439,7 +439,6 @@ do
         local commF = remotes and remotes:FindFirstChild("CommF_")
         if commF and commF:IsA("RemoteFunction") then
             pcall(function() commF:InvokeServer("SetTeam", teamName) end)
-            pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
             return true
         end
         return false
@@ -614,7 +613,6 @@ do
         end
 
         -- Chờ thêm 2.8s sau khi chọn phe + nhân vật spawn xong để Blox Fruits khởi tạo 100% Kho Vật Phẩm (Inventory), Shop Trái & Cửa Hàng!
-        pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
         updateWaitBanner("HAOTOOL • Đã vào game, đang chờ Kho Vật Phẩm & Shop tải hoàn tất...")
         local settleUntil = os.clock() + 2.8
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and os.clock() < settleUntil do
@@ -643,6 +641,47 @@ do
         end
         RuntimeEnv.HAOTOOL_INV_QUIET_UNTIL = os.clock() + 5.0
     end
+
+    -- Dọn sạch thanh CoreGui.Backpack mặc định nếu phiên cũ từng ép bật chồng đè lên thanh Hotbar tùy biến của Blox Fruits Update 30
+    pcall(function()
+        local sg = game:GetService("StarterGui")
+        if sg:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) ~= true then return end
+        local pg = Player:FindFirstChildOfClass("PlayerGui")
+        if not pg then return end
+        local cam = Workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        local hasCustomHotbar = false
+        for _, gui in ipairs(pg:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled then
+                local gLow = string.lower(gui.Name)
+                if gLow:find("hotbar", 1, true) or gLow:find("backpack", 1, true) then
+                    for _, desc in ipairs(gui:GetDescendants()) do
+                        if desc:IsA("GuiObject") and desc.Visible and desc.AbsoluteSize.X >= 32 and desc.AbsoluteSize.Y >= 32
+                            and desc.AbsolutePosition.Y >= vp.Y * 0.68 then
+                            hasCustomHotbar = true
+                            break
+                        end
+                    end
+                elseif gLow == "main" or gLow:find("hud", 1, true) then
+                    for _, desc in ipairs(gui:GetDescendants()) do
+                        if desc:IsA("GuiObject") and desc.Visible then
+                            local dLow = string.lower(desc.Name)
+                            if (dLow:find("hotbar", 1, true) or dLow:find("backpack", 1, true) or dLow == "slots")
+                                and desc.AbsoluteSize.X >= 32 and desc.AbsoluteSize.Y >= 32
+                                and desc.AbsolutePosition.Y >= vp.Y * 0.68 then
+                                hasCustomHotbar = true
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            if hasCustomHotbar then break end
+        end
+        if hasCustomHotbar then
+            sg:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+        end
+    end)
 
     RuntimeEnv.HAOTOOL_STARTUP_GATE_PASSED = true
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"

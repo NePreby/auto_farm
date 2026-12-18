@@ -790,7 +790,6 @@ task.spawn(function()
                         local commF = remotes and remotes:FindFirstChild("CommF_")
                         if commF and commF:IsA("RemoteFunction") then
                             pcall(function() commF:InvokeServer("SetTeam", prefTeam) end)
-                            pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
                         end
                     elseif cg or elapsedWait >= 1.5 then
                         updateBanner("HAOTOOL • Đang chuẩn bị tự chọn phe " .. prefTeam .. "...")
@@ -804,7 +803,6 @@ task.spawn(function()
     end
 
     -- Chờ 2.8s sau khi vào nhân vật để Blox Fruits khởi tạo 100% Kho Vật Phẩm, Shop Trái & Cửa Hàng trước khi nạp HAOTOOL!
-    pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
     updateBanner("HAOTOOL • Đã vào game, đang khởi động lại Auto...")
     task.wait(2.8)
     pcall(function()

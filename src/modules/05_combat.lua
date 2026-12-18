@@ -714,6 +714,9 @@ function attack()
         lastDismissPromptAt = now
         dismissFruitPromptDialog()
     end
+    if now < (RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL or 0) then
+        return false
+    end
     local tool = char:FindFirstChildOfClass("Tool")
     -- TUYỆT ĐỐI không kích hoạt trái vật lý; chờ 0.55s cho FruitStorage cất kho xong rồi mới bỏ cầm để tránh xung đột RightGrip gây văng game!
     if tool and isPhysicalFruitTool(tool) then
@@ -1033,6 +1036,7 @@ RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL = findBloxFruitPowerTool
 
 -- ====== Trang bị vũ khí theo loại (hỗ trợ Tiếng Việt/Tiếng Anh & CHỐNG đổi qua lại mỗi 0.5s!) ======
 equipWeapon = function(weaponType)
+    if os.clock() < (RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL or 0) then return end
     pcall(function()
         local char = Player.Character
         local humanoid = char and char:FindFirstChildOfClass("Humanoid")

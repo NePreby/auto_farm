@@ -262,7 +262,6 @@ do
             local commF = remotes and remotes:FindFirstChild("CommF_")
             if commF and commF:IsA("RemoteFunction") then
                 pcall(function() commF:InvokeServer("SetTeam", teamName) end)
-                pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
                 return true
             end
             return false
@@ -325,7 +324,6 @@ do
             task.wait(0.2)
         end
 
-        pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
         setPreBanner("HAOTOOL • Đã vào game, đang ổn định Kho Vật Phẩm & Shop...")
         task.wait(2.8)
 
