@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.9"
+local RequestedScriptVersion = "5.4.0"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.9 — FIX VI CACAO RECOGNITION & DOUGH KING ELITE PATROL
+    HAOTOOL | BLOX FRUITS v5.4.0 — UPDATE 30 DEEP MATERIAL READER & DIRECT SWEET CHALICE CRAFT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

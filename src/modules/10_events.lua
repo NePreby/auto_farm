@@ -42,6 +42,14 @@
         invLoaded = false,
         cocoa = 0,
         hasFractal = false,
+        cocoaSource = "",
+        lastGcScanAt = 0,
+        netInvRemote = nil,
+        netInvScanned = false,
+        knownSweetToolRef = nil,
+        craftTriesForRef = nil,
+        craftTryCount = 0,
+        needCocoaUntil = 0,
         spawnerAt = 0,
         spawnerMode = "unknown",
         spawnerRem = nil,
@@ -646,7 +654,15 @@
 
     local function findHeldChaliceTools()
         local sweetTool, godsTool = nil, nil
-        for _, cont in ipairs({Player.Character, Player:FindFirstChildOfClass("Backpack")}) do
+        local charNow = Player.Character
+        local bpNow = Player:FindFirstChildOfClass("Backpack")
+        if dkState.knownSweetToolRef and dkState.knownSweetToolRef.Parent
+            and (dkState.knownSweetToolRef.Parent == charNow or dkState.knownSweetToolRef.Parent == bpNow) then
+            sweetTool = dkState.knownSweetToolRef
+        else
+            dkState.knownSweetToolRef = nil
+        end
+        for _, cont in ipairs({charNow, bpNow}) do
             if cont then
                 for _, item in ipairs(cont:GetChildren()) do
                     if item:IsA("Tool") then
@@ -658,18 +674,25 @@
                             end
                         end
                         local norm = normViText(table.concat(parts, " "))
-                        if norm:find("sweet chalice", 1, true)
-                            or norm:find("chen thanh ngot", 1, true)
-                            or norm:find("coc thanh ngot", 1, true)
-                            or norm:find("chen ngot", 1, true)
-                            or norm:find("ly ngot", 1, true) then
+                        local isCup = norm:find("chalice", 1, true) ~= nil
+                            or norm:find("chen", 1, true) ~= nil
+                            or norm:find("coc", 1, true) ~= nil
+                            or norm:find("ly ", 1, true) ~= nil
+                            or norm:find("dai thanh", 1, true) ~= nil
+                        local isSweetMod = norm:find("sweet", 1, true) ~= nil
+                            or norm:find("ngot", 1, true) ~= nil
+                            or norm:find("cacao", 1, true) ~= nil
+                            or norm:find("cocoa", 1, true) ~= nil
+                            or norm:find("socola", 1, true) ~= nil
+                            or norm:find("so-co-la", 1, true) ~= nil
+                        if norm:find("sweet chalice", 1, true) or (isCup and isSweetMod) then
                             sweetTool = sweetTool or item
                         elseif (norm:find("god's chalice", 1, true)
                             or norm:find("gods chalice", 1, true)
                             or norm:find("chen thanh", 1, true)
                             or norm:find("coc thanh", 1, true)
                             or norm:find("ly thanh", 1, true))
-                            and (not norm:find("sweet", 1, true)) and (not norm:find("ngot", 1, true)) then
+                            and (not isSweetMod) then
                             godsTool = godsTool or item
                         end
                     end
@@ -679,48 +702,268 @@
         return sweetTool, godsTool
     end
 
+    local function isCocoaText(norm)
+        if type(norm) ~= "string" or norm == "" then return false end
+        if norm:find("chalice", 1, true) or norm:find("chen", 1, true) or norm:find("coc ", 1, true) or norm:find("blox fruit", 1, true) then
+            return false
+        end
+        return norm:find("conjured cocoa", 1, true) ~= nil
+            or norm:find("conjuredcocoa", 1, true) ~= nil
+            or norm:find("bot cacao", 1, true) ~= nil
+            or norm:find("cacao", 1, true) ~= nil
+            or norm:find("cocoa", 1, true) ~= nil
+            or norm:find("ca cao", 1, true) ~= nil
+    end
+
+    local function isFractalText(norm)
+        if type(norm) ~= "string" or norm == "" then return false end
+        return norm:find("mirror fractal", 1, true) ~= nil
+            or norm:find("mirrorfractal", 1, true) ~= nil
+            or norm:find("manh guong", 1, true) ~= nil
+            or norm:find("manh vo guong", 1, true) ~= nil
+            or norm:find("phan canh guong", 1, true) ~= nil
+            or norm:find("guong phan", 1, true) ~= nil
+    end
+
+    local function scanInventoryTableDeep(tbl, depth, visited, outCocoa, outFractal)
+        if type(tbl) ~= "table" or depth <= 0 or visited[tbl] then
+            return outCocoa, outFractal
+        end
+        visited[tbl] = true
+        for key, val in pairs(tbl) do
+            if type(key) == "string" and type(val) == "number" then
+                local kn = normViText(key)
+                if isCocoaText(kn) and val >= 0 and val <= 9999 then
+                    outCocoa = math.max(outCocoa, math.floor(val))
+                elseif isFractalText(kn) and val > 0 then
+                    outFractal = true
+                end
+            elseif type(val) == "table" then
+                local rawParts = {}
+                if type(key) == "string" then table.insert(rawParts, key) end
+                for _, fName in ipairs({ "Name", "name", "DisplayName", "OriginalName", "ItemName", "Id", "id", "Key" }) do
+                    local fv = rawget(val, fName)
+                    if type(fv) == "string" and fv ~= "" then
+                        table.insert(rawParts, fv)
+                    end
+                end
+                local n = normViText(table.concat(rawParts, " "))
+                local rawCnt = rawget(val, "Count") or rawget(val, "count") or rawget(val, "Amount")
+                    or rawget(val, "amount") or rawget(val, "Quantity") or rawget(val, "quantity")
+                    or rawget(val, "Stack") or rawget(val, "Value")
+                local itemType = normViText(tostring(rawget(val, "Type") or rawget(val, "type") or ""))
+                if itemType ~= "blox fruit" and isCocoaText(n) then
+                    local cnt = (rawCnt ~= nil) and (tonumber(rawCnt) or 0) or 1
+                    if cnt >= 0 and cnt <= 9999 then
+                        outCocoa = math.max(outCocoa, math.floor(cnt))
+                    end
+                elseif isFractalText(n) then
+                    local cnt = (rawCnt ~= nil) and (tonumber(rawCnt) or 0) or 1
+                    if cnt > 0 then outFractal = true end
+                end
+                if depth > 1 then
+                    outCocoa, outFractal = scanInventoryTableDeep(val, depth - 1, visited, outCocoa, outFractal)
+                end
+            end
+        end
+        return outCocoa, outFractal
+    end
+
+    local function scanPlayerFoldersForMaterials(outCocoa, outFractal)
+        pcall(function()
+            for attrName, attrVal in pairs(Player:GetAttributes()) do
+                if type(attrVal) == "number" then
+                    local an = normViText(attrName)
+                    if isCocoaText(an) then outCocoa = math.max(outCocoa, math.floor(attrVal))
+                    elseif isFractalText(an) and attrVal > 0 then outFractal = true end
+                end
+            end
+            for _, folderName in ipairs({ "Data", "Inventory", "Materials" }) do
+                local root = Player:FindFirstChild(folderName)
+                if root then
+                    for _, desc in ipairs(root:GetDescendants()) do
+                        if desc:IsA("IntValue") or desc:IsA("NumberValue") then
+                            local dn = normViText(desc.Name)
+                            if isCocoaText(dn) then outCocoa = math.max(outCocoa, math.floor(desc.Value))
+                            elseif isFractalText(dn) and desc.Value > 0 then outFractal = true end
+                        end
+                    end
+                end
+            end
+        end)
+        return outCocoa, outFractal
+    end
+
+    local function scanPlayerGuiForMaterials(outCocoa, outFractal)
+        pcall(function()
+            local pg = Player:FindFirstChildOfClass("PlayerGui")
+            if not pg then return end
+            for _, gui in ipairs(pg:GetChildren()) do
+                if gui:IsA("ScreenGui") then
+                    local gl = string.lower(gui.Name)
+                    if (not gl:find("haotool", 1, true)) and (not gl:find("chat", 1, true))
+                        and (not gl:find("touchgui", 1, true)) and (not gl:find("topbar", 1, true)) then
+                        for _, desc in ipairs(gui:GetDescendants()) do
+                            local matchedCocoa = false
+                            local matchedFractal = false
+                            local dn = normViText(desc.Name or "")
+                            if isCocoaText(dn) then matchedCocoa = true
+                            elseif isFractalText(dn) then matchedFractal = true end
+                            if (not matchedCocoa) and (not matchedFractal) and (desc:IsA("TextLabel") or desc:IsA("TextButton")) then
+                                local tn = normViText(desc.Text or "")
+                                if isCocoaText(tn) then matchedCocoa = true
+                                elseif isFractalText(tn) then matchedFractal = true end
+                            end
+                            if matchedCocoa then
+                                local host = desc:IsA("GuiObject") and desc or desc.Parent
+                                local searchNodes = { host, host and host.Parent, host and host.Parent and host.Parent }
+                                for _, node in ipairs(searchNodes) do
+                                    if node and node:IsA("GuiObject") then
+                                        for _, sub in ipairs(node:GetDescendants()) do
+                                            if sub:IsA("TextLabel") and type(sub.Text) == "string" then
+                                                local num = tonumber(sub.Text:match("^%s*[xX]?(%d+)%s*$"))
+                                                if num and num >= 1 and num <= 9999 then
+                                                    outCocoa = math.max(outCocoa, num)
+                                                    break
+                                                end
+                                            end
+                                        end
+                                        if outCocoa > 0 then break end
+                                    end
+                                end
+                            elseif matchedFractal then
+                                outFractal = true
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        return outCocoa, outFractal
+    end
+
+    local function scanClientGcInventoryStore(outCocoa, outFractal)
+        if type(getgc) ~= "function" then return outCocoa, outFractal end
+        pcall(function()
+            local objs = getgc(true)
+            if type(objs) ~= "table" then return end
+            for i = 1, #objs do
+                local t = objs[i]
+                if type(t) == "table" then
+                    -- Dạng 1: Object vật phẩm kho thật { Name/DisplayName = "Conjured Cocoa" / "Bột Cacao Diệu Kì", Count = 12, Type/Rarity/... }
+                    local nm = rawget(t, "Name") or rawget(t, "DisplayName") or rawget(t, "OriginalName") or rawget(t, "ItemName")
+                    if type(nm) == "string" then
+                        local hasInvMeta = rawget(t, "Type") ~= nil or rawget(t, "Rarity") ~= nil
+                            or rawget(t, "Texture") ~= nil or rawget(t, "Icon") ~= nil
+                            or rawget(t, "Category") ~= nil or rawget(t, "Equipped") ~= nil
+                        if hasInvMeta then
+                            local norm = normViText(nm)
+                            local rawCnt = rawget(t, "Count") or rawget(t, "Amount") or rawget(t, "Quantity") or rawget(t, "Value")
+                            if type(rawCnt) == "number" and rawCnt >= 1 and rawCnt <= 9999 then
+                                if isCocoaText(norm) then
+                                    outCocoa = math.max(outCocoa, math.floor(rawCnt))
+                                elseif isFractalText(norm) then
+                                    outFractal = true
+                                end
+                            elseif isFractalText(norm) and rawCnt == nil then
+                                outFractal = true
+                            end
+                        end
+                    else
+                        -- Dạng 2: Bảng từ điển vật liệu người chơi { ["Conjured Cocoa"] = 12, ["Scrap Metal"] = 15, ... } (>= 4 key số -> không phải bảng công thức tĩnh!)
+                        local directVal = rawget(t, "Conjured Cocoa") or rawget(t, "ConjuredCocoa") or rawget(t, "Bột Cacao Diệu Kì")
+                        if type(directVal) == "number" and directVal >= 1 and directVal <= 9999 then
+                            local numKeys = 0
+                            for k, v in pairs(t) do
+                                if type(k) == "string" and type(v) == "number" then
+                                    numKeys = numKeys + 1
+                                    if numKeys >= 4 then break end
+                                end
+                            end
+                            if numKeys >= 4 then
+                                outCocoa = math.max(outCocoa, math.floor(directVal))
+                                local mf = rawget(t, "Mirror Fractal") or rawget(t, "MirrorFractal")
+                                if type(mf) == "number" and mf > 0 then outFractal = true end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        return outCocoa, outFractal
+    end
+
     local function getDoughKingInventoryState(forceRefresh)
         local sweetTool, godsTool = findHeldChaliceTools()
         local now = os.clock()
         if forceRefresh or (not dkState.invLoaded) or (now - dkState.invAt) >= 3.0 then
+            local cocoa, fractal = 0, dkState.hasFractal
+            local gotAnySource = false
+
+            -- Nguồn 1: CommF_("getInventory") quét đệ quy sâu (hỗ trợ cả bảng lồng / từ điển Update 30)
             local okInv, inv = safeCommF("getInventory")
             if okInv and type(inv) == "table" then
-                dkState.invAt = now
-                dkState.invLoaded = true
-                local cocoa, fractal = 0, false
-                for key, item in pairs(inv) do
-                    if type(item) == "table" then
-                        local rawParts = {}
-                        if type(key) == "string" then table.insert(rawParts, key) end
-                        for _, fName in ipairs({ "Name", "name", "DisplayName", "OriginalName", "ItemName" }) do
-                            local fv = item[fName]
-                            if type(fv) == "string" and fv ~= "" then
-                                table.insert(rawParts, fv)
+                gotAnySource = true
+                cocoa, fractal = scanInventoryTableDeep(inv, 4, {}, cocoa, fractal)
+                if cocoa > 0 then dkState.cocoaSource = "CommF" end
+            end
+
+            -- Nguồn 2: Thư mục Player.Data / Inventory / Materials & Attributes
+            if cocoa == 0 then
+                cocoa, fractal = scanPlayerFoldersForMaterials(cocoa, fractal)
+                if cocoa > 0 then dkState.cocoaSource = "PlayerData" end
+            end
+
+            -- Nguồn 3: RemoteFunction trong ReplicatedStorage.Modules.Net (Update 27–30)
+            if cocoa == 0 then
+                if not dkState.netInvScanned then
+                    dkState.netInvScanned = true
+                    local modules = ReplicatedStorage:FindFirstChild("Modules")
+                    local net = modules and modules:FindFirstChild("Net")
+                    if net then
+                        for _, obj in ipairs(net:GetChildren()) do
+                            if obj:IsA("RemoteFunction") then
+                                local ln = string.lower(obj.Name)
+                                if ln:find("inventory", 1, true) or ln:find("material", 1, true) then
+                                    dkState.netInvRemote = obj
+                                    break
+                                end
                             end
-                        end
-                        local n = normViText(table.concat(rawParts, " "))
-                        local rawCnt = item.Count or item.count or item.Amount or item.Value
-                        local cnt = (rawCnt ~= nil) and (tonumber(rawCnt) or 0) or 1
-                        local itemType = normViText(tostring(item.Type or ""))
-                        if itemType ~= "blox fruit"
-                            and (not n:find("chalice", 1, true))
-                            and (not n:find("chen", 1, true))
-                            and (not n:find("coc ", 1, true))
-                            and (n:find("conjured cocoa", 1, true)
-                                or n:find("bot cacao", 1, true)
-                                or n:find("cacao", 1, true)
-                                or n:find("cocoa", 1, true)
-                                or n:find("ca cao", 1, true)) then
-                            cocoa = math.max(cocoa, math.floor(cnt))
-                        elseif n:find("mirror fractal", 1, true)
-                            or n:find("manh guong", 1, true)
-                            or n:find("manh vo guong", 1, true)
-                            or n:find("phan canh guong", 1, true)
-                            or n:find("guong phan", 1, true) then
-                            if cnt > 0 then fractal = true end
                         end
                     end
                 end
+                if dkState.netInvRemote and dkState.netInvRemote.Parent then
+                    local okN, resN = pcall(function() return dkState.netInvRemote:InvokeServer() end)
+                    if okN and type(resN) == "table" then
+                        gotAnySource = true
+                        cocoa, fractal = scanInventoryTableDeep(resN, 4, {}, cocoa, fractal)
+                        if cocoa > 0 then dkState.cocoaSource = "Net" end
+                    end
+                end
+            end
+
+            -- Nguồn 4: Đọc trực tiếp khung Kho Vật Phẩm (PlayerGui) khi React UI đã mount
+            if cocoa == 0 then
+                cocoa, fractal = scanPlayerGuiForMaterials(cocoa, fractal)
+                if cocoa > 0 then
+                    gotAnySource = true
+                    dkState.cocoaSource = "UI"
+                end
+            end
+
+            -- Nguồn 5: Đọc kho React Client đang lưu trong bộ nhớ Lua (getgc — chỉ quét khi nguồn 1–4 trả 0, giới hạn 8s/lần)
+            if cocoa == 0 and (forceRefresh or (now - dkState.lastGcScanAt) >= 8.0) then
+                dkState.lastGcScanAt = now
+                cocoa, fractal = scanClientGcInventoryStore(cocoa, fractal)
+                if cocoa > 0 then
+                    gotAnySource = true
+                    dkState.cocoaSource = "ClientStore"
+                end
+            end
+
+            if gotAnySource or cocoa > 0 then
+                dkState.invAt = now
+                dkState.invLoaded = true
                 dkState.cocoa = cocoa
                 dkState.hasFractal = fractal
             end
@@ -826,10 +1069,10 @@
     end
 
     local function craftSweetChaliceStep(godsTool)
-        local npc, targetPos = findLiveNpcByKeywords({"sweet crafter"}, DK_CFG.SWEET_CRAFTER_POS)
+        local npc, targetPos = findLiveNpcByKeywords({"sweet crafter", "tho lam keo", "nghe nhan keo"}, DK_CFG.SWEET_CRAFTER_POS)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        setDkStatus("🍰 Đủ God's Chalice + 10 Ca Cao — đang tới Sweet Crafter ghép Sweet Chalice...")
-        if hrp and (hrp.Position - targetPos).Magnitude > 16 then
+        setDkStatus("🍰 Đang cầm God's Chalice — bay tới Sweet Crafter (Đảo Sô-cô-la) ghép Sweet Chalice...")
+        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
             toTarget(CFrame.new(targetPos + Vector3.new(0, 2.5, 3.5)), function()
                 return (not _G.AutoDoughKing) or (findDoughKingBoss() ~= nil)
             end)
@@ -838,8 +1081,24 @@
         if (os.clock() - dkState.lastCraftAt) < 2.2 then return end
         dkState.lastCraftAt = os.clock()
         stopFarmMovement()
+
+        if dkState.craftTriesForRef ~= godsTool then
+            dkState.craftTriesForRef = godsTool
+            dkState.craftTryCount = 0
+        end
+        dkState.craftTryCount = dkState.craftTryCount + 1
+
+        local beforeTools = {}
+        for _, cont in ipairs({Player.Character, Player:FindFirstChildOfClass("Backpack")}) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
+                    if item:IsA("Tool") then beforeTools[item] = true end
+                end
+            end
+        end
+
         local okC = pcall(function()
-            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 6
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 8
             local c = Player.Character
             local h = c and c:FindFirstChildOfClass("Humanoid")
             if h and godsTool and godsTool.Parent and godsTool.Parent ~= c then
@@ -847,16 +1106,57 @@
                 task.wait(0.25)
             end
             safeCommF("SweetChaliceNpc", "2")
+            safeCommF("SweetChaliceNpc", "1")
             safeCommF("SweetChaliceNpc")
-            clickDialogueConfirmOnce(npc)
-            task.wait(0.45)
+            for _ = 1, 3 do
+                clickDialogueConfirmOnce(npc)
+                task.wait(0.30)
+            end
+            -- Dự phòng: nếu NPC yêu cầu God's Chalice nằm trong Balo thay vì cầm trên tay
+            if godsTool and godsTool.Parent == Player.Character and h then
+                pcall(function() h:UnequipTools() end)
+                task.wait(0.20)
+                safeCommF("SweetChaliceNpc", "2")
+                safeCommF("SweetChaliceNpc")
+                clickDialogueConfirmOnce(npc)
+                task.wait(0.35)
+            end
         end)
         RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+
         if okC then
-            local sweetNow = getDoughKingInventoryState(true)
+            local sweetNow, godsStill = findHeldChaliceTools()
+            if (not sweetNow) and (not godsStill) then
+                -- Nếu God's Chalice đã biến mất và xuất hiện 1 Tool mới -> ghi nhận chính xác là Sweet Chalice bất kể tên dịch Tiếng Việt!
+                for _, cont in ipairs({Player.Character, Player:FindFirstChildOfClass("Backpack")}) do
+                    if cont then
+                        for _, item in ipairs(cont:GetChildren()) do
+                            if item:IsA("Tool") and not beforeTools[item] then
+                                dkState.knownSweetToolRef = item
+                                sweetNow = item
+                                break
+                            end
+                        end
+                    end
+                    if sweetNow then break end
+                end
+            end
             if sweetNow then
-                setDkStatus("🍰 Đã ghép thành công Sweet Chalice! Chuẩn bị dọn 500 quái mở Dough King...")
-                notify("🍰 ĐÃ GHÉP SWEET CHALICE!", "Đã dùng God's Chalice + 10 Conjured Cocoa ghép thành công Sweet Chalice!", 8)
+                dkState.craftTryCount = 0
+                dkState.needCocoaUntil = 0
+                getDoughKingInventoryState(true)
+                setDkStatus("🍰 Đã ghép thành công Sweet Chalice! Chuyển sang Cake Land dọn 500 quái mở Dough King...")
+                notify("🍰 ĐÃ GHÉP SWEET CHALICE!", "Đã dùng God's Chalice + 10 Bột Cacao Diệu Kì ghép thành công Sweet Chalice!", 8)
+                return
+            end
+        end
+
+        if dkState.craftTryCount >= 2 then
+            dkState.craftTryCount = 0
+            local _, _, cocoaAfter = getDoughKingInventoryState(true)
+            if cocoaAfter < 10 then
+                dkState.needCocoaUntil = os.clock() + 45
+                setDkStatus("🍫 Sweet Crafter chưa đủ 10 Bột Cacao Diệu Kì — đang cày bù 45s rồi quay lại ghép!")
             end
         end
     end
@@ -1142,12 +1442,12 @@
         local isHopMode = modeStr:find("Hop Server", 1, true) ~= nil
         local isOnly500Mode = modeStr:find("Chỉ Dọn 500", 1, true) ~= nil
 
-        -- Ưu tiên 1: Đang giữ God's Chalice -> cày nốt Ca Cao nếu < 10 rồi ghép Sweet Chalice ngay tại Sweet Crafter!
+        -- Ưu tiên 1: Đang giữ God's Chalice -> LUÔN thử qua Sweet Crafter ghép Sweet Chalice trước (để server xác nhận trực tiếp nếu đã có ≥ 10 Bột Cacao!), chỉ cày thêm nếu Sweet Crafter xác nhận thiếu!
         if godsTool and not sweetTool then
-            if cocoaCount < 10 then
-                farmCocoaStep(cocoaCount, true)
-            else
+            if cocoaCount >= 10 or os.clock() >= (dkState.needCocoaUntil or 0) then
                 craftSweetChaliceStep(godsTool)
+            else
+                farmCocoaStep(cocoaCount, true)
             end
             return
         end
