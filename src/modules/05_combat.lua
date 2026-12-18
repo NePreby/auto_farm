@@ -14,6 +14,49 @@ local function isPhysicalFruitTool(tool)
     return false
 end
 
+local NON_COMBAT_UTILITY_KEYWORDS = {
+    "khăn cổ", "khan co", "pale scarf",
+    "lõi năng lượng", "loi nang luong", "energy core",
+    "thức tỉnh", "thuc tinh", "awakening",
+    "nhanh nhẹn", "nhanh nhen", "agility",
+    "cơ thể nước", "co the nuoc", "water body",
+    "máu thiên thần", "mau thien than", "heavenly blood",
+    "giác quan", "giac quan", "heightened senses", "instinct",
+    "last resort", "ancient",
+    "chìa khóa", "chia khoa", " key", "key ",
+    "đuốc", "duoc", "torch",
+    "chén thánh", "chen thanh", "chalice",
+    "tinh chất", "tinh chat", "essence",
+    "nắm đấm", "nam dam", "fist of darkness",
+    "lõi não", "loi nao", "core brain",
+    "microchip", "thánh tích", "thanh tich", "relic",
+    "flower", "cup", "orb",
+}
+
+local function matchesAnyToolKw(str, list)
+    for i = 1, #list do
+        if string.find(str, list[i], 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+local function isNonCombatUtilityTool(tool)
+    if not tool or not tool:IsA("Tool") then return true end
+    local n = tostring(tool.Name or "")
+    local ln = string.lower(n)
+    local lt = string.lower(tostring(tool.ToolTip or ""))
+    if ln == "tool" or ln == "" then return true end
+    if matchesAnyToolKw(ln, NON_COMBAT_UTILITY_KEYWORDS) then return true end
+    -- Mọi vũ khí thật trong Blox Fruits đều có ToolTip (Melee/Cận chiến/Sword/Kiếm/Gun/Súng/Blox Fruit/Trái...) HOẶC chứa IntValue "Level" / LeftClickRemote!
+    local hasWeaponMeta = (lt ~= "")
+        or (tool:FindFirstChild("Level") ~= nil)
+        or (tool:FindFirstChild("LeftClickRemote") ~= nil)
+        or (ln == "combat") or (ln == "chiến đấu") or (ln == "chien dau")
+    return not hasWeaponMeta
+end
+
 function dismissFruitPromptDialog()
     local closed = false
     pcall(function()
@@ -462,7 +505,7 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
         if isSeaOrCustomRigMob(mob) then
             part = getMobRootPart(mob)
         else
-            part = mob:FindFirstChild("Head") or getMobRootPart(mob)
+            part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head") or getMobRootPart(mob)
         end
         if not part or not part:IsA("BasePart") then return end
         if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
@@ -558,8 +601,8 @@ local function isValidAliveMob(mob)
     if not hum or hum.Health <= 0 or not root then return false end
     local okState, st = pcall(function() return hum:GetState() end)
     if okState and st == Enum.HumanoidStateType.Dead then return false end
-    -- Không áp dụng lọc Head/Torso ẩn lên Quái biển (Piranha, Shark, Terrorshark) & quái thú MeshPart vì khung R6 của chúng mặc định ẩn (Transparency = 1)!
-    if not isSeaOrCustomRigMob(mob) then
+    -- Không áp dụng lọc Head/Torso ẩn lên Boss hoặc Quái biển/custom MeshPart (tránh mất khóa khi Boss dùng chiêu tàng hình/custom rig!)
+    if (not isBoss) and (not isSeaOrCustomRigMob(mob)) then
         local head = mob:FindFirstChild("Head")
         if head and head:IsA("BasePart") then
             if head.Transparency >= 0.95 then return false end
@@ -646,9 +689,11 @@ function attack()
     -- Chống kẹt quái ảo / xác chết desync (CHỈ áp dụng cho quái thường; TUYỆT ĐỐI không bỏ qua Boss/Elite Boss!)
     local targetIsBoss = target and isBossEntity(target) or false
     if targetIsBoss then
-        -- Nếu đánh Boss > 1.8s chưa nhảy sát thương (do độ cao hoặc Boss né) -> tự hạ tầm xuống 18 studs ngay!
-        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = (noDamageFor >= 1.8)
+        -- Nếu đánh Boss > 1.2s chưa nhảy sát thương -> tự hạ xuống 14.5 studs; > 2.6s hạ xuống 11.5 studs bảo đảm trúng 100%!
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE = (noDamageFor >= 2.6 and 2) or (noDamageFor >= 1.2 and 1) or 0
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = (noDamageFor >= 1.2)
     else
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE = 0
         RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     end
     local targetIsCustomSea = target and isSeaOrCustomRigMob(target) or false
@@ -684,7 +729,7 @@ function attack()
         if humanoid then pcall(function() humanoid:UnequipTools() end) end
         return false
     end
-    if not tool and equipWeapon then
+    if (not tool or isNonCombatUtilityTool(tool)) and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
         tool = char:FindFirstChildOfClass("Tool")
     end
@@ -696,7 +741,7 @@ function attack()
             tool = char:FindFirstChildOfClass("Tool")
         end
     end
-    if not tool or isPhysicalFruitTool(tool) then
+    if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
         lastAttackMethod = "Không tìm thấy vũ khí hợp lệ trong Balo"
         return false
     end
@@ -859,29 +904,84 @@ function useSkills(_force)
     end)
 end
 
--- ====== Nhận diện chuẩn Tool Trái Ác Quỷ đã ăn (hỗ trợ cả tiếng Anh, tiếng Việt & trái mới Update 30) ======
+-- ====== Nhận diện chuẩn Tool vũ khí & Trái Ác Quỷ (hỗ trợ đầy đủ Tiếng Anh + Tiếng Việt Update 30, loại trừ Tool phụ trợ!) ======
+local VN_MELEE_KEYWORDS = {
+    "chiến đấu", "chien dau", "chân đen", "chan den", "bước chân tối", "buoc chan toi", "hắc cước", "hac cuoc",
+    "điện", "dien", "karate người cá", "karate nguoi ca", "kung fu nước", "kung fu nuoc",
+    "hơi thở rồng", "hoi tho rong", "vuốt rồng", "vuot rong", "long trảo", "long trao",
+    "siêu nhân", "sieu nhan", "tử cước", "tu cuoc", "bước chân tử thần", "buoc chan tu than",
+    "lôi trảo", "loi trao", "móng vuốt điện", "mong vuot dien",
+    "thần quyền", "than quyen", "thần nhân", "than nhan", "huyết thuật", "huyet thuat", "nghệ thuật máu", "nghe thuat mau",
+}
+
+local VN_SWORD_KEYWORDS = {
+    "kiếm", "kiem", "đao", "dao", "lưỡi kiếm", "luoi kiem", "lưỡi hái", "luoi hai",
+    "đinh ba", "dinh ba", "cưa cá mập", "cua ca map", "gậy trọng lực", "gay trong luc", "gậy linh hồn", "gay linh hon",
+    "song kiếm", "song kiem", "tam kiếm", "tam kiem", "song móc", "song moc", "móc đôi", "moc doi",
+    "đèn cáo", "den cao", "mỏ neo", "mo neo", "chùy", "chuy", "ống sắt", "ong sat", "dao găm", "dao gam",
+    "trường kiếm", "truong kiem", "tàn kiếm", "tan kiem",
+}
+
+local VN_GUN_KEYWORDS = {
+    "súng", "sung", "ná", "na ", "đại bác", "dai bac", "pháo", "phao",
+    "cung", "đàn", "dan ", "guitar", "bazooka", "kabucha", "rifle", "slingshot", "flintlock", "musket", "cannon", "bow",
+}
+
 local function isMeleeToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    local ln = string.lower(n)
-    return table.find(MeleeNames, n) ~= nil or t == "Melee" or n == "Combat"
-        or t:find("Melee") ~= nil or ln:find("combat", 1, true) ~= nil or ln:find("style", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "melee" or lt:find("melee", 1, true) ~= nil
+        or lt:find("cận chiến", 1, true) ~= nil or lt:find("can chien", 1, true) ~= nil
+        or lt:find("võ", 1, true) ~= nil then
+        return true
+    end
+    if table.find(MeleeNames, n) ~= nil or ln == "combat"
+        or ln:find("combat", 1, true) ~= nil or ln:find("style", 1, true) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_MELEE_KEYWORDS)
 end
 
 local function isSwordToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    return table.find(SwordNames, n) ~= nil or t == "Sword" or t:find("Sword") ~= nil or string.lower(n):find("sword", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "sword" or lt:find("sword", 1, true) ~= nil
+        or lt:find("kiếm", 1, true) ~= nil or lt:find("kiem", 1, true) ~= nil then
+        return true
+    end
+    if table.find(SwordNames, n) ~= nil or ln:find("sword", 1, true) ~= nil
+        or ln:find("blade", 1, true) ~= nil or ln:find("katana", 1, true) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_SWORD_KEYWORDS)
 end
 
 local function isGunToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    return table.find(GunNames, n) ~= nil or t == "Gun" or t:find("Gun") ~= nil or string.lower(n):find("gun", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "gun" or lt:find("gun", 1, true) ~= nil
+        or lt:find("súng", 1, true) ~= nil or lt:find("sung", 1, true) ~= nil then
+        return true
+    end
+    if table.find(GunNames, n) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_GUN_KEYWORDS)
 end
 
 local function isBloxFruitPowerTool(tool)
-    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) then return false end
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
     local tTip = tostring(tool.ToolTip or "")
     local lowTip = string.lower(tTip)
-    if tTip == "Blox Fruit" or lowTip:find("blox fruit", 1, true) or lowTip:find("trái ác quỷ", 1, true) then
+    if tTip == "Blox Fruit" or lowTip:find("blox fruit", 1, true) ~= nil
+        or lowTip:find("trái blox", 1, true) ~= nil or lowTip:find("trai blox", 1, true) ~= nil
+        or lowTip:find("trái ác quỷ", 1, true) ~= nil or lowTip:find("trai ac quy", 1, true) ~= nil then
         return true
     end
     if isMeleeToolObj(tool) or isSwordToolObj(tool) or isGunToolObj(tool) then
@@ -889,6 +989,25 @@ local function isBloxFruitPowerTool(tool)
     end
     -- Mọi vũ khí Trái Ác Quỷ đã ăn trong Blox Fruits đều chứa IntValue/NumberValue "Level" (Thông thạo)
     if tool:FindFirstChild("Level") then
+        return true
+    end
+    return false
+end
+
+local function isPortalFruitTool(tool)
+    if not tool then return false end
+    local ln = string.lower(tostring(tool.Name or ""))
+    return ln:find("portal", 1, true) ~= nil or ln:find("cổng không gian", 1, true) ~= nil or ln:find("cong khong gian", 1, true) ~= nil
+end
+
+local function isUsableM1CombatTool(tool)
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+        return false
+    end
+    if isMeleeToolObj(tool) or isSwordToolObj(tool) then
+        return true
+    end
+    if isBloxFruitPowerTool(tool) and not isPortalFruitTool(tool) then
         return true
     end
     return false
@@ -912,7 +1031,7 @@ local function findBloxFruitPowerTool()
 end
 RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL = findBloxFruitPowerTool
 
--- ====== Trang bị vũ khí theo loại ======
+-- ====== Trang bị vũ khí theo loại (hỗ trợ Tiếng Việt/Tiếng Anh & CHỐNG đổi qua lại mỗi 0.5s!) ======
 equipWeapon = function(weaponType)
     pcall(function()
         local char = Player.Character
@@ -922,23 +1041,24 @@ equipWeapon = function(weaponType)
 
         weaponType = weaponType or _G.SelectWeapon or "Melee"
 
-        -- Nếu nhân vật đã cầm đúng loại vũ khí trên tay (KHÔNG BAO GIỜ chấp nhận trái vật lý!)
+        -- Nếu nhân vật đã cầm đúng loại vũ khí trên tay (KHÔNG BAO GIỜ chấp nhận trái vật lý hay Tool phụ trợ!)
         local equipped = char:FindFirstChildOfClass("Tool")
-        if equipped and not isPhysicalFruitTool(equipped) then
+        if equipped and not isPhysicalFruitTool(equipped) and not isNonCombatUtilityTool(equipped) then
             local isMatch = false
             if weaponType == "Melee" and isMeleeToolObj(equipped) then isMatch = true end
             if weaponType == "Sword" and isSwordToolObj(equipped) then isMatch = true end
             if weaponType == "Gun" and isGunToolObj(equipped) then isMatch = true end
             if weaponType == "Blox Fruit" and isBloxFruitPowerTool(equipped) then isMatch = true end
             if isMatch then return end
-        elseif equipped and isPhysicalFruitTool(equipped) then
+        elseif equipped and (isPhysicalFruitTool(equipped) or isNonCombatUtilityTool(equipped)) then
             pcall(function() humanoid:UnequipTools() end)
+            equipped = nil
         end
 
-        -- Tìm trong Backpack vũ khí khớp với loại được chọn (bỏ qua hoàn toàn trái vật lý!)
+        -- Tìm trong Backpack vũ khí khớp với loại được chọn (bỏ qua hoàn toàn trái vật lý & Tool phụ trợ!)
         if backpack then
             for _, tool in ipairs(backpack:GetChildren()) do
-                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
+                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) and not isNonCombatUtilityTool(tool) then
                     local match = false
                     if weaponType == "Melee" and isMeleeToolObj(tool) then match = true end
                     if weaponType == "Sword" and isSwordToolObj(tool) then match = true end
@@ -955,9 +1075,26 @@ equipWeapon = function(weaponType)
             -- Nếu yêu cầu Blox Fruit nhưng chưa ăn trái nào thì không tự chuyển về Melee/Sword
             if weaponType == "Blox Fruit" then return end
 
-            -- Fallback: Cầm Tool đầu tiên KHÔNG PHẢI trái vật lý trong Backpack
+            -- QUAN TRỌNG: Nếu đang cầm sẵn 1 vũ khí M1 hợp lệ (Cận chiến / Kiếm) mà không tìm thấy loại phụ -> GIỮ NGUYÊN, TUYỆT ĐỐI KHÔNG đổi qua lại mỗi 0.5s!
+            if equipped and isUsableM1CombatTool(equipped) then
+                return
+            end
+
+            -- Fallback theo thứ tự ưu tiên chặt: Melee -> Sword -> vũ khí thật có Level (KHÔNG BAO GIỜ cầm Tool / Khăn / Lõi Năng Lượng!)
             for _, tool in ipairs(backpack:GetChildren()) do
-                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
+                if isMeleeToolObj(tool) then
+                    humanoid:EquipTool(tool)
+                    return
+                end
+            end
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if isSwordToolObj(tool) then
+                    humanoid:EquipTool(tool)
+                    return
+                end
+            end
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if isUsableM1CombatTool(tool) then
                     humanoid:EquipTool(tool)
                     return
                 end

@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.3"
+local RequestedScriptVersion = "5.3.4"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.3 — CURSED CAPTAIN FIX, AUTO DUP-RAID & 13 DROPPED KEYS
+    HAOTOOL | BLOX FRUITS v5.3.4 — BOSS M1 LOCK, NO-CIRCLE DODGE & VN WEAPON FIX
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2560,30 +2560,32 @@ do
             local maxHp = hum.MaxHealth
             local hpRatio = curHp / maxHp
             if lowHpShieldOn then
-                if hpRatio < 0.24 then
+                if hpRatio < 0.22 then
                     safeEvadingLowHP = true
-                elseif hpRatio >= 0.42 then
+                elseif hpRatio >= 0.40 then
                     safeEvadingLowHP = false
                 end
             else
                 safeEvadingLowHP = false
             end
             if bossDodgeOn and isBoss then
-                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.40 then
+                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.35 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                elseif (hpWindowVal - curHp) / maxHp >= 0.045 then
+                elseif (hpWindowVal - curHp) / maxHp >= 0.08 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.15)
-                    bossEvadeReason = "Thoát sát thương chiêu Boss"
                     RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = true
+                    if onSeaMode or (RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE or 0) == 0 then
+                        bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + (onSeaMode and 1.05 or 0.55))
+                        bossEvadeReason = "Thoát sát thương chiêu Boss"
+                    end
                 end
             end
         else
             safeEvadingLowHP = false
         end
-        if bossDodgeOn and isBoss and charRoot then
+        if bossDodgeOn and isBoss and onSeaMode and charRoot then
             if targetModel ~= trackedBossRef then
                 trackedBossRef = targetModel
                 bossEngageAt = now
@@ -2598,8 +2600,8 @@ do
                 and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true
                 and now >= nextPullDodgeAt then
                 nextPullDodgeAt = now + 2.20
-                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
-                bossEvadeReason = "Thoát xoáy hút của Boss"
+                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.05)
+                bossEvadeReason = "Thoát xoáy hút của Boss biển"
             end
             if (now - lastHazardScanAt) >= 0.08 then
                 lastHazardScanAt = now
@@ -2607,22 +2609,26 @@ do
                 local hitOrigin = scanContainerForBossAoe(workspace:FindFirstChild("_WorldOrigin"), now, cPos, bPos, selfCastRecent)
                 local hitEffects = (not hitOrigin) and scanContainerForBossAoe(workspace:FindFirstChild("Effects"), now, cPos, bPos, selfCastRecent)
                 if hitOrigin or hitEffects then
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
-                    bossEvadeReason = "Né vùng AOE chiêu Boss"
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.05)
+                    bossEvadeReason = "Né vùng AOE chiêu Boss biển"
                 end
             end
+        elseif targetModel ~= trackedBossRef then
+            trackedBossRef = targetModel
+            bossEngageAt = now
+            bossSkillEvadeUntil = 0
         end
         local tPos = targetRoot.Position
         local inCursedShipInterior = (WorldSea == 2 and tPos.Z > 25000)
-        local hBase = math.clamp(tonumber(baseHeight) or 24, 16, 28)
+        local hBase = math.clamp(tonumber(baseHeight) or 19, 12, 24)
         if inCursedShipInterior then
             hBase = math.min(hBase, 11)
         end
         local overWater = (not inCursedShipInterior) and (onSeaMode or (WorldSea ~= 1 and tPos.Y < 26))
         if safeEvadingLowHP then
             local angle = now * 1.9
-            local r = isBoss and 42 or 26
-            local y = math.clamp(tPos.Y + hBase + 22, overWater and 44 or (tPos.Y + 38), tPos.Y + 52)
+            local r = isBoss and 34 or 24
+            local y = math.clamp(tPos.Y + hBase + 16, overWater and 36 or (tPos.Y + 28), tPos.Y + 42)
             if inCursedShipInterior then
                 r = math.min(r, 15)
                 y = math.min(y, tPos.Y + 13, 193)
@@ -2635,15 +2641,17 @@ do
                 cframe = CFrame.new(pos),
                 lookCFrame = CFrame.lookAt(pos, tPos),
                 snap = true,
-                reason = "Lùi vòng hồi máu (HP < 24%)",
+                reason = "Lùi vòng hồi máu (HP < 22%)",
             }
         end
         if bossDodgeOn and isBoss and now < bossSkillEvadeUntil then
-            local angle = now * 2.5
-            local r = 42
-            local y = math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
+            local angle = now * 2.4
+            local r = onSeaMode and 40 or 13
+            local y = onSeaMode
+                and math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
+                or (tPos.Y + 20)
             if inCursedShipInterior then
-                r = math.min(r, 15)
+                r = math.min(r, 11)
                 y = math.min(y, tPos.Y + 13, 193)
             end
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
@@ -2653,29 +2661,8 @@ do
                 position = pos,
                 cframe = CFrame.new(pos),
                 lookCFrame = CFrame.lookAt(pos, tPos),
-                snap = true,
+                snap = onSeaMode == true,
                 reason = (bossEvadeReason ~= "" and bossEvadeReason or "Đang né chiêu Boss"),
-            }
-        end
-        if bossDodgeOn and isBoss and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true then
-            local angle = now * 2.0
-            local r = (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true) and 6.5 or 11.0
-            local y = tPos.Y + hBase
-            if inCursedShipInterior then
-                r = math.min(r, 11.0)
-                y = math.min(y, tPos.Y + 13, 193)
-            elseif onSeaMode then
-                y = math.max(y, 22)
-            end
-            local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
-            return {
-                active = true,
-                mode = "strafe",
-                position = pos,
-                cframe = CFrame.new(pos),
-                lookCFrame = CFrame.lookAt(pos, tPos),
-                snap = false,
-                reason = "Lách vòng quanh Boss",
             }
         end
         return { active = false, mode = "none", snap = false, reason = "" }
@@ -2689,16 +2676,19 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     local inCursedShipInterior = (WorldSea == 2 and targetRoot.Position.Z > 25000)
     local effectiveHeight
     if isBoss then
-        if RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true then
-            effectiveHeight = 18
+        local closeStage = tonumber(RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE) or (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true and 1 or 0)
+        if closeStage >= 2 then
+            effectiveHeight = 11.5
+        elseif closeStage == 1 then
+            effectiveHeight = 14.5
         else
-            effectiveHeight = math.clamp(height, 22, 28)
+            effectiveHeight = math.clamp(height, 17, 19.5)
         end
     else
         effectiveHeight = height
     end
     if inCursedShipInterior then
-        effectiveHeight = math.min(effectiveHeight, 12)
+        effectiveHeight = math.min(effectiveHeight, 11.5)
     end
     local dodgeState = evaluateBossDodgeState(targetModel, targetRoot, humanoid, effectiveHeight)
     RuntimeEnv.HAOTOOL_BOSS_SNAP_DODGE = (dodgeState.snap == true)
@@ -3201,6 +3191,45 @@ local function isPhysicalFruitTool(tool)
     end
     return false
 end
+local NON_COMBAT_UTILITY_KEYWORDS = {
+    "khăn cổ", "khan co", "pale scarf",
+    "lõi năng lượng", "loi nang luong", "energy core",
+    "thức tỉnh", "thuc tinh", "awakening",
+    "nhanh nhẹn", "nhanh nhen", "agility",
+    "cơ thể nước", "co the nuoc", "water body",
+    "máu thiên thần", "mau thien than", "heavenly blood",
+    "giác quan", "giac quan", "heightened senses", "instinct",
+    "last resort", "ancient",
+    "chìa khóa", "chia khoa", " key", "key ",
+    "đuốc", "duoc", "torch",
+    "chén thánh", "chen thanh", "chalice",
+    "tinh chất", "tinh chat", "essence",
+    "nắm đấm", "nam dam", "fist of darkness",
+    "lõi não", "loi nao", "core brain",
+    "microchip", "thánh tích", "thanh tich", "relic",
+    "flower", "cup", "orb",
+}
+local function matchesAnyToolKw(str, list)
+    for i = 1, #list do
+        if string.find(str, list[i], 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+local function isNonCombatUtilityTool(tool)
+    if not tool or not tool:IsA("Tool") then return true end
+    local n = tostring(tool.Name or "")
+    local ln = string.lower(n)
+    local lt = string.lower(tostring(tool.ToolTip or ""))
+    if ln == "tool" or ln == "" then return true end
+    if matchesAnyToolKw(ln, NON_COMBAT_UTILITY_KEYWORDS) then return true end
+    local hasWeaponMeta = (lt ~= "")
+        or (tool:FindFirstChild("Level") ~= nil)
+        or (tool:FindFirstChild("LeftClickRemote") ~= nil)
+        or (ln == "combat") or (ln == "chiến đấu") or (ln == "chien dau")
+    return not hasWeaponMeta
+end
 function dismissFruitPromptDialog()
     local closed = false
     pcall(function()
@@ -3602,7 +3631,7 @@ local function collectNetHitTargets(primaryTarget, charRoot, maxRange, maxTarget
         if isSeaOrCustomRigMob(mob) then
             part = getMobRootPart(mob)
         else
-            part = mob:FindFirstChild("Head") or getMobRootPart(mob)
+            part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChild("Head") or getMobRootPart(mob)
         end
         if not part or not part:IsA("BasePart") then return end
         if charRoot and (part.Position - charRoot.Position).Magnitude > maxRange then return end
@@ -3688,7 +3717,7 @@ local function isValidAliveMob(mob)
     if not hum or hum.Health <= 0 or not root then return false end
     local okState, st = pcall(function() return hum:GetState() end)
     if okState and st == Enum.HumanoidStateType.Dead then return false end
-    if not isSeaOrCustomRigMob(mob) then
+    if (not isBoss) and (not isSeaOrCustomRigMob(mob)) then
         local head = mob:FindFirstChild("Head")
         if head and head:IsA("BasePart") then
             if head.Transparency >= 0.95 then return false end
@@ -3766,8 +3795,10 @@ function attack()
     end
     local targetIsBoss = target and isBossEntity(target) or false
     if targetIsBoss then
-        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = (noDamageFor >= 1.8)
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE = (noDamageFor >= 2.6 and 2) or (noDamageFor >= 1.2 and 1) or 0
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = (noDamageFor >= 1.2)
     else
+        RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE = 0
         RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY = false
     end
     local targetIsCustomSea = target and isSeaOrCustomRigMob(target) or false
@@ -3801,7 +3832,7 @@ function attack()
         if humanoid then pcall(function() humanoid:UnequipTools() end) end
         return false
     end
-    if not tool and equipWeapon then
+    if (not tool or isNonCombatUtilityTool(tool)) and equipWeapon then
         equipWeapon(_G.SelectWeapon or "Melee")
         tool = char:FindFirstChildOfClass("Tool")
     end
@@ -3812,7 +3843,7 @@ function attack()
             tool = char:FindFirstChildOfClass("Tool")
         end
     end
-    if not tool or isPhysicalFruitTool(tool) then
+    if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
         lastAttackMethod = "Không tìm thấy vũ khí hợp lệ trong Balo"
         return false
     end
@@ -3960,31 +3991,100 @@ function useSkills(_force)
         skillSequenceBusy = false
     end)
 end
+local VN_MELEE_KEYWORDS = {
+    "chiến đấu", "chien dau", "chân đen", "chan den", "bước chân tối", "buoc chan toi", "hắc cước", "hac cuoc",
+    "điện", "dien", "karate người cá", "karate nguoi ca", "kung fu nước", "kung fu nuoc",
+    "hơi thở rồng", "hoi tho rong", "vuốt rồng", "vuot rong", "long trảo", "long trao",
+    "siêu nhân", "sieu nhan", "tử cước", "tu cuoc", "bước chân tử thần", "buoc chan tu than",
+    "lôi trảo", "loi trao", "móng vuốt điện", "mong vuot dien",
+    "thần quyền", "than quyen", "thần nhân", "than nhan", "huyết thuật", "huyet thuat", "nghệ thuật máu", "nghe thuat mau",
+}
+local VN_SWORD_KEYWORDS = {
+    "kiếm", "kiem", "đao", "dao", "lưỡi kiếm", "luoi kiem", "lưỡi hái", "luoi hai",
+    "đinh ba", "dinh ba", "cưa cá mập", "cua ca map", "gậy trọng lực", "gay trong luc", "gậy linh hồn", "gay linh hon",
+    "song kiếm", "song kiem", "tam kiếm", "tam kiem", "song móc", "song moc", "móc đôi", "moc doi",
+    "đèn cáo", "den cao", "mỏ neo", "mo neo", "chùy", "chuy", "ống sắt", "ong sat", "dao găm", "dao gam",
+    "trường kiếm", "truong kiem", "tàn kiếm", "tan kiem",
+}
+local VN_GUN_KEYWORDS = {
+    "súng", "sung", "ná", "na ", "đại bác", "dai bac", "pháo", "phao",
+    "cung", "đàn", "dan ", "guitar", "bazooka", "kabucha", "rifle", "slingshot", "flintlock", "musket", "cannon", "bow",
+}
 local function isMeleeToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    local ln = string.lower(n)
-    return table.find(MeleeNames, n) ~= nil or t == "Melee" or n == "Combat"
-        or t:find("Melee") ~= nil or ln:find("combat", 1, true) ~= nil or ln:find("style", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "melee" or lt:find("melee", 1, true) ~= nil
+        or lt:find("cận chiến", 1, true) ~= nil or lt:find("can chien", 1, true) ~= nil
+        or lt:find("võ", 1, true) ~= nil then
+        return true
+    end
+    if table.find(MeleeNames, n) ~= nil or ln == "combat"
+        or ln:find("combat", 1, true) ~= nil or ln:find("style", 1, true) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_MELEE_KEYWORDS)
 end
 local function isSwordToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    return table.find(SwordNames, n) ~= nil or t == "Sword" or t:find("Sword") ~= nil or string.lower(n):find("sword", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "sword" or lt:find("sword", 1, true) ~= nil
+        or lt:find("kiếm", 1, true) ~= nil or lt:find("kiem", 1, true) ~= nil then
+        return true
+    end
+    if table.find(SwordNames, n) ~= nil or ln:find("sword", 1, true) ~= nil
+        or ln:find("blade", 1, true) ~= nil or ln:find("katana", 1, true) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_SWORD_KEYWORDS)
 end
 local function isGunToolObj(tool)
-    local n, t = tool.Name, tool.ToolTip or ""
-    return table.find(GunNames, n) ~= nil or t == "Gun" or t:find("Gun") ~= nil or string.lower(n):find("gun", 1, true) ~= nil
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
+    local n = tostring(tool.Name or "")
+    local t = tostring(tool.ToolTip or "")
+    local ln, lt = string.lower(n), string.lower(t)
+    if lt == "gun" or lt:find("gun", 1, true) ~= nil
+        or lt:find("súng", 1, true) ~= nil or lt:find("sung", 1, true) ~= nil then
+        return true
+    end
+    if table.find(GunNames, n) ~= nil then
+        return true
+    end
+    return matchesAnyToolKw(ln, VN_GUN_KEYWORDS)
 end
 local function isBloxFruitPowerTool(tool)
-    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) then return false end
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then return false end
     local tTip = tostring(tool.ToolTip or "")
     local lowTip = string.lower(tTip)
-    if tTip == "Blox Fruit" or lowTip:find("blox fruit", 1, true) or lowTip:find("trái ác quỷ", 1, true) then
+    if tTip == "Blox Fruit" or lowTip:find("blox fruit", 1, true) ~= nil
+        or lowTip:find("trái blox", 1, true) ~= nil or lowTip:find("trai blox", 1, true) ~= nil
+        or lowTip:find("trái ác quỷ", 1, true) ~= nil or lowTip:find("trai ac quy", 1, true) ~= nil then
         return true
     end
     if isMeleeToolObj(tool) or isSwordToolObj(tool) or isGunToolObj(tool) then
         return false
     end
     if tool:FindFirstChild("Level") then
+        return true
+    end
+    return false
+end
+local function isPortalFruitTool(tool)
+    if not tool then return false end
+    local ln = string.lower(tostring(tool.Name or ""))
+    return ln:find("portal", 1, true) ~= nil or ln:find("cổng không gian", 1, true) ~= nil or ln:find("cong khong gian", 1, true) ~= nil
+end
+local function isUsableM1CombatTool(tool)
+    if not tool or not tool:IsA("Tool") or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+        return false
+    end
+    if isMeleeToolObj(tool) or isSwordToolObj(tool) then
+        return true
+    end
+    if isBloxFruitPowerTool(tool) and not isPortalFruitTool(tool) then
         return true
     end
     return false
@@ -4014,19 +4114,20 @@ equipWeapon = function(weaponType)
         if not char or not humanoid then return end
         weaponType = weaponType or _G.SelectWeapon or "Melee"
         local equipped = char:FindFirstChildOfClass("Tool")
-        if equipped and not isPhysicalFruitTool(equipped) then
+        if equipped and not isPhysicalFruitTool(equipped) and not isNonCombatUtilityTool(equipped) then
             local isMatch = false
             if weaponType == "Melee" and isMeleeToolObj(equipped) then isMatch = true end
             if weaponType == "Sword" and isSwordToolObj(equipped) then isMatch = true end
             if weaponType == "Gun" and isGunToolObj(equipped) then isMatch = true end
             if weaponType == "Blox Fruit" and isBloxFruitPowerTool(equipped) then isMatch = true end
             if isMatch then return end
-        elseif equipped and isPhysicalFruitTool(equipped) then
+        elseif equipped and (isPhysicalFruitTool(equipped) or isNonCombatUtilityTool(equipped)) then
             pcall(function() humanoid:UnequipTools() end)
+            equipped = nil
         end
         if backpack then
             for _, tool in ipairs(backpack:GetChildren()) do
-                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
+                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) and not isNonCombatUtilityTool(tool) then
                     local match = false
                     if weaponType == "Melee" and isMeleeToolObj(tool) then match = true end
                     if weaponType == "Sword" and isSwordToolObj(tool) then match = true end
@@ -4039,8 +4140,23 @@ equipWeapon = function(weaponType)
                 end
             end
             if weaponType == "Blox Fruit" then return end
+            if equipped and isUsableM1CombatTool(equipped) then
+                return
+            end
             for _, tool in ipairs(backpack:GetChildren()) do
-                if tool:IsA("Tool") and not isPhysicalFruitTool(tool) then
+                if isMeleeToolObj(tool) then
+                    humanoid:EquipTool(tool)
+                    return
+                end
+            end
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if isSwordToolObj(tool) then
+                    humanoid:EquipTool(tool)
+                    return
+                end
+            end
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if isUsableM1CombatTool(tool) then
                     humanoid:EquipTool(tool)
                     return
                 end

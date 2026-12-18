@@ -518,7 +518,7 @@ do
             bossSkillEvadeUntil = 0
         end
 
-        -- 1. Khiên sinh tồn HP nguy cấp (< 24% rút nhanh, hồi lên 42% vào đánh lại ngay — không treo trên trời)
+        -- 1. Khiên sinh tồn HP nguy cấp (< 22% rút nhanh, hồi lên 40% vào đánh lại ngay — không treo trên trời)
         local lowHpShieldOn = bossDodgeOn and (isBoss or onSeaMode)
         if hum and hum.MaxHealth > 0 then
             local curHp = hum.Health
@@ -526,34 +526,37 @@ do
             local hpRatio = curHp / maxHp
 
             if lowHpShieldOn then
-                if hpRatio < 0.24 then
+                if hpRatio < 0.22 then
                     safeEvadingLowHP = true
-                elseif hpRatio >= 0.42 then
+                elseif hpRatio >= 0.40 then
                     safeEvadingLowHP = false
                 end
             else
                 safeEvadingLowHP = false
             end
 
-            -- Phản xạ thoát ngay ở nhịp sát thương đầu của chiêu Boss đa nhịp (>= 4.5% MaxHP trong 0.40s)
+            -- Phản xạ thoát nhanh khi thực sự dính chiêu nặng (>= 8% MaxHP trong 0.35s) — không chặn M1 khi đang tìm tầm đánh!
             if bossDodgeOn and isBoss then
-                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.40 then
+                if not hpWindowVal or curHp > hpWindowVal or (now - hpWindowAt) > 0.35 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                elseif (hpWindowVal - curHp) / maxHp >= 0.045 then
+                elseif (hpWindowVal - curHp) / maxHp >= 0.08 then
                     hpWindowVal = curHp
                     hpWindowAt = now
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.15)
-                    bossEvadeReason = "Thoát sát thương chiêu Boss"
                     RuntimeEnv.HAOTOOL_TRIGGER_KEN_DODGE = true
+                    if onSeaMode or (RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE or 0) == 0 then
+                        bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + (onSeaMode and 1.05 or 0.55))
+                        bossEvadeReason = "Thoát sát thương chiêu Boss"
+                    end
                 end
             end
         else
             safeEvadingLowHP = false
         end
 
-        -- 2. Quét tín hiệu Boss tung khối cầu AOE lớn trùm lên người hoặc kéo tụt vào tâm xoáy nước
-        if bossDodgeOn and isBoss and charRoot then
+        -- 2. Quét khối cầu AOE / xoáy nước CHỈ cho Sự Kiện Biển (Sea Beast / Terrorshark / Tàu biển — dùng chiêu xa),
+        -- TUYỆT ĐỐI KHÔNG kích hoạt bay vòng r=42 trên Boss đất liền (vòm Gravity Orbitus / khói / băng làm kẹt bay vòng ngoài tầm M1!)
+        if bossDodgeOn and isBoss and onSeaMode and charRoot then
             if targetModel ~= trackedBossRef then
                 trackedBossRef = targetModel
                 bossEngageAt = now
@@ -570,8 +573,8 @@ do
                 and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true
                 and now >= nextPullDodgeAt then
                 nextPullDodgeAt = now + 2.20
-                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
-                bossEvadeReason = "Thoát xoáy hút của Boss"
+                bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.05)
+                bossEvadeReason = "Thoát xoáy hút của Boss biển"
             end
 
             if (now - lastHazardScanAt) >= 0.08 then
@@ -580,25 +583,29 @@ do
                 local hitOrigin = scanContainerForBossAoe(workspace:FindFirstChild("_WorldOrigin"), now, cPos, bPos, selfCastRecent)
                 local hitEffects = (not hitOrigin) and scanContainerForBossAoe(workspace:FindFirstChild("Effects"), now, cPos, bPos, selfCastRecent)
                 if hitOrigin or hitEffects then
-                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.10)
-                    bossEvadeReason = "Né vùng AOE chiêu Boss"
+                    bossSkillEvadeUntil = math.max(bossSkillEvadeUntil, now + 1.05)
+                    bossEvadeReason = "Né vùng AOE chiêu Boss biển"
                 end
             end
+        elseif targetModel ~= trackedBossRef then
+            trackedBossRef = targetModel
+            bossEngageAt = now
+            bossSkillEvadeUntil = 0
         end
 
         local tPos = targetRoot.Position
         local inCursedShipInterior = (WorldSea == 2 and tPos.Z > 25000)
-        local hBase = math.clamp(tonumber(baseHeight) or 24, 16, 28)
+        local hBase = math.clamp(tonumber(baseHeight) or 19, 12, 24)
         if inCursedShipInterior then
             hBase = math.min(hBase, 11)
         end
         local overWater = (not inCursedShipInterior) and (onSeaMode or (WorldSea ~= 1 and tPos.Y < 26))
 
-        -- Né theo phương NGANG ưu tiên + nâng trần vừa phải (KHÔNG bay tít lên trời hoặc xuyên trần Thuyền Ma!)
+        -- Né sinh tồn khi HP nguy cấp (< 22%): rút ngang ngắn rồi quay lại đánh ngay khi hồi 40%
         if safeEvadingLowHP then
             local angle = now * 1.9
-            local r = isBoss and 42 or 26
-            local y = math.clamp(tPos.Y + hBase + 22, overWater and 44 or (tPos.Y + 38), tPos.Y + 52)
+            local r = isBoss and 34 or 24
+            local y = math.clamp(tPos.Y + hBase + 16, overWater and 36 or (tPos.Y + 28), tPos.Y + 42)
             if inCursedShipInterior then
                 r = math.min(r, 15)
                 y = math.min(y, tPos.Y + 13, 193)
@@ -611,16 +618,19 @@ do
                 cframe = CFrame.new(pos),
                 lookCFrame = CFrame.lookAt(pos, tPos),
                 snap = true,
-                reason = "Lùi vòng hồi máu (HP < 24%)",
+                reason = "Lùi vòng hồi máu (HP < 22%)",
             }
         end
 
         if bossDodgeOn and isBoss and now < bossSkillEvadeUntil then
-            local angle = now * 2.5
-            local r = 42
-            local y = math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
+            local angle = now * 2.4
+            -- Boss đất liền lách gọn r=13 / y=+20 (khoảng cách 3D ~23.8 studs — VẪN TRONG TẦM M1 đánh trúng Boss!); Boss biển r=40
+            local r = onSeaMode and 40 or 13
+            local y = onSeaMode
+                and math.clamp(tPos.Y + hBase + 10, overWater and 30 or (tPos.Y + 28), tPos.Y + 40)
+                or (tPos.Y + 20)
             if inCursedShipInterior then
-                r = math.min(r, 15)
+                r = math.min(r, 11)
                 y = math.min(y, tPos.Y + 13, 193)
             end
             local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
@@ -630,33 +640,12 @@ do
                 position = pos,
                 cframe = CFrame.new(pos),
                 lookCFrame = CFrame.lookAt(pos, tPos),
-                snap = true,
+                snap = onSeaMode == true,
                 reason = (bossEvadeReason ~= "" and bossEvadeReason or "Đang né chiêu Boss"),
             }
         end
 
-        if bossDodgeOn and isBoss and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING ~= true then
-            local angle = now * 2.0
-            local r = (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true) and 6.5 or 11.0
-            local y = tPos.Y + hBase
-            if inCursedShipInterior then
-                r = math.min(r, 11.0)
-                y = math.min(y, tPos.Y + 13, 193)
-            elseif onSeaMode then
-                y = math.max(y, 22)
-            end
-            local pos = Vector3.new(tPos.X + math.cos(angle) * r, y, tPos.Z + math.sin(angle) * r)
-            return {
-                active = true,
-                mode = "strafe",
-                position = pos,
-                cframe = CFrame.new(pos),
-                lookCFrame = CFrame.lookAt(pos, tPos),
-                snap = false,
-                reason = "Lách vòng quanh Boss",
-            }
-        end
-
+        -- Boss đất liền: KHÔNG bay xoay tròn quanh Boss (gây lệch tầm đánh M1) — giữ cố định đúng đỉnh đầu Boss trong vùng đánh ngọt!
         return { active = false, mode = "none", snap = false, reason = "" }
     end
 
@@ -672,16 +661,20 @@ local function getFarmCFrame(targetRoot, humanoid, targetModel, targetHumanoid)
     local inCursedShipInterior = (WorldSea == 2 and targetRoot.Position.Z > 25000)
     local effectiveHeight
     if isBoss then
-        if RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true then
-            effectiveHeight = 18
+        local closeStage = tonumber(RuntimeEnv.HAOTOOL_BOSS_CLOSE_STAGE) or (RuntimeEnv.HAOTOOL_BOSS_CLOSE_RETRY == true and 1 or 0)
+        if closeStage >= 2 then
+            effectiveHeight = 11.5
+        elseif closeStage == 1 then
+            effectiveHeight = 14.5
         else
-            effectiveHeight = math.clamp(height, 22, 28)
+            -- Vùng đánh ngọt 17–19.5 studs ngay trên đầu Boss: đủ cao để Boss không đánh trúng tay, đồng thời 100% trong tầm duyệt M1 Update 30!
+            effectiveHeight = math.clamp(height, 17, 19.5)
         end
     else
         effectiveHeight = height
     end
     if inCursedShipInterior then
-        effectiveHeight = math.min(effectiveHeight, 12)
+        effectiveHeight = math.min(effectiveHeight, 11.5)
     end
 
     local dodgeState = evaluateBossDodgeState(targetModel, targetRoot, humanoid, effectiveHeight)
