@@ -9,7 +9,7 @@
     local CAKE_MOB_NAMES = {"Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker"}
     local EVENT_BOSS_NAMES = {
         "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince",
-        "Darkbeard", "Cursed Captain", "Order", "Soul Reaper",
+        "Darkbeard", "Greybeard", "Cursed Captain", "Order", "Soul Reaper",
         "Tyrant of the Skies", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
     }
     local HOLIDAY_ITEM_KEYWORDS = {
@@ -341,8 +341,15 @@
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): bắt buộc đi qua toTarget() để bay ra Thuyền Ma ngoài biển rồi xuống khoang!
+        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): dùng cổng requestEntrance tức thì thay vì bay 33.000 studs qua biển!
         if isCursedShip and myRoot and myRoot.Position.Z <= 25000 then
+            local now = os.clock()
+            if (now - lastCursedShipEntranceAt) >= 3.5 then
+                lastCursedShipEntranceAt = now
+                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+                task.wait(0.45)
+                return
+            end
             local bRoot = boss:FindFirstChild("HumanoidRootPart")
             local destPos = (bRoot and bRoot.Position.Z > 25000 and bRoot.Position) or CURSED_CAPTAIN_POS
             toTarget(CFrame.new(destPos + Vector3.new(0, 12, 0)))

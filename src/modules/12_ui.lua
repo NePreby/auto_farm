@@ -2155,10 +2155,11 @@ runFeature("Giao diện Trái ác quỷ", function()
 
     FruitHopSection:AddToggle("ServerHopNoFruitToggle", {
         Title = "Tự động Hop Server Nhặt & Cất Trái liên tục",
-        Description = "Quét toàn bản đồ (kể cả đảo xa), có Trái tự bay nhặt & cất an toàn vào Kho xong mới nhảy phòng; hết Trái tự Hop Server mới.",
+        Description = "Quét Trái toàn bản đồ + tự dọn Nhà Máy / Boss Tộc Quỷ / Boss Server / Pirate Raid (nếu bật bên dưới) xong mới Hop sang phòng mới.",
         Default = _G.ServerHopNoFruit,
         Callback = function(v)
-            local wasFruitMode = getActiveMovementMode(true) == "fruit"
+            local prevMode = getActiveMovementMode(true)
+            local wasFruitMode = (prevMode == "fruit" or prevMode == "hop_hunt" or (prevMode == "factory" and not _G.AutoFactory))
             _G.ServerHopNoFruit = v
             RuntimeEnv._modeCacheAt = 0
             if uiInitializing then return end
@@ -2177,8 +2178,11 @@ runFeature("Giao diện Trái ác quỷ", function()
                 if type(RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER) == "function" then
                     RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER()
                 end
-                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔍 Đang quét bản đồ tìm Trái Ác Quỷ..."
-                notify("🍎 Hop Server Nhặt Trái", "Đã bật chế độ tự nhặt, cất Kho và tự Hop Server liên tục!", 5)
+                if RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.Reset then
+                    RuntimeEnv.HAOTOOL_HOP_HUNT.Reset()
+                end
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔍 Đang quét Trái Ác Quỷ, Nhà Máy & Boss Server..."
+                notify("🍎 Hop Server Săn Đa Mục Tiêu", "Đã bật tự nhặt Trái, săn Boss/Nhà Máy & tự Hop Server liên tục!", 5)
             else
                 RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "Đã tắt Hop Server Nhặt Trái."
                 if not _G.AutoCollectFruit then
@@ -2186,6 +2190,66 @@ runFeature("Giao diện Trái ác quỷ", function()
                     if wasFruitMode then stopFarmMovement() end
                 end
             end
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopGhoulBossToggle", {
+        Title = "👻 Săn Boss Tộc Quỷ (Cursed Captain — Biển 2) nếu có",
+        Description = "Mặc định BẬT — gặp Cursed Captain trên Thuyền Ma sẽ tự dịch chuyển vào hạ lấy Hellfire Torch & Ectoplasm xong mới Hop.",
+        Default = _G.FruitHopGhoulBoss,
+        Callback = function(v)
+            _G.FruitHopGhoulBoss = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopAutoBuyGhoulToggle", {
+        Title = "🧬 Tự cày đủ 100 Ectoplasm & đổi Tộc Quỷ (Ghoul) khi có Torch",
+        Description = "Tắt mặc định để không đè Tộc hiện tại — bật lên để khi rơi Hellfire Torch sẽ khóa Hop, tự cày đủ 100 Ectoplasm và đổi Tộc Ghoul tại Experimic.",
+        Default = _G.FruitHopAutoBuyGhoul,
+        Callback = function(v)
+            _G.FruitHopAutoBuyGhoul = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopFactoryToggle", {
+        Title = "🏭 Đánh Nhà Máy (Factory Biển 2 — thưởng Trái) nếu đang mở",
+        Description = "Mặc định BẬT — phát hiện Nhà Máy mở Lõi Core sẽ tự bay đánh Top sát thương, chờ nhận & cất Trái thưởng vào Kho xong mới Hop.",
+        Default = _G.FruitHopFactory,
+        Callback = function(v)
+            _G.FruitHopFactory = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopServerBossToggle", {
+        Title = "👑 Đánh Boss Server / Boss Raid & Elite nếu có",
+        Description = "Mặc định BẬT — tự hạ Darkbeard, Greybeard, rip_indra, Dough King, Cake Prince, Soul Reaper, Boss Thức Tỉnh, Elite Boss đang sống trong phòng rồi mới Hop.",
+        Default = _G.FruitHopServerBoss,
+        Callback = function(v)
+            _G.FruitHopServerBoss = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopPirateRaidToggle", {
+        Title = "🏴‍☠️ Đánh Hải Tặc Lâu Đài (Pirate Raid Biển 3 — thưởng Trái) nếu có",
+        Description = "Mặc định BẬT — phát hiện đợt Hải tặc tấn công Castle on the Sea sẽ dọn sạch nhận Trái thưởng & cất Kho xong mới Hop.",
+        Default = _G.FruitHopPirateRaid,
+        Callback = function(v)
+            _G.FruitHopPirateRaid = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    FruitHopSection:AddToggle("FruitHopAllMapBossToggle", {
+        Title = "⚔️ Quét đánh cả Boss Đảo thường đang sống trước khi Hop",
+        Description = "Tùy chọn — dọn luôn các Boss đảo thường đang xuất hiện (Ice Admiral, Tide Keeper, Smoke Admiral, Longma, Cake Queen...) trước khi đổi phòng.",
+        Default = _G.FruitHopAllMapBoss,
+        Callback = function(v)
+            _G.FruitHopAllMapBoss = v
+            RuntimeEnv._modeCacheAt = 0
         end,
     })
 
@@ -4604,6 +4668,12 @@ local teleportOptionMap = {
         ServerHopNoFruitToggle = "ServerHopNoFruit",
         FruitHopDelaySlider = "FruitHopDelay",
         FruitHopPreferLowToggle = "FruitHopPreferLow",
+        FruitHopGhoulBossToggle = "FruitHopGhoulBoss",
+        FruitHopAutoBuyGhoulToggle = "FruitHopAutoBuyGhoul",
+        FruitHopFactoryToggle = "FruitHopFactory",
+        FruitHopServerBossToggle = "FruitHopServerBoss",
+        FruitHopPirateRaidToggle = "FruitHopPirateRaid",
+        FruitHopAllMapBossToggle = "FruitHopAllMapBoss",
         LowServerMaxPlayersSlider = "LowServerMaxPlayers",
         AutoRedeemExpCodesToggle = "AutoRedeemExpCodes",
         AutoRedeemResetCodesToggle = "AutoRedeemResetCodes",

@@ -1451,14 +1451,17 @@ end)
 -- ====== LOOP 6: Auto Farm Factory Sea 2 ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        local activeFactory = _G.AutoFactory and modeCanMove("factory")
+        local factoryEnabled = _G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)
+        local activeFactory = factoryEnabled and modeCanMove("factory")
         task.wait(activeFactory and 0.08 or 0.8)
         if activeFactory then
             runFeature("Auto Factory", function()
                 if WorldSea ~= 2 then
-                    notify("Auto Factory", "Chỉ hoạt động tại Biển 2 (Kingdom of Rose).", 4)
-                    _G.AutoFactory = false
-                    stopFarmMovement()
+                    if _G.AutoFactory then
+                        notify("Auto Factory", "Chỉ hoạt động tại Biển 2 (Kingdom of Rose).", 4)
+                        _G.AutoFactory = false
+                        stopFarmMovement()
+                    end
                     return
                 end
                 FactoryModule.Step()
@@ -3255,6 +3258,699 @@ do
     end)
 end
 
+-- ====== LOOP 6D: Tổ Hợp Săn Đa Mục Tiêu Khi Hop Server Kiếm Trái (Tộc Quỷ Ghoul / Boss Server / Pirate Raid / Boss Map) ======
+do
+    local CURSED_SHIP_ENTRANCE = Vector3.new(923.213, 126.976, 32852.832)
+    local CURSED_CAPTAIN_POS = Vector3.new(917, 181, 33422)
+    local EXPERIMIC_POS = Vector3.new(904.6, 181.1, 33315.4)
+    local CURSED_SHIP_MOB_SPOTS = {
+        Vector3.new(919.4, 129.6, 33436.0),
+        Vector3.new(1036.0, 181.4, 33315.7),
+        Vector3.new(1212.0, 150.8, 33059.2),
+        Vector3.new(919.5, 43.5, 32780.0),
+    }
+    local CURSED_SHIP_MOBS = { "Ship Steward", "Ship Officer", "Ship Deckhand", "Ship Engineer" }
+    local CASTLE_SEA_POS = Vector3.new(-5540, 314, -2800)
+    local ELITE_CAT_POS = Vector3.new(-5419, 314, -2801)
+    local ELITE_NAMES = { "Diablo", "Deandre", "Urban" }
+
+    local SERVER_BOSS_DEFS_BY_SEA = {
+        [1] = {
+            { Name = "Greybeard", Pos = Vector3.new(-5023, 28, 4287) },
+        },
+        [2] = {
+            { Name = "Darkbeard", Pos = Vector3.new(3876, 28, -3820) },
+            { Name = "Cursed Captain", Pos = CURSED_CAPTAIN_POS, CursedShip = true },
+            { Name = "Order", Pos = Vector3.new(-6221, 20, -5045), WorkspaceOnly = true },
+        },
+        [3] = {
+            { Name = "rip_indra True Form", Pos = Vector3.new(-5359, 424, -2735) },
+            { Name = "rip_indra", Pos = Vector3.new(-5359, 424, -2735) },
+            { Name = "Dough King", Pos = Vector3.new(-2021, 45, -12028) },
+            { Name = "Cake Prince", Pos = Vector3.new(-2021, 45, -12028) },
+            { Name = "Soul Reaper", Pos = Vector3.new(-9516, 316, 6691) },
+            { Name = "Tyrant of the Skies", Pos = Vector3.new(-16547, 120, -173) },
+        },
+    }
+
+    local ignoredHopBosses = {}
+    local lastPortalUseAt = 0
+    local lastEctoCheckAt = 0
+    local cachedEctoplasm = 0
+    local ectoMobSpotIdx = 1
+    local experimicFails = 0
+    local forceEctoFarmUntil = 0
+    local pirateRaidHoldUntil = 0
+    local lastEliteQuestAt = 0
+    local lastEliteAbandonAt = 0
+    local trackedBossKey = nil
+    local arrivedNearSpawnAt = 0
+    local bossLastHp = math.huge
+    local bossLastHpDropAt = 0
+    local lastTaskScanAt = 0
+    local cachedTaskKind = nil
+    local cachedTaskPayload = nil
+
+    local function getCurrentRaceName()
+        local data = getPlayerData()
+        local raceVal = data and data:FindFirstChild("Race")
+        return (raceVal and tostring(raceVal.Value)) or ""
+    end
+
+    local function findHellfireTorchTool()
+        local char = Player.Character
+        local bp = Player:FindFirstChildOfClass("Backpack")
+        for _, cont in ipairs({ char, bp }) do
+            if cont then
+                for _, item in ipairs(cont:GetChildren()) do
+                    if item:IsA("Tool") then
+                        local low = string.lower(tostring(item.Name or ""))
+                        if low:find("hellfire", 1, true) or low:find("ngọn đuốc", 1, true) or low:find("ngon duoc", 1, true) then
+                            return item
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function getEctoplasmCount(force)
+        local now = os.clock()
+        if (not force) and (now - lastEctoCheckAt) < 4.5 then
+            return cachedEctoplasm
+        end
+        lastEctoCheckAt = now
+        local okE, resE = safeCommF("Ectoplasm", "Check")
+        if okE and type(resE) == "number" then
+            cachedEctoplasm = math.max(0, math.floor(resE))
+            return cachedEctoplasm
+        end
+        local okI, inv = safeCommF("getInventory")
+        if okI and type(inv) == "table" then
+            for _, entry in pairs(inv) do
+                if type(entry) == "table" then
+                    local nm = string.lower(tostring(entry.Name or entry.name or ""))
+                    if nm:find("ectoplasm", 1, true) then
+                        cachedEctoplasm = math.max(0, tonumber(entry.Count) or 0)
+                        return cachedEctoplasm
+                    end
+                end
+            end
+        end
+        return cachedEctoplasm
+    end
+
+    local function isAliveModelNow(mob)
+        if not mob or not mob.Parent then return false end
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local root = mob:FindFirstChild("HumanoidRootPart")
+        if not hum or hum.Health <= 0 or not root then return false end
+        local okSt, st = pcall(function() return hum:GetState() end)
+        if okSt and st == Enum.HumanoidStateType.Dead then return false end
+        return true
+    end
+
+    local function isBossIgnoredNow(bossName)
+        local key = string.lower(tostring(bossName or ""))
+        local untilAt = ignoredHopBosses[key]
+        return untilAt ~= nil and os.clock() < untilAt
+    end
+
+    local function markBossIgnored(bossObj, bossName, duration)
+        local key = string.lower(tostring(bossName or ""))
+        if key ~= "" then
+            ignoredHopBosses[key] = os.clock() + (duration or 120)
+        end
+        if bossObj and type(RuntimeEnv.HAOTOOL_GHOST_MOBS) == "table" then
+            RuntimeEnv.HAOTOOL_GHOST_MOBS[bossObj] = os.clock() + 180
+        end
+        trackedBossKey = nil
+        arrivedNearSpawnAt = 0
+        bossLastHp = math.huge
+        bossLastHpDropAt = 0
+        clearFarmTarget()
+    end
+
+    local function findAwakenedBossU30()
+        if WorldSea ~= 1 then return nil end
+        local ghosts = RuntimeEnv.HAOTOOL_GHOST_MOBS
+        local now = os.clock()
+        local function isAwakenedCandidate(mob)
+            if not mob or not mob.Parent then return false end
+            if ghosts and ghosts[mob] and now < ghosts[mob] then return false end
+            if isBossIgnoredNow(mob.Name) then return false end
+            local low = string.lower(tostring(mob.Name or ""))
+            if low:find("awakened", 1, true) then return true end
+            local okA, v = pcall(function()
+                return mob:GetAttribute("Awakened") or mob:GetAttribute("IsAwakened") or mob:GetAttribute("AwakenedBoss")
+            end)
+            return okA and v == true
+        end
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveModelNow(mob) and isAwakenedCandidate(mob) then
+                    return mob
+                end
+            end
+        end
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") and isAwakenedCandidate(obj) then
+                return obj
+            end
+        end
+        return nil
+    end
+
+    local function findPirateRaidMobSea3()
+        if WorldSea ~= 3 then return nil end
+        local best, bestDist = nil, 1350
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveModelNow(mob) then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local d = root and (root.Position - CASTLE_SEA_POS).Magnitude or math.huge
+                    if d <= bestDist then
+                        bestDist = d
+                        best = mob
+                    end
+                end
+            end
+        end
+        if best then return best end
+        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
+            if obj:IsA("Model") then
+                local root = obj:FindFirstChild("HumanoidRootPart")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    local d = (root.Position - CASTLE_SEA_POS).Magnitude
+                    if d <= 1350 then
+                        return obj
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function findEliteBossSea3()
+        if WorldSea ~= 3 or getPlayerLevel() < 1500 then return nil, nil end
+        for _, eName in ipairs(ELITE_NAMES) do
+            if not isBossIgnoredNow(eName) then
+                local b = findBoss(eName, true)
+                if b then return b, eName end
+            end
+        end
+        return nil, nil
+    end
+
+    local function resolveActiveHopTask(forceRefresh)
+        if _G.ServerHopNoFruit ~= true then
+            cachedTaskKind, cachedTaskPayload = nil, nil
+            return nil, nil
+        end
+        local now = os.clock()
+        if (not forceRefresh) and (now - lastTaskScanAt) < 0.35 then
+            return cachedTaskKind, cachedTaskPayload
+        end
+        lastTaskScanAt = now
+
+        -- Ưu tiên 1: Đổi Tộc Quỷ (Ghoul) khi đang cầm Hellfire Torch tại Biển 2
+        if _G.FruitHopAutoBuyGhoul == true and WorldSea == 2 and getPlayerLevel() >= 1000
+            and getCurrentRaceName() ~= "Ghoul" and findHellfireTorchTool() ~= nil then
+            cachedTaskKind, cachedTaskPayload = "ghoul_unlock", { Label = "Mở khóa Tộc Quỷ (Ghoul)" }
+            return cachedTaskKind, cachedTaskPayload
+        end
+
+        -- Ưu tiên 2: Săn Boss Tộc Quỷ (Cursed Captain — Biển 2)
+        if _G.FruitHopGhoulBoss == true and WorldSea == 2 and not isBossIgnoredNow("Cursed Captain") then
+            local cc = findBoss("Cursed Captain", true)
+            if cc then
+                cachedTaskKind, cachedTaskPayload = "boss", {
+                    Mob = cc,
+                    Name = "Cursed Captain",
+                    Pos = CURSED_CAPTAIN_POS,
+                    CursedShip = true,
+                    IsGhoulBoss = true,
+                }
+                return cachedTaskKind, cachedTaskPayload
+            end
+        end
+
+        -- Ưu tiên 3: Boss Server / Boss Raid Hiếm & Elite Boss
+        if _G.FruitHopServerBoss == true then
+            local defs = SERVER_BOSS_DEFS_BY_SEA[WorldSea] or {}
+            for _, def in ipairs(defs) do
+                if not isBossIgnoredNow(def.Name) then
+                    local b = findBoss(def.Name, def.WorkspaceOnly ~= true)
+                    if b then
+                        cachedTaskKind, cachedTaskPayload = "boss", {
+                            Mob = b,
+                            Name = def.Name,
+                            Pos = def.Pos,
+                            CursedShip = def.CursedShip == true,
+                            IsGhoulBoss = def.Name == "Cursed Captain",
+                        }
+                        return cachedTaskKind, cachedTaskPayload
+                    end
+                end
+            end
+            if WorldSea == 1 then
+                local aw = findAwakenedBossU30()
+                if aw then
+                    cachedTaskKind, cachedTaskPayload = "boss", {
+                        Mob = aw,
+                        Name = tostring(aw.Name),
+                        Pos = nil,
+                    }
+                    return cachedTaskKind, cachedTaskPayload
+                end
+            elseif WorldSea == 3 then
+                local eliteMob, eliteName = findEliteBossSea3()
+                if eliteMob then
+                    cachedTaskKind, cachedTaskPayload = "boss", {
+                        Mob = eliteMob,
+                        Name = eliteName,
+                        Pos = nil,
+                        IsElite = true,
+                    }
+                    return cachedTaskKind, cachedTaskPayload
+                end
+            end
+        end
+
+        -- Ưu tiên 4: Hải Tặc Lâu Đài (Pirate Raid — Biển 3 thưởng Trái)
+        if _G.FruitHopPirateRaid == true and WorldSea == 3 then
+            local pmob = findPirateRaidMobSea3()
+            if pmob then
+                pirateRaidHoldUntil = now + 8.0
+                cachedTaskKind, cachedTaskPayload = "pirate_raid", { Mob = pmob }
+                return cachedTaskKind, cachedTaskPayload
+            elseif now < pirateRaidHoldUntil then
+                cachedTaskKind, cachedTaskPayload = "pirate_raid", { Mob = nil }
+                return cachedTaskKind, cachedTaskPayload
+            end
+        end
+
+        -- Ưu tiên 5: Quét Boss Đảo Thường đang sống (tùy chọn)
+        if _G.FruitHopAllMapBoss == true then
+            local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
+            local myLvl = getPlayerLevel()
+            for _, entry in ipairs(bossTable) do
+                local bName = entry.Name
+                if bName ~= "Order" and (not isBossIgnoredNow(bName)) and myLvl >= math.max(1, (entry.Level or 1) - 150) then
+                    local liveOnly = (bName == "Don Swan")
+                    local b = findBoss(bName, not liveOnly)
+                    if b then
+                        cachedTaskKind, cachedTaskPayload = "boss", {
+                            Mob = b,
+                            Name = bName,
+                            Pos = entry.Position,
+                            CursedShip = (bName == "Cursed Captain"),
+                            IsGhoulBoss = (bName == "Cursed Captain"),
+                        }
+                        return cachedTaskKind, cachedTaskPayload
+                    end
+                end
+            end
+        end
+
+        cachedTaskKind, cachedTaskPayload = nil, nil
+        return nil, nil
+    end
+
+    local function ensureInsideCursedShip()
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+        if hrp.Position.Z > 25000 then return true end
+        local now = os.clock()
+        if (now - lastPortalUseAt) >= 3.0 then
+            lastPortalUseAt = now
+            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+            task.wait(0.45)
+        end
+        local hrp2 = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        return hrp2 ~= nil and hrp2.Position.Z > 25000
+    end
+
+    local function tryUseBossPortal(targetPos, isCursedShip)
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp or not targetPos then return false end
+        local now = os.clock()
+        if (now - lastPortalUseAt) < 3.2 then return false end
+        if isCursedShip and hrp.Position.Z <= 25000 then
+            lastPortalUseAt = now
+            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+            task.wait(0.45)
+            return true
+        end
+        if WorldSea == 1 then
+            if targetPos.X > 55000 and hrp.Position.X < 50000 then
+                lastPortalUseAt = now
+                safeCommF("requestEntrance", Vector3.new(61163.852, 11.680, 1819.785))
+                task.wait(0.5)
+                return true
+            elseif targetPos.Y > 4500 and hrp.Position.Y < 4200 then
+                lastPortalUseAt = now
+                safeCommF("requestEntrance", Vector3.new(-7894.618, 5547.142, -380.291))
+                task.wait(0.5)
+                return true
+            end
+        elseif WorldSea == 3 then
+            if (hrp.Position - targetPos).Magnitude > 2600 then
+                if (targetPos - Vector3.new(5749, 612, -276)).Magnitude < 1600 then
+                    lastPortalUseAt = now
+                    safeCommF("requestEntrance", Vector3.new(5749, 612, -276))
+                    task.wait(0.45)
+                    return true
+                elseif (targetPos - CASTLE_SEA_POS).Magnitude < 1500 then
+                    lastPortalUseAt = now
+                    safeCommF("requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                    task.wait(0.45)
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function stepGhoulUnlock()
+        local torch = findHellfireTorchTool()
+        if not torch or getCurrentRaceName() == "Ghoul" then
+            if getCurrentRaceName() == "Ghoul" then
+                notify("👻 ĐÃ ĐỔI TỘC QUỶ (GHOUL)!", "Mở khóa & chuyển thành công sang Tộc Quỷ (Ghoul)! Tiếp tục săn Trái.", 9)
+            end
+            return
+        end
+
+        if not ensureInsideCursedShip() then
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang vào Thuyền Ma (Cursed Ship) để đổi Tộc Quỷ (Ghoul)..."
+            return
+        end
+
+        local ecto = getEctoplasmCount(false)
+        local needFarmEcto = (ecto < 100) or (os.clock() < forceEctoFarmUntil)
+
+        if not needFarmEcto then
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("🧬 Đã có Hellfire Torch & %d/100 Ectoplasm — đang tới Experimic đổi Tộc Quỷ...", ecto)
+            local expPos = EXPERIMIC_POS
+            local npcs = workspace:FindFirstChild("NPCs")
+            if npcs then
+                for _, npc in ipairs(npcs:GetChildren()) do
+                    if string.lower(npc.Name):find("experimic", 1, true) then
+                        local p = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                        if p then expPos = p.Position end
+                        break
+                    end
+                end
+            end
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hrp and (hrp.Position - expPos).Magnitude > 14 then
+                toTarget(CFrame.new(expPos + Vector3.new(0, 2.5, 3.5)), function()
+                    return (not _G.ServerHopNoFruit) or (not _G.FruitHopAutoBuyGhoul)
+                end)
+                return
+            end
+            stopFarmMovement()
+            if hum and torch.Parent ~= char then
+                pcall(function() hum:EquipTool(torch) end)
+                task.wait(0.25)
+            end
+            safeCommF("Ectoplasm", "Check")
+            safeCommF("Ectoplasm", "BuyCheck", 4)
+            safeCommF("Ectoplasm", "Change", 4)
+            task.wait(0.55)
+            if getCurrentRaceName() == "Ghoul" then
+                experimicFails = 0
+                if hum then pcall(function() hum:UnequipTools() end) end
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "✅ Đã mở khóa & đổi thành công Tộc Quỷ (Ghoul)!"
+                notify("👻 ĐÃ ĐỔI TỘC QUỶ (GHOUL)!", "Đã nộp Hellfire Torch + 100 Ectoplasm tại Experimic — nhân vật đã chuyển sang Tộc Ghoul!", 10)
+                return
+            end
+            experimicFails = experimicFails + 1
+            if experimicFails >= 3 then
+                experimicFails = 0
+                getEctoplasmCount(true)
+                forceEctoFarmUntil = os.clock() + 35
+            end
+            return
+        end
+
+        -- Cày bù Ectoplasm trên Thuyền Ma (Ship Steward / Officer / Deckhand / Engineer)
+        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("🧬 Đã có Hellfire Torch — đang cày Ectoplasm mở Tộc Quỷ (%d/100)...", ecto)
+        local targetMob = nil
+        local bestDist = math.huge
+        local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveModelNow(mob) then
+                    local r = mob:FindFirstChild("HumanoidRootPart")
+                    if r and r.Position.Z > 25000 then
+                        for _, mName in ipairs(CURSED_SHIP_MOBS) do
+                            if mobNameMatches(mob.Name, mName) then
+                                local d = myRoot and (r.Position - myRoot.Position).Magnitude or 0
+                                if d < bestDist then
+                                    bestDist = d
+                                    targetMob = mob
+                                end
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if targetMob then
+            engageTarget(targetMob, targetMob.Name, _G.SelectWeapon or "Melee", false)
+        else
+            ectoMobSpotIdx = (ectoMobSpotIdx % #CURSED_SHIP_MOB_SPOTS) + 1
+            toTarget(CFrame.new(CURSED_SHIP_MOB_SPOTS[ectoMobSpotIdx]), function()
+                return (not _G.ServerHopNoFruit) or (not _G.FruitHopAutoBuyGhoul)
+            end)
+        end
+    end
+
+    local function ensureEliteQuestIfNeeded()
+        local now = os.clock()
+        local qText = string.lower(tostring(getActiveQuestText() or ""))
+        local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
+            or qText:find("urban", 1, true) or qText:find("elite", 1, true)
+            or qText:find("tinh nhuệ", 1, true) or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true))
+        if hasEliteQ then return true end
+        if (qText ~= "" or hasClassicQuestGuiVisible()) and (now - lastEliteAbandonAt) >= 4 then
+            lastEliteAbandonAt = now
+            abandonQuest()
+            acceptedQuestSignature = nil
+            task.wait(0.3)
+        end
+        local catPos = ELITE_CAT_POS
+        local npcs = workspace:FindFirstChild("NPCs")
+        if npcs then
+            for _, npc in ipairs(npcs:GetChildren()) do
+                local ln = string.lower(npc.Name)
+                if ln:find("elite hunter", 1, true) or ln:find("thợ săn tinh nhuệ", 1, true) then
+                    local p = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                    if p then catPos = p.Position end
+                    break
+                end
+            end
+        end
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - catPos).Magnitude > 22 then
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🐱 Đang tới Mèo Elite Hunter nhận nhiệm vụ Boss Elite trước khi đánh..."
+            tryUseBossPortal(catPos, false)
+            toTarget(CFrame.new(catPos + Vector3.new(0, 2.5, 4.0)), function()
+                return not _G.ServerHopNoFruit
+            end)
+            return false
+        end
+        if (now - lastEliteQuestAt) >= 2.8 then
+            lastEliteQuestAt = now
+            safeCommF("EliteHunter")
+            task.wait(0.35)
+        end
+        return true
+    end
+
+    local function stepBossPayload(payload)
+        if not payload or not payload.Name then return end
+        local bossName = payload.Name
+        local bKey = string.lower(bossName)
+        local now = os.clock()
+        if trackedBossKey ~= bKey then
+            trackedBossKey = bKey
+            arrivedNearSpawnAt = 0
+            bossLastHp = math.huge
+            bossLastHpDropAt = now
+        end
+
+        if payload.IsElite then
+            if not ensureEliteQuestIfNeeded() then return end
+        end
+
+        -- Luôn ưu tiên bản sống thật trong workspace.Enemies trước
+        local liveBoss = findBoss(bossName, false)
+        local boss = liveBoss or payload.Mob
+        if not boss or not boss.Parent then
+            trackedBossKey = nil
+            arrivedNearSpawnAt = 0
+            clearFarmTarget()
+            return
+        end
+
+        if payload.IsGhoulBoss then
+            RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL = now + 2.2
+        end
+
+        local bRoot = boss:FindFirstChild("HumanoidRootPart") or boss.PrimaryPart or boss:FindFirstChildWhichIsA("BasePart")
+        local destPos = (bRoot and bRoot.Position) or payload.Pos
+        if not destPos then
+            local okP, cf = pcall(function() return boss:GetPivot() end)
+            if okP and cf then destPos = cf.Position end
+        end
+
+        if not liveBoss then
+            -- Boss mới thấy trong ReplicatedStorage (StreamingEnabled): dùng cổng & bay tới kiểm tra thực tế
+            if payload.CursedShip and not ensureInsideCursedShip() then
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Phát hiện Cursed Captain — đang vào Thuyền Ma..."
+                return
+            end
+            if destPos then
+                tryUseBossPortal(destPos, payload.CursedShip == true)
+                local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                local dist = myRoot and (myRoot.Position - destPos).Magnitude or math.huge
+                local icon = payload.IsGhoulBoss and "👻" or "👑"
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
+                if dist > 140 then
+                    arrivedNearSpawnAt = 0
+                    toTarget(CFrame.new(destPos + Vector3.new(0, 16, 0)), function()
+                        return (not _G.ServerHopNoFruit) or (findBoss(bossName, false) ~= nil)
+                    end)
+                else
+                    if arrivedNearSpawnAt == 0 then
+                        arrivedNearSpawnAt = now
+                    elseif (now - arrivedNearSpawnAt) >= 2.2 then
+                        -- Đã tới sát bãi > 2.2s mà không có Boss sống trong workspace.Enemies (template ảo / phòng khóa) -> bỏ qua ngay!
+                        markBossIgnored(boss, bossName, 120)
+                        return
+                    end
+                    holdWaitHover(destPos + Vector3.new(0, 16, 0))
+                end
+            else
+                markBossIgnored(boss, bossName, 120)
+            end
+            return
+        end
+
+        -- Boss đang sống trong workspace.Enemies
+        arrivedNearSpawnAt = 0
+        local hum = liveBoss:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            if hum.Health < bossLastHp - 1 then
+                bossLastHp = hum.Health
+                bossLastHpDropAt = now
+            elseif (now - bossLastHpDropAt) >= 75 then
+                markBossIgnored(liveBoss, bossName, 120)
+                return
+            end
+            local hpPct = hum.MaxHealth > 0 and math.floor((hum.Health / hum.MaxHealth) * 100) or 100
+            local prefix = payload.IsGhoulBoss and "👻 Đang săn Boss Tộc Quỷ" or (payload.IsElite and "⚔️ Đang hạ Boss Elite" or "👑 Đang hạ Boss Server")
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s: %s (HP %d%%)", prefix, bossName, hpPct)
+        end
+
+        if payload.CursedShip and not ensureInsideCursedShip() then
+            return
+        end
+        if destPos then
+            tryUseBossPortal(destPos, payload.CursedShip == true)
+        end
+        engageTarget(liveBoss, liveBoss.Name, _G.SelectWeapon or "Melee", not payload.IsElite)
+    end
+
+    local function stepPirateRaidPayload(payload)
+        local now = os.clock()
+        RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL = now + 2.8
+        local mob = findPirateRaidMobSea3()
+        if mob then
+            pirateRaidHoldUntil = now + 8.0
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🏴‍☠️ Đang dọn Hải Tặc Lâu Đài (Pirate Raid): " .. tostring(mob.Name)
+            if mob.Parent == ReplicatedStorage then
+                local r = mob:FindFirstChild("HumanoidRootPart")
+                if r then
+                    tryUseBossPortal(r.Position, false)
+                    toTarget(CFrame.new(r.Position + Vector3.new(0, 18, 0)), function()
+                        local live = findPirateRaidMobSea3()
+                        return (not _G.ServerHopNoFruit) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                    end)
+                end
+            else
+                engageTarget(mob, mob.Name, _G.SelectWeapon or "Melee", false)
+            end
+        else
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            local waitPos = CASTLE_SEA_POS + Vector3.new(0, 22, 0)
+            local rem = math.max(0, math.ceil(pirateRaidHoldUntil - now))
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("🏴‍☠️ Đang kiểm tra đợt Hải Tặc Lâu Đài tiếp theo (%ds)...", rem)
+            if not hrp or (hrp.Position - waitPos).Magnitude > 140 then
+                tryUseBossPortal(waitPos, false)
+                toTarget(CFrame.new(waitPos), function()
+                    return (not _G.ServerHopNoFruit) or (findPirateRaidMobSea3() ~= nil)
+                end)
+            else
+                holdWaitHover(waitPos)
+            end
+        end
+    end
+
+    local HopHunt = {}
+    HopHunt.GetPriorityMode = function()
+        local kind = resolveActiveHopTask(false)
+        return kind ~= nil and "hop_hunt" or nil
+    end
+    HopHunt.HasPendingWork = function()
+        if _G.ServerHopNoFruit ~= true then return false end
+        local kind = resolveActiveHopTask(true)
+        return kind ~= nil
+    end
+    HopHunt.Reset = function()
+        table.clear(ignoredHopBosses)
+        trackedBossKey = nil
+        arrivedNearSpawnAt = 0
+        pirateRaidHoldUntil = 0
+        lastTaskScanAt = 0
+        cachedTaskKind, cachedTaskPayload = nil, nil
+    end
+    RuntimeEnv.HAOTOOL_HOP_HUNT = HopHunt
+
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            local canRun = (_G.ServerHopNoFruit == true) and modeCanMove("hop_hunt")
+            task.wait(canRun and 0.08 or 0.65)
+            if canRun then
+                runFeature("Hop Server Săn Đa Mục Tiêu", function()
+                    local kind, payload = resolveActiveHopTask(true)
+                    if kind == "ghoul_unlock" then
+                        stepGhoulUnlock()
+                    elseif kind == "boss" then
+                        stepBossPayload(payload)
+                    elseif kind == "pirate_raid" then
+                        stepPirateRaidPayload(payload)
+                    else
+                        clearFarmTarget()
+                    end
+                end)
+            end
+        end
+    end)
+end
+
 -- ====== LOOP 7: Auto Fruit Finder, Collector & Fast Server Hopper ======
 local announcedFruits = setmetatable({}, {__mode = "k"})
 local fruitFailCounts = setmetatable({}, {__mode = "k"})
@@ -3270,7 +3966,7 @@ task.spawn(function()
     }
 
     RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = _G.ServerHopNoFruit
-        and "🔍 Đã vào Server mới — đang quét bản đồ tìm Trái Ác Quỷ..."
+        and "🔍 Đã vào Server mới — đang quét Trái, Nhà Máy & Boss Server..."
         or "Chưa bật Hop Server Nhặt Trái."
     RuntimeEnv.HAOTOOL_RESET_FRUIT_HOP_TIMER = function()
         fruitHopScanStart = os.clock()
@@ -3280,6 +3976,9 @@ task.spawn(function()
     local function findPreciousHeldItem()
         local char = Player.Character
         local bp = Player:FindFirstChildOfClass("Backpack")
+        local data = getPlayerData()
+        local raceVal = data and data:FindFirstChild("Race")
+        local isGhoulNow = (raceVal and tostring(raceVal.Value) == "Ghoul") == true
         for _, cont in ipairs({ char, bp }) do
             if cont then
                 for _, item in ipairs(cont:GetChildren()) do
@@ -3289,6 +3988,9 @@ task.spawn(function()
                             if low:find(kw, 1, true) then
                                 return tostring(item.Name)
                             end
+                        end
+                        if (not isGhoulNow) and (low:find("hellfire", 1, true) or low:find("ngọn đuốc", 1, true) or low:find("ngon duoc", 1, true)) then
+                            return tostring(item.Name)
                         end
                     end
                 end
@@ -3452,6 +4154,20 @@ task.spawn(function()
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⏸️ Đã có Chip Raid & đang bật Auto Đột kích — chờ chạy xong Raid rồi mới Hop Server."
                         return
                     end
+                    -- Tạm hoãn Hop nếu Nhà Máy, Boss Tộc Quỷ, Boss Server hoặc Pirate Raid đang hoạt động trong phòng
+                    if (WorldSea == 2 and _G.FruitHopFactory == true and isFactoryCoreActive())
+                        or (RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork()) then
+                        fruitHopScanStart = os.clock()
+                        return
+                    end
+                    if os.clock() < (RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL or 0) then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🎁 Đang chờ nhận & cất Trái / Vật phẩm thưởng sau khi hạ Boss / Nhà Máy..."
+                        if FruitStorage and FruitStorage.FlushBeforeHop and FruitStorage.CountHeldFruits and FruitStorage.CountHeldFruits() > 0 then
+                            FruitStorage.FlushBeforeHop()
+                        end
+                        fruitHopScanStart = os.clock()
+                        return
+                    end
                     local precious = findPreciousHeldItem()
                     if precious then
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "⚠️ Đang giữ " .. precious .. " — tạm dừng Hop để không mất vật phẩm quý!"
@@ -3462,7 +4178,7 @@ task.spawn(function()
                     local elapsed = os.clock() - fruitHopScanStart
                     if elapsed < hopDelay then
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format(
-                            "🔍 Đang quét bản đồ tìm Trái (%.1fs/%ds) · Đã nhặt: %d",
+                            "🔍 Đang quét Trái · Nhà Máy · Boss Server (%.1fs/%ds) · Đã nhặt: %d",
                             elapsed,
                             hopDelay,
                             pickedThisServer
@@ -3493,6 +4209,12 @@ task.spawn(function()
 
                     -- Kiểm tra lần cuối trước khi rời server
                     if not _G.ServerHopNoFruit or #getSpawnedFruits(false) > 0 then
+                        return
+                    end
+                    if (WorldSea == 2 and _G.FruitHopFactory == true and isFactoryCoreActive())
+                        or (RuntimeEnv.HAOTOOL_HOP_HUNT and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork and RuntimeEnv.HAOTOOL_HOP_HUNT.HasPendingWork())
+                        or findPreciousHeldItem() ~= nil then
+                        fruitHopScanStart = os.clock()
                         return
                     end
 

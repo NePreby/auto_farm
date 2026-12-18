@@ -159,9 +159,16 @@ local function getActiveMovementMode(forceRefresh)
     -- Trái đang tồn tại được nhặt trước, sau đó tự trả quyền di chuyển cho sự kiện / nâng tộc / farm.
     elseif (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget and activeFruitTarget.Parent then
         resolved = "fruit"
-    elseif _G.AutoFactory and WorldSea == 2 and isFactoryCoreActive() then
+    elseif (_G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)) and WorldSea == 2 and isFactoryCoreActive() then
         resolved = "factory"
     else
+        local hopHuntMode = (_G.ServerHopNoFruit == true)
+            and RuntimeEnv.HAOTOOL_HOP_HUNT
+            and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode
+            and RuntimeEnv.HAOTOOL_HOP_HUNT.GetPriorityMode() or nil
+        if hopHuntMode then
+            resolved = hopHuntMode
+        else
         local specialMode = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
             and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode
             and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetPriorityMode() or nil
@@ -227,6 +234,7 @@ local function getActiveMovementMode(forceRefresh)
                     end
                 end
             end
+        end
         end
     end
 

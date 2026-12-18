@@ -12810,13 +12810,14 @@ end)()
 local FactoryModule = {}
 do
 local lastFactoryStatus = "Chờ Nhà Máy xuất hiện"
-local FACTORY_ROOF_POS = Vector3.new(424.387, 275.000, -429.620) -- Đứng trên nóc Nhà Máy an toàn
+local FACTORY_CORE_FALLBACK = Vector3.new(448.5, 221.0, -441.4)
 
 local function findFactoryCore()
     local enemies = workspace:FindFirstChild("Enemies")
     if enemies then
         local core = enemies:FindFirstChild("Core")
-        if core and core:FindFirstChild("Humanoid") and core.Humanoid.Health > 0 then
+        local hum = core and core:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
             return core
         end
     end
@@ -12824,24 +12825,30 @@ local function findFactoryCore()
     local factory = map and map:FindFirstChild("Factory")
     if factory then
         local core = factory:FindFirstChild("Core", true)
-        if core and core:FindFirstChild("Humanoid") and core.Humanoid.Health > 0 then
+        local hum = core and core:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
             return core
         end
     end
     for _, child in ipairs(workspace:GetChildren()) do
-        if child.Name == "Core" and child:FindFirstChild("Humanoid") and child.Humanoid.Health > 0 then
-            return child
+        if child.Name == "Core" then
+            local hum = child:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                return child
+            end
         end
     end
     return nil
 end
 
 FactoryModule.ShouldRun = function()
-    return _G.AutoFactory and WorldSea == 2 and findFactoryCore() ~= nil
+    local enabled = _G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)
+    return enabled and WorldSea == 2 and findFactoryCore() ~= nil
 end
 
 FactoryModule.Step = function()
-    if not _G.AutoFactory then return end
+    local enabled = _G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)
+    if not enabled then return end
     if WorldSea ~= 2 then
         lastFactoryStatus = "Auto Factory chỉ hoạt động tại Biển 2."
         return
@@ -12850,14 +12857,31 @@ FactoryModule.Step = function()
     local core = findFactoryCore()
     if core then
         if modeCanMove("factory") then
-            lastFactoryStatus = "Đã phát hiện Lõi! Đang đánh Lõi Nhà Máy từ trên nóc (Anti-Ban)"
-            equipWeapon(_G.SelectWeapon)
-            toTarget(CFrame.new(FACTORY_ROOF_POS))
+            local hum = core:FindFirstChildOfClass("Humanoid")
+            local hpPct = (hum and hum.MaxHealth > 0) and math.floor((hum.Health / hum.MaxHealth) * 100) or 100
+            lastFactoryStatus = string.format("🏭 Đang đánh Lõi Nhà Máy (HP %d%%)", hpPct)
+            if _G.ServerHopNoFruit == true then
+                RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL = os.clock() + 2.8
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = lastFactoryStatus .. " — hạ xong nhận Trái thưởng rồi mới Hop!"
+            end
 
-            local primaryPart = core.PrimaryPart or core:FindFirstChildWhichIsA("BasePart")
+            local primaryPart = core:FindFirstChild("HumanoidRootPart") or core.PrimaryPart or core:FindFirstChildWhichIsA("BasePart")
+            local hoverPos = primaryPart and (primaryPart.Position + Vector3.new(0, 22, 0)) or FACTORY_CORE_FALLBACK
+            equipWeapon(_G.SelectWeapon or "Melee")
+            local char = Player.Character
+            local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+            if not myRoot or (myRoot.Position - hoverPos).Magnitude > 26 then
+                toTarget(CFrame.new(hoverPos), function()
+                    local liveCore = findFactoryCore()
+                    return (not (_G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory))) or liveCore == nil
+                end)
+            else
+                holdWaitHover(hoverPos)
+            end
+
             if primaryPart then
                 pcall(function()
-                    local sz = math.max(_G.HitboxSize or 15, 60)
+                    local sz = math.max(_G.HitboxSize or 15, 45)
                     primaryPart.Size = Vector3.new(sz, sz, sz)
                     primaryPart.CanCollide = false
                 end)
@@ -12865,9 +12889,7 @@ FactoryModule.Step = function()
 
             activeFarmTarget = core
             attack()
-            if _G.AutoSkill then
-                useSkills(true)
-            end
+            useSkills(true)
         end
     else
         lastFactoryStatus = "Đang chờ Nhà Máy mở cửa (Vẫn farm level/nhiệm vụ bình thường)"
