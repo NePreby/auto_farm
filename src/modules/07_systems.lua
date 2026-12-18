@@ -13726,6 +13726,9 @@ end
             statusTitle = "🏴‍☠️ Đang đánh Pirate Raid"
         elseif mode == "elite_hunter" then
             statusTitle = "⚔️ Đang săn Elite Hunter"
+        elseif mode == "dough_king" then
+            statusTitle = "👑 Đang săn & triệu hồi Dough King (Vua Bột)"
+            detail = tostring(RuntimeEnv.HAOTOOL_DOUGH_KING_STATUS or "")
         elseif mode == "cake_prince" then
             statusTitle = "🍰 Đang farm Cake Prince / Dough King"
         elseif mode == "race_mirage" then
@@ -14036,7 +14039,7 @@ end
         "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoFruitFinder", "AutoCollectFruit",
         "AutoGachaFruit", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSecret3000",
         "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
-        "AutoDarkbeard", "AutoCursedCaptain", "AutoCakePrince", "AutoEliteHunter", "AutoPirateRaid",
+        "AutoDarkbeard", "AutoCursedCaptain", "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoPirateRaid",
     }
 
     Perf.GetActiveFeatureCount = function()

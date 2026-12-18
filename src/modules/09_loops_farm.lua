@@ -1295,6 +1295,11 @@ task.spawn(function()
 
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
+                    if WorldSea == 3 and (mobNameMatches(boss.Name, "Dough King") or mobNameMatches(boss.Name, "Cake Prince"))
+                        and type(RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN) == "function" then
+                        RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN(boss, function() return not _G.AutoFarmBoss end)
+                        return
+                    end
                     if boss ~= trackedManualBoss then
                         trackedManualBoss = boss
                         manualBossBaseHp = nil
@@ -3176,6 +3181,11 @@ do
             return false
         end
         setSpecialStatus(string.format("⚔️ Đang đánh Boss %s...", bossName))
+        if WorldSea == 3 and (bossName == "Dough King" or bossName == "Cake Prince")
+            and type(RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN) == "function" then
+            RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN(boss)
+            return true
+        end
         if inRS then
             local bRoot = boss:FindFirstChild("HumanoidRootPart")
             local dest = (bRoot and bRoot.Position) or fallbackPos
@@ -3230,7 +3240,8 @@ do
             for _, id in ipairs(ITEM_ORDER_BOSS) do
                 local def = ITEM_DEFS[id]
                 local reserveFistForCyborg = (id == "fist" and _G.AutoCyborgRace == true and _G.CyborgFistInserted ~= true)
-                if (not reserveFistForCyborg) and held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
+                local reserveChaliceForDK = (_G.AutoDoughKing == true and (id == "gods_chalice" or id == "sweet_chalice"))
+                if (not reserveFistForCyborg) and (not reserveChaliceForDK) and held[id] and def.Sea == WorldSea and now >= (itemRetryBlockedUntil[id] or 0) then
                     return "special_item_boss", "item", id, held[id]
                 end
             end
@@ -3403,7 +3414,7 @@ do
         end
 
         if id == "sweet_chalice" then
-            setSpecialStatus("🍰 Đang mang Sweet Chalice tới drip_mama (Cake Land) triệu hồi Dough King...")
+            setSpecialStatus("🍰 Đang mang Sweet Chalice tới drip_mama (Cake Land) kiểm tra & triệu hồi Dough King...")
             local npc, part = findNpcModelByKeywords({ "drip_mama", "cake" })
             local targetPos = (part and part.Position) or DRIP_MAMA_POS
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -3412,15 +3423,32 @@ do
                 return
             end
             stopFarmMovement()
-            equipSpecialTool(tool)
             local _, spawnerRes = safeCommF("CakePrinceSpawner", true)
-            interactNpcDialogueKeywords(npc, part)
-            task.wait(0.45)
+            local spNorm = type(spawnerRes) == "string" and (type(RuntimeEnv.HAOTOOL_STRIP_VI_FN) == "function" and RuntimeEnv.HAOTOOL_STRIP_VI_FN(spawnerRes) or string.lower(spawnerRes)) or ""
+            local spRemNum = tonumber(spNorm:match("(%d+)"))
+            local portalReady = spNorm:find("open the portal", 1, true) ~= nil
+                or spNorm:find("do you want", 1, true) ~= nil
+                or spNorm:find("mo cong", 1, true) ~= nil
+                or spNorm:find("ngay bay gio", 1, true) ~= nil
+                or (spRemNum ~= nil and spRemNum <= 0)
+            if portalReady then
+                pcall(function()
+                    RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 8
+                    equipSpecialTool(tool)
+                    task.wait(0.2)
+                    if tool and tool.Parent == Player.Character then
+                        safeCommF("CakePrinceSpawner")
+                        interactNpcDialogueKeywords(npc, part)
+                        task.wait(0.5)
+                    end
+                end)
+                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+            end
             local stillSweet = scanHeldSpecialItems(true).sweet_chalice
             if (not stillSweet) or findSpecialBossEntity("Dough King") then
                 itemFailCount.sweet_chalice = 0
                 summonedBossWatch["Dough King"] = os.clock() + 360
-                notify("🍰 ĐÃ TRIỆU HỒI DOUGH KING!", "Đã dùng Sweet Chalice triệu hồi Dough King — đang vào đánh!", 8)
+                notify("🍰 ĐÃ TRIỆU HỒI DOUGH KING!", "Đã dùng Sweet Chalice triệu hồi Dough King — đang vào Gương Không Gian đánh!", 8)
             else
                 itemRetryBlockedUntil.sweet_chalice = os.clock() + 35
                 local infoStr = type(spawnerRes) == "string" and ("\n" .. spawnerRes) or ""
@@ -4370,6 +4398,13 @@ do
 
         if payload.IsGhoulBoss then
             RuntimeEnv.HAOTOOL_HOP_POST_REWARD_UNTIL = now + 2.2
+        end
+
+        if WorldSea == 3 and (mobNameMatches(bossName, "Dough King") or mobNameMatches(bossName, "Cake Prince"))
+            and type(RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN) == "function" then
+            RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👑 Phát hiện " .. bossName .. " — đang vào Gương Không Gian (Dimensional Shift) đánh Boss!"
+            RuntimeEnv.HAOTOOL_ENGAGE_DIMENSIONAL_BOSS_FN(boss, function() return not _G.ServerHopNoFruit end)
+            return
         end
 
         local bRoot = boss:FindFirstChild("HumanoidRootPart") or boss.PrimaryPart or boss:FindFirstChildWhichIsA("BasePart")

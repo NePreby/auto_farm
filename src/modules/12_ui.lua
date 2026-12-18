@@ -1839,6 +1839,82 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 
+    local DoughKingSection = BossEventTab:AddSection("Săn Boss Dough King / Vua Bột (Mirror Fractal · Biển 3)")
+
+    local doughKingStatusParagraph = DoughKingSection:AddParagraph({
+        Title = "Tiến độ & Trạng thái Dough King",
+        Content = (EventModule.GetDoughKingStatus and EventModule.GetDoughKingStatus(false)) or "Chưa bật Auto Boss Dough King.",
+    })
+
+    local lastDkStatusRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(3.5)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and doughKingStatusParagraph and doughKingStatusParagraph.SetDesc
+                and EventModule.GetDoughKingStatus then
+                local st = EventModule.GetDoughKingStatus(false)
+                if st ~= lastDkStatusRendered then
+                    lastDkStatusRendered = st
+                    pcall(function() doughKingStatusParagraph:SetDesc(st) end)
+                end
+            end
+        end
+    end)
+
+    DoughKingSection:AddToggle("AutoDoughKingToggle", {
+        Title = "👑 Tự động săn & triệu hồi Boss Dough King (Vua Bột — Biển 3)",
+        Description = "Tự sang Biển 3 (Lv ≥ 1500) → cày 10 Ca Cao → Săn Elite/Cầu mộ lấy God's Chalice → Ghép Sweet Chalice → Dọn 500 quái Cake → Mở cổng Gương & hạ Dough King.",
+        Default = _G.AutoDoughKing,
+        Callback = function(v)
+            _G.AutoDoughKing = v
+            RuntimeEnv._modeCacheAt = 0
+            if v then
+                notify("👑 Auto Dough King", "Đã bật tự động săn & triệu hồi Boss Dough King (Vua Bột)!", 5)
+            else
+                stopFarmMovement()
+            end
+        end,
+    })
+
+    DoughKingSection:AddDropdown("DoughKingModeDrop", {
+        Title = "Chế độ săn Dough King",
+        Values = (EventModule.GetDoughKingModes and EventModule.GetDoughKingModes()) or {
+            "Tự động toàn trình (10 Cocoa → Săn Elite/Cầu mộ → Ghép Chén → 500 Quái → Mở Dough King)",
+            "Săn God's Chalice nhanh (10 Cocoa → Elite + Quét Rương + Hop Server)",
+            "Chỉ Dọn 500 Quái Cake Land & Mở Dough King khi có sẵn Chén",
+        },
+        Default = _G.DoughKingMode,
+        Callback = function(v)
+            _G.DoughKingMode = v
+            RuntimeEnv._modeCacheAt = 0
+        end,
+    })
+
+    DoughKingSection:AddToggle("DoughKingSafeBufferToggle", {
+        Title = "Chốt an toàn 485/500 quái khi chưa có Sweet Chalice",
+        Description = "Mặc định BẬT để người lạ không mở nhầm Cake Prince làm mất 500 quái. Tắt nếu đi cùng đồng đội đang cầm sẵn Sweet Chalice.",
+        Default = _G.DoughKingSafeBuffer,
+        Callback = function(v)
+            _G.DoughKingSafeBuffer = v
+        end,
+    })
+
+    DoughKingSection:AddButton({
+        Title = "Kiểm tra tiến độ Dough King (Ca Cao · Chén · Đếm 500 quái)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule.GetDoughKingStatus then
+                    local st = EventModule.GetDoughKingStatus(true)
+                    if doughKingStatusParagraph and doughKingStatusParagraph.SetDesc then
+                        pcall(function() doughKingStatusParagraph:SetDesc(st) end)
+                    end
+                    notify("👑 Tiến độ Dough King", st, 9)
+                end
+            end)
+        end,
+    })
+
     FarmEventSection:AddToggle("AutoCursedCaptainToggle", {
         Title = "Tự săn Boss Tộc Quỷ (Cursed Captain — Biển 2)",
         Default = _G.AutoCursedCaptain,
@@ -1858,7 +1934,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
     })
 
     FarmEventSection:AddToggle("AutoCakePrinceToggle", {
-        Title = "Tự săn Cake Prince / Dough King (Biển 3)",
+        Title = "Tự farm Cake Prince thường (500 quái Cake Land — Biển 3)",
         Default = _G.AutoCakePrince,
         Callback = function(v)
             _G.AutoCakePrince = v
@@ -4817,6 +4893,9 @@ local teleportOptionMap = {
         AutoCursedCaptainToggle = "AutoCursedCaptain",
         AutoPirateRaidToggle = "AutoPirateRaid",
         AutoCakePrinceToggle = "AutoCakePrince",
+        AutoDoughKingToggle = "AutoDoughKing",
+        DoughKingModeDrop = "DoughKingMode",
+        DoughKingSafeBufferToggle = "DoughKingSafeBuffer",
         AutoEliteHunterToggle = "AutoEliteHunter",
         AutoHopAdminToggle = "AutoHopAdmin",
         AutoAntiCrashToggle = "AutoAntiCrash",

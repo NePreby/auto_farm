@@ -60,6 +60,9 @@ setDefault("AutoFrozenDimension", false)
 setDefault("AutoFactory", false)
 setDefault("AutoPirateRaid", false)
 setDefault("AutoCakePrince", false)
+setDefault("AutoDoughKing", false)
+setDefault("DoughKingMode", "Tự động toàn trình (10 Cocoa → Săn Elite/Cầu mộ → Ghép Chén → 500 Quái → Mở Dough King)")
+setDefault("DoughKingSafeBuffer", true)
 setDefault("AutoEliteHunter", false)
 setDefault("AutoEventBoss", false)
 setDefault("AutoDarkbeard", false)
@@ -218,7 +221,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
         "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
         "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
-        "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
+        "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
         "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
         "AutoFarmObs", "AutoFarmBone", "AutoRandomBone",
         "AutoFarmFragment", "AutoFarmChest",
@@ -295,7 +298,7 @@ local TELEPORT_STATE_KEYS = {
     "SeaUseSword", "SeaSwordZ", "SeaSwordX",
     "SeaUseGun", "SeaGunZ", "SeaGunX",
     "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "PreferFistForCyborg", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
