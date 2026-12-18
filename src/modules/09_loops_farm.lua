@@ -2690,7 +2690,7 @@ do
             Label = "🍰 Sweet Chalice (Chén Thánh Ngọt -> Dough King)",
             BossName = "Dough King",
             BossPos = DOUGH_KING_POS,
-            Keywords = { "sweet chalice", "chén thánh ngọt", "chen thanh ngot" },
+            Keywords = { "sweet chalice", "chén thánh ngọt", "chen thanh ngot", "cốc thánh ngọt", "coc thanh ngot", "chén ngọt", "chen ngot" },
         },
         gods_chalice = {
             Id = "gods_chalice",
@@ -2699,7 +2699,7 @@ do
             Label = "🏆 God's Chalice (Chén Thánh -> rip_indra)",
             BossName = "rip_indra True Form",
             BossPos = INDRA_BOSS_POS,
-            Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh" },
+            Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh", "cốc thánh", "coc thanh" },
             Exclude = { "sweet", "ngọt", "ngot" },
         },
     }
@@ -4637,7 +4637,7 @@ task.spawn(function()
     local lastLoop7JobId = tostring(game.JobId or "")
     local PRECIOUS_KEEP_KEYWORDS = {
         "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi",
-        "god's chalice", "sweet chalice", "chén thánh", "chen thanh",
+        "god's chalice", "sweet chalice", "chén thánh", "chen thanh", "cốc thánh", "coc thanh", "chén ngọt", "chen ngot",
         "core brain", "lõi não", "loi nao",
         "hallow essence", "fire essence",
         "library key", "chìa khóa thư viện", "chia khoa thu vien",

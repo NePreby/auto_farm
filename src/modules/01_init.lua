@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.8"
+local RequestedScriptVersion = "5.3.9"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.8 — AUTO DOUGH KING (VUA BỘT) & DIMENSIONAL SHIFT ENGINE
+    HAOTOOL | BLOX FRUITS v5.3.9 — FIX VI CACAO RECOGNITION & DOUGH KING ELITE PATROL
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -133,7 +133,7 @@ local safeCommF
             end
         elseif type(a1) == "string" then
             -- Xóa cache kho ngay khi có thao tác thay đổi vật phẩm / mua / quay / rút trái
-            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadFruit" or a1 == "LoadItem" or a1 == "PurchaseRawFruit" or a1:sub(1, 3) == "Buy" then
+            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadFruit" or a1 == "LoadItem" or a1 == "PurchaseRawFruit" or a1 == "SweetChaliceNpc" or a1:sub(1, 3) == "Buy" then
                 commCache["getInventory"] = nil
                 commCache["getInventoryWeapons"] = nil
                 commCache["getInventoryFruits"] = nil

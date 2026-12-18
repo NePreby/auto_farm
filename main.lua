@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.8"
+local RequestedScriptVersion = "5.3.9"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.8 — AUTO DOUGH KING (VUA BỘT) & DIMENSIONAL SHIFT ENGINE
+    HAOTOOL | BLOX FRUITS v5.3.9 — FIX VI CACAO RECOGNITION & DOUGH KING ELITE PATROL
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -119,7 +119,7 @@ local safeCommF
                 return true, table.unpack(entry.packed, 1, entry.packed.n)
             end
         elseif type(a1) == "string" then
-            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadFruit" or a1 == "LoadItem" or a1 == "PurchaseRawFruit" or a1:sub(1, 3) == "Buy" then
+            if a1 == "Bones" or a1 == "StoreFruit" or a1 == "LoadFruit" or a1 == "LoadItem" or a1 == "PurchaseRawFruit" or a1 == "SweetChaliceNpc" or a1:sub(1, 3) == "Buy" then
                 commCache["getInventory"] = nil
                 commCache["getInventoryWeapons"] = nil
                 commCache["getInventoryFruits"] = nil
@@ -23977,7 +23977,7 @@ do
             Label = "🍰 Sweet Chalice (Chén Thánh Ngọt -> Dough King)",
             BossName = "Dough King",
             BossPos = DOUGH_KING_POS,
-            Keywords = { "sweet chalice", "chén thánh ngọt", "chen thanh ngot" },
+            Keywords = { "sweet chalice", "chén thánh ngọt", "chen thanh ngot", "cốc thánh ngọt", "coc thanh ngot", "chén ngọt", "chen ngot" },
         },
         gods_chalice = {
             Id = "gods_chalice",
@@ -23986,7 +23986,7 @@ do
             Label = "🏆 God's Chalice (Chén Thánh -> rip_indra)",
             BossName = "rip_indra True Form",
             BossPos = INDRA_BOSS_POS,
-            Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh" },
+            Keywords = { "god's chalice", "gods chalice", "chén thánh", "chen thanh", "cốc thánh", "coc thanh" },
             Exclude = { "sweet", "ngọt", "ngot" },
         },
     }
@@ -25791,7 +25791,7 @@ task.spawn(function()
     local lastLoop7JobId = tostring(game.JobId or "")
     local PRECIOUS_KEEP_KEYWORDS = {
         "fist of darkness", "nắm đấm bóng tối", "nam dam bong toi",
-        "god's chalice", "sweet chalice", "chén thánh", "chen thanh",
+        "god's chalice", "sweet chalice", "chén thánh", "chen thanh", "cốc thánh", "coc thanh", "chén ngọt", "chen ngot",
         "core brain", "lõi não", "loi nao",
         "hallow essence", "fire essence",
         "library key", "chìa khóa thư viện", "chia khoa thu vien",
@@ -26304,6 +26304,7 @@ end)()
     local dkState = {
         status = "Chưa bật Auto Boss Dough King.",
         invAt = 0,
+        invLoaded = false,
         cocoa = 0,
         hasFractal = false,
         spawnerAt = 0,
@@ -26312,6 +26313,8 @@ end)()
         spawnerRaw = "",
         cocoaCampIdx = 1,
         cakeCampIdx = 1,
+        elitePatrolIdx = 1,
+        lastEliteProbeAt = 0,
         mirrorBossRef = nil,
         mirrorTries = 0,
         lastMirrorAt = 0,
@@ -26864,10 +26867,25 @@ end)()
             if cont then
                 for _, item in ipairs(cont:GetChildren()) do
                     if item:IsA("Tool") then
-                        local norm = normViText(item.Name or "")
-                        if norm:find("sweet chalice", 1, true) or norm:find("chen thanh ngot", 1, true) then
+                        local parts = { tostring(item.Name or "") }
+                        for _, aName in ipairs({ "OriginalName", "ItemName" }) do
+                            local okA, aVal = pcall(function() return item:GetAttribute(aName) end)
+                            if okA and type(aVal) == "string" and aVal ~= "" then
+                                table.insert(parts, aVal)
+                            end
+                        end
+                        local norm = normViText(table.concat(parts, " "))
+                        if norm:find("sweet chalice", 1, true)
+                            or norm:find("chen thanh ngot", 1, true)
+                            or norm:find("coc thanh ngot", 1, true)
+                            or norm:find("chen ngot", 1, true)
+                            or norm:find("ly ngot", 1, true) then
                             sweetTool = sweetTool or item
-                        elseif (norm:find("god's chalice", 1, true) or norm:find("gods chalice", 1, true) or norm:find("chen thanh", 1, true))
+                        elseif (norm:find("god's chalice", 1, true)
+                            or norm:find("gods chalice", 1, true)
+                            or norm:find("chen thanh", 1, true)
+                            or norm:find("coc thanh", 1, true)
+                            or norm:find("ly thanh", 1, true))
                             and (not norm:find("sweet", 1, true)) and (not norm:find("ngot", 1, true)) then
                             godsTool = godsTool or item
                         end
@@ -26880,18 +26898,41 @@ end)()
     local function getDoughKingInventoryState(forceRefresh)
         local sweetTool, godsTool = findHeldChaliceTools()
         local now = os.clock()
-        if forceRefresh or (now - dkState.invAt) >= 3.0 then
-            dkState.invAt = now
+        if forceRefresh or (not dkState.invLoaded) or (now - dkState.invAt) >= 3.0 then
             local okInv, inv = safeCommF("getInventory")
             if okInv and type(inv) == "table" then
+                dkState.invAt = now
+                dkState.invLoaded = true
                 local cocoa, fractal = 0, false
-                for _, item in pairs(inv) do
+                for key, item in pairs(inv) do
                     if type(item) == "table" then
-                        local n = normViText(item.Name or item.name or "")
-                        local cnt = tonumber(item.Count or item.count) or 0
-                        if n:find("conjured cocoa", 1, true) or n:find("ca cao", 1, true) then
-                            cocoa = math.max(cocoa, cnt)
-                        elseif n:find("mirror fractal", 1, true) or n:find("manh guong", 1, true) then
+                        local rawParts = {}
+                        if type(key) == "string" then table.insert(rawParts, key) end
+                        for _, fName in ipairs({ "Name", "name", "DisplayName", "OriginalName", "ItemName" }) do
+                            local fv = item[fName]
+                            if type(fv) == "string" and fv ~= "" then
+                                table.insert(rawParts, fv)
+                            end
+                        end
+                        local n = normViText(table.concat(rawParts, " "))
+                        local rawCnt = item.Count or item.count or item.Amount or item.Value
+                        local cnt = (rawCnt ~= nil) and (tonumber(rawCnt) or 0) or 1
+                        local itemType = normViText(tostring(item.Type or ""))
+                        if itemType ~= "blox fruit"
+                            and (not n:find("chalice", 1, true))
+                            and (not n:find("chen", 1, true))
+                            and (not n:find("coc ", 1, true))
+                            and (n:find("conjured cocoa", 1, true)
+                                or n:find("bot cacao", 1, true)
+                                or n:find("cacao", 1, true)
+                                or n:find("cocoa", 1, true)
+                                or n:find("ca cao", 1, true)) then
+                            cocoa = math.max(cocoa, math.floor(cnt))
+                        elseif n:find("mirror fractal", 1, true)
+                            or n:find("manh guong", 1, true)
+                            or n:find("manh vo guong", 1, true)
+                            or n:find("phan canh guong", 1, true)
+                            or n:find("guong phan", 1, true) then
                             if cnt > 0 then fractal = true end
                         end
                     end
@@ -26939,14 +26980,26 @@ end)()
     local function findLiveNpcByKeywords(keywords, fallbackPos)
         local npcs = workspace:FindFirstChild("NPCs")
         if npcs then
+            local nearNpc, nearPos, nearDist = nil, nil, 28
             for _, npc in ipairs(npcs:GetChildren()) do
                 local n = normViText(npc.Name or "")
+                local p = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
                 for _, kw in ipairs(keywords) do
-                    if n:find(kw, 1, true) then
-                        local p = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
-                        if p then return npc, p.Position end
+                    if n:find(kw, 1, true) and p then
+                        return npc, p.Position
                     end
                 end
+                if p and fallbackPos then
+                    local d = (p.Position - fallbackPos).Magnitude
+                    if d < nearDist then
+                        nearDist = d
+                        nearNpc = npc
+                        nearPos = p.Position
+                    end
+                end
+            end
+            if nearNpc and nearPos then
+                return nearNpc, nearPos
             end
         end
         return nil, fallbackPos
@@ -27082,7 +27135,7 @@ end)()
     end
     local function farmCocoaStep(cocoaCount, hasGods)
         setDkStatus(string.format(
-            "🍫 %sĐang cày Ca Cao Phù Phép (%d/10 Conjured Cocoa) tại Đảo Sô-cô-la...",
+            "🍫 %sĐang cày Bột Cacao Diệu Kì (%d/10) tại Đảo Sô-cô-la...",
             hasGods and "Đã có God's Chalice! " or "Bước 1/4: ",
             cocoaCount
         ))
@@ -27196,12 +27249,20 @@ end)()
             end
         end
     end
+    local function hasActiveEliteQuestNow()
+        local qNorm = normViText(tostring(getActiveQuestText() or ""))
+        if qNorm == "" then return false end
+        return qNorm:find("diablo", 1, true) ~= nil
+            or qNorm:find("deandre", 1, true) ~= nil
+            or qNorm:find("urban", 1, true) ~= nil
+            or qNorm:find("elite", 1, true) ~= nil
+            or qNorm:find("tinh nhue", 1, true) ~= nil
+            or qNorm:find("tinh anh", 1, true) ~= nil
+    end
     local function stepDoughKingEliteHunt(elite)
         local now = os.clock()
-        local qText = string.lower(tostring(getActiveQuestText() or ""))
-        local hasEliteQ = qText ~= "" and (qText:find("diablo", 1, true) or qText:find("deandre", 1, true)
-            or qText:find("urban", 1, true) or qText:find("elite", 1, true)
-            or qText:find("tinh nhuệ", 1, true) or qText:find("tinh nhue", 1, true) or qText:find("tinh anh", 1, true))
+        local qText = tostring(getActiveQuestText() or "")
+        local hasEliteQ = hasActiveEliteQuestNow()
         if (qText ~= "" or hasClassicQuestGuiVisible()) and not hasEliteQ and (now - lastEliteAbandonAt) >= 4 then
             lastEliteAbandonAt = now
             abandonQuest()
@@ -27209,7 +27270,7 @@ end)()
             task.wait(0.3)
         end
         if not hasEliteQ then
-            setDkStatus("🐱 Phát hiện Boss Elite (" .. tostring(elite.Name) .. ") — đang nhận NV tại Mèo săn God's Chalice...")
+            setDkStatus("🐱 Phát hiện Boss Elite (" .. tostring(elite and elite.Name or "Elite") .. ") — đang nhận NV tại Mèo săn God's Chalice...")
             local _, catPos = findLiveNpcByKeywords({"elite hunter", "tho san tinh nhue"}, DK_CFG.ELITE_CAT_POS)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - catPos).Magnitude > 20 then
@@ -27227,18 +27288,29 @@ end)()
             end
             return
         end
-        setDkStatus("⚔️ Đang hạ Boss Elite " .. tostring(elite.Name) .. " săn God's Chalice...")
-        if elite.Parent == ReplicatedStorage then
-            local root = elite:FindFirstChild("HumanoidRootPart") or elite.PrimaryPart
-            if root then
-                toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
-                    local live = findEliteBoss()
-                    return (not _G.AutoDoughKing) or (live ~= nil and live.Parent ~= ReplicatedStorage)
-                end)
+        elite = elite or findEliteBoss()
+        if elite then
+            setDkStatus("⚔️ Đang hạ Boss Elite " .. tostring(elite.Name) .. " săn God's Chalice...")
+            if elite.Parent == ReplicatedStorage then
+                local root = elite:FindFirstChild("HumanoidRootPart") or elite.PrimaryPart
+                if root then
+                    toTarget(CFrame.new(root.Position + Vector3.new(0, 18, 0)), function()
+                        local live = findEliteBoss()
+                        return (not _G.AutoDoughKing) or (live ~= nil and live.Parent ~= ReplicatedStorage)
+                    end)
+                end
+            else
+                engageTarget(elite, elite.Name, _G.SelectWeapon, false)
             end
-        else
-            engageTarget(elite, elite.Name, _G.SelectWeapon, false)
+            return
         end
+        clearFarmTarget()
+        dkState.elitePatrolIdx = (dkState.elitePatrolIdx % #DK_CFG.ELITE_PATROL) + 1
+        setDkStatus("🔍 Đang giữ NV Boss Elite — rà tìm Diablo/Deandre/Urban đảo " .. dkState.elitePatrolIdx .. "/4 để lấy God's Chalice...")
+        toTarget(CFrame.new(DK_CFG.ELITE_PATROL[dkState.elitePatrolIdx]), function()
+            local live = findEliteBoss()
+            return (not _G.AutoDoughKing) or (not hasActiveEliteQuestNow()) or (live ~= nil and live.Parent ~= ReplicatedStorage) or (findDoughKingBoss() ~= nil)
+        end)
     end
     local function stepAutoDoughKing()
         local lv = getPlayerLevel()
@@ -27292,6 +27364,10 @@ end)()
             end
             return
         end
+        if (not isOnly500Mode) and (not dkState.invLoaded) then
+            setDkStatus("⏳ Đang đọc Kho Vật Phẩm kiểm tra Bột Cacao Diệu Kì & Chén Thánh...")
+            return
+        end
         if (not isOnly500Mode) and cocoaCount < 10 then
             farmCocoaStep(cocoaCount, false)
             return
@@ -27305,7 +27381,15 @@ end)()
                 if findHeldChaliceTools() then return end
             end
             local elite = findEliteBoss()
-            if elite then
+            local holdingElite = hasActiveEliteQuestNow()
+            if (not elite) and (not holdingElite) and (os.clock() - dkState.lastEliteProbeAt) >= 55 then
+                dkState.lastEliteProbeAt = os.clock()
+                safeCommF("EliteHunter")
+                task.wait(0.25)
+                holdingElite = hasActiveEliteQuestNow()
+                elite = findEliteBoss()
+            end
+            if elite or holdingElite then
                 activeEliteBoss = elite
                 stepDoughKingEliteHunt(elite)
                 return
@@ -27356,7 +27440,7 @@ end)()
             or (spMode == "portal_open" and "Cổng Gương đang mở!"
             or (spRem and string.format("%d/500 (còn %d con)", math.max(0, 500 - spRem), spRem) or "Chưa đọc được"))
         return string.format(
-            "Boss Dough King: %s • Mirror Fractal: %s\nCa Cao Phù Phép: %d/10 • Chén: %s\nTiến độ Cake Land: %s\nTrạng thái: %s",
+            "Boss Dough King: %s • Mirror Fractal: %s\nBột Cacao Diệu Kì: %d/10 • Chén: %s\nTiến độ Cake Land: %s\nTrạng thái: %s",
             dkAlive and "👑 ĐANG XUẤT HIỆN!" or "Chưa mở",
             hasFractal and "✅ Đã có" or "Chưa có",
             cocoaCount,
