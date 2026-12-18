@@ -1264,14 +1264,43 @@ do
 end
 -- ====== LOOP 3: Auto Farm Boss ======
 task.spawn(function()
+    local trackedManualBoss = nil
+    local manualBossBaseHp = nil
+    local manualBossCloseSince = 0
+    local manualBossDamaged = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBoss = _G.AutoFarmBoss and modeCanMove("boss")
         task.wait(activeBoss and 0.06 or 0.7)
 
-        if activeBoss then
+        if not activeBoss then
+            trackedManualBoss = nil
+            manualBossBaseHp = nil
+            manualBossCloseSince = 0
+            manualBossDamaged = false
+        else
             runFeature("Auto Farm Boss", function()
+                local selBoss = tostring(_G.SelectedBoss or "")
+                if selBoss ~= "" and type(RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN) == "function" then
+                    local okOpen, lockReason = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN(selBoss, false)
+                    if not okOpen then
+                        _G.AutoFarmBoss = false
+                        if Fluent and Fluent.Options and Fluent.Options.AutoFarmBoss and Fluent.Options.AutoFarmBoss.SetValue then
+                            pcall(function() Fluent.Options.AutoFarmBoss:SetValue(false) end)
+                        end
+                        stopFarmMovement()
+                        notify("🔒 Phòng Boss chưa mở khóa", tostring(lockReason or ("Bạn chưa mở khóa phòng Boss " .. selBoss .. ".")), 8)
+                        return
+                    end
+                end
+
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
+                    if boss ~= trackedManualBoss then
+                        trackedManualBoss = boss
+                        manualBossBaseHp = nil
+                        manualBossCloseSince = 0
+                        manualBossDamaged = false
+                    end
                     local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     local bRoot = boss:FindFirstChild("HumanoidRootPart")
                     local needTransit = myRoot and bRoot and (
@@ -1280,6 +1309,7 @@ task.spawn(function()
                     )
                     if needTransit then
                         clearFarmTarget()
+                        manualBossCloseSince = 0
                         local hoverY = (WorldSea == 2 and bRoot.Position.Z > 25000) and 11 or 18
                         toTarget(CFrame.new(bRoot.Position + Vector3.new(0, hoverY, 0)), function()
                             if not _G.AutoFarmBoss then return true end
@@ -1289,10 +1319,46 @@ task.spawn(function()
                         end)
                         return
                     end
+                    local bHum = boss:FindFirstChildOfClass("Humanoid")
+                    if myRoot and bRoot and bHum and bHum.Health > 0 and (myRoot.Position - bRoot.Position).Magnitude <= 42 then
+                        local now = os.clock()
+                        if manualBossBaseHp == nil then
+                            manualBossBaseHp = bHum.Health
+                            manualBossCloseSince = now
+                        elseif bHum.Health < manualBossBaseHp - 1 then
+                            manualBossDamaged = true
+                            manualBossBaseHp = bHum.Health
+                            if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                                RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(selBoss ~= "" and selBoss or boss.Name, true)
+                            end
+                        elseif not manualBossDamaged then
+                            local lowB = string.lower(selBoss ~= "" and selBoss or boss.Name)
+                            local isGatedBoss = lowB:find("longma", 1, true) or lowB:find("don swan", 1, true)
+                                or lowB:find("saber expert", 1, true) or (WorldSea == 1 and lowB:find("ice admiral", 1, true))
+                            local lockNotif = type(RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN()
+                            local zeroElapsed = now - manualBossCloseSince
+                            if (lockNotif and zeroElapsed >= 1.5) or (isGatedBoss and zeroElapsed >= 6.0) then
+                                if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                                    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(selBoss ~= "" and selBoss or boss.Name, false)
+                                end
+                                _G.AutoFarmBoss = false
+                                if Fluent and Fluent.Options and Fluent.Options.AutoFarmBoss and Fluent.Options.AutoFarmBoss.SetValue then
+                                    pcall(function() Fluent.Options.AutoFarmBoss:SetValue(false) end)
+                                end
+                                stopFarmMovement()
+                                notify("🔒 Boss chưa mở khóa / miễn nhiễm!", "Đã đánh 6s nhưng " .. tostring(boss.Name) .. " không nhận sát thương (cửa Boss chưa mở khóa) — đã tự dừng Auto Boss!", 8)
+                                return
+                            end
+                        end
+                    end
                     engageTarget(boss, boss.Name, _G.SelectWeapon)
                     return
                 end
 
+                trackedManualBoss = nil
+                manualBossBaseHp = nil
+                manualBossCloseSince = 0
+                manualBossDamaged = false
                 local bossData = getBossData(_G.SelectedBoss)
                 clearFarmTarget()
                 local liveBossPos = WorldResolver.GetLiveBossPos(_G.SelectedBoss, bossData and bossData.Position)
@@ -3546,6 +3612,9 @@ do
                 end
             end
             itemRetryBlockedUntil.holy_torch = os.clock() + 10
+            if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE("Longma", true)
+            end
             setSpecialStatus("✨ Đã thắp đủ 5 Đuốc Thánh Tushita! Phòng Boss Longma đã mở!")
             notify("✨ ĐÃ THẮP 5 ĐUỐC TUSHITA!", "Đã thắp sáng toàn bộ 5 Đuốc Thánh trên Floating Turtle — cửa Boss Longma đã mở!", 9)
             return
@@ -3795,8 +3864,10 @@ do
     local lastEliteAbandonAt = 0
     local trackedBossKey = nil
     local arrivedNearSpawnAt = 0
-    local bossLastHp = math.huge
+    local bossLastHp = nil
     local bossLastHpDropAt = 0
+    local bossHasTakenDamage = false
+    local bossCloseCombatSince = 0
     local lastTaskScanAt = 0
     local cachedTaskKind = nil
     local cachedTaskPayload = nil
@@ -3879,8 +3950,10 @@ do
         end
         trackedBossKey = nil
         arrivedNearSpawnAt = 0
-        bossLastHp = math.huge
+        bossLastHp = nil
         bossLastHpDropAt = 0
+        bossHasTakenDamage = false
+        bossCloseCombatSince = 0
         clearFarmTarget()
     end
 
@@ -4046,13 +4119,15 @@ do
             end
         end
 
-        -- Ưu tiên 5: Quét Boss Đảo Thường đang sống (tùy chọn)
+        -- Ưu tiên 5: Quét Boss Đảo Thường đang sống (tùy chọn — luôn bỏ qua phòng Boss chưa mở khóa như Longma / Don Swan!)
         if _G.FruitHopAllMapBoss == true then
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
             local myLvl = getPlayerLevel()
+            local unlockFn = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN
             for _, entry in ipairs(bossTable) do
                 local bName = entry.Name
-                if bName ~= "Order" and (not isBossIgnoredNow(bName)) and myLvl >= math.max(1, (entry.Level or 1) - 150) then
+                local isUnlocked = (type(unlockFn) ~= "function") or unlockFn(bName, true)
+                if bName ~= "Order" and isUnlocked and (not isBossIgnoredNow(bName)) and myLvl >= math.max(1, (entry.Level or 1) - 150) then
                     local liveOnly = (bName == "Don Swan")
                     local b = findBoss(bName, not liveOnly)
                     if b then
@@ -4272,8 +4347,10 @@ do
         if trackedBossKey ~= bKey then
             trackedBossKey = bKey
             arrivedNearSpawnAt = 0
-            bossLastHp = math.huge
+            bossLastHp = nil
             bossLastHpDropAt = now
+            bossHasTakenDamage = false
+            bossCloseCombatSince = 0
             clearFarmTarget()
         end
 
@@ -4361,9 +4438,37 @@ do
         arrivedNearSpawnAt = 0
         local hum = liveBoss:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health > 0 then
-            if hum.Health < bossLastHp - 1 then
+            if bossLastHp == nil then
                 bossLastHp = hum.Health
                 bossLastHpDropAt = now
+            elseif hum.Health < bossLastHp - 1 then
+                bossLastHp = hum.Health
+                bossLastHpDropAt = now
+                bossHasTakenDamage = true
+                if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(bossName, true)
+                end
+            end
+            if dist <= 42 then
+                if bossCloseCombatSince == 0 then
+                    bossCloseCombatSince = now
+                end
+                if not bossHasTakenDamage then
+                    local lockNotif = type(RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN()
+                    local closeElapsed = now - bossCloseCombatSince
+                    if (lockNotif and closeElapsed >= 1.5) or closeElapsed >= 6.0 then
+                        if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                            RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(bossName, false)
+                        end
+                        markBossIgnored(liveBoss, bossName, 600)
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔒 Bỏ qua " .. tostring(bossName) .. " (phòng Boss chưa mở khóa / miễn nhiễm sát thương)..."
+                        notify("🔒 Bỏ qua Boss " .. tostring(bossName), "Boss không nhận sát thương sau 6s (phòng Boss chưa mở khóa) — tự chuyển mục tiêu tiếp theo!", 6)
+                        return
+                    end
+                elseif (now - bossLastHpDropAt) >= 60 then
+                    markBossIgnored(liveBoss, bossName, 120)
+                    return
+                end
             elseif (now - bossLastHpDropAt) >= 75 then
                 markBossIgnored(liveBoss, bossName, 120)
                 return

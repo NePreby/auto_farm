@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.5"
+local RequestedScriptVersion = "5.3.6"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.5 — CURSED CAPTAIN HOP ENTRY & MODE HANDOFF FIX
+    HAOTOOL | BLOX FRUITS v5.3.6 — LOCKED BOSS ROOM GUARD & 6S ZERO-DAMAGE BAILOUT
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -20114,6 +20114,217 @@ end)()
         end
         return false
     end
+    RuntimeEnv.HAOTOOL_LOCKED_BOSSES = RuntimeEnv.HAOTOOL_LOCKED_BOSSES or {}
+    local tushitaDoorCache = nil
+    local tushitaDoorCheckedAt = -math.huge
+    local flamingoCache = nil
+    local flamingoCheckedAt = -math.huge
+    local saberRelicCache = nil
+    local saberRelicCheckedAt = -math.huge
+    local iceKeyCache = nil
+    local iceKeyCheckedAt = -math.huge
+    local longmaEngageAt = 0
+    local longmaStartHp = nil
+    local BOSS_LOCK_NOTIF_KEYWORDS = {
+        "not unlocked", "haven't unlocked", "have not unlocked", "locked",
+        "chưa mở", "chua mo", "chưa được mở", "chua duoc mo",
+        "cannot attack", "không thể tấn công", "khong the tan cong",
+        "can't damage", "không thể gây sát thương", "must unlock",
+    }
+    local function hasRecentBossLockedNotification()
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        local notif = pgui and pgui:FindFirstChild("Notifications")
+        if not notif then return false end
+        for _, desc in ipairs(notif:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = tostring(desc.Text or "")
+                if #txt >= 4 then
+                    local low = string.lower(txt)
+                    for i = 1, #BOSS_LOCK_NOTIF_KEYWORDS do
+                        if low:find(BOSS_LOCK_NOTIF_KEYWORDS[i], 1, true) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+    RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN = hasRecentBossLockedNotification
+    local function isTushitaPhysicalDoorClosed()
+        local mapFolder = workspace:FindFirstChild("Map")
+        local turtle = mapFolder and mapFolder:FindFirstChild("Turtle")
+        if not turtle then return false end
+        local doorCenter = Vector3.new(-10239, 336, -9385)
+        for _, desc in ipairs(turtle:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.CanCollide == true and desc.Transparency < 0.75 then
+                local ln = string.lower(desc.Name)
+                if (ln:find("door", 1, true) or ln:find("gate", 1, true) or ln:find("tushita", 1, true) or ln:find("wall", 1, true))
+                    and desc.Size.Magnitude >= 8
+                    and (desc.Position - doorCenter).Magnitude <= 140 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    local function checkTushitaDoorUnlocked(force)
+        if getPlayerLevel() < 2000 then
+            return false, "Cần đạt Cấp 2000+ để mở cửa phòng Boss Longma (Tushita)."
+        end
+        if getOwnedSwordInfo("Tushita", false) ~= nil then
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+            tushitaDoorCache = true
+            return true, nil
+        end
+        if RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] == true and not force then
+            return false, "Phòng Boss Longma đang khóa — cần thắp đủ 5 Đuốc Thánh (Holy Torch khi có rip_indra)."
+        end
+        local now = os.clock()
+        if (not force) and tushitaDoorCache ~= nil and (now - tushitaDoorCheckedAt) < 12 then
+            return tushitaDoorCache, (tushitaDoorCache == false and "Phòng Boss Longma chưa mở khóa (chưa thắp 5 Đuốc Thánh Tushita)." or nil)
+        end
+        tushitaDoorCheckedAt = now
+        local okT, resT = safeCommF("TushitaProgress", "Torch")
+        if (not okT) or resT == nil then
+            okT, resT = safeCommF("TushitaProgress")
+        end
+        if okT and resT ~= nil then
+            if type(resT) == "table" then
+                if resT.OpenedDoor == true or resT.Door == true or resT.Completed == true or resT.KilledLongma == true or resT.Longma == true then
+                    tushitaDoorCache = true
+                    RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                    return true, nil
+                end
+                if type(resT.Torches) == "table" then
+                    local lit = 0
+                    for i = 1, 5 do
+                        local v = resT.Torches[i] or resT.Torches[tostring(i)] or resT.Torches["Torch" .. tostring(i)]
+                        if v == true or v == 1 then lit = lit + 1 end
+                    end
+                    if lit >= 5 then
+                        tushitaDoorCache = true
+                        RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                        return true, nil
+                    end
+                    tushitaDoorCache = false
+                    return false, string.format("Chưa mở phòng Longma (mới thắp %d/5 Đuốc Thánh Tushita).", lit)
+                end
+                if resT.OpenedDoor == false or resT.Door == false then
+                    tushitaDoorCache = false
+                    return false, "Phòng Boss Longma chưa mở khóa (chưa thắp đủ 5 Đuốc Thánh Tushita)."
+                end
+            elseif resT == 1 or resT == true then
+                tushitaDoorCache = true
+                RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                return true, nil
+            elseif resT == 0 or resT == false then
+                tushitaDoorCache = false
+                return false, "Phòng Boss Longma chưa mở khóa (chưa thắp đủ 5 Đuốc Thánh Tushita)."
+            end
+        end
+        if isTushitaPhysicalDoorClosed() then
+            tushitaDoorCache = false
+            return false, "Cửa đá phòng Boss Longma vẫn đang đóng (chưa thắp 5 Đuốc Thánh Tushita)."
+        end
+        tushitaDoorCache = "unknown"
+        return "unknown", nil
+    end
+    local function markBossLockState(bossName, isUnlocked)
+        local low = string.lower(tostring(bossName or ""))
+        if low == "" then return end
+        if low:find("longma", 1, true) then low = "longma"
+        elseif low:find("don swan", 1, true) then low = "don swan"
+        elseif low:find("saber expert", 1, true) then low = "saber expert"
+        elseif low:find("beautiful pirate", 1, true) then low = "beautiful pirate"
+        end
+        if isUnlocked == true then
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] = nil
+            if low == "longma" then
+                tushitaDoorCache = true
+                tushitaDoorCheckedAt = os.clock()
+            end
+        else
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] = true
+            if low == "longma" then
+                tushitaDoorCache = false
+                tushitaDoorCheckedAt = os.clock()
+            end
+        end
+    end
+    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE = markBossLockState
+    local function isBossUnlockedForPlayer(bossName, strictConfirmedOnly)
+        local low = string.lower(tostring(bossName or ""))
+        if low == "" then return true, nil end
+        if RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] == true then
+            return false, "Phòng Boss " .. tostring(bossName) .. " chưa mở khóa hoặc miễn nhiễm sát thương."
+        end
+        if low:find("longma", 1, true) then
+            local st, reason = checkTushitaDoorUnlocked(false)
+            if st == true then return true, nil end
+            if st == false then return false, reason end
+            if strictConfirmedOnly == true then
+                return false, "Chưa xác nhận mở cửa 5 Đuốc Thánh Tushita (bỏ qua Longma để không bị kẹt phòng khóa)."
+            end
+            return true, nil
+        end
+        if low:find("don swan", 1, true) then
+            local now = os.clock()
+            if flamingoCache == nil or (now - flamingoCheckedAt) >= 15 then
+                flamingoCheckedAt = now
+                local okU, resU = safeCommF("GetUnlockables")
+                if okU and type(resU) == "table" then
+                    flamingoCache = (resU.FlamingoAccess == true)
+                end
+            end
+            if flamingoCache ~= true then
+                return false, "Chưa đưa Trái ≥ 1M Beli cho Trevor (Mansion) để mở phòng Don Swan."
+            end
+            return true, nil
+        end
+        if low:find("beautiful pirate", 1, true) then
+            if getPlayerLevel() < 1950 then
+                return false, "Cần đạt Cấp 1950+ để vào lãnh địa Beautiful Pirate."
+            end
+            return true, nil
+        end
+        if low:find("saber expert", 1, true) then
+            if getPlayerLevel() < 200 then
+                return false, "Cần Cấp 200+ & hoàn thành Saber Puzzle để đánh Saber Expert."
+            end
+            local now = os.clock()
+            if saberRelicCache == nil or (now - saberRelicCheckedAt) >= 15 then
+                saberRelicCheckedAt = now
+                local okP, resP = safeCommF("ProQuestProgress")
+                if okP and type(resP) == "table" then
+                    saberRelicCache = (resP.UsedRelic == true)
+                end
+            end
+            if saberRelicCache == false then
+                return false, "Chưa mở cửa phòng Shanks bằng Relic (Saber Puzzle)."
+            end
+            return true, nil
+        end
+        if WorldSea == 1 and low:find("ice admiral", 1, true) and not low:find("awakened", 1, true) then
+            if getPlayerLevel() < 700 then
+                return false, "Cần Cấp 700+ & Chìa khóa Detective mở cửa hang Ice Admiral."
+            end
+            local now = os.clock()
+            if iceKeyCache == nil or (now - iceKeyCheckedAt) >= 15 then
+                iceKeyCheckedAt = now
+                local okD, resD = safeCommF("DressrosaQuestProgress")
+                if okD and type(resD) == "table" then
+                    iceKeyCache = (resD.UsedKey == true)
+                end
+            end
+            if iceKeyCache == false then
+                return false, "Chưa dùng Chìa khóa Detective mở cửa hang Ice Admiral."
+            end
+            return true, nil
+        end
+        return true, nil
+    end
+    RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN = isBossUnlockedForPlayer
     local function findTushitaTorchPart(idx)
         local mapFolder = workspace:FindFirstChild("Map")
         local turtle = mapFolder and mapFolder:FindFirstChild("Turtle")
@@ -20145,21 +20356,56 @@ end)()
                     return false
                 end
             end
+            markBossLockState("Longma", true)
         end
-        local longma, inRS = findEntityInWorld({ "Longma" })
-        if longma then
-            local char = Player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - Vector3.new(-10239, 332, -9450)).Magnitude <= 260 or not inRS then
-                setStatus("✨ Tushita • Đang đánh Boss Longma lấy kiếm Tushita!", "tushita_longma")
-                if inRS then
-                    toTarget(CFrame.new(-10239, 332, -9450))
-                else
-                    engageTarget(longma, longma.Name, _G.SelectWeapon)
+        local doorState, lockReason = checkTushitaDoorUnlocked(false)
+        if doorState ~= false then
+            local longma, inRS = findEntityInWorld({ "Longma" })
+            if longma then
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local canTryLongma = (doorState == true)
+                    or (hrp ~= nil and (hrp.Position - Vector3.new(-10239, 332, -9450)).Magnitude <= 260)
+                if canTryLongma then
+                    setStatus("✨ Tushita • Đang đánh Boss Longma lấy kiếm Tushita!", "tushita_longma")
+                    if inRS then
+                        longmaEngageAt = 0
+                        longmaStartHp = nil
+                        toTarget(CFrame.new(-10239, 332, -9450))
+                    else
+                        local lHum = longma:FindFirstChildOfClass("Humanoid")
+                        local lRoot = longma:FindFirstChild("HumanoidRootPart")
+                        local now = os.clock()
+                        if hrp and lRoot and lHum and lHum.Health > 0 and (hrp.Position - lRoot.Position).Magnitude <= 42 then
+                            if longmaEngageAt == 0 then
+                                longmaEngageAt = now
+                                longmaStartHp = lHum.Health
+                            elseif longmaStartHp and lHum.Health < longmaStartHp - 1 then
+                                markBossLockState("Longma", true)
+                                longmaStartHp = lHum.Health
+                                longmaEngageAt = now
+                            else
+                                local zeroSec = now - longmaEngageAt
+                                local lockMsg = hasRecentBossLockedNotification()
+                                if (lockMsg and zeroSec >= 1.5) or zeroSec >= 5.5 then
+                                    markBossLockState("Longma", false)
+                                    longmaEngageAt = 0
+                                    longmaStartHp = nil
+                                    clearFarmTarget()
+                                    notify("🔒 Phòng Longma chưa mở khóa!", "Chưa thắp đủ 5 Đuốc Thánh (Holy Torch khi có rip_indra) nên không thể đánh Longma — đang tự rút ra chờ rip_indra!", 8)
+                                    toTarget(CFrame.new(-5074, 315, -3150))
+                                    return false
+                                end
+                            end
+                        end
+                        engageTarget(longma, longma.Name, _G.SelectWeapon)
+                    end
+                    return false
                 end
-                return false
             end
         end
+        longmaEngageAt = 0
+        longmaStartHp = nil
         local indra = findEntityInWorld({ "rip_indra" })
         if indra then
             setStatus("✨ Tushita • Phát hiện rip_indra! Đang bay qua cổng bí mật sau thác nước Hydra lấy Holy Torch...", "tushita_portal")
@@ -20173,7 +20419,9 @@ end)()
             return false
         end
         clearFarmTarget()
-        setStatus("✨ Tushita • Đang chờ Boss rip_indra xuất hiện (để mở cổng thác nước Hydra) hoặc Boss Longma...")
+        setStatus(doorState == false
+            and ("✨ Tushita • " .. tostring(lockReason or "Phòng Longma đang khóa") .. " → Đang chờ Boss rip_indra để lấy Holy Torch...")
+            or "✨ Tushita • Đang chờ Boss rip_indra xuất hiện (để mở cổng thác nước Hydra) hoặc Boss Longma...")
         if not maybeHopForBoss("Chưa có rip_indra cho NV Tushita") then
             local waitPos = Vector3.new(-5074, 315, -3150)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -22062,13 +22310,41 @@ do
     end)
 end
 task.spawn(function()
+    local trackedManualBoss = nil
+    local manualBossBaseHp = nil
+    local manualBossCloseSince = 0
+    local manualBossDamaged = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBoss = _G.AutoFarmBoss and modeCanMove("boss")
         task.wait(activeBoss and 0.06 or 0.7)
-        if activeBoss then
+        if not activeBoss then
+            trackedManualBoss = nil
+            manualBossBaseHp = nil
+            manualBossCloseSince = 0
+            manualBossDamaged = false
+        else
             runFeature("Auto Farm Boss", function()
+                local selBoss = tostring(_G.SelectedBoss or "")
+                if selBoss ~= "" and type(RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN) == "function" then
+                    local okOpen, lockReason = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN(selBoss, false)
+                    if not okOpen then
+                        _G.AutoFarmBoss = false
+                        if Fluent and Fluent.Options and Fluent.Options.AutoFarmBoss and Fluent.Options.AutoFarmBoss.SetValue then
+                            pcall(function() Fluent.Options.AutoFarmBoss:SetValue(false) end)
+                        end
+                        stopFarmMovement()
+                        notify("🔒 Phòng Boss chưa mở khóa", tostring(lockReason or ("Bạn chưa mở khóa phòng Boss " .. selBoss .. ".")), 8)
+                        return
+                    end
+                end
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
+                    if boss ~= trackedManualBoss then
+                        trackedManualBoss = boss
+                        manualBossBaseHp = nil
+                        manualBossCloseSince = 0
+                        manualBossDamaged = false
+                    end
                     local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     local bRoot = boss:FindFirstChild("HumanoidRootPart")
                     local needTransit = myRoot and bRoot and (
@@ -22077,6 +22353,7 @@ task.spawn(function()
                     )
                     if needTransit then
                         clearFarmTarget()
+                        manualBossCloseSince = 0
                         local hoverY = (WorldSea == 2 and bRoot.Position.Z > 25000) and 11 or 18
                         toTarget(CFrame.new(bRoot.Position + Vector3.new(0, hoverY, 0)), function()
                             if not _G.AutoFarmBoss then return true end
@@ -22086,9 +22363,45 @@ task.spawn(function()
                         end)
                         return
                     end
+                    local bHum = boss:FindFirstChildOfClass("Humanoid")
+                    if myRoot and bRoot and bHum and bHum.Health > 0 and (myRoot.Position - bRoot.Position).Magnitude <= 42 then
+                        local now = os.clock()
+                        if manualBossBaseHp == nil then
+                            manualBossBaseHp = bHum.Health
+                            manualBossCloseSince = now
+                        elseif bHum.Health < manualBossBaseHp - 1 then
+                            manualBossDamaged = true
+                            manualBossBaseHp = bHum.Health
+                            if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                                RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(selBoss ~= "" and selBoss or boss.Name, true)
+                            end
+                        elseif not manualBossDamaged then
+                            local lowB = string.lower(selBoss ~= "" and selBoss or boss.Name)
+                            local isGatedBoss = lowB:find("longma", 1, true) or lowB:find("don swan", 1, true)
+                                or lowB:find("saber expert", 1, true) or (WorldSea == 1 and lowB:find("ice admiral", 1, true))
+                            local lockNotif = type(RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN()
+                            local zeroElapsed = now - manualBossCloseSince
+                            if (lockNotif and zeroElapsed >= 1.5) or (isGatedBoss and zeroElapsed >= 6.0) then
+                                if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                                    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(selBoss ~= "" and selBoss or boss.Name, false)
+                                end
+                                _G.AutoFarmBoss = false
+                                if Fluent and Fluent.Options and Fluent.Options.AutoFarmBoss and Fluent.Options.AutoFarmBoss.SetValue then
+                                    pcall(function() Fluent.Options.AutoFarmBoss:SetValue(false) end)
+                                end
+                                stopFarmMovement()
+                                notify("🔒 Boss chưa mở khóa / miễn nhiễm!", "Đã đánh 6s nhưng " .. tostring(boss.Name) .. " không nhận sát thương (cửa Boss chưa mở khóa) — đã tự dừng Auto Boss!", 8)
+                                return
+                            end
+                        end
+                    end
                     engageTarget(boss, boss.Name, _G.SelectWeapon)
                     return
                 end
+                trackedManualBoss = nil
+                manualBossBaseHp = nil
+                manualBossCloseSince = 0
+                manualBossDamaged = false
                 local bossData = getBossData(_G.SelectedBoss)
                 clearFarmTarget()
                 local liveBossPos = WorldResolver.GetLiveBossPos(_G.SelectedBoss, bossData and bossData.Position)
@@ -24160,6 +24473,9 @@ do
                 end
             end
             itemRetryBlockedUntil.holy_torch = os.clock() + 10
+            if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE("Longma", true)
+            end
             setSpecialStatus("✨ Đã thắp đủ 5 Đuốc Thánh Tushita! Phòng Boss Longma đã mở!")
             notify("✨ ĐÃ THẮP 5 ĐUỐC TUSHITA!", "Đã thắp sáng toàn bộ 5 Đuốc Thánh trên Floating Turtle — cửa Boss Longma đã mở!", 9)
             return
@@ -24389,8 +24705,10 @@ do
     local lastEliteAbandonAt = 0
     local trackedBossKey = nil
     local arrivedNearSpawnAt = 0
-    local bossLastHp = math.huge
+    local bossLastHp = nil
     local bossLastHpDropAt = 0
+    local bossHasTakenDamage = false
+    local bossCloseCombatSince = 0
     local lastTaskScanAt = 0
     local cachedTaskKind = nil
     local cachedTaskPayload = nil
@@ -24467,8 +24785,10 @@ do
         end
         trackedBossKey = nil
         arrivedNearSpawnAt = 0
-        bossLastHp = math.huge
+        bossLastHp = nil
         bossLastHpDropAt = 0
+        bossHasTakenDamage = false
+        bossCloseCombatSince = 0
         clearFarmTarget()
     end
     local function findAwakenedBossU30()
@@ -24624,9 +24944,11 @@ do
         if _G.FruitHopAllMapBoss == true then
             local bossTable = WorldSea == 1 and BossesSea1 or (WorldSea == 2 and BossesSea2 or BossesSea3)
             local myLvl = getPlayerLevel()
+            local unlockFn = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN
             for _, entry in ipairs(bossTable) do
                 local bName = entry.Name
-                if bName ~= "Order" and (not isBossIgnoredNow(bName)) and myLvl >= math.max(1, (entry.Level or 1) - 150) then
+                local isUnlocked = (type(unlockFn) ~= "function") or unlockFn(bName, true)
+                if bName ~= "Order" and isUnlocked and (not isBossIgnoredNow(bName)) and myLvl >= math.max(1, (entry.Level or 1) - 150) then
                     local liveOnly = (bName == "Don Swan")
                     local b = findBoss(bName, not liveOnly)
                     if b then
@@ -24835,8 +25157,10 @@ do
         if trackedBossKey ~= bKey then
             trackedBossKey = bKey
             arrivedNearSpawnAt = 0
-            bossLastHp = math.huge
+            bossLastHp = nil
             bossLastHpDropAt = now
+            bossHasTakenDamage = false
+            bossCloseCombatSince = 0
             clearFarmTarget()
         end
         if payload.IsElite then
@@ -24913,9 +25237,37 @@ do
         arrivedNearSpawnAt = 0
         local hum = liveBoss:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health > 0 then
-            if hum.Health < bossLastHp - 1 then
+            if bossLastHp == nil then
                 bossLastHp = hum.Health
                 bossLastHpDropAt = now
+            elseif hum.Health < bossLastHp - 1 then
+                bossLastHp = hum.Health
+                bossLastHpDropAt = now
+                bossHasTakenDamage = true
+                if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(bossName, true)
+                end
+            end
+            if dist <= 42 then
+                if bossCloseCombatSince == 0 then
+                    bossCloseCombatSince = now
+                end
+                if not bossHasTakenDamage then
+                    local lockNotif = type(RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN) == "function" and RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN()
+                    local closeElapsed = now - bossCloseCombatSince
+                    if (lockNotif and closeElapsed >= 1.5) or closeElapsed >= 6.0 then
+                        if type(RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE) == "function" then
+                            RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE(bossName, false)
+                        end
+                        markBossIgnored(liveBoss, bossName, 600)
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🔒 Bỏ qua " .. tostring(bossName) .. " (phòng Boss chưa mở khóa / miễn nhiễm sát thương)..."
+                        notify("🔒 Bỏ qua Boss " .. tostring(bossName), "Boss không nhận sát thương sau 6s (phòng Boss chưa mở khóa) — tự chuyển mục tiêu tiếp theo!", 6)
+                        return
+                    end
+                elseif (now - bossLastHpDropAt) >= 60 then
+                    markBossIgnored(liveBoss, bossName, 120)
+                    return
+                end
             elseif (now - bossLastHpDropAt) >= 75 then
                 markBossIgnored(liveBoss, bossName, 120)
                 return
@@ -25753,12 +26105,13 @@ end)()
         return nil, nil, nil
     end
     local function findNamedSpawnBoss(nameList)
+        local unlockFn = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) then
                     for _, bName in ipairs(nameList) do
-                        if mobNameMatches(mob.Name, bName) then
+                        if mobNameMatches(mob.Name, bName) and (type(unlockFn) ~= "function" or unlockFn(bName, true)) then
                             return mob
                         end
                     end
@@ -25773,7 +26126,7 @@ end)()
                     local hum = obj:FindFirstChildOfClass("Humanoid")
                     if not hum or hum.Health > 0 then
                         for _, bName in ipairs(nameList) do
-                            if mobNameMatches(obj.Name, bName) then
+                            if mobNameMatches(obj.Name, bName) and (type(unlockFn) ~= "function" or unlockFn(bName, true)) then
                                 return obj
                             end
                         end

@@ -283,12 +283,13 @@
     end
 
     local function findNamedSpawnBoss(nameList)
+        local unlockFn = RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) then
                     for _, bName in ipairs(nameList) do
-                        if mobNameMatches(mob.Name, bName) then
+                        if mobNameMatches(mob.Name, bName) and (type(unlockFn) ~= "function" or unlockFn(bName, true)) then
                             return mob
                         end
                     end
@@ -303,7 +304,7 @@
                     local hum = obj:FindFirstChildOfClass("Humanoid")
                     if not hum or hum.Health > 0 then
                         for _, bName in ipairs(nameList) do
-                            if mobNameMatches(obj.Name, bName) then
+                            if mobNameMatches(obj.Name, bName) and (type(unlockFn) ~= "function" or unlockFn(bName, true)) then
                                 return obj
                             end
                         end

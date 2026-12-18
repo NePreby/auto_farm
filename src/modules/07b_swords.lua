@@ -719,7 +719,234 @@
         return false
     end
 
-    -- ====== 2. TUSHITA (5 Đuốc Thánh + Longma) ======
+    -- ====== 2. TUSHITA (5 Đuốc Thánh + Longma) & BỘ KIỂM TRA CỬA PHÒNG BOSS ĐÃ MỞ CHƯA ======
+    RuntimeEnv.HAOTOOL_LOCKED_BOSSES = RuntimeEnv.HAOTOOL_LOCKED_BOSSES or {}
+    local tushitaDoorCache = nil
+    local tushitaDoorCheckedAt = -math.huge
+    local flamingoCache = nil
+    local flamingoCheckedAt = -math.huge
+    local saberRelicCache = nil
+    local saberRelicCheckedAt = -math.huge
+    local iceKeyCache = nil
+    local iceKeyCheckedAt = -math.huge
+    local longmaEngageAt = 0
+    local longmaStartHp = nil
+
+    local BOSS_LOCK_NOTIF_KEYWORDS = {
+        "not unlocked", "haven't unlocked", "have not unlocked", "locked",
+        "chưa mở", "chua mo", "chưa được mở", "chua duoc mo",
+        "cannot attack", "không thể tấn công", "khong the tan cong",
+        "can't damage", "không thể gây sát thương", "must unlock",
+    }
+
+    local function hasRecentBossLockedNotification()
+        local pgui = Player:FindFirstChildOfClass("PlayerGui")
+        local notif = pgui and pgui:FindFirstChild("Notifications")
+        if not notif then return false end
+        for _, desc in ipairs(notif:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = tostring(desc.Text or "")
+                if #txt >= 4 then
+                    local low = string.lower(txt)
+                    for i = 1, #BOSS_LOCK_NOTIF_KEYWORDS do
+                        if low:find(BOSS_LOCK_NOTIF_KEYWORDS[i], 1, true) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+    RuntimeEnv.HAOTOOL_HAS_BOSS_LOCK_NOTIF_FN = hasRecentBossLockedNotification
+
+    local function isTushitaPhysicalDoorClosed()
+        local mapFolder = workspace:FindFirstChild("Map")
+        local turtle = mapFolder and mapFolder:FindFirstChild("Turtle")
+        if not turtle then return false end
+        local doorCenter = Vector3.new(-10239, 336, -9385)
+        for _, desc in ipairs(turtle:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.CanCollide == true and desc.Transparency < 0.75 then
+                local ln = string.lower(desc.Name)
+                if (ln:find("door", 1, true) or ln:find("gate", 1, true) or ln:find("tushita", 1, true) or ln:find("wall", 1, true))
+                    and desc.Size.Magnitude >= 8
+                    and (desc.Position - doorCenter).Magnitude <= 140 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function checkTushitaDoorUnlocked(force)
+        if getPlayerLevel() < 2000 then
+            return false, "Cần đạt Cấp 2000+ để mở cửa phòng Boss Longma (Tushita)."
+        end
+        if getOwnedSwordInfo("Tushita", false) ~= nil then
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+            tushitaDoorCache = true
+            return true, nil
+        end
+        if RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] == true and not force then
+            return false, "Phòng Boss Longma đang khóa — cần thắp đủ 5 Đuốc Thánh (Holy Torch khi có rip_indra)."
+        end
+        local now = os.clock()
+        if (not force) and tushitaDoorCache ~= nil and (now - tushitaDoorCheckedAt) < 12 then
+            return tushitaDoorCache, (tushitaDoorCache == false and "Phòng Boss Longma chưa mở khóa (chưa thắp 5 Đuốc Thánh Tushita)." or nil)
+        end
+        tushitaDoorCheckedAt = now
+
+        local okT, resT = safeCommF("TushitaProgress", "Torch")
+        if (not okT) or resT == nil then
+            okT, resT = safeCommF("TushitaProgress")
+        end
+        if okT and resT ~= nil then
+            if type(resT) == "table" then
+                if resT.OpenedDoor == true or resT.Door == true or resT.Completed == true or resT.KilledLongma == true or resT.Longma == true then
+                    tushitaDoorCache = true
+                    RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                    return true, nil
+                end
+                if type(resT.Torches) == "table" then
+                    local lit = 0
+                    for i = 1, 5 do
+                        local v = resT.Torches[i] or resT.Torches[tostring(i)] or resT.Torches["Torch" .. tostring(i)]
+                        if v == true or v == 1 then lit = lit + 1 end
+                    end
+                    if lit >= 5 then
+                        tushitaDoorCache = true
+                        RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                        return true, nil
+                    end
+                    tushitaDoorCache = false
+                    return false, string.format("Chưa mở phòng Longma (mới thắp %d/5 Đuốc Thánh Tushita).", lit)
+                end
+                if resT.OpenedDoor == false or resT.Door == false then
+                    tushitaDoorCache = false
+                    return false, "Phòng Boss Longma chưa mở khóa (chưa thắp đủ 5 Đuốc Thánh Tushita)."
+                end
+            elseif resT == 1 or resT == true then
+                tushitaDoorCache = true
+                RuntimeEnv.HAOTOOL_LOCKED_BOSSES["longma"] = nil
+                return true, nil
+            elseif resT == 0 or resT == false then
+                tushitaDoorCache = false
+                return false, "Phòng Boss Longma chưa mở khóa (chưa thắp đủ 5 Đuốc Thánh Tushita)."
+            end
+        end
+
+        if isTushitaPhysicalDoorClosed() then
+            tushitaDoorCache = false
+            return false, "Cửa đá phòng Boss Longma vẫn đang đóng (chưa thắp 5 Đuốc Thánh Tushita)."
+        end
+
+        tushitaDoorCache = "unknown"
+        return "unknown", nil
+    end
+
+    local function markBossLockState(bossName, isUnlocked)
+        local low = string.lower(tostring(bossName or ""))
+        if low == "" then return end
+        if low:find("longma", 1, true) then low = "longma"
+        elseif low:find("don swan", 1, true) then low = "don swan"
+        elseif low:find("saber expert", 1, true) then low = "saber expert"
+        elseif low:find("beautiful pirate", 1, true) then low = "beautiful pirate"
+        end
+        if isUnlocked == true then
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] = nil
+            if low == "longma" then
+                tushitaDoorCache = true
+                tushitaDoorCheckedAt = os.clock()
+            end
+        else
+            RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] = true
+            if low == "longma" then
+                tushitaDoorCache = false
+                tushitaDoorCheckedAt = os.clock()
+            end
+        end
+    end
+    RuntimeEnv.HAOTOOL_MARK_BOSS_LOCK_STATE = markBossLockState
+
+    local function isBossUnlockedForPlayer(bossName, strictConfirmedOnly)
+        local low = string.lower(tostring(bossName or ""))
+        if low == "" then return true, nil end
+        if RuntimeEnv.HAOTOOL_LOCKED_BOSSES[low] == true then
+            return false, "Phòng Boss " .. tostring(bossName) .. " chưa mở khóa hoặc miễn nhiễm sát thương."
+        end
+
+        if low:find("longma", 1, true) then
+            local st, reason = checkTushitaDoorUnlocked(false)
+            if st == true then return true, nil end
+            if st == false then return false, reason end
+            if strictConfirmedOnly == true then
+                return false, "Chưa xác nhận mở cửa 5 Đuốc Thánh Tushita (bỏ qua Longma để không bị kẹt phòng khóa)."
+            end
+            return true, nil
+        end
+
+        if low:find("don swan", 1, true) then
+            local now = os.clock()
+            if flamingoCache == nil or (now - flamingoCheckedAt) >= 15 then
+                flamingoCheckedAt = now
+                local okU, resU = safeCommF("GetUnlockables")
+                if okU and type(resU) == "table" then
+                    flamingoCache = (resU.FlamingoAccess == true)
+                end
+            end
+            if flamingoCache ~= true then
+                return false, "Chưa đưa Trái ≥ 1M Beli cho Trevor (Mansion) để mở phòng Don Swan."
+            end
+            return true, nil
+        end
+
+        if low:find("beautiful pirate", 1, true) then
+            if getPlayerLevel() < 1950 then
+                return false, "Cần đạt Cấp 1950+ để vào lãnh địa Beautiful Pirate."
+            end
+            return true, nil
+        end
+
+        if low:find("saber expert", 1, true) then
+            if getPlayerLevel() < 200 then
+                return false, "Cần Cấp 200+ & hoàn thành Saber Puzzle để đánh Saber Expert."
+            end
+            local now = os.clock()
+            if saberRelicCache == nil or (now - saberRelicCheckedAt) >= 15 then
+                saberRelicCheckedAt = now
+                local okP, resP = safeCommF("ProQuestProgress")
+                if okP and type(resP) == "table" then
+                    saberRelicCache = (resP.UsedRelic == true)
+                end
+            end
+            if saberRelicCache == false then
+                return false, "Chưa mở cửa phòng Shanks bằng Relic (Saber Puzzle)."
+            end
+            return true, nil
+        end
+
+        if WorldSea == 1 and low:find("ice admiral", 1, true) and not low:find("awakened", 1, true) then
+            if getPlayerLevel() < 700 then
+                return false, "Cần Cấp 700+ & Chìa khóa Detective mở cửa hang Ice Admiral."
+            end
+            local now = os.clock()
+            if iceKeyCache == nil or (now - iceKeyCheckedAt) >= 15 then
+                iceKeyCheckedAt = now
+                local okD, resD = safeCommF("DressrosaQuestProgress")
+                if okD and type(resD) == "table" then
+                    iceKeyCache = (resD.UsedKey == true)
+                end
+            end
+            if iceKeyCache == false then
+                return false, "Chưa dùng Chìa khóa Detective mở cửa hang Ice Admiral."
+            end
+            return true, nil
+        end
+
+        return true, nil
+    end
+    RuntimeEnv.HAOTOOL_IS_BOSS_UNLOCKED_FN = isBossUnlockedForPlayer
+
     local function findTushitaTorchPart(idx)
         local mapFolder = workspace:FindFirstChild("Map")
         local turtle = mapFolder and mapFolder:FindFirstChild("Turtle")
@@ -753,22 +980,60 @@
                     return false
                 end
             end
+            markBossLockState("Longma", true)
         end
 
-        local longma, inRS = findEntityInWorld({ "Longma" })
-        if longma then
-            local char = Player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - Vector3.new(-10239, 332, -9450)).Magnitude <= 260 or not inRS then
-                setStatus("✨ Tushita • Đang đánh Boss Longma lấy kiếm Tushita!", "tushita_longma")
-                if inRS then
-                    toTarget(CFrame.new(-10239, 332, -9450))
-                else
-                    engageTarget(longma, longma.Name, _G.SelectWeapon)
+        -- CHỈ bay vào đánh Boss Longma khi đã xác nhận mở cửa 5 Đuốc Thánh (TUYỆT ĐỐI không xuyên tường vào phòng khóa rồi đứng im!)
+        local doorState, lockReason = checkTushitaDoorUnlocked(false)
+        if doorState ~= false then
+            local longma, inRS = findEntityInWorld({ "Longma" })
+            if longma then
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local canTryLongma = (doorState == true)
+                    or (hrp ~= nil and (hrp.Position - Vector3.new(-10239, 332, -9450)).Magnitude <= 260)
+                if canTryLongma then
+                    setStatus("✨ Tushita • Đang đánh Boss Longma lấy kiếm Tushita!", "tushita_longma")
+                    if inRS then
+                        longmaEngageAt = 0
+                        longmaStartHp = nil
+                        toTarget(CFrame.new(-10239, 332, -9450))
+                    else
+                        local lHum = longma:FindFirstChildOfClass("Humanoid")
+                        local lRoot = longma:FindFirstChild("HumanoidRootPart")
+                        local now = os.clock()
+                        if hrp and lRoot and lHum and lHum.Health > 0 and (hrp.Position - lRoot.Position).Magnitude <= 42 then
+                            if longmaEngageAt == 0 then
+                                longmaEngageAt = now
+                                longmaStartHp = lHum.Health
+                            elseif longmaStartHp and lHum.Health < longmaStartHp - 1 then
+                                markBossLockState("Longma", true)
+                                longmaStartHp = lHum.Health
+                                longmaEngageAt = now
+                            else
+                                local zeroSec = now - longmaEngageAt
+                                local lockMsg = hasRecentBossLockedNotification()
+                                if (lockMsg and zeroSec >= 1.5) or zeroSec >= 5.5 then
+                                    -- Đánh sát 5.5s mà Longma không tụt 1 máu nào -> cửa 5 Đuốc Thánh chưa mở! Thoát hang ngay!
+                                    markBossLockState("Longma", false)
+                                    longmaEngageAt = 0
+                                    longmaStartHp = nil
+                                    clearFarmTarget()
+                                    notify("🔒 Phòng Longma chưa mở khóa!", "Chưa thắp đủ 5 Đuốc Thánh (Holy Torch khi có rip_indra) nên không thể đánh Longma — đang tự rút ra chờ rip_indra!", 8)
+                                    toTarget(CFrame.new(-5074, 315, -3150))
+                                    return false
+                                end
+                            end
+                        end
+                        engageTarget(longma, longma.Name, _G.SelectWeapon)
+                    end
+                    return false
                 end
-                return false
             end
         end
+
+        longmaEngageAt = 0
+        longmaStartHp = nil
 
         local indra = findEntityInWorld({ "rip_indra" })
         if indra then
@@ -784,7 +1049,9 @@
         end
 
         clearFarmTarget()
-        setStatus("✨ Tushita • Đang chờ Boss rip_indra xuất hiện (để mở cổng thác nước Hydra) hoặc Boss Longma...")
+        setStatus(doorState == false
+            and ("✨ Tushita • " .. tostring(lockReason or "Phòng Longma đang khóa") .. " → Đang chờ Boss rip_indra để lấy Holy Torch...")
+            or "✨ Tushita • Đang chờ Boss rip_indra xuất hiện (để mở cổng thác nước Hydra) hoặc Boss Longma...")
         if not maybeHopForBoss("Chưa có rip_indra cho NV Tushita") then
             local waitPos = Vector3.new(-5074, 315, -3150)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
