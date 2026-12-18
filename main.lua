@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.3.4"
+local RequestedScriptVersion = "5.3.5"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.3.4 — BOSS M1 LOCK, NO-CIRCLE DODGE & VN WEAPON FIX
+    HAOTOOL | BLOX FRUITS v5.3.5 — CURSED CAPTAIN HOP ENTRY & MODE HANDOFF FIX
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2208,6 +2208,8 @@ local function isFactoryCoreActive()
 end
 local EventModule = {}
 local RaceModule = {}
+local clearFarmTarget, stopFarmMovement, holdFarmTarget, holdWaitHover, toTarget, manualTeleportTo
+local safeEvadingLowHP = false
 local function getActiveMovementMode(forceRefresh)
     if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
         return nil
@@ -2306,15 +2308,17 @@ local function getActiveMovementMode(forceRefresh)
         end
         end
     end
+    local prevMode = RuntimeEnv._modeCacheVal
     RuntimeEnv._modeCacheVal = resolved
     RuntimeEnv._modeCacheAt = now
+    if prevMode ~= nil and prevMode ~= resolved and clearFarmTarget then
+        clearFarmTarget()
+    end
     return resolved
 end
 local function modeCanMove(mode)
     return getActiveMovementMode() == mode
 end
-local clearFarmTarget, stopFarmMovement, holdFarmTarget, holdWaitHover, toTarget, manualTeleportTo
-local safeEvadingLowHP = false
 ;(function()
 local function isPointerInput(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
@@ -2919,30 +2923,34 @@ function toTarget(targetCFrame, earlyStopCheck)
         local targetInside = isInsideCursedShipPos(targetPos)
         if (not meInside) and targetInside then
             cursedShipTransitioning = true
-            safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
-            local tFast = os.clock()
-            while os.clock() - tFast < 1.0 do
-                local c = Player.Character
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                if r and isInsideCursedShipPos(r.Position) then break end
-                task.wait(0.1)
+            if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude <= 120 then
+                safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
+                local tFast = os.clock()
+                while os.clock() - tFast < 0.25 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if (h and h.Health <= 0) or (r and isInsideCursedShipPos(r.Position)) then break end
+                    task.wait(0.08)
+                end
             end
             char = Player.Character
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
-            if not rootPart or not isInsideCursedShipPos(rootPart.Position) then
+            if rootPart and not isInsideCursedShipPos(rootPart.Position) then
                 local arrivedShip = true
-                if rootPart and (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
+                if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
                     arrivedShip = toTarget(CFrame.new(CURSED_SHIP_OUTSIDE_POS), earlyStopCheck)
                 end
                 if arrivedShip then
-                    task.wait(0.25)
+                    task.wait(0.2)
                     safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
                     touchCursedShipDoor(CURSED_SHIP_OUTSIDE_POS)
                     local t0 = os.clock()
-                    while os.clock() - t0 < 1.6 do
+                    while os.clock() - t0 < 1.6 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                         local c = Player.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
                         local r = c and c:FindFirstChild("HumanoidRootPart")
-                        if r and isInsideCursedShipPos(r.Position) then break end
+                        if (h and h.Health <= 0) or (r and isInsideCursedShipPos(r.Position)) then break end
                         task.wait(0.1)
                     end
                 end
@@ -2953,13 +2961,16 @@ function toTarget(targetCFrame, earlyStopCheck)
             if not rootPart or not isInsideCursedShipPos(rootPart.Position) then return false end
         elseif meInside and (not targetInside) then
             cursedShipTransitioning = true
-            safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
-            local tFastOut = os.clock()
-            while os.clock() - tFastOut < 1.0 do
-                local c = Player.Character
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                if r and not isInsideCursedShipPos(r.Position) then break end
-                task.wait(0.1)
+            if (rootPart.Position - CURSED_SHIP_INSIDE_DOOR_POS).Magnitude <= 90 then
+                safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
+                local tFastOut = os.clock()
+                while os.clock() - tFastOut < 0.25 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if (h and h.Health <= 0) or (r and not isInsideCursedShipPos(r.Position)) then break end
+                    task.wait(0.08)
+                end
             end
             char = Player.Character
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -2969,14 +2980,15 @@ function toTarget(targetCFrame, earlyStopCheck)
                     arrivedDoor = toTarget(CFrame.new(CURSED_SHIP_INSIDE_DOOR_POS), earlyStopCheck)
                 end
                 if arrivedDoor then
-                    task.wait(0.25)
+                    task.wait(0.2)
                     safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
                     touchCursedShipDoor(CURSED_SHIP_INSIDE_DOOR_POS)
                     local t0 = os.clock()
-                    while os.clock() - t0 < 1.6 do
+                    while os.clock() - t0 < 1.6 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                         local c = Player.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
                         local r = c and c:FindFirstChild("HumanoidRootPart")
-                        if r and not isInsideCursedShipPos(r.Position) then break end
+                        if (h and h.Health <= 0) or (r and not isInsideCursedShipPos(r.Position)) then break end
                         task.wait(0.1)
                     end
                 end
@@ -22057,6 +22069,23 @@ task.spawn(function()
             runFeature("Auto Farm Boss", function()
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
+                    local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    local bRoot = boss:FindFirstChild("HumanoidRootPart")
+                    local needTransit = myRoot and bRoot and (
+                        (WorldSea == 2 and (myRoot.Position.Z > 25000) ~= (bRoot.Position.Z > 25000))
+                        or (myRoot.Position - bRoot.Position).Magnitude > 350
+                    )
+                    if needTransit then
+                        clearFarmTarget()
+                        local hoverY = (WorldSea == 2 and bRoot.Position.Z > 25000) and 11 or 18
+                        toTarget(CFrame.new(bRoot.Position + Vector3.new(0, hoverY, 0)), function()
+                            if not _G.AutoFarmBoss then return true end
+                            local rNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                            local sameSide = (WorldSea ~= 2) or (rNow ~= nil and (rNow.Position.Z > 25000) == (bRoot.Position.Z > 25000))
+                            return rNow ~= nil and sameSide and (rNow.Position - bRoot.Position).Magnitude <= 140
+                        end)
+                        return
+                    end
                     engageTarget(boss, boss.Name, _G.SelectWeapon)
                     return
                 end
@@ -24616,17 +24645,15 @@ do
         cachedTaskKind, cachedTaskPayload = nil, nil
         return nil, nil
     end
-    local function ensureInsideCursedShip()
+    local function ensureInsideCursedShip(earlyStopFn)
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
         if hrp.Position.Z > 25000 then return true end
-        local now = os.clock()
-        if (now - lastPortalUseAt) >= 3.0 then
-            lastPortalUseAt = now
-            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-            task.wait(0.45)
-        end
+        clearFarmTarget()
+        toTarget(CFrame.new(CURSED_SHIP_ENTRANCE), earlyStopFn or function()
+            return not _G.ServerHopNoFruit
+        end)
         local hrp2 = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         return hrp2 ~= nil and hrp2.Position.Z > 25000
     end
@@ -24634,14 +24661,9 @@ do
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp or not targetPos then return false end
+        if isCursedShip then return false end
         local now = os.clock()
         if (now - lastPortalUseAt) < 3.2 then return false end
-        if isCursedShip and hrp.Position.Z <= 25000 then
-            lastPortalUseAt = now
-            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-            task.wait(0.45)
-            return true
-        end
         if WorldSea == 1 then
             if targetPos.X > 55000 and hrp.Position.X < 50000 then
                 lastPortalUseAt = now
@@ -24815,6 +24837,7 @@ do
             arrivedNearSpawnAt = 0
             bossLastHp = math.huge
             bossLastHpDropAt = now
+            clearFarmTarget()
         end
         if payload.IsElite then
             if not ensureEliteQuestIfNeeded() then return end
@@ -24836,40 +24859,54 @@ do
             local okP, cf = pcall(function() return boss:GetPivot() end)
             if okP and cf then destPos = cf.Position end
         end
-        if not liveBoss then
-            if payload.CursedShip and not ensureInsideCursedShip() then
-                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Phát hiện Cursed Captain — đang vào Thuyền Ma..."
+        local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local needEnterCursedShip = (payload.CursedShip == true) and (myRoot == nil or myRoot.Position.Z <= 25000)
+        local dist = (myRoot and destPos) and (myRoot.Position - destPos).Magnitude or math.huge
+        local hoverY = payload.CursedShip and 11 or 16
+        if (not liveBoss) or needEnterCursedShip or dist > 320 then
+            clearFarmTarget()
+            if not destPos then
+                markBossIgnored(boss, bossName, 120)
                 return
             end
-            if destPos then
-                tryUseBossPortal(destPos, payload.CursedShip == true)
-                local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                local dist = myRoot and (myRoot.Position - destPos).Magnitude or math.huge
-                local icon = payload.IsGhoulBoss and "👻" or "👑"
-                local hoverY = payload.CursedShip and 11 or 16
-                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
-                pcall(function()
-                    if Player.RequestStreamAroundAsync then
-                        task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, destPos, 1.5) end)
-                    end
-                end)
-                if dist > 140 then
-                    arrivedNearSpawnAt = 0
-                    toTarget(CFrame.new(destPos + Vector3.new(0, hoverY, 0)), function()
-                        return (not _G.ServerHopNoFruit) or (findBoss(bossName, false) ~= nil)
-                    end)
-                else
-                    local graceSec = payload.CursedShip and 3.5 or 2.2
-                    if arrivedNearSpawnAt == 0 then
-                        arrivedNearSpawnAt = now
-                    elseif (now - arrivedNearSpawnAt) >= graceSec then
-                        markBossIgnored(boss, bossName, 120)
-                        return
-                    end
-                    holdWaitHover(destPos + Vector3.new(0, hoverY, 0))
-                end
+            tryUseBossPortal(destPos, payload.CursedShip == true)
+            local icon = payload.IsGhoulBoss and "👻" or "👑"
+            if needEnterCursedShip then
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s — đang bay ra Thuyền Ma vào khoang Boss...", icon, bossName)
             else
-                markBossIgnored(boss, bossName, 120)
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
+            end
+            pcall(function()
+                if Player.RequestStreamAroundAsync then
+                    task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, destPos, 1.5) end)
+                end
+            end)
+            if needEnterCursedShip or dist > 140 then
+                arrivedNearSpawnAt = 0
+                toTarget(CFrame.new(destPos + Vector3.new(0, hoverY, 0)), function()
+                    if not _G.ServerHopNoFruit then return true end
+                    local rNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if payload.CursedShip and (not rNow or rNow.Position.Z <= 25000) then
+                        return false
+                    end
+                    local liveNow = findBoss(bossName, false)
+                    if liveNow and rNow then
+                        local lr = liveNow:FindFirstChild("HumanoidRootPart")
+                        if lr and (rNow.Position - lr.Position).Magnitude <= 220 then
+                            return true
+                        end
+                    end
+                    return false
+                end)
+            else
+                local graceSec = payload.CursedShip and 3.5 or 2.2
+                if arrivedNearSpawnAt == 0 then
+                    arrivedNearSpawnAt = now
+                elseif (now - arrivedNearSpawnAt) >= graceSec then
+                    markBossIgnored(boss, bossName, 120)
+                    return
+                end
+                holdWaitHover(destPos + Vector3.new(0, hoverY, 0))
             end
             return
         end
@@ -24886,12 +24923,6 @@ do
             local hpPct = hum.MaxHealth > 0 and math.floor((hum.Health / hum.MaxHealth) * 100) or 100
             local prefix = payload.IsGhoulBoss and "👻 Đang săn Boss Tộc Quỷ" or (payload.IsElite and "⚔️ Đang hạ Boss Elite" or "👑 Đang hạ Boss Server")
             RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s: %s (HP %d%%)", prefix, bossName, hpPct)
-        end
-        if payload.CursedShip and not ensureInsideCursedShip() then
-            return
-        end
-        if destPos then
-            tryUseBossPortal(destPos, payload.CursedShip == true)
         end
         engageTarget(liveBoss, liveBoss.Name, _G.SelectWeapon or "Melee", not payload.IsElite)
     end
@@ -24960,14 +24991,13 @@ do
             return true
         end
         cursedShipPeekedThisServer = true
-        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang ghé Thuyền Ma (0.5s) kiểm tra Boss Tộc Quỷ (Cursed Captain)..."
-        safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang quét nhanh phòng Thuyền Ma kiểm tra Boss Tộc Quỷ (Cursed Captain)..."
         pcall(function()
             if Player.RequestStreamAroundAsync then
-                task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, CURSED_CAPTAIN_POS, 2) end)
+                Player:RequestStreamAroundAsync(CURSED_CAPTAIN_POS, 1.5)
             end
         end)
-        task.wait(0.55)
+        task.wait(0.25)
         lastTaskScanAt = 0
         RuntimeEnv._modeCacheAt = 0
         return findBoss("Cursed Captain", true) ~= nil
@@ -25735,11 +25765,18 @@ end)()
                 end
             end
         end
-        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
-            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") then
-                for _, bName in ipairs(nameList) do
-                    if mobNameMatches(obj.Name, bName) then
-                        return obj
+        local rsEnemies = ReplicatedStorage:FindFirstChild("Enemies")
+        local rsContainers = rsEnemies and { ReplicatedStorage, rsEnemies } or { ReplicatedStorage }
+        for _, container in ipairs(rsContainers) do
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local hum = obj:FindFirstChildOfClass("Humanoid")
+                    if not hum or hum.Health > 0 then
+                        for _, bName in ipairs(nameList) do
+                            if mobNameMatches(obj.Name, bName) then
+                                return obj
+                            end
+                        end
                     end
                 end
             end
@@ -25776,16 +25813,10 @@ end)()
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
         if isCursedShip and myRoot and myRoot.Position.Z <= 25000 then
-            local now = os.clock()
-            if (now - lastCursedShipEntranceAt) >= 3.5 then
-                lastCursedShipEntranceAt = now
-                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-                task.wait(0.45)
-                return
-            end
+            clearFarmTarget()
             local bRoot = boss:FindFirstChild("HumanoidRootPart")
             local destPos = (bRoot and bRoot.Position.Z > 25000 and bRoot.Position) or CURSED_CAPTAIN_POS
-            toTarget(CFrame.new(destPos + Vector3.new(0, 12, 0)))
+            toTarget(CFrame.new(destPos + Vector3.new(0, 11, 0)))
             return
         end
         if boss.Parent == ReplicatedStorage then

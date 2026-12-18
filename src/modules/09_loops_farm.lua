@@ -1272,6 +1272,23 @@ task.spawn(function()
             runFeature("Auto Farm Boss", function()
                 local boss = findBoss(_G.SelectedBoss)
                 if boss then
+                    local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    local bRoot = boss:FindFirstChild("HumanoidRootPart")
+                    local needTransit = myRoot and bRoot and (
+                        (WorldSea == 2 and (myRoot.Position.Z > 25000) ~= (bRoot.Position.Z > 25000))
+                        or (myRoot.Position - bRoot.Position).Magnitude > 350
+                    )
+                    if needTransit then
+                        clearFarmTarget()
+                        local hoverY = (WorldSea == 2 and bRoot.Position.Z > 25000) and 11 or 18
+                        toTarget(CFrame.new(bRoot.Position + Vector3.new(0, hoverY, 0)), function()
+                            if not _G.AutoFarmBoss then return true end
+                            local rNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                            local sameSide = (WorldSea ~= 2) or (rNow ~= nil and (rNow.Position.Z > 25000) == (bRoot.Position.Z > 25000))
+                            return rNow ~= nil and sameSide and (rNow.Position - bRoot.Position).Magnitude <= 140
+                        end)
+                        return
+                    end
                     engageTarget(boss, boss.Name, _G.SelectWeapon)
                     return
                 end
@@ -4056,17 +4073,15 @@ do
         return nil, nil
     end
 
-    local function ensureInsideCursedShip()
+    local function ensureInsideCursedShip(earlyStopFn)
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
         if hrp.Position.Z > 25000 then return true end
-        local now = os.clock()
-        if (now - lastPortalUseAt) >= 3.0 then
-            lastPortalUseAt = now
-            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-            task.wait(0.45)
-        end
+        clearFarmTarget()
+        toTarget(CFrame.new(CURSED_SHIP_ENTRANCE), earlyStopFn or function()
+            return not _G.ServerHopNoFruit
+        end)
         local hrp2 = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         return hrp2 ~= nil and hrp2.Position.Z > 25000
     end
@@ -4075,14 +4090,9 @@ do
         local char = Player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp or not targetPos then return false end
+        if isCursedShip then return false end
         local now = os.clock()
         if (now - lastPortalUseAt) < 3.2 then return false end
-        if isCursedShip and hrp.Position.Z <= 25000 then
-            lastPortalUseAt = now
-            safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-            task.wait(0.45)
-            return true
-        end
         if WorldSea == 1 then
             if targetPos.X > 55000 and hrp.Position.X < 50000 then
                 lastPortalUseAt = now
@@ -4264,6 +4274,7 @@ do
             arrivedNearSpawnAt = 0
             bossLastHp = math.huge
             bossLastHpDropAt = now
+            clearFarmTarget()
         end
 
         if payload.IsElite then
@@ -4291,47 +4302,62 @@ do
             if okP and cf then destPos = cf.Position end
         end
 
-        if not liveBoss then
-            -- Boss mới thấy trong ReplicatedStorage (StreamingEnabled): dùng cổng & bay tới kiểm tra thực tế
-            if payload.CursedShip and not ensureInsideCursedShip() then
-                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Phát hiện Cursed Captain — đang vào Thuyền Ma..."
+        local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local needEnterCursedShip = (payload.CursedShip == true) and (myRoot == nil or myRoot.Position.Z <= 25000)
+        local dist = (myRoot and destPos) and (myRoot.Position - destPos).Magnitude or math.huge
+        local hoverY = payload.CursedShip and 11 or 16
+
+        if (not liveBoss) or needEnterCursedShip or dist > 320 then
+            clearFarmTarget()
+            if not destPos then
+                markBossIgnored(boss, bossName, 120)
                 return
             end
-            if destPos then
-                tryUseBossPortal(destPos, payload.CursedShip == true)
-                local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                local dist = myRoot and (myRoot.Position - destPos).Magnitude or math.huge
-                local icon = payload.IsGhoulBoss and "👻" or "👑"
-                local hoverY = payload.CursedShip and 11 or 16
-                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
-                pcall(function()
-                    if Player.RequestStreamAroundAsync then
-                        task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, destPos, 1.5) end)
-                    end
-                end)
-                if dist > 140 then
-                    arrivedNearSpawnAt = 0
-                    toTarget(CFrame.new(destPos + Vector3.new(0, hoverY, 0)), function()
-                        return (not _G.ServerHopNoFruit) or (findBoss(bossName, false) ~= nil)
-                    end)
-                else
-                    local graceSec = payload.CursedShip and 3.5 or 2.2
-                    if arrivedNearSpawnAt == 0 then
-                        arrivedNearSpawnAt = now
-                    elseif (now - arrivedNearSpawnAt) >= graceSec then
-                        -- Đã tới sát bãi > graceSec mà không có Boss sống trong workspace.Enemies (template ảo / phòng khóa) -> bỏ qua ngay!
-                        markBossIgnored(boss, bossName, 120)
-                        return
-                    end
-                    holdWaitHover(destPos + Vector3.new(0, hoverY, 0))
-                end
+            tryUseBossPortal(destPos, payload.CursedShip == true)
+            local icon = payload.IsGhoulBoss and "👻" or "👑"
+            if needEnterCursedShip then
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s — đang bay ra Thuyền Ma vào khoang Boss...", icon, bossName)
             else
-                markBossIgnored(boss, bossName, 120)
+                RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s Phát hiện %s [%dm] — đang bay tới đánh...", icon, bossName, math.floor(dist))
+            end
+            pcall(function()
+                if Player.RequestStreamAroundAsync then
+                    task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, destPos, 1.5) end)
+                end
+            end)
+            if needEnterCursedShip or dist > 140 then
+                arrivedNearSpawnAt = 0
+                -- toTarget tự bay ra cửa Thuyền Ma (-6508, 89, -132) -> vào khoang trong -> bay thẳng tới phòng Cursed Captain giống AutoFarmBoss!
+                toTarget(CFrame.new(destPos + Vector3.new(0, hoverY, 0)), function()
+                    if not _G.ServerHopNoFruit then return true end
+                    local rNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if payload.CursedShip and (not rNow or rNow.Position.Z <= 25000) then
+                        return false
+                    end
+                    local liveNow = findBoss(bossName, false)
+                    if liveNow and rNow then
+                        local lr = liveNow:FindFirstChild("HumanoidRootPart")
+                        if lr and (rNow.Position - lr.Position).Magnitude <= 220 then
+                            return true
+                        end
+                    end
+                    return false
+                end)
+            else
+                local graceSec = payload.CursedShip and 3.5 or 2.2
+                if arrivedNearSpawnAt == 0 then
+                    arrivedNearSpawnAt = now
+                elseif (now - arrivedNearSpawnAt) >= graceSec then
+                    -- Đã tới sát bãi > graceSec mà không có Boss sống trong workspace.Enemies (template ảo / phòng khóa) -> bỏ qua ngay!
+                    markBossIgnored(boss, bossName, 120)
+                    return
+                end
+                holdWaitHover(destPos + Vector3.new(0, hoverY, 0))
             end
             return
         end
 
-        -- Boss đang sống trong workspace.Enemies
+        -- Boss đang sống trong workspace.Enemies & đã ở đúng khoang/khoảng cách chiến đấu
         arrivedNearSpawnAt = 0
         local hum = liveBoss:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health > 0 then
@@ -4347,12 +4373,6 @@ do
             RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = string.format("%s: %s (HP %d%%)", prefix, bossName, hpPct)
         end
 
-        if payload.CursedShip and not ensureInsideCursedShip() then
-            return
-        end
-        if destPos then
-            tryUseBossPortal(destPos, payload.CursedShip == true)
-        end
         engageTarget(liveBoss, liveBoss.Name, _G.SelectWeapon or "Melee", not payload.IsElite)
     end
 
@@ -4422,14 +4442,13 @@ do
             return true
         end
         cursedShipPeekedThisServer = true
-        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang ghé Thuyền Ma (0.5s) kiểm tra Boss Tộc Quỷ (Cursed Captain)..."
-        safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
+        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "👻 Đang quét nhanh phòng Thuyền Ma kiểm tra Boss Tộc Quỷ (Cursed Captain)..."
         pcall(function()
             if Player.RequestStreamAroundAsync then
-                task.spawn(function() pcall(Player.RequestStreamAroundAsync, Player, CURSED_CAPTAIN_POS, 2) end)
+                Player:RequestStreamAroundAsync(CURSED_CAPTAIN_POS, 1.5)
             end
         end)
-        task.wait(0.55)
+        task.wait(0.25)
         lastTaskScanAt = 0
         RuntimeEnv._modeCacheAt = 0
         return findBoss("Cursed Captain", true) ~= nil

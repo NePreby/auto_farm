@@ -137,6 +137,8 @@ end
 
 local EventModule = {}
 local RaceModule = {}
+local clearFarmTarget, stopFarmMovement, holdFarmTarget, holdWaitHover, toTarget, manualTeleportTo
+local safeEvadingLowHP = false
 
 -- Chỉ một chế độ được quyền di chuyển nhân vật tại một thời điểm (có cache 80ms giảm 10x CPU quét đa vòng).
 local function getActiveMovementMode(forceRefresh)
@@ -241,8 +243,12 @@ local function getActiveMovementMode(forceRefresh)
         end
     end
 
+    local prevMode = RuntimeEnv._modeCacheVal
     RuntimeEnv._modeCacheVal = resolved
     RuntimeEnv._modeCacheAt = now
+    if prevMode ~= nil and prevMode ~= resolved and clearFarmTarget then
+        clearFarmTarget()
+    end
     return resolved
 end
 
@@ -250,8 +256,6 @@ local function modeCanMove(mode)
     return getActiveMovementMode() == mode
 end
 
-local clearFarmTarget, stopFarmMovement, holdFarmTarget, holdWaitHover, toTarget, manualTeleportTo
-local safeEvadingLowHP = false
 ;(function()
 local function isPointerInput(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
@@ -944,32 +948,36 @@ function toTarget(targetCFrame, earlyStopCheck)
         local meInside = isInsideCursedShipPos(rootPart.Position)
         local targetInside = isInsideCursedShipPos(targetPos)
         if (not meInside) and targetInside then
-            -- Đang ở ngoài biển, cần vào trong khoang Thuyền Ma -> thử cổng dịch chuyển tức thì trước (0.3s), không được mới bay ra ngoài tàu!
+            -- Đang ở ngoài biển, cần vào trong khoang Thuyền Ma -> Update 30 yêu cầu đứng sát vỏ Thuyền Ma (-6508, 89, -132) mới cho vào khoang!
             cursedShipTransitioning = true
-            safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
-            local tFast = os.clock()
-            while os.clock() - tFast < 1.0 do
-                local c = Player.Character
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                if r and isInsideCursedShipPos(r.Position) then break end
-                task.wait(0.1)
+            if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude <= 120 then
+                safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
+                local tFast = os.clock()
+                while os.clock() - tFast < 0.25 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if (h and h.Health <= 0) or (r and isInsideCursedShipPos(r.Position)) then break end
+                    task.wait(0.08)
+                end
             end
             char = Player.Character
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
-            if not rootPart or not isInsideCursedShipPos(rootPart.Position) then
+            if rootPart and not isInsideCursedShipPos(rootPart.Position) then
                 local arrivedShip = true
-                if rootPart and (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
+                if (rootPart.Position - CURSED_SHIP_OUTSIDE_POS).Magnitude > 65 then
                     arrivedShip = toTarget(CFrame.new(CURSED_SHIP_OUTSIDE_POS), earlyStopCheck)
                 end
                 if arrivedShip then
-                    task.wait(0.25)
+                    task.wait(0.2)
                     safeCommF("requestEntrance", CURSED_SHIP_INSIDE_DOOR_POS)
                     touchCursedShipDoor(CURSED_SHIP_OUTSIDE_POS)
                     local t0 = os.clock()
-                    while os.clock() - t0 < 1.6 do
+                    while os.clock() - t0 < 1.6 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                         local c = Player.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
                         local r = c and c:FindFirstChild("HumanoidRootPart")
-                        if r and isInsideCursedShipPos(r.Position) then break end
+                        if (h and h.Health <= 0) or (r and isInsideCursedShipPos(r.Position)) then break end
                         task.wait(0.1)
                     end
                 end
@@ -979,15 +987,18 @@ function toTarget(targetCFrame, earlyStopCheck)
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if not rootPart or not isInsideCursedShipPos(rootPart.Position) then return false end
         elseif meInside and (not targetInside) then
-            -- Đang ở trong khoang Thuyền Ma, cần đi ra ngoài biển -> thử cổng dịch chuyển ra ngoài trước, không được mới chạy ra cửa khoang trong!
+            -- Đang ở trong khoang Thuyền Ma, cần đi ra ngoài biển -> tới cửa khoang trong (923, 127, 32852) rồi thoát ra ngoài!
             cursedShipTransitioning = true
-            safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
-            local tFastOut = os.clock()
-            while os.clock() - tFastOut < 1.0 do
-                local c = Player.Character
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                if r and not isInsideCursedShipPos(r.Position) then break end
-                task.wait(0.1)
+            if (rootPart.Position - CURSED_SHIP_INSIDE_DOOR_POS).Magnitude <= 90 then
+                safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
+                local tFastOut = os.clock()
+                while os.clock() - tFastOut < 0.25 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    local c = Player.Character
+                    local h = c and c:FindFirstChildOfClass("Humanoid")
+                    local r = c and c:FindFirstChild("HumanoidRootPart")
+                    if (h and h.Health <= 0) or (r and not isInsideCursedShipPos(r.Position)) then break end
+                    task.wait(0.08)
+                end
             end
             char = Player.Character
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
@@ -997,14 +1008,15 @@ function toTarget(targetCFrame, earlyStopCheck)
                     arrivedDoor = toTarget(CFrame.new(CURSED_SHIP_INSIDE_DOOR_POS), earlyStopCheck)
                 end
                 if arrivedDoor then
-                    task.wait(0.25)
+                    task.wait(0.2)
                     safeCommF("requestEntrance", CURSED_SHIP_OUTSIDE_POS)
                     touchCursedShipDoor(CURSED_SHIP_INSIDE_DOOR_POS)
                     local t0 = os.clock()
-                    while os.clock() - t0 < 1.6 do
+                    while os.clock() - t0 < 1.6 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                         local c = Player.Character
+                        local h = c and c:FindFirstChildOfClass("Humanoid")
                         local r = c and c:FindFirstChild("HumanoidRootPart")
-                        if r and not isInsideCursedShipPos(r.Position) then break end
+                        if (h and h.Health <= 0) or (r and not isInsideCursedShipPos(r.Position)) then break end
                         task.wait(0.1)
                     end
                 end

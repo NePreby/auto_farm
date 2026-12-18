@@ -295,11 +295,18 @@
                 end
             end
         end
-        for _, obj in ipairs(ReplicatedStorage:GetChildren()) do
-            if obj:IsA("Model") and obj:FindFirstChild("HumanoidRootPart") then
-                for _, bName in ipairs(nameList) do
-                    if mobNameMatches(obj.Name, bName) then
-                        return obj
+        local rsEnemies = ReplicatedStorage:FindFirstChild("Enemies")
+        local rsContainers = rsEnemies and { ReplicatedStorage, rsEnemies } or { ReplicatedStorage }
+        for _, container in ipairs(rsContainers) do
+            for _, obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Model") then
+                    local hum = obj:FindFirstChildOfClass("Humanoid")
+                    if not hum or hum.Health > 0 then
+                        for _, bName in ipairs(nameList) do
+                            if mobNameMatches(obj.Name, bName) then
+                                return obj
+                            end
+                        end
                     end
                 end
             end
@@ -341,18 +348,12 @@
         local char = Player.Character
         local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 
-        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): dùng cổng requestEntrance tức thì thay vì bay 33.000 studs qua biển!
+        -- Cursed Captain ở trong khoang Thuyền Ma (Z > 25000): dùng toTarget để tự bay ra cửa Thuyền Ma (-6508, 89, -132) vào khoang giống AutoFarmBoss!
         if isCursedShip and myRoot and myRoot.Position.Z <= 25000 then
-            local now = os.clock()
-            if (now - lastCursedShipEntranceAt) >= 3.5 then
-                lastCursedShipEntranceAt = now
-                safeCommF("requestEntrance", CURSED_SHIP_ENTRANCE)
-                task.wait(0.45)
-                return
-            end
+            clearFarmTarget()
             local bRoot = boss:FindFirstChild("HumanoidRootPart")
             local destPos = (bRoot and bRoot.Position.Z > 25000 and bRoot.Position) or CURSED_CAPTAIN_POS
-            toTarget(CFrame.new(destPos + Vector3.new(0, 12, 0)))
+            toTarget(CFrame.new(destPos + Vector3.new(0, 11, 0)))
             return
         end
 
