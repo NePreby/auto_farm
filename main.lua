@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.5"
+local RequestedScriptVersion = "5.4.6"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.5 — MUMU PLAYER & MULTI-ACC ULTRA OPTIMIZATION
+    HAOTOOL | BLOX FRUITS v5.4.6 — FIX SOUL GUITAR STAGE 5 (2x5 TROPHIES/TABLET) & STAGE 6 PIPES
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -21865,7 +21865,9 @@ end)()
         lastGhostAt = 0,
         lastBuyTryAt = 0,
         trophySymIdx = 0,
-        cachedGardenSlots = nil,
+        cachedGardenGrid = nil,
+        tabletCalib = nil,
+        pipePassIdx = 0,
         placardSolver = nil,
         boneCampIdx = 1,
         ectoCampIdx = 1,
@@ -22927,121 +22929,499 @@ end)()
         task.wait(0.45)
         queryPuzzleProgress(true)
     end
-    local function readGardenTrophySlots(hc)
-        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
-        if not trophiesFolder then return nil end
-        local entries = {}
-        for _, child in ipairs(trophiesFolder:GetChildren()) do
-            local p = child:IsA("BasePart") and child
-                or (child:IsA("Model") and (child.PrimaryPart or child:FindFirstChild("Handle") or child:FindFirstChildWhichIsA("BasePart", true)))
-                or child:FindFirstChildWhichIsA("BasePart", true)
-            if p then
-                local ln = string.lower(child.Name)
-                local handle = child:FindFirstChild("Handle", true)
-                local isTrophy = ln:find("trophy", 1, true) ~= nil or handle ~= nil
-                local refPart = (handle and handle:IsA("BasePart") and handle) or p
-                local yaw = math.abs(refPart.Orientation.Y) % 180
-                local orient = (yaw >= 45 and yaw <= 135) and "horiz" or "vert"
-                table.insert(entries, {
-                    Name = child.Name,
-                    Pos = p.Position,
-                    IsTrophy = isTrophy,
-                    Orient = isTrophy and orient or "blank",
-                    IdxNum = tonumber(child.Name:match("(%d+)")) or 999,
-                })
-            end
+    local function getLongestWorldAxis(bp)
+        local sz = bp.Size
+        local cf = bp.CFrame
+        if sz.X >= sz.Y and sz.X >= sz.Z then
+            return cf.XVector
+        elseif sz.Y >= sz.X and sz.Y >= sz.Z then
+            return cf.YVector
         end
-        if #entries == 0 then return nil end
-        local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
-        for _, e in ipairs(entries) do
-            if e.Pos.X < minX then minX = e.Pos.X end
-            if e.Pos.X > maxX then maxX = e.Pos.X end
-            if e.Pos.Z < minZ then minZ = e.Pos.Z end
-            if e.Pos.Z > maxZ then maxZ = e.Pos.Z end
+        return cf.ZVector
+    end
+    local function getModelCenterPos(obj)
+        if not obj then return nil end
+        if obj:IsA("BasePart") then return obj.Position end
+        if obj:IsA("Model") then
+            local okPivot, piv = pcall(function() return obj:GetPivot() end)
+            if okPivot and typeof(piv) == "CFrame" then return piv.Position end
+            local p = obj.PrimaryPart or obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+            if p then return p.Position end
         end
-        local useX = (maxX - minX) >= (maxZ - minZ)
-        local lo = useX and minX or minZ
-        local hi = useX and maxX or maxZ
-        local slots = {}
-        for i = 1, 10 do slots[i] = "blank" end
-        if #entries >= 10 then
-            table.sort(entries, function(a, b)
-                if useX then return a.Pos.X < b.Pos.X end
-                return a.Pos.Z < b.Pos.Z
-            end)
-            for i = 1, 10 do
-                slots[i] = entries[i].Orient
-            end
+        local bp = obj:FindFirstChildWhichIsA("BasePart", true)
+        return bp and bp.Position or nil
+    end
+    local function getTrophyHorizDir(trophyObj)
+        local refPart = nil
+        if trophyObj:IsA("BasePart") then
+            refPart = trophyObj
         else
-            local span = math.max(1, hi - lo)
-            for _, e in ipairs(entries) do
-                if e.IsTrophy then
-                    local coord = useX and e.Pos.X or e.Pos.Z
-                    local idx = math.clamp(math.floor(((coord - lo) / span) * 9 + 0.5) + 1, 1, 10)
-                    slots[idx] = e.Orient
+            local h = trophyObj:FindFirstChild("Handle", true)
+            if h and h:IsA("BasePart") then
+                refPart = h
+            else
+                local bestSpan = -1
+                for _, d in ipairs(trophyObj:GetDescendants()) do
+                    if d:IsA("BasePart") and d.Transparency < 0.9 then
+                        local span = math.max(d.Size.X, d.Size.Z)
+                        if span > bestSpan then
+                            bestSpan = span
+                            refPart = d
+                        end
+                    end
                 end
             end
         end
-        return slots
+        if not refPart then return Vector3.new(1, 0, 0) end
+        local sz = refPart.Size
+        local cf = refPart.CFrame
+        if sz.X >= sz.Z * 1.15 then
+            return horizUnitSg(cf.XVector) or Vector3.new(1, 0, 0)
+        elseif sz.Z >= sz.X * 1.15 then
+            return horizUnitSg(cf.ZVector) or Vector3.new(0, 0, 1)
+        end
+        return horizUnitSg(cf.LookVector) or horizUnitSg(cf.RightVector) or Vector3.new(1, 0, 0)
     end
-    local function classifySegmentState(seg)
-        local line = seg and seg:FindFirstChild("Line")
-        if not line or not line:IsA("BasePart") then return "blank" end
-        if line.Transparency >= 0.9 or line.Size.Magnitude < 0.1 then
+    local function readGardenTrophyGrid(hc)
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        if not trophiesFolder then return nil end
+        local trophies = {}
+        local trophySet = {}
+        local function addTrophy(obj)
+            if not obj or trophySet[obj] then return end
+            local pos = getModelCenterPos(obj)
+            if not pos then return end
+            for _, t in ipairs(trophies) do
+                local dx = t.Pos.X - pos.X
+                local dz = t.Pos.Z - pos.Z
+                if (dx * dx + dz * dz) <= 6.25 then return end
+            end
+            trophySet[obj] = true
+            table.insert(trophies, {
+                Obj = obj,
+                Name = obj.Name,
+                Pos = pos,
+                Dir = getTrophyHorizDir(obj),
+                IsTrophy = true,
+            })
+        end
+        local questSub = trophiesFolder:FindFirstChild("Quest")
+        if questSub then
+            for _, ch in ipairs(questSub:GetChildren()) do
+                if ch:IsA("Model") or ch:IsA("BasePart") then
+                    addTrophy(ch)
+                end
+            end
+        end
+        if #trophies < 5 then
+            for _, desc in ipairs(trophiesFolder:GetDescendants()) do
+                if (desc:IsA("Model") or desc:IsA("BasePart")) then
+                    local insideCollected = false
+                    local anc = desc.Parent
+                    while anc and anc ~= trophiesFolder do
+                        if trophySet[anc] then insideCollected = true; break end
+                        anc = anc.Parent
+                    end
+                    if not insideCollected then
+                        local ln = string.lower(desc.Name)
+                        if ln:find("trophy", 1, true)
+                            or (desc:IsA("Model") and desc:FindFirstChild("Handle") ~= nil) then
+                            addTrophy(desc)
+                        end
+                    end
+                end
+            end
+        end
+        if #trophies == 0 then return nil end
+        local allSpots = {}
+        for _, t in ipairs(trophies) do
+            table.insert(allSpots, t)
+        end
+        local function tryAddBlankSpot(obj)
+            if not obj or trophySet[obj] then return end
+            local pos = getModelCenterPos(obj)
+            if not pos then return end
+            for _, sp in ipairs(allSpots) do
+                local dx = sp.Pos.X - pos.X
+                local dz = sp.Pos.Z - pos.Z
+                if (dx * dx + dz * dz) <= 9.0 then return end
+            end
+            table.insert(allSpots, {
+                Obj = obj,
+                Name = obj.Name,
+                Pos = pos,
+                Dir = nil,
+                IsTrophy = false,
+            })
+        end
+        for _, ch in ipairs(trophiesFolder:GetChildren()) do
+            if ch:IsA("Folder") then
+                if ch ~= questSub then
+                    for _, sub in ipairs(ch:GetChildren()) do
+                        if sub:IsA("Model") or sub:IsA("BasePart") then
+                            tryAddBlankSpot(sub)
+                        end
+                    end
+                end
+            elseif ch:IsA("Model") or ch:IsA("BasePart") then
+                if not trophySet[ch] then
+                    tryAddBlankSpot(ch)
+                end
+            end
+        end
+        local cx, cz, cy = 0, 0, 0
+        for _, sp in ipairs(allSpots) do
+            cx = cx + sp.Pos.X
+            cy = cy + sp.Pos.Y
+            cz = cz + sp.Pos.Z
+        end
+        cx, cy, cz = cx / #allSpots, cy / #allSpots, cz / #allSpots
+        if #allSpots < 10 then
+            local nearbyCandidates = {}
+            for _, ch in ipairs(hc:GetChildren()) do
+                if ch ~= trophiesFolder and ch.Name ~= "Tablet" and ch.Name ~= "LabPuzzle"
+                    and string.lower(ch.Name):sub(1, 7) ~= "placard" then
+                    local list = ch:IsA("Folder") and ch:GetChildren() or { ch }
+                    for _, item in ipairs(list) do
+                        if item:IsA("Model") or item:IsA("BasePart") then
+                            local ln = string.lower(item.Name)
+                            if ln:find("tree", 1, true) or ln:find("blank", 1, true)
+                                or ln:find("pedestal", 1, true) or ln:find("pot", 1, true)
+                                or ln:find("bush", 1, true) or ln:find("trophy", 1, true) then
+                                local pos = getModelCenterPos(item)
+                                if pos and math.abs(pos.Y - cy) <= 14 then
+                                    local distXZ = math.sqrt((pos.X - cx) ^ 2 + (pos.Z - cz) ^ 2)
+                                    if distXZ <= 85 then
+                                        table.insert(nearbyCandidates, { item = item, dist = distXZ })
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            table.sort(nearbyCandidates, function(a, b) return a.dist < b.dist end)
+            for _, cand in ipairs(nearbyCandidates) do
+                if #allSpots >= 10 then break end
+                tryAddBlankSpot(cand.item)
+            end
+            cx, cz = 0, 0
+            for _, sp in ipairs(allSpots) do
+                cx = cx + sp.Pos.X
+                cz = cz + sp.Pos.Z
+            end
+            cx, cz = cx / #allSpots, cz / #allSpots
+        end
+        local sxx, szz, sxz = 0, 0, 0
+        for _, sp in ipairs(allSpots) do
+            local dx = sp.Pos.X - cx
+            local dz = sp.Pos.Z - cz
+            sxx = sxx + dx * dx
+            szz = szz + dz * dz
+            sxz = sxz + dx * dz
+        end
+        local theta = 0.5 * math.atan2(2 * sxz, sxx - szz)
+        local colAxis = Vector3.new(math.cos(theta), 0, math.sin(theta))
+        local rowAxis = Vector3.new(-math.sin(theta), 0, math.cos(theta))
+        local minU0, maxU0, minV0, maxV0 = math.huge, -math.huge, math.huge, -math.huge
+        for _, sp in ipairs(allSpots) do
+            local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
+            local u = rel:Dot(colAxis)
+            local v = rel:Dot(rowAxis)
+            if u < minU0 then minU0 = u end
+            if u > maxU0 then maxU0 = u end
+            if v < minV0 then minV0 = v end
+            if v > maxV0 then maxV0 = v end
+        end
+        if (maxV0 - minV0) > (maxU0 - minU0) then
+            colAxis, rowAxis = rowAxis, -colAxis
+        end
+        local toCastle = horizUnitSg(SG_CFG.GHOST_POS - Vector3.new(cx, cy, cz))
+        if toCastle and rowAxis:Dot(toCastle) < 0 then
+            rowAxis = -rowAxis
+        end
+        local rightFromFacing = horizUnitSg(rowAxis:Cross(Vector3.new(0, 1, 0)))
+        if rightFromFacing and colAxis:Dot(rightFromFacing) < 0 then
+            colAxis = -colAxis
+        end
+        for _, sp in ipairs(allSpots) do
+            local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
+            sp.U = rel:Dot(colAxis)
+            sp.V = rel:Dot(rowAxis)
+            if sp.IsTrophy and sp.Dir then
+                local dotCol = math.abs(sp.Dir:Dot(colAxis))
+                local dotRow = math.abs(sp.Dir:Dot(rowAxis))
+                sp.Orient = (dotCol >= dotRow) and "horiz" or "vert"
+            else
+                sp.Orient = "blank"
+            end
+        end
+        local grid = {
+            { "blank", "blank", "blank", "blank", "blank" },
+            { "blank", "blank", "blank", "blank", "blank" },
+        }
+        if #allSpots >= 10 then
+            local picked = {}
+            for _, sp in ipairs(allSpots) do
+                if sp.IsTrophy then table.insert(picked, sp) end
+            end
+            local blanks = {}
+            for _, sp in ipairs(allSpots) do
+                if not sp.IsTrophy then table.insert(blanks, sp) end
+            end
+            table.sort(blanks, function(a, b)
+                return (a.U * a.U + a.V * a.V) < (b.U * b.U + b.V * b.V)
+            end)
+            for _, sp in ipairs(blanks) do
+                if #picked >= 10 then break end
+                table.insert(picked, sp)
+            end
+            table.sort(picked, function(a, b) return a.V > b.V end)
+            local topRow, botRow = {}, {}
+            for i = 1, 5 do table.insert(topRow, picked[i]) end
+            for i = 6, 10 do table.insert(botRow, picked[i]) end
+            table.sort(topRow, function(a, b) return a.U < b.U end)
+            table.sort(botRow, function(a, b) return a.U < b.U end)
+            for c = 1, 5 do
+                grid[1][c] = topRow[c] and topRow[c].Orient or "blank"
+                grid[2][c] = botRow[c] and botRow[c].Orient or "blank"
+            end
+        else
+            local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
+            for _, sp in ipairs(allSpots) do
+                if sp.U < minU then minU = sp.U end
+                if sp.U > maxU then maxU = sp.U end
+                if sp.V < minV then minV = sp.V end
+                if sp.V > maxV then maxV = sp.V end
+            end
+            local midV = (minV + maxV) * 0.5
+            local spanU = math.max(1, maxU - minU)
+            for _, sp in ipairs(allSpots) do
+                if sp.IsTrophy then
+                    local r = (sp.V >= midV) and 1 or 2
+                    local c = math.clamp(math.floor(((sp.U - minU) / spanU) * 4 + 0.5) + 1, 1, 5)
+                    grid[r][c] = sp.Orient
+                end
+            end
+        end
+        return {
+            grid = grid,
+            trophyCount = #trophies,
+            spotCount = #allSpots,
+        }
+    end
+    local function formatGridCompact(g)
+        local function sym(s)
+            if s == "horiz" then return "—" end
+            if s == "vert" then return "|" end
+            return "·"
+        end
+        local r1, r2 = {}, {}
+        for c = 1, 5 do
+            table.insert(r1, sym(g[1][c]))
+            table.insert(r2, sym(g[2][c]))
+        end
+        return "T[" .. table.concat(r1, "") .. "] B[" .. table.concat(r2, "") .. "]"
+    end
+    local function readTabletGrid(tablet)
+        if not tablet then return nil end
+        local segs = {}
+        for i = 1, 10 do
+            local seg = tablet:FindFirstChild("Segment" .. tostring(i))
+            if seg then
+                local line = seg:FindFirstChild("Line")
+                local cd = seg:FindFirstChildWhichIsA("ClickDetector", true)
+                local pos = getModelCenterPos(seg)
+                if not line or not line:IsA("BasePart") then
+                    for _, d in ipairs(seg:GetDescendants()) do
+                        if d:IsA("BasePart") and d ~= seg then
+                            line = d
+                            break
+                        end
+                    end
+                    if not line and seg:IsA("BasePart") then line = seg end
+                end
+                if pos and cd and line then
+                    table.insert(segs, {
+                        idx = i,
+                        seg = seg,
+                        line = line,
+                        cd = cd,
+                        pos = pos,
+                    })
+                end
+            end
+        end
+        if #segs < 10 then return nil end
+        local cx, cy, cz = 0, 0, 0
+        for _, s in ipairs(segs) do
+            cx = cx + s.pos.X
+            cy = cy + s.pos.Y
+            cz = cz + s.pos.Z
+        end
+        local center = Vector3.new(cx / 10, cy / 10, cz / 10)
+        table.sort(segs, function(a, b) return a.pos.Y > b.pos.Y end)
+        local topRow, botRow = {}, {}
+        for i = 1, 5 do table.insert(topRow, segs[i]) end
+        for i = 6, 10 do table.insert(botRow, segs[i]) end
+        local bestA, bestB, bestD = topRow[1].pos, topRow[5].pos, -1
+        for i = 1, 5 do
+            for j = i + 1, 5 do
+                local d = (topRow[i].pos - topRow[j].pos).Magnitude
+                if d > bestD then
+                    bestD = d
+                    bestA, bestB = topRow[i].pos, topRow[j].pos
+                end
+            end
+        end
+        local wallRight = horizUnitSg(bestB - bestA) or Vector3.new(1, 0, 0)
+        local wallNormal = horizUnitSg(Vector3.new(-wallRight.Z, 0, wallRight.X)) or Vector3.new(0, 0, 1)
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local refViewer = (hrp and hrp.Position) or SG_CFG.BASEMENT_POS
+        if (refViewer - center):Dot(wallNormal) < 0 then
+            wallNormal = -wallNormal
+        end
+        local expectedRight = horizUnitSg((-wallNormal):Cross(Vector3.new(0, 1, 0)))
+        if expectedRight and wallRight:Dot(expectedRight) < 0 then
+            wallRight = -wallRight
+        end
+        table.sort(topRow, function(a, b) return (a.pos - center):Dot(wallRight) < (b.pos - center):Dot(wallRight) end)
+        table.sort(botRow, function(a, b) return (a.pos - center):Dot(wallRight) < (b.pos - center):Dot(wallRight) end)
+        return {
+            grid = { topRow, botRow },
+            center = center,
+            wallRight = wallRight,
+            wallNormal = wallNormal,
+        }
+    end
+    local function readSegmentSample(item, tabletInfo)
+        local line = item.line
+        local c = line.Color
+        local sz = line.Size
+        local longVec = getLongestWorldAxis(line)
+        return {
+            trans = line.Transparency,
+            maxDim = math.max(sz.X, sz.Y, sz.Z),
+            yellow = (c.R + c.G) * 0.5 - c.B,
+            lum = getColorLum(c),
+            depth = (line.Position - tabletInfo.center):Dot(tabletInfo.wallNormal),
+            vertScore = math.abs(longVec.Y),
+            normScore = math.abs(longVec:Dot(tabletInfo.wallNormal)),
+        }
+    end
+    local function fireSegClick(cd, clickFn)
+        local ok = pcall(clickFn, cd, 0)
+        if not ok then pcall(clickFn, cd) end
+    end
+    local function calibrateTabletSegment(tabletInfo, clickFn)
+        local item = tabletInfo.grid[1][1]
+        local samples = {}
+        table.insert(samples, readSegmentSample(item, tabletInfo))
+        for _ = 1, 2 do
+            fireSegClick(item.cd, clickFn)
+            task.wait(0.24)
+            table.insert(samples, readSegmentSample(item, tabletInfo))
+        end
+        fireSegClick(item.cd, clickFn)
+        task.wait(0.20)
+        local minTrans, maxTrans = math.huge, -math.huge
+        local minDim, maxDim = math.huge, -math.huge
+        local minYel, maxYel = math.huge, -math.huge
+        local minDep, maxDep = math.huge, -math.huge
+        local minNorm, maxNorm = math.huge, -math.huge
+        for _, s in ipairs(samples) do
+            if s.trans < minTrans then minTrans = s.trans end
+            if s.trans > maxTrans then maxTrans = s.trans end
+            if s.maxDim < minDim then minDim = s.maxDim end
+            if s.maxDim > maxDim then maxDim = s.maxDim end
+            if s.yellow < minYel then minYel = s.yellow end
+            if s.yellow > maxYel then maxYel = s.yellow end
+            if s.depth < minDep then minDep = s.depth end
+            if s.depth > maxDep then maxDep = s.depth end
+            if s.normScore < minNorm then minNorm = s.normScore end
+            if s.normScore > maxNorm then maxNorm = s.normScore end
+        end
+        if maxTrans >= 0.7 and minTrans <= 0.45 then
+            return { mode = "transparency", thresh = (minTrans + maxTrans) * 0.5 }
+        elseif maxDim >= 0.4 and minDim <= 0.2 then
+            return { mode = "size", thresh = (minDim + maxDim) * 0.5 }
+        elseif (maxYel - minYel) >= 0.16 then
+            return { mode = "color", thresh = (minYel + maxYel) * 0.5 }
+        elseif (maxDep - minDep) >= 0.12 then
+            return { mode = "depth", thresh = (minDep + maxDep) * 0.5 }
+        elseif maxNorm >= 0.65 and minNorm <= 0.35 then
+            return { mode = "normal", thresh = 0.55 }
+        end
+        return { mode = "transparency", thresh = 0.75 }
+    end
+    local function classifySegmentCalibrated(item, tabletInfo, calib)
+        local s = readSegmentSample(item, tabletInfo)
+        local isBlank = false
+        if calib.mode == "transparency" then
+            isBlank = s.trans >= calib.thresh
+        elseif calib.mode == "size" then
+            isBlank = s.maxDim <= calib.thresh
+        elseif calib.mode == "color" then
+            isBlank = s.yellow <= calib.thresh
+        elseif calib.mode == "depth" then
+            isBlank = s.depth <= calib.thresh
+        elseif calib.mode == "normal" then
+            isBlank = s.normScore >= calib.thresh
+        end
+        if isBlank or s.trans >= 0.85 or s.maxDim < 0.1 then
             return "blank"
         end
-        local rz = math.abs(line.Rotation.Z) % 180
-        if rz >= 45 and rz <= 135 then
-            return "horiz"
-        end
-        return "vert"
+        return (s.vertScore >= 0.55) and "vert" or "horiz"
     end
-    local function setSegmentToWanted(seg, wantedState, clickFn)
-        if not seg then return end
-        local cd = seg:FindFirstChildWhichIsA("ClickDetector", true)
-        if not cd then return end
-        local line = seg:FindFirstChild("Line")
-        local segBase = seg:IsA("BasePart") and seg or seg:FindFirstChildWhichIsA("BasePart")
-        local function isBlankNow()
-            if not line or not line:IsA("BasePart") then return true end
-            if line.Transparency >= 0.9 then return true end
-            if segBase and segBase ~= line and (line.Position - segBase.Position).Magnitude > 0.45 then
-                return false
-            end
-            return false
-        end
-        local function readStateNow()
-            if isBlankNow() then return "blank" end
-            return classifySegmentState(seg)
-        end
+    local function setSegmentCalibrated(item, wantedState, tabletInfo, calib, clickFn)
         for _ = 1, 4 do
-            local cur = readStateNow()
-            if cur == wantedState then return end
-            pcall(clickFn, cd)
+            if classifySegmentCalibrated(item, tabletInfo, calib) == wantedState then
+                return true
+            end
+            fireSegClick(item.cd, clickFn)
             task.wait(0.22)
         end
+        return classifySegmentCalibrated(item, tabletInfo, calib) == wantedState
     end
+    local TROPHY_SYMMETRIES = {
+        { flipR = false, flipC = false, swapHV = false },
+        { flipR = false, flipC = false, swapHV = true  },
+        { flipR = true,  flipC = true,  swapHV = false },
+        { flipR = true,  flipC = true,  swapHV = true  },
+        { flipR = false, flipC = true,  swapHV = false },
+        { flipR = false, flipC = true,  swapHV = true  },
+        { flipR = true,  flipC = false, swapHV = false },
+        { flipR = true,  flipC = false, swapHV = true  },
+    }
     local function stepTrophiesAndTablet()
         if not ensureSea(3, "Ải 5: Xếp Bảng Điện Tầng Hầm theo Cúp") then return end
         local hc = getHauntedCastleFolder()
-        if not sgState.cachedGardenSlots then
-            setSgStatus("🏆 Ải 5/6: Đang bay ra Vườn Haunted Castle quét hướng 5 chiếc Cúp...", "sg_stage5_garden")
+        if not sgState.cachedGardenGrid then
+            setSgStatus("🏆 Ải 5/6: Đang bay ra Vườn Haunted Castle quét lưới 2×5 (5 Cúp + 5 ô trống)...", "sg_stage5_garden")
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - SG_CFG.TROPHIES_POS).Magnitude > 45 then
                 toTarget(CFrame.new(SG_CFG.TROPHIES_POS), function() return not _G.AutoSoulGuitar end)
                 return
             end
-            task.wait(0.5)
+            task.wait(0.55)
             hc = getHauntedCastleFolder()
-            sgState.cachedGardenSlots = readGardenTrophySlots(hc)
-            if not sgState.cachedGardenSlots then
+            local scanned = readGardenTrophyGrid(hc)
+            if scanned and scanned.trophyCount < 5 then
+                task.wait(0.75)
+                local scanned2 = readGardenTrophyGrid(getHauntedCastleFolder())
+                if scanned2 and scanned2.trophyCount >= scanned.trophyCount then
+                    scanned = scanned2
+                end
+            end
+            sgState.cachedGardenGrid = scanned
+            if not sgState.cachedGardenGrid then
                 task.wait(0.6)
                 return
             end
         end
-        setSgStatus("⚡ Ải 5/6: Đang xuống Tầng Hầm xếp bảng mạch Tablet (10 ô) theo hướng Cúp...", "sg_stage5_tablet")
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         if hrp and (hrp.Position - SG_CFG.BASEMENT_POS).Magnitude > 35 then
+            setSgStatus("⚡ Ải 5/6: Đã đọc Vườn (" .. formatGridCompact(sgState.cachedGardenGrid.grid) .. ") — đang xuống Tầng Hầm...", "sg_stage5_fly_basement")
             toTarget(CFrame.new(SG_CFG.BASEMENT_POS), function() return not _G.AutoSoulGuitar end)
             return
         end
@@ -23052,38 +23432,80 @@ end)()
             task.wait(0.5)
             return
         end
-        sgState.trophySymIdx = (sgState.trophySymIdx % 4) + 1
-        local reverseOrder = (sgState.trophySymIdx == 3 or sgState.trophySymIdx == 4)
-        local swapAxes = (sgState.trophySymIdx == 2 or sgState.trophySymIdx == 4)
-        for segIdx = 1, 10 do
-            if not _G.AutoSoulGuitar then return end
-            local srcIdx = reverseOrder and (11 - segIdx) or segIdx
-            local wanted = sgState.cachedGardenSlots[srcIdx] or "blank"
-            if swapAxes and wanted ~= "blank" then
-                wanted = (wanted == "horiz") and "vert" or "horiz"
-            end
-            local seg = tablet:FindFirstChild("Segment" .. tostring(segIdx))
-            if seg then
-                setSegmentToWanted(seg, wanted, clickFn)
+        local tabletInfo = readTabletGrid(tablet)
+        if not tabletInfo then
+            task.wait(0.5)
+            return
+        end
+        local standPos = tabletInfo.center + tabletInfo.wallNormal * 6.0
+        hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - standPos).Magnitude > 11 then
+            toTarget(CFrame.new(standPos), function() return not _G.AutoSoulGuitar end)
+        end
+        if not sgState.tabletCalib then
+            sgState.tabletCalib = calibrateTabletSegment(tabletInfo, clickFn)
+        end
+        sgState.trophySymIdx = (sgState.trophySymIdx % #TROPHY_SYMMETRIES) + 1
+        local sym = TROPHY_SYMMETRIES[sgState.trophySymIdx]
+        local g = sgState.cachedGardenGrid.grid
+        local targetGrid = { {}, {} }
+        for r = 1, 2 do
+            local srcR = sym.flipR and (3 - r) or r
+            for c = 1, 5 do
+                local srcC = sym.flipC and (6 - c) or c
+                local w = g[srcR][srcC] or "blank"
+                if sym.swapHV and w ~= "blank" then
+                    w = (w == "horiz") and "vert" or "horiz"
+                end
+                targetGrid[r][c] = w
             end
         end
-        task.wait(0.55)
+        setSgStatus(string.format(
+            "⚡ Ải 5/6: Xếp bảng mạch 2×5 (thử %d/%d · %d cúp/%d ô · chế độ %s) %s",
+            sgState.trophySymIdx, #TROPHY_SYMMETRIES,
+            sgState.cachedGardenGrid.trophyCount, sgState.cachedGardenGrid.spotCount,
+            tostring(sgState.tabletCalib.mode), formatGridCompact(targetGrid)
+        ), "sg_stage5_tablet")
+        for r = 1, 2 do
+            for c = 1, 5 do
+                if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
+                local item = tabletInfo.grid[r][c]
+                setSegmentCalibrated(item, targetGrid[r][c], tabletInfo, sgState.tabletCalib, clickFn)
+            end
+        end
+        task.wait(0.5)
         local progAfter = queryPuzzleProgress(true)
         if progAfter and progAfter.Trophies == true then
-            sgState.cachedGardenSlots = nil
+            sgState.cachedGardenGrid = nil
+            sgState.tabletCalib = nil
             sgState.trophySymIdx = 0
-        elseif sgState.trophySymIdx == 4 then
-            sgState.cachedGardenSlots = nil
+            setSgStatus("✅ Đã giải xong Ải 5/6 (Cúp & Bảng Mạch 2×5)! Chuyển sang Ải 6 (Ống Màu)...", "sg_stage5_done")
+        elseif sgState.trophySymIdx == #TROPHY_SYMMETRIES then
+            sgState.cachedGardenGrid = nil
+            sgState.tabletCalib = nil
         end
     end
-    local function classifyPipeColor(c)
+    local PIPE_BRICK_MAP = {
+        ["Really red"] = "red", ["Bright red"] = "red", ["Crimson"] = "red", ["Persimmon"] = "red",
+        ["Really blue"] = "blue", ["Bright blue"] = "blue", ["Electric blue"] = "blue", ["Cyan"] = "blue", ["Lapis"] = "blue", ["Deep blue"] = "blue",
+        ["Lime green"] = "green", ["Bright green"] = "green", ["Camo"] = "green", ["Forest green"] = "green", ["Dark green"] = "green", ["Sea green"] = "green",
+        ["Really black"] = "black", ["Black"] = "black", ["Dark stone grey"] = "black", ["Smoky grey"] = "black", ["Medium stone grey"] = "black",
+    }
+    local function classifyPipeColor(bpOrColor)
+        if typeof(bpOrColor) == "Instance" and bpOrColor:IsA("BasePart") then
+            local bc = bpOrColor.BrickColor and bpOrColor.BrickColor.Name or ""
+            if PIPE_BRICK_MAP[bc] then return PIPE_BRICK_MAP[bc] end
+            bpOrColor = bpOrColor.Color
+        end
+        local c = bpOrColor
         if typeof(c) ~= "Color3" then return "black" end
         if c.R < 0.25 and c.G < 0.25 and c.B < 0.25 then return "black" end
-        if c.R > c.G + 0.14 and c.R > c.B + 0.14 then return "red" end
-        if c.G > c.R + 0.09 and c.G > c.B + 0.08 then return "green" end
-        if c.B > c.R + 0.10 and c.B > c.G + 0.05 then return "blue" end
+        if c.R > c.G + 0.12 and c.R > c.B + 0.12 then return "red" end
+        if c.G > c.R + 0.08 and c.G > c.B + 0.06 then return "green" end
+        if c.B > c.R + 0.09 and c.B > c.G + 0.04 then return "blue" end
         return "black"
     end
+    local WIKI_PIPE_FIXED = { "blue", "black", "red", "black", "green", "black", "blue", "red", "black", "black" }
     local function stepPipesAndColorFloor()
         if not ensureSea(3, "Ải 6: Ghép màu 10 ô sàn Tầng Hầm") then return end
         setSgStatus("🎨 Ải 6/6: Đang đọc màu ống nước trên trần & bấm 10 ô sàn Tầng Hầm...", "sg_stage6_pipes")
@@ -23107,23 +23529,22 @@ end)()
             return
         end
         local tiles = {}
+        local tileCount = 0
         for i = 1, 10 do
             local tPart = floorModel:FindFirstChild("Part" .. tostring(i), true)
             if tPart and tPart:IsA("BasePart") then
                 tiles[i] = tPart
+                tileCount = tileCount + 1
             end
         end
-        if not tiles[1] or not tiles[10] then
+        if tileCount < 10 then
             task.wait(0.5)
             return
         end
-        local diffVec = tiles[10].Position - tiles[1].Position
-        local totalLen = math.max(1, diffVec.Magnitude)
-        local axis = diffVec.Unit
-        local stepLen = totalLen / 9
+        sgState.pipePassIdx = (sgState.pipePassIdx % 3) + 1
         local targetColors = {}
         for i = 1, 10 do targetColors[i] = "black" end
-        if pipesFolder then
+        if sgState.pipePassIdx == 1 and pipesFolder then
             local namedMatched = 0
             for i = 1, 10 do
                 local directPipe = pipesFolder:FindFirstChild("Part" .. tostring(i), true)
@@ -23131,7 +23552,7 @@ end)()
                 if directPipe then
                     local bp = directPipe:IsA("BasePart") and directPipe or directPipe:FindFirstChildWhichIsA("BasePart", true)
                     if bp then
-                        local col = classifyPipeColor(bp.Color)
+                        local col = classifyPipeColor(bp)
                         if col ~= "black" then
                             targetColors[i] = col
                             namedMatched = namedMatched + 1
@@ -23142,17 +23563,17 @@ end)()
             if namedMatched == 0 then
                 for _, desc in ipairs(pipesFolder:GetDescendants()) do
                     if desc:IsA("BasePart") and desc.Transparency < 0.8 then
-                        local col = classifyPipeColor(desc.Color)
+                        local col = classifyPipeColor(desc)
                         if col ~= "black" then
-                            local bestIdx, bestProj = nil, stepLen * 0.49
+                            local bestIdx, bestDist2 = nil, 400
                             for i = 1, 10 do
-                                local tPart = tiles[i]
-                                if tPart then
-                                    local proj = math.abs((desc.Position - tPart.Position):Dot(axis))
-                                    if proj < bestProj then
-                                        bestProj = proj
-                                        bestIdx = i
-                                    end
+                                local tp = tiles[i].Position
+                                local dx = desc.Position.X - tp.X
+                                local dz = desc.Position.Z - tp.Z
+                                local d2 = dx * dx + dz * dz
+                                if d2 < bestDist2 then
+                                    bestDist2 = d2
+                                    bestIdx = i
                                 end
                             end
                             if bestIdx then
@@ -23162,22 +23583,34 @@ end)()
                     end
                 end
             end
+        elseif sgState.pipePassIdx == 2 then
+            for i = 1, 10 do targetColors[i] = WIKI_PIPE_FIXED[i] end
+        else
+            for i = 1, 10 do targetColors[i] = WIKI_PIPE_FIXED[11 - i] end
         end
         for i = 1, 10 do
-            if not _G.AutoSoulGuitar then return end
+            if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
             local tile = tiles[i]
             local wanted = targetColors[i]
             local cd = tile and tile:FindFirstChildWhichIsA("ClickDetector", true)
             if tile and cd then
+                hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - tile.Position).Magnitude > 18 then
+                    toTarget(CFrame.new(tile.Position + Vector3.new(0, 3.5, 0)), function() return not _G.AutoSoulGuitar end)
+                end
                 for _ = 1, 5 do
-                    if classifyPipeColor(tile.Color) == wanted then break end
-                    pcall(clickFn, cd)
+                    if classifyPipeColor(tile) == wanted then break end
+                    fireSegClick(cd, clickFn)
                     task.wait(0.24)
                 end
             end
         end
-        task.wait(0.6)
-        queryPuzzleProgress(true)
+        task.wait(0.55)
+        local progAfter = queryPuzzleProgress(true)
+        if progAfter and progAfter.Pipes == true then
+            sgState.pipePassIdx = 0
+            setSgStatus("✅ Đã hoàn thành toàn bộ 6/6 Ải Puzzle Soul Guitar! Chuyển sang kiểm tra nguyên liệu & chế tạo...", "sg_stage6_done")
+        end
     end
     local function stepFarmFragmentsRaid()
         if WorldSea == 1 then
@@ -23425,8 +23858,10 @@ end)()
         sgState.lastStageKey = nil
         sgState.progAt = 0
         sgState.matAt = 0
-        sgState.cachedGardenSlots = nil
+        sgState.cachedGardenGrid = nil
+        sgState.tabletCalib = nil
         sgState.trophySymIdx = 0
+        sgState.pipePassIdx = 0
         sgState.placardSolver = nil
         refreshSoulGuitarMaterials(true)
         if WorldSea == 3 then queryPuzzleProgress(true) end
