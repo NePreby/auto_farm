@@ -4782,6 +4782,18 @@ runFeature("Giao diện Chiến đấu", function()
             end,
         })
 
+        FarmPositionSection:AddToggle("UseSea3PortalsToggle", {
+            Title = "Tự đi qua cổng đã mở ở Biển 3 (Sea 3)",
+            Description = "Mặc định BẬT — khi bay xa (> 2.200 studs) tự chọn cổng gần đích nhất (Castle / Mansion / Hydra / Tiki Outpost) nếu đã mở khóa; cổng chưa mở sẽ tự bỏ qua & lùi sang cổng khác.",
+            Default = _G.UseSea3Portals,
+            Callback = function(v)
+                _G.UseSea3Portals = v
+                if v and type(RuntimeEnv.HAOTOOL_RESET_SEA3_PORTALS) == "function" then
+                    RuntimeEnv.HAOTOOL_RESET_SEA3_PORTALS()
+                end
+            end,
+        })
+
         FarmPositionSection:AddToggle("BackgroundAttackToggle", {
             Title = "Đánh nền không chiếm chuột",
             Default = _G.BackgroundAttack,
@@ -4936,6 +4948,7 @@ local teleportOptionMap = {
         HoldFarmPositionToggle = "HoldFarmPosition",
         FreezeTargetToggle = "FreezeTarget",
         SafetyModeToggle = "SafetyMode",
+        UseSea3PortalsToggle = "UseSea3Portals",
         BackgroundAttackToggle = "BackgroundAttack",
         NoAttackAnimationToggle = "NoAttackAnimation",
         AttackDelaySlider = "AttackDelay",

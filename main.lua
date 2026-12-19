@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.3"
+local RequestedScriptVersion = "5.4.4"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.3 — FIX SOUL GUITAR GRAVEYARD PLACARD SOLVER
+    HAOTOOL | BLOX FRUITS v5.4.4 — SMART SEA 3 PORTAL ROUTING + GRAVEYARD FIX
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1020,6 +1020,7 @@ setDefault("BackgroundAttack", true)
 setDefault("NoAttackAnimation", false)
 setDefault("HitboxSize", 12)
 setDefault("SafetyMode", true)
+setDefault("UseSea3Portals", true)
 setDefault("AutoSkill", false)
 setDefault("SkillCooldown", 1.5)
 setDefault("AutoRaid", false)
@@ -1219,7 +1220,7 @@ local TELEPORT_STATE_KEYS = {
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
-    "SafetyMode", "AutoSkill", "SkillCooldown",
+    "SafetyMode", "UseSea3Portals", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSoulGuitar", "SoulGuitarAutoHopFullMoon", "SoulGuitarAutoMaterials", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
@@ -2922,6 +2923,170 @@ local CURSED_SHIP_INSIDE_DOOR_POS = Vector3.new(923.213, 126.976, 32852.832)
 local cursedShipTransitioning = false
 local SUBMARINE_TIKI_POS = Vector3.new(-16269.704, 25.229, 1373.660)
 local submergedTransitioning = false
+local sea3PortalTransitioning = false
+local SEA3_PORTAL_NODES = {
+    { id = "castle",  name = "Castle on the Sea", group = "indra",  pos = Vector3.new(-5075.509, 314.515, -3150.022) },
+    { id = "mansion", name = "Mansion",           group = "indra",  pos = Vector3.new(-12471.169, 374.940, -7551.677) },
+    { id = "hydra",   name = "Hydra Island",      group = "indra",  pos = Vector3.new(5749.0, 612.0, -276.0) },
+    { id = "tiki",    name = "Tiki Outpost",      group = "tyrant", pos = Vector3.new(-16813.44, 58.52, 304.87), scanFolder = { "TikiOutpost", "Tiki Outpost" } },
+}
+local function getSea3PortalState()
+    if type(RuntimeEnv.HAOTOOL_SEA3_PORTAL_STATE) ~= "table" then
+        RuntimeEnv.HAOTOOL_SEA3_PORTAL_STATE = {
+            status = {},
+            fails = {},
+            retryAt = {},
+            livePos = {},
+            lastSuccessAt = 0,
+            lastAttemptAt = 0,
+        }
+    end
+    return RuntimeEnv.HAOTOOL_SEA3_PORTAL_STATE
+end
+RuntimeEnv.HAOTOOL_RESET_SEA3_PORTALS = function()
+    local st = getSea3PortalState()
+    table.clear(st.fails)
+    table.clear(st.retryAt)
+    table.clear(st.livePos)
+    st.lastAttemptAt = 0
+end
+local function isSea3NormalCoord(pos)
+    if not pos then return false end
+    if pos.Y < -1000 or pos.Y > 2500 then return false end
+    if math.abs(pos.X) > 20000 or math.abs(pos.Z) > 16000 then return false end
+    return true
+end
+local function findLiveSea3PortalPos(portal, st)
+    if not portal.scanFolder then return nil end
+    local cached = st.livePos[portal.id]
+    if typeof(cached) == "Vector3" then return cached end
+    local map = workspace:FindFirstChild("Map")
+    if not map then return nil end
+    local bestPos, bestDist = nil, 900
+    for _, folderName in ipairs(portal.scanFolder) do
+        local folder = map:FindFirstChild(folderName)
+        if folder then
+            for _, desc in ipairs(folder:GetDescendants()) do
+                if desc:IsA("BasePart") then
+                    local nm = string.lower(desc.Name)
+                    if nm:find("portal", 1, true) or nm:find("entrance", 1, true) or nm:find("teleport", 1, true) then
+                        local d = (desc.Position - portal.pos).Magnitude
+                        if d > 18 and d < bestDist then
+                            bestDist = d
+                            bestPos = desc.Position
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if bestPos then
+        st.livePos[portal.id] = bestPos
+    end
+    return bestPos
+end
+local function tryInvokeSingleSea3Portal(portalPos, startPos, targetPos, directDist)
+    safeCommF("requestEntrance", portalPos)
+    local deadline = os.clock() + 0.62
+    while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        local c = Player.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        local r = c and c:FindFirstChild("HumanoidRootPart")
+        if not r or (h and h.Health <= 0) then return false, nil end
+        local np = r.Position
+        if (np - portalPos).Magnitude <= 500 then
+            r.AssemblyLinearVelocity = Vector3.zero
+            r.AssemblyAngularVelocity = Vector3.zero
+            return true, np
+        end
+        local jumped = (np - startPos).Magnitude
+        local newRem = (targetPos - np).Magnitude
+        if jumped >= 1400 and (newRem + 1000) < directDist then
+            r.AssemblyLinearVelocity = Vector3.zero
+            r.AssemblyAngularVelocity = Vector3.zero
+            return true, np
+        end
+        task.wait(0.06)
+    end
+    return false, nil
+end
+local function tryUseBestSea3Portal(rootPart, targetPos, earlyStopCheck)
+    if WorldSea ~= 3 or _G.UseSea3Portals == false or sea3PortalTransitioning then return false end
+    if not rootPart or not targetPos then return false end
+    local curMode = RuntimeEnv._modeCacheVal
+    if curMode == "sea_hunt" or curMode == "sea_beast" then return false end
+    if type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() then return false end
+    local startPos = rootPart.Position
+    if (not isSea3NormalCoord(startPos)) or (not isSea3NormalCoord(targetPos)) then return false end
+    local directDist = (targetPos - startPos).Magnitude
+    if directDist < 2200 then return false end
+    local st = getSea3PortalState()
+    local now = os.clock()
+    if (now - (st.lastSuccessAt or 0)) < 1.0 then return false end
+    if (now - (st.lastAttemptAt or 0)) < 0.35 then return false end
+    local candidates = {}
+    for _, portal in ipairs(SEA3_PORTAL_NODES) do
+        local retryAt = st.retryAt[portal.id] or 0
+        if now >= retryAt then
+            local remDist = (targetPos - portal.pos).Magnitude
+            local distFromMe = (portal.pos - startPos).Magnitude
+            if distFromMe > 650 and (remDist + 1600) < directDist then
+                local isUnlocked = (st.status[portal.id] == "unlocked") and 1 or 0
+                table.insert(candidates, {
+                    portal = portal,
+                    remDist = remDist,
+                    unlocked = isUnlocked,
+                    saved = directDist - remDist,
+                })
+            end
+        end
+    end
+    if #candidates == 0 then return false end
+    table.sort(candidates, function(a, b)
+        if math.abs(a.remDist - b.remDist) <= 800 and a.unlocked ~= b.unlocked then
+            return a.unlocked > b.unlocked
+        end
+        return a.remDist < b.remDist
+    end)
+    sea3PortalTransitioning = true
+    local warped = false
+    for _, cand in ipairs(candidates) do
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+        if type(earlyStopCheck) == "function" then
+            local okStop, shouldStop = pcall(earlyStopCheck)
+            if okStop and shouldStop == true then break end
+        end
+        local portal = cand.portal
+        st.lastAttemptAt = os.clock()
+        local okWarp = tryInvokeSingleSea3Portal(portal.pos, startPos, targetPos, directDist)
+        if (not okWarp) and portal.scanFolder then
+            local altPos = findLiveSea3PortalPos(portal, st)
+            if altPos then
+                okWarp = tryInvokeSingleSea3Portal(altPos, startPos, targetPos, directDist)
+            end
+        end
+        if okWarp then
+            st.status[portal.id] = "unlocked"
+            st.fails[portal.id] = 0
+            st.retryAt[portal.id] = 0
+            st.lastSuccessAt = os.clock()
+            warped = true
+            task.wait(0.14)
+            break
+        else
+            local f = (st.fails[portal.id] or 0) + 1
+            st.fails[portal.id] = f
+            if st.status[portal.id] == "unlocked" then
+                st.retryAt[portal.id] = os.clock() + 8.0
+            else
+                st.retryAt[portal.id] = os.clock() + ((f >= 2) and 300.0 or 90.0)
+            end
+            task.wait(0.12)
+        end
+    end
+    sea3PortalTransitioning = false
+    return warped
+end
 local function getSubmarineSpeakRemote()
     local modules = ReplicatedStorage:FindFirstChild("Modules")
     local net = modules and modules:FindFirstChild("Net")
@@ -3105,6 +3270,20 @@ function toTarget(targetCFrame, earlyStopCheck)
             char = Player.Character
             rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if not rootPart then return false end
+        end
+    end
+    if WorldSea == 3 and not sea3PortalTransitioning then
+        if tryUseBestSea3Portal(rootPart, targetPos, earlyStopCheck) then
+            char = Player.Character
+            rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            if not char or not rootPart then return false end
+            if type(earlyStopCheck) == "function" then
+                local okStop, shouldStop = pcall(earlyStopCheck)
+                if okStop and shouldStop == true then
+                    return true
+                end
+            end
         end
     end
     local distance = (rootPart.Position - targetPos).Magnitude
@@ -37689,6 +37868,17 @@ runFeature("Giao diện Chiến đấu", function()
                 )
             end,
         })
+        FarmPositionSection:AddToggle("UseSea3PortalsToggle", {
+            Title = "Tự đi qua cổng đã mở ở Biển 3 (Sea 3)",
+            Description = "Mặc định BẬT — khi bay xa (> 2.200 studs) tự chọn cổng gần đích nhất (Castle / Mansion / Hydra / Tiki Outpost) nếu đã mở khóa; cổng chưa mở sẽ tự bỏ qua & lùi sang cổng khác.",
+            Default = _G.UseSea3Portals,
+            Callback = function(v)
+                _G.UseSea3Portals = v
+                if v and type(RuntimeEnv.HAOTOOL_RESET_SEA3_PORTALS) == "function" then
+                    RuntimeEnv.HAOTOOL_RESET_SEA3_PORTALS()
+                end
+            end,
+        })
         FarmPositionSection:AddToggle("BackgroundAttackToggle", {
             Title = "Đánh nền không chiếm chuột",
             Default = _G.BackgroundAttack,
@@ -37820,6 +38010,7 @@ local teleportOptionMap = {
         HoldFarmPositionToggle = "HoldFarmPosition",
         FreezeTargetToggle = "FreezeTarget",
         SafetyModeToggle = "SafetyMode",
+        UseSea3PortalsToggle = "UseSea3Portals",
         BackgroundAttackToggle = "BackgroundAttack",
         NoAttackAnimationToggle = "NoAttackAnimation",
         AttackDelaySlider = "AttackDelay",

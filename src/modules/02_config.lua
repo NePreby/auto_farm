@@ -96,6 +96,7 @@ setDefault("BackgroundAttack", true)
 setDefault("NoAttackAnimation", false)
 setDefault("HitboxSize", 12)
 setDefault("SafetyMode", true)
+setDefault("UseSea3Portals", true)
 setDefault("AutoSkill", false)
 setDefault("SkillCooldown", 1.5)
 
@@ -317,7 +318,7 @@ local TELEPORT_STATE_KEYS = {
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
-    "SafetyMode", "AutoSkill", "SkillCooldown",
+    "SafetyMode", "UseSea3Portals", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSoulGuitar", "SoulGuitarAutoHopFullMoon", "SoulGuitarAutoMaterials", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
