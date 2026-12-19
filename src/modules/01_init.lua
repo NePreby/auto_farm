@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.8"
+local RequestedScriptVersion = "5.4.9"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.8 — PING-PROOF SOUL GUITAR STAGE 5/6 + PEDESTAL LATTICE SOLVER
+    HAOTOOL | BLOX FRUITS v5.4.9 — ZERO-TILT 2x5 TROPHY LATTICE SOLVER (NO COLLISION)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

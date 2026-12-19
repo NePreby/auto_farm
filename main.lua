@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.8"
+local RequestedScriptVersion = "5.4.9"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.8 — PING-PROOF SOUL GUITAR STAGE 5/6 + PEDESTAL LATTICE SOLVER
+    HAOTOOL | BLOX FRUITS v5.4.9 — ZERO-TILT 2x5 TROPHY LATTICE SOLVER (NO COLLISION)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -23094,43 +23094,18 @@ end)()
         end
         return bestMesh or bestAny
     end
-    local function classifyTrophyAgainstAxes(trophyObj, colAxis, rowAxis)
-        local parts = trophyObj:IsA("BasePart") and { trophyObj } or trophyObj:GetDescendants()
-        local minC, maxC = math.huge, -math.huge
-        local minR, maxR = math.huge, -math.huge
-        local anyPart = false
-        for _, d in ipairs(parts) do
-            if d:IsA("BasePart") and d.Transparency < 0.9 then
-                anyPart = true
-                local cf = d.CFrame
-                local hx, hy, hz = d.Size.X * 0.5, d.Size.Y * 0.5, d.Size.Z * 0.5
-                local cCenter = d.Position:Dot(colAxis)
-                local rCenter = d.Position:Dot(rowAxis)
-                local cHalf = math.abs(cf.XVector:Dot(colAxis)) * hx
-                    + math.abs(cf.YVector:Dot(colAxis)) * hy
-                    + math.abs(cf.ZVector:Dot(colAxis)) * hz
-                local rHalf = math.abs(cf.XVector:Dot(rowAxis)) * hx
-                    + math.abs(cf.YVector:Dot(rowAxis)) * hy
-                    + math.abs(cf.ZVector:Dot(rowAxis)) * hz
-                if (cCenter - cHalf) < minC then minC = cCenter - cHalf end
-                if (cCenter + cHalf) > maxC then maxC = cCenter + cHalf end
-                if (rCenter - rHalf) < minR then minR = rCenter - rHalf end
-                if (rCenter + rHalf) > maxR then maxR = rCenter + rHalf end
-            end
+    local function formatGridCompact(g)
+        local function sym(s)
+            if s == "horiz" then return "—" end
+            if s == "vert" then return "|" end
+            return "·"
         end
-        if anyPart then
-            local spanC = maxC - minC
-            local spanR = maxR - minR
-            if math.abs(spanC - spanR) >= 0.08 then
-                return (spanC > spanR) and "horiz" or "vert"
-            end
+        local r1, r2 = {}, {}
+        for c = 1, 5 do
+            table.insert(r1, sym(g[1][c]))
+            table.insert(r2, sym(g[2][c]))
         end
-        local refPart = getTrophyCanonicalPart(trophyObj)
-        if refPart then
-            local look = horizUnitSg(refPart.CFrame.LookVector) or Vector3.new(1, 0, 0)
-            return (math.abs(look:Dot(colAxis)) >= math.abs(look:Dot(rowAxis))) and "horiz" or "vert"
-        end
-        return "horiz"
+        return "T[" .. table.concat(r1, "") .. "] B[" .. table.concat(r2, "") .. "]"
     end
     local function findMatchingGardenPedestals(hc, trophiesFolder, trophies)
         if not hc or #trophies == 0 then return {} end
@@ -23220,13 +23195,16 @@ end)()
         end
         local questSub = trophiesFolder:FindFirstChild("Quest")
         if questSub then
+            local qKids = {}
             for _, ch in ipairs(questSub:GetChildren()) do
-                if ch:IsA("Model") or ch:IsA("BasePart") then
-                    if isActualTrophyObj(ch) then
-                        addTrophy(ch)
-                    else
-                        tryAddBlankSpot(ch)
-                    end
+                if ch:IsA("Model") or ch:IsA("BasePart") then table.insert(qKids, ch) end
+            end
+            for _, ch in ipairs(qKids) do
+                local ln = string.lower(ch.Name)
+                if (not isBlankSpotName(ln)) and (#qKids <= 5 or isActualTrophyObj(ch)) then
+                    addTrophy(ch)
+                else
+                    tryAddBlankSpot(ch)
                 end
             end
         end
@@ -23261,47 +23239,115 @@ end)()
                 end
             end
         end
-        local pedestalCount = 0
-        if #allSpots < 10 then
-            local peds = findMatchingGardenPedestals(hc, trophiesFolder, trophies)
-            pedestalCount = #peds
-            if #peds >= 8 and #peds <= 14 then
-                for _, ped in ipairs(peds) do
-                    tryAddBlankSpot(ped)
-                end
+        local axisCandidates = { Vector3.new(1, 0, 0) }
+        for _, t in ipairs(trophies) do
+            local rp = getTrophyCanonicalPart(t.Obj)
+            if rp then
+                local lv = horizUnitSg(rp.CFrame.LookVector)
+                if lv then table.insert(axisCandidates, lv) end
             end
         end
+        for i = 1, #trophies do
+            for j = i + 1, #trophies do
+                local u = horizUnitSg(trophies[j].Pos - trophies[i].Pos)
+                if u then table.insert(axisCandidates, u) end
+            end
+        end
+        local bestFrame = nil
+        local function evalFrame(colA, rowA)
+            local us, vs = {}, {}
+            local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
+            for i, t in ipairs(trophies) do
+                local u = t.Pos.X * colA.X + t.Pos.Z * colA.Z
+                local v = t.Pos.X * rowA.X + t.Pos.Z * rowA.Z
+                us[i], vs[i] = u, v
+                if u < minU then minU = u end
+                if u > maxU then maxU = u end
+                if v < minV then minV = v end
+                if v > maxV then maxV = v end
+            end
+            local rowGap = maxV - minV
+            local colSpan = maxU - minU
+            if rowGap < 3.0 or colSpan < 3.0 then return end
+            local rowErr = 0
+            for _, v in ipairs(vs) do
+                local e = math.min(math.abs(v - minV), math.abs(v - maxV))
+                if e > rowErr then rowErr = e end
+            end
+            local su = {}
+            for i = 1, #us do su[i] = us[i] end
+            table.sort(su)
+            local uCols = {}
+            for _, u in ipairs(su) do
+                if #uCols == 0 or math.abs(u - uCols[#uCols]) > 2.5 then
+                    table.insert(uCols, u)
+                else
+                    uCols[#uCols] = (uCols[#uCols] + u) * 0.5
+                end
+            end
+            local uSpan = math.max(1, uCols[#uCols] - uCols[1])
+            local validSteps = {}
+            for _, k in ipairs({ 4, 3, 2 }) do
+                local d = uSpan / k
+                if d >= 5.0 then
+                    local qErr = 0
+                    for _, u in ipairs(uCols) do
+                        local frac = (u - uCols[1]) / d
+                        local e = math.abs(frac - math.floor(frac + 0.5))
+                        if e > qErr then qErr = e end
+                    end
+                    local usedCell = {}
+                    local okNoCol = true
+                    for i = 1, #trophies do
+                        local r = (math.abs(vs[i] - maxV) <= math.abs(vs[i] - minV)) and 1 or 2
+                        local c = math.floor(((us[i] - uCols[1]) / d) + 0.5)
+                        local key = r * 10 + c
+                        if c < 0 or c > 4 or usedCell[key] then
+                            okNoCol = false
+                            break
+                        end
+                        usedCell[key] = true
+                    end
+                    if okNoCol and qErr < 0.14 then
+                        table.insert(validSteps, { qErr = qErr, k = k, d = d, uOrigin = uCols[1] })
+                    end
+                end
+            end
+            if #validSteps == 0 then return end
+            table.sort(validSteps, function(a, b)
+                if math.abs(a.qErr - b.qErr) > 0.015 then return a.qErr < b.qErr end
+                return a.k > b.k
+            end)
+            local minQ = validSteps[1].qErr
+            local colBonus = (#uCols >= 3) and 0.0 or 40.0
+            local spanPen = (#uCols >= 3 or colSpan >= rowGap) and 0.0 or 30.0
+            local penalty = rowErr * 10.0 + minQ * 20.0 + colBonus + spanPen
+            if (not bestFrame) or penalty < bestFrame.penalty then
+                bestFrame = {
+                    penalty = penalty,
+                    colAxis = colA,
+                    rowAxis = rowA,
+                    minV = minV,
+                    maxV = maxV,
+                    rowErr = rowErr,
+                    validSteps = validSteps,
+                }
+            end
+        end
+        for _, ax in ipairs(axisCandidates) do
+            local perp = Vector3.new(-ax.Z, 0, ax.X)
+            evalFrame(ax, perp)
+            evalFrame(perp, ax)
+        end
+        local colAxis = (bestFrame and bestFrame.colAxis) or Vector3.new(1, 0, 0)
+        local rowAxis = (bestFrame and bestFrame.rowAxis) or Vector3.new(0, 0, 1)
         local cx, cy, cz = 0, 0, 0
-        for _, sp in ipairs(allSpots) do
-            cx = cx + sp.Pos.X
-            cy = cy + sp.Pos.Y
-            cz = cz + sp.Pos.Z
+        for _, t in ipairs(trophies) do
+            cx = cx + t.Pos.X
+            cy = cy + t.Pos.Y
+            cz = cz + t.Pos.Z
         end
-        cx, cy, cz = cx / #allSpots, cy / #allSpots, cz / #allSpots
-        local sxx, szz, sxz = 0, 0, 0
-        for _, sp in ipairs(allSpots) do
-            local dx = sp.Pos.X - cx
-            local dz = sp.Pos.Z - cz
-            sxx = sxx + dx * dx
-            szz = szz + dz * dz
-            sxz = sxz + dx * dz
-        end
-        local theta = 0.5 * math.atan2(2 * sxz, sxx - szz)
-        local colAxis = Vector3.new(math.cos(theta), 0, math.sin(theta))
-        local rowAxis = Vector3.new(-math.sin(theta), 0, math.cos(theta))
-        local minU0, maxU0, minV0, maxV0 = math.huge, -math.huge, math.huge, -math.huge
-        for _, sp in ipairs(allSpots) do
-            local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
-            local u = rel:Dot(colAxis)
-            local v = rel:Dot(rowAxis)
-            if u < minU0 then minU0 = u end
-            if u > maxU0 then maxU0 = u end
-            if v < minV0 then minV0 = v end
-            if v > maxV0 then maxV0 = v end
-        end
-        if (maxV0 - minV0) > (maxU0 - minU0) then
-            colAxis, rowAxis = rowAxis, -colAxis
-        end
+        cx, cy, cz = cx / #trophies, cy / #trophies, cz / #trophies
         local toCastle = horizUnitSg(SG_CFG.GHOST_POS - Vector3.new(cx, cy, cz))
         if toCastle and rowAxis:Dot(toCastle) < 0 then
             rowAxis = -rowAxis
@@ -23310,95 +23356,145 @@ end)()
         if rightFromFacing and colAxis:Dot(rightFromFacing) < 0 then
             colAxis = -colAxis
         end
-        for _, sp in ipairs(allSpots) do
-            local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
-            sp.U = rel:Dot(colAxis)
-            sp.V = rel:Dot(rowAxis)
-            if sp.IsTrophy then
-                sp.Orient = classifyTrophyAgainstAxes(sp.Obj, colAxis, rowAxis)
-            else
-                sp.Orient = "blank"
-            end
+        local tMinV, tMaxV = math.huge, -math.huge
+        for _, t in ipairs(trophies) do
+            local v = (t.Pos.X - cx) * rowAxis.X + (t.Pos.Z - cz) * rowAxis.Z
+            if v < tMinV then tMinV = v end
+            if v > tMaxV then tMaxV = v end
         end
-        local baseGrids = {}
-        if #allSpots >= 10 then
-            local picked = {}
-            for _, sp in ipairs(allSpots) do
-                if sp.IsTrophy then table.insert(picked, sp) end
-            end
-            local blanks = {}
-            for _, sp in ipairs(allSpots) do
-                if not sp.IsTrophy then table.insert(blanks, sp) end
-            end
-            table.sort(blanks, function(a, b)
-                return (a.U * a.U + a.V * a.V) < (b.U * b.U + b.V * b.V)
-            end)
-            for _, sp in ipairs(blanks) do
-                if #picked >= 10 then break end
-                table.insert(picked, sp)
-            end
-            table.sort(picked, function(a, b) return a.V > b.V end)
-            local topRow, botRow = {}, {}
-            for i = 1, 5 do table.insert(topRow, picked[i]) end
-            for i = 6, 10 do table.insert(botRow, picked[i]) end
-            table.sort(topRow, function(a, b) return a.U < b.U end)
-            table.sort(botRow, function(a, b) return a.U < b.U end)
-            local g = {
-                { "blank", "blank", "blank", "blank", "blank" },
-                { "blank", "blank", "blank", "blank", "blank" },
-            }
-            for c = 1, 5 do
-                g[1][c] = topRow[c] and topRow[c].Orient or "blank"
-                g[2][c] = botRow[c] and botRow[c].Orient or "blank"
-            end
-            table.insert(baseGrids, g)
-        else
-            local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
-            for _, sp in ipairs(trophies) do
-                if sp.U < minU then minU = sp.U end
-                if sp.U > maxU then maxU = sp.U end
-                if sp.V < minV then minV = sp.V end
-                if sp.V > maxV then maxV = sp.V end
-            end
-            local midV = (minV + maxV) * 0.5
-            local minStep = math.huge
-            for i = 1, #trophies do
-                for j = i + 1, #trophies do
-                    local du = math.abs(trophies[i].U - trophies[j].U)
-                    if du >= 5.0 and du < minStep then
-                        minStep = du
-                    end
+        local pedestalCount = 0
+        if #allSpots < 10 then
+            local peds = findMatchingGardenPedestals(hc, trophiesFolder, trophies)
+            local filteredPeds = {}
+            for _, ped in ipairs(peds) do
+                local v = (ped.Position.X - cx) * rowAxis.X + (ped.Position.Z - cz) * rowAxis.Z
+                if math.min(math.abs(v - tMinV), math.abs(v - tMaxV)) <= 2.8 then
+                    table.insert(filteredPeds, ped)
                 end
             end
-            local spanU = math.max(1, maxU - minU)
-            local colStep = (minStep < math.huge) and minStep or (spanU / 4)
-            local spanCols = math.clamp(math.floor((spanU / math.max(1, colStep)) + 0.5) + 1, 1, 5)
-            local maxShift = math.max(0, 5 - spanCols)
-            for shift = 0, maxShift do
+            pedestalCount = #filteredPeds
+            if #filteredPeds >= 8 and #filteredPeds <= 12 then
+                for _, ped in ipairs(filteredPeds) do
+                    tryAddBlankSpot(ped)
+                end
+            end
+        end
+        local allSpanClear = true
+        local spanOrients, lookOrients = {}, {}
+        for i, t in ipairs(trophies) do
+            local parts = t.Obj:IsA("BasePart") and { t.Obj } or t.Obj:GetDescendants()
+            local minC, maxC, minR, maxR = math.huge, -math.huge, math.huge, -math.huge
+            local anyP = false
+            for _, d in ipairs(parts) do
+                if d:IsA("BasePart") and d.Transparency < 0.9 then
+                    anyP = true
+                    local cf = d.CFrame
+                    local hx, hy, hz = d.Size.X * 0.5, d.Size.Y * 0.5, d.Size.Z * 0.5
+                    local cC = d.Position:Dot(colAxis)
+                    local rC = d.Position:Dot(rowAxis)
+                    local cH = math.abs(cf.XVector:Dot(colAxis)) * hx + math.abs(cf.YVector:Dot(colAxis)) * hy + math.abs(cf.ZVector:Dot(colAxis)) * hz
+                    local rH = math.abs(cf.XVector:Dot(rowAxis)) * hx + math.abs(cf.YVector:Dot(rowAxis)) * hy + math.abs(cf.ZVector:Dot(rowAxis)) * hz
+                    if (cC - cH) < minC then minC = cC - cH end
+                    if (cC + cH) > maxC then maxC = cC + cH end
+                    if (rC - rH) < minR then minR = rC - rH end
+                    if (rC + rH) > maxR then maxR = rC + rH end
+                end
+            end
+            if anyP and math.abs((maxC - minC) - (maxR - minR)) >= 0.08 then
+                spanOrients[i] = ((maxC - minC) > (maxR - minR)) and "horiz" or "vert"
+            else
+                allSpanClear = false
+            end
+            local rp = getTrophyCanonicalPart(t.Obj)
+            local lk = (rp and horizUnitSg(rp.CFrame.LookVector)) or Vector3.new(1, 0, 0)
+            lookOrients[i] = (math.abs(lk:Dot(colAxis)) >= math.abs(lk:Dot(rowAxis))) and "horiz" or "vert"
+        end
+        for i, t in ipairs(trophies) do
+            t.Orient = allSpanClear and spanOrients[i] or lookOrients[i]
+        end
+        for _, sp in ipairs(allSpots) do
+            sp.U = (sp.Pos.X - cx) * colAxis.X + (sp.Pos.Z - cz) * colAxis.Z
+            sp.V = (sp.Pos.X - cx) * rowAxis.X + (sp.Pos.Z - cz) * rowAxis.Z
+            if not sp.IsTrophy then sp.Orient = "blank" end
+        end
+        local baseGrids = {}
+        local baseSeen = {}
+        local function addBaseGrid(g)
+            local nonBlank = 0
+            for r = 1, 2 do
+                for c = 1, 5 do
+                    if g[r][c] ~= "blank" then nonBlank = nonBlank + 1 end
+                end
+            end
+            if nonBlank ~= #trophies then return end
+            local sig = formatGridCompact(g)
+            if not baseSeen[sig] then
+                baseSeen[sig] = true
+                table.insert(baseGrids, g)
+            end
+        end
+        if #allSpots >= 10 then
+            local topRow, botRow = {}, {}
+            local vMid = (tMinV + tMaxV) * 0.5
+            for _, sp in ipairs(allSpots) do
+                if sp.V >= vMid then table.insert(topRow, sp) else table.insert(botRow, sp) end
+            end
+            if #topRow == 5 and #botRow == 5 then
+                table.sort(topRow, function(a, b) return a.U < b.U end)
+                table.sort(botRow, function(a, b) return a.U < b.U end)
                 local g = {
                     { "blank", "blank", "blank", "blank", "blank" },
                     { "blank", "blank", "blank", "blank", "blank" },
                 }
-                for _, sp in ipairs(trophies) do
-                    local r = (sp.V >= midV) and 1 or 2
-                    local c = math.clamp(math.floor(((sp.U - minU) / math.max(1, colStep)) + 0.5) + 1 + shift, 1, 5)
-                    g[r][c] = sp.Orient
+                for c = 1, 5 do
+                    g[1][c] = topRow[c].Orient
+                    g[2][c] = botRow[c].Orient
                 end
-                table.insert(baseGrids, g)
-            end
-            if spanCols < 5 then
-                local gFull = {
-                    { "blank", "blank", "blank", "blank", "blank" },
-                    { "blank", "blank", "blank", "blank", "blank" },
-                }
-                for _, sp in ipairs(trophies) do
-                    local r = (sp.V >= midV) and 1 or 2
-                    local c = math.clamp(math.floor(((sp.U - minU) / spanU) * 4 + 0.5) + 1, 1, 5)
-                    gFull[r][c] = sp.Orient
-                end
-                table.insert(baseGrids, gFull)
+                addBaseGrid(g)
             end
         end
+        local minTU, maxTU = math.huge, -math.huge
+        for _, t in ipairs(trophies) do
+            if t.U < minTU then minTU = t.U end
+            if t.U > maxTU then maxTU = t.U end
+        end
+        local vMidT = (tMinV + tMaxV) * 0.5
+        local stepList = {}
+        if bestFrame and bestFrame.validSteps then
+            for _, vs in ipairs(bestFrame.validSteps) do
+                table.insert(stepList, vs.d)
+            end
+        end
+        if #stepList == 0 then
+            local spU = math.max(1, maxTU - minTU)
+            stepList = { spU / 4, spU / 3, spU / 2 }
+        end
+        for _, colStep in ipairs(stepList) do
+            if colStep >= 4.0 then
+                local spanCols = math.clamp(math.floor(((maxTU - minTU) / colStep) + 0.5) + 1, 1, 5)
+                local maxShift = math.max(0, 5 - spanCols)
+                for shift = 0, maxShift do
+                    local g = {
+                        { "blank", "blank", "blank", "blank", "blank" },
+                        { "blank", "blank", "blank", "blank", "blank" },
+                    }
+                    local ok = true
+                    for _, t in ipairs(trophies) do
+                        local r = (t.V >= vMidT) and 1 or 2
+                        local c = math.floor(((t.U - minTU) / colStep) + 0.5) + 1 + shift
+                        if c < 1 or c > 5 or g[r][c] ~= "blank" then
+                            ok = false
+                            break
+                        end
+                        g[r][c] = t.Orient
+                    end
+                    if ok then
+                        addBaseGrid(g)
+                    end
+                end
+            end
+        end
+        if #baseGrids == 0 then return nil end
         return {
             baseGrids = baseGrids,
             grid = baseGrids[1],
@@ -23406,19 +23502,6 @@ end)()
             spotCount = #allSpots,
             pedestalCount = pedestalCount,
         }
-    end
-    local function formatGridCompact(g)
-        local function sym(s)
-            if s == "horiz" then return "—" end
-            if s == "vert" then return "|" end
-            return "·"
-        end
-        local r1, r2 = {}, {}
-        for c = 1, 5 do
-            table.insert(r1, sym(g[1][c]))
-            table.insert(r2, sym(g[2][c]))
-        end
-        return "T[" .. table.concat(r1, "") .. "] B[" .. table.concat(r2, "") .. "]"
     end
     local function readTabletGrid(tablet, floorCenter)
         if not tablet then return nil end
@@ -23552,10 +23635,14 @@ end)()
         local samples = {}
         table.insert(samples, readSegmentSample(item, tabletInfo))
         for _ = 1, 2 do
-            clickSegmentAndWaitChange(item, clickFn, 1.4)
+            if not clickSegmentAndWaitChange(item, clickFn, 1.45) then
+                clickSegmentAndWaitChange(item, clickFn, 1.45)
+            end
             table.insert(samples, readSegmentSample(item, tabletInfo))
         end
-        clickSegmentAndWaitChange(item, clickFn, 1.4)
+        if not clickSegmentAndWaitChange(item, clickFn, 1.45) then
+            clickSegmentAndWaitChange(item, clickFn, 1.45)
+        end
         local minTrans, maxTrans = math.huge, -math.huge
         local minDim, maxDim = math.huge, -math.huge
         local minYel, maxYel = math.huge, -math.huge
