@@ -3347,8 +3347,8 @@ do
         end
 
         if id == "fist" then
-            -- Nếu bật ưu tiên nạp Fist of Darkness mở khóa máy Cyborg (Hot & Cold) trước và chưa xác nhận đã nạp -> thử nạp máy Order trước!
-            if _G.PreferFistForCyborg ~= false and _G.CyborgFistInserted ~= true then
+            -- Nếu bật ưu tiên nạp Fist of Darkness mở khóa máy Cyborg (Hot & Cold) trước và chưa xác nhận đã nạp -> thử nạp máy Order trước (trừ khi đang Auto Soul Guitar cần Darkbeard lấy Dark Fragment)!
+            if _G.PreferFistForCyborg ~= false and _G.CyborgFistInserted ~= true and _G.AutoSoulGuitar ~= true then
                 local okC, resC = safeCommF("CyborgTrainer", "Check")
                 local lowC = type(resC) == "string" and string.lower(resC) or ""
                 if okC and (resC == 1 or resC == 2 or resC == true or lowC:find("2,500", 1, true) or lowC:find("cyborg", 1, true) or lowC:find("fragment", 1, true)) then

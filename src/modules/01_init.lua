@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.0"
+local RequestedScriptVersion = "5.4.1"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.0 — UPDATE 30 DEEP MATERIAL READER & DIRECT SWEET CHALICE CRAFT
+    HAOTOOL | BLOX FRUITS v5.4.1 — AUTO SOUL GUITAR / SKULL GUITAR (6 PUZZLES + MATERIALS + CRAFT)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)

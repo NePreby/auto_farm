@@ -159,6 +159,8 @@ local function getActiveMovementMode(forceRefresh)
         resolved = "fragment"
     elseif inRaidNow and (_G.AutoRaidFarm or dupRaidPending) then
         resolved = "raid"
+    elseif inRaidNow and _G.AutoSoulGuitar then
+        resolved = "soul_guitar"
     -- Trái đang tồn tại được nhặt trước, sau đó ưu tiên nộp Chìa khóa / Vật phẩm rơi (tránh mất khi chết) -> Raid Trái trùng -> Nhà Máy / Hop Hunt.
     elseif (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget and activeFruitTarget.Parent then
         resolved = "fruit"
@@ -206,6 +208,8 @@ local function getActiveMovementMode(forceRefresh)
                         resolved = "fighting_style"
                     elseif _G.AutoSwordQuest then
                         resolved = "sword_quest"
+                    elseif _G.AutoSoulGuitar then
+                        resolved = "soul_guitar"
                     elseif _G.AutoElectricV1Quest then
                         resolved = "electric_v1"
                     elseif _G.AutoFarmFragment then

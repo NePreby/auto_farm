@@ -13764,6 +13764,9 @@ end
         elseif mode == "sword_quest" then
             statusTitle = "⚔️ Đang làm NV lấy Kiếm / Song Kiếm"
             detail = (RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetStatus()) or ""
+        elseif mode == "soul_guitar" then
+            statusTitle = "🎸 Đang làm NV lấy Soul Guitar (Biển 3)"
+            detail = (RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetStatus and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetStatus()) or ""
         elseif mode == "electric_v1" then
             statusTitle = "⚡ Đang làm NV Electric V1"
             detail = (RuntimeEnv.HAOTOOL_ELECTRIC_V1 and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus and RuntimeEnv.HAOTOOL_ELECTRIC_V1.GetStatus()) or ""
@@ -14037,7 +14040,7 @@ end
         "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "AutoUnlockMeleeItems",
         "AutoFarmBoss", "AutoFarmSeaBeast", "AutoSailSeaEvent", "AutoMirageIsland", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFarmObs", "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoLawRaid", "AutoFruitFinder", "AutoCollectFruit",
-        "AutoGachaFruit", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSecret3000",
+        "AutoGachaFruit", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSoulGuitar", "AutoSecret3000",
         "AutoRaceV2", "AutoRaceV3", "AutoMirageGear", "AutoRaceTrial",
         "AutoDarkbeard", "AutoCursedCaptain", "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoPirateRaid",
     }

@@ -147,6 +147,9 @@ setDefault("AutoFSHopBoss", false)
 setDefault("AutoSwordQuest", false)
 setDefault("SelectedSwordAuto", "CDK_Full")
 setDefault("AutoSwordHopBoss", false)
+setDefault("AutoSoulGuitar", false)
+setDefault("SoulGuitarAutoHopFullMoon", false)
+setDefault("SoulGuitarAutoMaterials", true)
 setDefault("AutoSecret3000", false)
 setDefault("AutoSecret3000DoNow", false)
 setDefault("AutoSecret3000ByMap", false)
@@ -227,7 +230,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid",
         "AutoFruitFinder", "AutoCollectFruit", "AutoGachaFruit", "ServerHopNoFruit",
-        "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "AutoSwordQuest",
+        "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "AutoSwordQuest", "AutoSoulGuitar",
         "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSea2Quest", "AutoSea3Quest",
         "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     }
@@ -305,7 +308,7 @@ local TELEPORT_STATE_KEYS = {
     "HoldFarmPosition", "FreezeTarget", "AttackDelay", "BackgroundAttack", "NoAttackAnimation", "HitboxSize",
     "SafetyMode", "AutoSkill", "SkillCooldown",
     "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid", "RaidChip", "UseCheapFruitForRaid", "RaidMaxFruitPrice",
-    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
+    "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSoulGuitar", "SoulGuitarAutoHopFullMoon", "SoulGuitarAutoMaterials", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "AutoBuyChipOnDupFruit", "AutoRaidOnDupFruit", "FruitESP", "AutoGachaFruit",
     "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",

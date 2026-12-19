@@ -3086,6 +3086,102 @@ runFeature("Giao diện Võ & Kiếm", function()
     end
 
     do
+        local SoulGuitarSection = WeaponsTab:AddSection("Auto lấy Súng Huyền Thoại Soul Guitar / Skull Guitar (Biển 3)")
+        local sgController = RuntimeEnv.HAOTOOL_SOUL_GUITAR
+
+        local sgStatusParagraph = SoulGuitarSection:AddParagraph({
+            Title = "Tiến độ 6 Ải Puzzle & Nguyên liệu Soul Guitar",
+            Content = (sgController and sgController.GetLiveSummaryText and sgController.GetLiveSummaryText(false))
+                or "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto bên dưới để giải 6 ải & chế tạo.",
+        })
+
+        task.spawn(function()
+            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.5)
+                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                    and sgStatusParagraph and sgStatusParagraph.SetDesc
+                    and RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
+                    pcall(function()
+                        sgStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false))
+                    end)
+                end
+            end
+        end)
+
+        local syncingSgToggle = false
+        local autoSgToggle = SoulGuitarSection:AddToggle("AutoSoulGuitarToggle", {
+            Title = "🎸 Tự động giải 6 Ải Puzzle & Chế tạo Soul Guitar (Biển 3)",
+            Description = "Tự giải đủ 6 ải Haunted Castle (Cầu Mộ Full Moon → 6 Living Zombie → 7 Bảng Mộ → Hồn Ma → Cúp → Ống Màu) + chế tạo tại Cỗ Máy Tầng Hầm.",
+            Default = _G.AutoSoulGuitar,
+            Callback = function(v)
+                _G.AutoSoulGuitar = v
+                RuntimeEnv._modeCacheAt = 0
+                if syncingSgToggle or uiInitializing then return end
+                stopFarmMovement()
+                if v then
+                    if RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.PrepareStart then
+                        RuntimeEnv.HAOTOOL_SOUL_GUITAR.PrepareStart()
+                    end
+                    notify("🎸 Auto Soul Guitar", "Đã bật tự động giải 6 ải & chế tạo Soul Guitar (Skull Guitar)!", 5)
+                else
+                    local st = (RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetStatus and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetStatus()) or "Đã dừng"
+                    notify("🎸 Auto Soul Guitar", "Đã tắt: " .. st, 4)
+                end
+            end,
+        })
+
+        if sgController then
+            sgController._onUiSync = function()
+                syncingSgToggle = true
+                pcall(function()
+                    if autoSgToggle and autoSgToggle.SetValue then
+                        autoSgToggle:SetValue(_G.AutoSoulGuitar == true)
+                    end
+                end)
+                syncingSgToggle = false
+            end
+        end
+
+        SoulGuitarSection:AddToggle("SoulGuitarAutoHopFullMoonToggle", {
+            Title = "🌕 Tự Hop Server tìm Trăng Tròn (Full Moon) cho Ải 1",
+            Description = "Tắt: tranh thủ cày Xương tại Haunted Castle chờ Full Moon. Bật: tự nhảy phòng tìm server đang có Full Moon để Cầu Mộ ngay.",
+            Default = _G.SoulGuitarAutoHopFullMoon,
+            Callback = function(v) _G.SoulGuitarAutoHopFullMoon = v end,
+        })
+
+        SoulGuitarSection:AddToggle("SoulGuitarAutoMaterialsToggle", {
+            Title = "🦴 Tự cày đủ Nguyên Liệu sau khi xong 6 Ải Puzzle",
+            Description = "Mặc định BẬT — tự cày 500 Xương (Biển 3), 5.000 Fragments (Raid), 250 Ectoplasm (Thuyền Ma Biển 2) và 1 Dark Fragment (Râu Đen Biển 2) rồi tự về Biển 3 chế tạo.",
+            Default = _G.SoulGuitarAutoMaterials,
+            Callback = function(v) _G.SoulGuitarAutoMaterials = v end,
+        })
+
+        SoulGuitarSection:AddButton({
+            Title = "Kiểm tra tiến độ 6 Ải & Nguyên liệu Soul Guitar",
+            Callback = function()
+                task.spawn(function()
+                    if RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
+                        local txt = RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(true)
+                        if sgStatusParagraph and sgStatusParagraph.SetDesc then
+                            pcall(function() sgStatusParagraph:SetDesc(txt) end)
+                        end
+                        notify("🎸 Tiến độ Soul Guitar", txt, 9)
+                    end
+                end)
+            end,
+        })
+
+        SoulGuitarSection:AddButton({
+            Title = "📖 Xem hướng dẫn chi tiết cách lấy Soul Guitar ở Biển 3",
+            Callback = function()
+                if RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetGuideText then
+                    notify("📖 Cách lấy Soul Guitar (Biển 3)", RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetGuideText(), 14)
+                end
+            end,
+        })
+    end
+
+    do
         local CombatShopSection = WeaponsTab:AddSection("Cửa hàng Võ & Kỹ năng cơ bản")
 
         CombatShopSection:AddDropdown("FightingStyleShopDrop", {
@@ -4953,6 +5049,9 @@ local teleportOptionMap = {
         AutoSwordQuestToggle = "AutoSwordQuest",
         SelectedSwordAutoDrop = "SelectedSwordAuto",
         AutoSwordHopBossToggle = "AutoSwordHopBoss",
+        AutoSoulGuitarToggle = "AutoSoulGuitar",
+        SoulGuitarAutoHopFullMoonToggle = "SoulGuitarAutoHopFullMoon",
+        SoulGuitarAutoMaterialsToggle = "SoulGuitarAutoMaterials",
         AutoSecret3000Toggle = "AutoSecret3000",
         AutoSecret3000DoNowToggle = "AutoSecret3000DoNow",
         AutoSecret3000ByMapToggle = "AutoSecret3000ByMap",
