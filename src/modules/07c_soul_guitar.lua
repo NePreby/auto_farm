@@ -64,6 +64,7 @@
         cachedGardenGrid = nil,
         tabletCalib = nil,
         pipePassIdx = 0,
+        stage6Candidates = nil,
         placardSolver = nil,
         boneCampIdx = 1,
         ectoCampIdx = 1,
@@ -2250,155 +2251,422 @@
         end
     end
 
-    -- Ải 6: Ghép màu 10 ô sàn Tầng Hầm (LabPuzzle.ColorFloor Part1..10) khớp màu ống nước trên trần/tường (LabPuzzle.Pipes)
+    -- Ải 6: Ghép màu 10 ô sàn Tầng Hầm (LabPuzzle.ColorFloor) khớp màu ống nước trên trần/tường (LabPuzzle.Pipes & Tầng Hầm)
     local PIPE_BRICK_MAP = {
-        ["Really red"] = "red", ["Bright red"] = "red", ["Crimson"] = "red", ["Persimmon"] = "red",
+        ["Really red"] = "red", ["Bright red"] = "red", ["Crimson"] = "red", ["Persimmon"] = "red", ["Maroon"] = "red", ["Dusty Rose"] = "red",
         ["Really blue"] = "blue", ["Bright blue"] = "blue", ["Electric blue"] = "blue", ["Cyan"] = "blue", ["Lapis"] = "blue", ["Deep blue"] = "blue",
+        ["Toothpaste"] = "blue", ["Steel blue"] = "blue", ["Medium blue"] = "blue", ["Dark blue"] = "blue", ["Navy blue"] = "blue",
         ["Lime green"] = "green", ["Bright green"] = "green", ["Camo"] = "green", ["Forest green"] = "green", ["Dark green"] = "green", ["Sea green"] = "green",
-        ["Really black"] = "black", ["Black"] = "black", ["Dark stone grey"] = "black", ["Smoky grey"] = "black", ["Medium stone grey"] = "black",
+        ["Earth green"] = "green", ["Shamrock"] = "green", ["Mint"] = "green", ["Parsley green"] = "green",
+        ["Really black"] = "black", ["Black"] = "black", ["Dark stone grey"] = "black", ["Smoky grey"] = "black", ["Medium stone grey"] = "black", ["Fossil"] = "black",
     }
 
-    local function classifyPipeColor(bpOrColor)
+    local function classifyPipeColor(bpOrColor, strictPipe)
         if typeof(bpOrColor) == "Instance" and bpOrColor:IsA("BasePart") then
             local bc = bpOrColor.BrickColor and bpOrColor.BrickColor.Name or ""
-            if PIPE_BRICK_MAP[bc] then return PIPE_BRICK_MAP[bc] end
+            local mapped = PIPE_BRICK_MAP[bc]
+            if mapped then
+                if strictPipe and mapped == "black" then return nil end
+                return mapped
+            end
             bpOrColor = bpOrColor.Color
         end
         local c = bpOrColor
-        if typeof(c) ~= "Color3" then return "black" end
-        if c.R < 0.25 and c.G < 0.25 and c.B < 0.25 then return "black" end
-        if c.R > c.G + 0.12 and c.R > c.B + 0.12 then return "red" end
-        if c.G > c.R + 0.08 and c.G > c.B + 0.06 then return "green" end
-        if c.B > c.R + 0.09 and c.B > c.G + 0.04 then return "blue" end
-        return "black"
+        if typeof(c) ~= "Color3" then return strictPipe and nil or "black" end
+        local hi = math.max(c.R, c.G, c.B)
+        local lo = math.min(c.R, c.G, c.B)
+        if hi < 0.28 or (hi - lo) < 0.14 then
+            return strictPipe and nil or "black"
+        end
+        -- Chặn nhầm màu vàng/đồng của chóp trụ & bảng mạch thành đỏ/xanh lá!
+        if c.R >= 0.45 and c.G >= 0.35 and c.B < 0.35 and c.G >= c.R * 0.55 then
+            return strictPipe and nil or "black"
+        end
+        if c.R >= 0.40 and c.R > c.G + 0.16 and c.R > c.B + 0.16 and c.G <= c.R * 0.52 then
+            return "red"
+        end
+        if c.G >= 0.35 and c.G > c.R + 0.12 and c.G > c.B + 0.08 and c.R <= c.G * 0.60 then
+            return "green"
+        end
+        if c.B >= 0.38 and c.B > c.R + 0.14 and c.B >= c.G + 0.04 and c.R <= c.B * 0.58 then
+            return "blue"
+        end
+        return strictPipe and nil or "black"
     end
 
     local WIKI_PIPE_FIXED = { "blue", "black", "red", "black", "green", "black", "blue", "red", "black", "black" }
 
+    local function formatFloorCompact(spatialTiles, colorByTile)
+        local out = {}
+        for i = 1, #spatialTiles do
+            local col = colorByTile[spatialTiles[i].part] or "black"
+            if col == "red" then
+                out[i] = "R"
+            elseif col == "blue" then
+                out[i] = "B"
+            elseif col == "green" then
+                out[i] = "G"
+            else
+                out[i] = "·"
+            end
+        end
+        return table.concat(out, "")
+    end
+
+    local function readLiveFloorCompact(spatialTiles)
+        local live = {}
+        for _, entry in ipairs(spatialTiles) do
+            live[entry.part] = classifyPipeColor(entry.part, false)
+        end
+        return formatFloorCompact(spatialTiles, live)
+    end
+
+    local function collectStage6FloorTiles(floorFolder)
+        if not floorFolder then return nil end
+        local raw = {}
+        local seenPart = {}
+        for _, desc in ipairs(floorFolder:GetDescendants()) do
+            if desc:IsA("ClickDetector") then
+                local bp = nil
+                local cur = desc.Parent
+                while cur and cur ~= floorFolder do
+                    if cur:IsA("BasePart") then bp = cur; break end
+                    cur = cur.Parent
+                end
+                if not bp and desc.Parent and desc.Parent:IsA("Model") then
+                    bp = desc.Parent.PrimaryPart or desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if bp and not seenPart[bp] then
+                    seenPart[bp] = true
+                    local num = tonumber(string.match(bp.Name, "%d+"))
+                        or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
+                    table.insert(raw, {
+                        part = bp,
+                        cd = desc,
+                        pos = bp.Position,
+                        partNum = num,
+                    })
+                end
+            end
+        end
+        if #raw < 10 then return nil end
+
+        local namedByIdx = {}
+        local namedCount = 0
+        for _, entry in ipairs(raw) do
+            if entry.partNum and entry.partNum >= 1 and entry.partNum <= 10 and not namedByIdx[entry.partNum] then
+                namedByIdx[entry.partNum] = entry
+                namedCount = namedCount + 1
+            end
+        end
+
+        local spatial = {}
+        if namedCount == 10 then
+            for i = 1, 10 do table.insert(spatial, namedByIdx[i]) end
+        else
+            for i = 1, math.min(#raw, 10) do table.insert(spatial, raw[i]) end
+        end
+
+        -- Xác định trục dọc thật của hàng 10 ô sàn (từ cặp ô xa nhau nhất)
+        local bestA, bestB, bestD = spatial[1].pos, spatial[#spatial].pos, -1
+        for i = 1, #spatial do
+            for j = i + 1, #spatial do
+                local d = (spatial[i].pos - spatial[j].pos).Magnitude
+                if d > bestD then
+                    bestD = d
+                    bestA, bestB = spatial[i].pos, spatial[j].pos
+                end
+            end
+        end
+        local lineAxis = horizUnitSg(bestB - bestA) or Vector3.new(1, 0, 0)
+        local perpAxis = Vector3.new(-lineAxis.Z, 0, lineAxis.X)
+
+        table.sort(spatial, function(a, b)
+            return a.pos:Dot(lineAxis) < b.pos:Dot(lineAxis)
+        end)
+
+        local sumY, sumV = 0, 0
+        for i, entry in ipairs(spatial) do
+            entry.u = entry.pos:Dot(lineAxis)
+            entry.v = entry.pos:Dot(perpAxis)
+            sumY = sumY + entry.pos.Y
+            sumV = sumV + entry.v
+            entry.spatialIdx = i
+        end
+        local spanU = math.max(1, spatial[#spatial].u - spatial[1].u)
+        return {
+            spatial = spatial,
+            named = (namedCount == 10) and namedByIdx or nil,
+            lineAxis = lineAxis,
+            perpAxis = perpAxis,
+            tilePitch = spanU / math.max(1, #spatial - 1),
+            floorY = sumY / #spatial,
+            vFloor = sumV / #spatial,
+        }
+    end
+
+    local function buildStage6Candidates(hc, lab, floorFolder, tileInfo)
+        local candidates = {}
+        local seenSig = {}
+        local spatial = tileInfo.spatial
+
+        local function pushCandidate(label, colorMap)
+            local sig = formatFloorCompact(spatial, colorMap)
+            if not seenSig[sig] then
+                seenSig[sig] = true
+                table.insert(candidates, {
+                    label = label,
+                    colorByTile = colorMap,
+                    sig = sig,
+                })
+            end
+        end
+
+        -- Nguồn 1: Quét ống màu thật (ưu tiên thư mục Pipes theo tên -> chiếu dọc 1D theo trục 10 ô sàn cho cả ống trần & ống tường)
+        local pipesFolder = lab and lab:FindFirstChild("Pipes")
+        if not pipesFolder and lab then
+            for _, ch in ipairs(lab:GetChildren()) do
+                if string.lower(ch.Name):find("pipe", 1, true) then
+                    pipesFolder = ch
+                    break
+                end
+            end
+        end
+
+        if pipesFolder and tileInfo.named then
+            local namedMap = {}
+            local coloredN = 0
+            for i = 1, 10 do
+                local dp = pipesFolder:FindFirstChild("Part" .. tostring(i), true)
+                    or pipesFolder:FindFirstChild("Pipe" .. tostring(i), true)
+                local col = "black"
+                if dp then
+                    local bp = dp:IsA("BasePart") and dp or dp:FindFirstChildWhichIsA("BasePart", true)
+                    if bp then
+                        col = classifyPipeColor(bp, true) or "black"
+                    end
+                end
+                namedMap[tileInfo.named[i].part] = col
+                if col ~= "black" then coloredN = coloredN + 1 end
+            end
+            if coloredN >= 3 and coloredN <= 7 then
+                pushCandidate("Ống theo tên", namedMap)
+            end
+        end
+
+        -- Chiếu dọc 1D chặt theo trục lineAxis (không lem sang ô đen kế bên, quét được cả ống sát tường đối diện!)
+        local tabletFolder = hc and hc:FindFirstChild("Tablet")
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        local function scanPipeContainer(container, isDedicatedPipes)
+            if not container then return nil end
+            local votes = {}
+            for i = 1, #spatial do votes[i] = { red = 0, blue = 0, green = 0 } end
+            local tolU = math.max(2.2, tileInfo.tilePitch * 0.38)
+            local minU = spatial[1].u - tolU
+            local maxU = spatial[#spatial].u + tolU
+            for _, desc in ipairs(container:GetDescendants()) do
+                if desc:IsA("BasePart") and desc.Transparency < 0.85
+                    and (not desc:IsDescendantOf(floorFolder))
+                    and (not tabletFolder or not desc:IsDescendantOf(tabletFolder))
+                    and (not trophiesFolder or not desc:IsDescendantOf(trophiesFolder)) then
+                    local p = desc.Position
+                    if p.Y >= (tileInfo.floorY + 1.2) and p.Y <= (tileInfo.floorY + 34.0) then
+                        local u = p:Dot(tileInfo.lineAxis)
+                        local vDist = math.abs(p:Dot(tileInfo.perpAxis) - tileInfo.vFloor)
+                        if u >= minU and u <= maxU and vDist <= 38.0 then
+                            local sz = desc.Size
+                            local thinDim = math.min(sz.X, sz.Y, sz.Z)
+                            if isDedicatedPipes or thinDim <= 4.5 then
+                                local col = classifyPipeColor(desc, true)
+                                if col then
+                                    local bestIdx, bestDU = nil, tolU
+                                    for i = 1, #spatial do
+                                        local du = math.abs(u - spatial[i].u)
+                                        if du <= bestDU then
+                                            bestDU = du
+                                            bestIdx = i
+                                        end
+                                    end
+                                    if bestIdx then
+                                        local lengthScore = math.clamp(math.max(sz.X, sz.Y, sz.Z), 0.5, 20)
+                                        local overheadBoost = (vDist <= 14.0) and 1.5 or 1.0
+                                        local alignBoost = 1.0 - (bestDU / (tolU + 0.01)) * 0.5
+                                        votes[bestIdx][col] = votes[bestIdx][col] + lengthScore * overheadBoost * alignBoost
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            local mapRes = {}
+            local coloredCount = 0
+            for i = 1, #spatial do
+                local v = votes[i]
+                local winCol, winScore = "black", 0
+                for _, cname in ipairs({ "red", "blue", "green" }) do
+                    if v[cname] > winScore then
+                        winScore = v[cname]
+                        winCol = cname
+                    end
+                end
+                mapRes[spatial[i].part] = winCol
+                if winCol ~= "black" then coloredCount = coloredCount + 1 end
+            end
+            if coloredCount >= 3 and coloredCount <= 7 then
+                return mapRes, coloredCount
+            end
+            return nil, 0
+        end
+
+        local pipeMap, pipeCount = scanPipeContainer(pipesFolder, true)
+        if not pipeMap then
+            pipeMap, pipeCount = scanPipeContainer(lab, false)
+        end
+        if not pipeMap then
+            pipeMap, pipeCount = scanPipeContainer(hc, false)
+        end
+        if pipeMap then
+            pushCandidate("Ống thật (" .. tostring(pipeCount) .. " màu)", pipeMap)
+        end
+
+        -- Nguồn 2 & 3: Chuỗi chuẩn Wiki Blox Fruits áp theo THỨ TỰ KHÔNG GIAN dọc hàng 10 ô (Xuôi & Ngược)
+        local spFwd, spRev = {}, {}
+        for i = 1, #spatial do
+            spFwd[spatial[i].part] = WIKI_PIPE_FIXED[i] or "black"
+            spRev[spatial[i].part] = WIKI_PIPE_FIXED[#spatial + 1 - i] or "black"
+        end
+        pushCandidate("Wiki Xuôi", spFwd)
+        pushCandidate("Wiki Ngược", spRev)
+
+        -- Nguồn 4 & 5: Chuỗi Wiki theo thứ tự tên Part1..10 (chỉ thêm nếu khác thứ tự không gian!)
+        if tileInfo.named then
+            local nmFwd, nmRev = {}, {}
+            for i = 1, 10 do
+                nmFwd[tileInfo.named[i].part] = WIKI_PIPE_FIXED[i] or "black"
+                nmRev[tileInfo.named[i].part] = WIKI_PIPE_FIXED[11 - i] or "black"
+            end
+            pushCandidate("Part1-10 Xuôi", nmFwd)
+            pushCandidate("Part1-10 Ngược", nmRev)
+        end
+
+        return candidates
+    end
+
+    local function clickColorTileAndWait(entry, clickFn, timeoutSec)
+        local tile = entry.part
+        local beforeCol = tile.Color
+        local beforeBc = tile.BrickColor
+        fireSegClick(entry.cd, clickFn)
+        local deadline = os.clock() + (timeoutSec or 1.40)
+        while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(0.05)
+            if tile.Color ~= beforeCol or tile.BrickColor ~= beforeBc then
+                task.wait(0.10)
+                return true
+            end
+        end
+        return false
+    end
+
     local function stepPipesAndColorFloor()
         if not ensureSea(3, "Ải 6: Ghép màu 10 ô sàn Tầng Hầm") then return end
-        setSgStatus("🎨 Ải 6/6: Đang đọc màu ống nước trên trần & bấm 10 ô sàn Tầng Hầm...", "sg_stage6_pipes")
         local hc = getHauntedCastleFolder()
-        local basementPos = resolveLiveBasementPos(hc)
+        local basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         if hrp and (hrp.Position - basementPos).Magnitude > 35 then
+            setSgStatus(
+                basementStreamed
+                    and "🎨 Ải 6/6: Đang vào Phòng Tầng Hầm ghép màu 10 ô sàn..."
+                    or "🎨 Ải 6/6: Đang bay tới Haunted Castle tải tọa độ Phòng Tầng Hầm...",
+                "sg_stage6_fly"
+            )
             flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
             return
         end
 
         hc = getHauntedCastleFolder()
+        if not basementStreamed then
+            basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
+            if basementStreamed and hrp and (hrp.Position - basementPos).Magnitude > 35 then
+                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+                return
+            end
+        end
+
         local lab = hc and hc:FindFirstChild("LabPuzzle")
         local clickFn = getClickDetectorFnSg()
-        if not lab or type(clickFn) ~= "function" then
+        local floorFolder = lab and lab:FindFirstChild("ColorFloor")
+        if not lab or not floorFolder or type(clickFn) ~= "function" then
             task.wait(0.5)
             return
         end
 
-        local floorFolder = lab:FindFirstChild("ColorFloor")
-        local floorModel = (floorFolder and floorFolder:FindFirstChild("Model")) or floorFolder
-        local pipesFolder = lab:FindFirstChild("Pipes")
-        if not floorModel then
+        local tileInfo = collectStage6FloorTiles(floorFolder)
+        if not tileInfo then
             task.wait(0.5)
             return
         end
 
-        local tiles = {}
-        local tileCount = 0
-        for i = 1, 10 do
-            local tPart = floorModel:FindFirstChild("Part" .. tostring(i), true)
-            if tPart and tPart:IsA("BasePart") then
-                tiles[i] = tPart
-                tileCount = tileCount + 1
-            end
+        if not sgState.stage6Candidates or #sgState.stage6Candidates == 0 then
+            sgState.stage6Candidates = buildStage6Candidates(hc, lab, floorFolder, tileInfo)
+            sgState.pipePassIdx = 0
         end
-        if tileCount < 10 then
+        local candList = sgState.stage6Candidates
+        if not candList or #candList == 0 then
             task.wait(0.5)
             return
         end
 
-        sgState.pipePassIdx = (sgState.pipePassIdx % 3) + 1
-        local targetColors = {}
-        for i = 1, 10 do targetColors[i] = "black" end
+        sgState.pipePassIdx = (sgState.pipePassIdx % #candList) + 1
+        local cand = candList[sgState.pipePassIdx]
+        local spatial = tileInfo.spatial
 
-        if sgState.pipePassIdx == 1 and pipesFolder then
-            -- Vòng 1: Đọc trực tiếp từ ống nước thật (ưu tiên tên Part1..10 / Pipe1..10, sau đó chiếu 2D XZ tới ô sàn gần nhất!)
-            local namedMatched = 0
-            for i = 1, 10 do
-                local directPipe = pipesFolder:FindFirstChild("Part" .. tostring(i), true)
-                    or pipesFolder:FindFirstChild("Pipe" .. tostring(i), true)
-                if directPipe then
-                    local bp = directPipe:IsA("BasePart") and directPipe or directPipe:FindFirstChildWhichIsA("BasePart", true)
-                    if bp then
-                        local col = classifyPipeColor(bp)
-                        if col ~= "black" then
-                            targetColors[i] = col
-                            namedMatched = namedMatched + 1
-                        end
+        setSgStatus(string.format(
+            "🎨 Ải 6/6: Đang xếp sàn (Mẫu %d/%d · %s) • Muốn %s",
+            sgState.pipePassIdx, #candList, cand.label, cand.sig
+        ), "sg_stage6_pipes")
+
+        -- 2 lượt kiểm chứng chống ping cao làm trượt màu 1 ô!
+        for pass = 1, 2 do
+            local allMatched = true
+            for i = 1, #spatial do
+                if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
+                local entry = spatial[i]
+                local tile = entry.part
+                local wanted = cand.colorByTile[tile] or "black"
+                if classifyPipeColor(tile, false) ~= wanted then
+                    allMatched = false
+                    hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp and (hrp.Position - tile.Position).Magnitude > 16 then
+                        local safeTilePos = tile.Position + Vector3.new(0, (tile.Size.Y * 0.5) + 3.5, 0)
+                        toTarget(CFrame.new(safeTilePos), function() return not _G.AutoSoulGuitar end)
+                        stopFarmMovement()
+                    end
+                    for _ = 1, 5 do
+                        if classifyPipeColor(tile, false) == wanted then break end
+                        clickColorTileAndWait(entry, clickFn, 1.40)
                     end
                 end
             end
-            if namedMatched == 0 then
-                for _, desc in ipairs(pipesFolder:GetDescendants()) do
-                    if desc:IsA("BasePart") and desc.Transparency < 0.8 then
-                        local col = classifyPipeColor(desc)
-                        if col ~= "black" then
-                            local bestIdx, bestDist2 = nil, 400
-                            for i = 1, 10 do
-                                local tp = tiles[i].Position
-                                local dx = desc.Position.X - tp.X
-                                local dz = desc.Position.Z - tp.Z
-                                local d2 = dx * dx + dz * dz
-                                if d2 < bestDist2 then
-                                    bestDist2 = d2
-                                    bestIdx = i
-                                end
-                            end
-                            if bestIdx then
-                                targetColors[bestIdx] = col
-                            end
-                        end
-                    end
-                end
-            end
-        elseif sgState.pipePassIdx == 2 then
-            -- Vòng 2: Mẫu cố định chuẩn Wiki Blox Fruits (Part1..10)
-            for i = 1, 10 do targetColors[i] = WIKI_PIPE_FIXED[i] end
-        else
-            -- Vòng 3: Đảo ngược Part10..1 phòng trường hợp đánh số ngược chiều
-            for i = 1, 10 do targetColors[i] = WIKI_PIPE_FIXED[11 - i] end
+            if allMatched then break end
+            task.wait(0.35)
         end
 
-        for i = 1, 10 do
-            if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
-            local tile = tiles[i]
-            local wanted = targetColors[i]
-            local cd = tile and tile:FindFirstChildWhichIsA("ClickDetector", true)
-            if tile and cd then
-                hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and (hrp.Position - tile.Position).Magnitude > 18 then
-                    toTarget(CFrame.new(tile.Position + Vector3.new(0, 3.5, 0)), function() return not _G.AutoSoulGuitar end)
-                end
-                for _ = 1, 5 do
-                    if classifyPipeColor(tile) == wanted then break end
-                    local beforeCol = tile.Color
-                    fireSegClick(cd, clickFn)
-                    local deadline = os.clock() + 1.35
-                    while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                        task.wait(0.05)
-                        if tile.Color ~= beforeCol then
-                            task.wait(0.10)
-                            break
-                        end
-                    end
-                end
-            end
-        end
+        local liveSig = readLiveFloorCompact(spatial)
+        setSgStatus(string.format(
+            "🎨 Ải 6/6: Mẫu %d/%d (%s) • Muốn %s | Sàn %s",
+            sgState.pipePassIdx, #candList, cand.label, cand.sig, liveSig
+        ))
 
         task.wait(0.55)
         local progAfter = queryPuzzleProgress(true)
         if progAfter and progAfter.Pipes == true then
             sgState.pipePassIdx = 0
+            sgState.stage6Candidates = nil
             setSgStatus("✅ Đã hoàn thành toàn bộ 6/6 Ải Puzzle Soul Guitar! Chuyển sang kiểm tra nguyên liệu & chế tạo...", "sg_stage6_done")
+        elseif sgState.pipePassIdx == #candList then
+            sgState.stage6Candidates = nil
         end
     end
 
@@ -2671,6 +2939,7 @@
         sgState.tabletCalib = nil
         sgState.trophySymIdx = 0
         sgState.pipePassIdx = 0
+        sgState.stage6Candidates = nil
         sgState.placardSolver = nil
         refreshSoulGuitarMaterials(true)
         if WorldSea == 3 then queryPuzzleProgress(true) end
