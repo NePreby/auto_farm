@@ -1348,36 +1348,144 @@
         return bp and bp.Position or nil
     end
 
-    local function getTrophyHorizDir(trophyObj)
-        local refPart = nil
-        if trophyObj:IsA("BasePart") then
-            refPart = trophyObj
-        else
-            local h = trophyObj:FindFirstChild("Handle", true)
-            if h and h:IsA("BasePart") then
-                refPart = h
-            else
-                local bestSpan = -1
-                for _, d in ipairs(trophyObj:GetDescendants()) do
-                    if d:IsA("BasePart") and d.Transparency < 0.9 then
-                        local span = math.max(d.Size.X, d.Size.Z)
-                        if span > bestSpan then
-                            bestSpan = span
-                            refPart = d
+    local function isBlankSpotName(lowerName)
+        return lowerName:find("blank", 1, true) ~= nil
+            or lowerName:find("tree", 1, true) ~= nil
+            or lowerName:find("empty", 1, true) ~= nil
+            or lowerName:find("bush", 1, true) ~= nil
+            or lowerName:find("pot", 1, true) ~= nil
+            or lowerName:find("pedestal", 1, true) ~= nil
+            or lowerName:find("default", 1, true) ~= nil
+    end
+
+    local function isActualTrophyObj(obj)
+        if not obj then return false end
+        local ln = string.lower(obj.Name)
+        if isBlankSpotName(ln) then return false end
+        if ln:find("trophy", 1, true) ~= nil then return true end
+        if obj:IsA("Model") and obj:FindFirstChild("Handle", true) ~= nil then return true end
+        local parts = obj:IsA("BasePart") and { obj } or obj:GetDescendants()
+        for _, d in ipairs(parts) do
+            if d:IsA("BasePart") and d.Transparency < 0.85 then
+                local c = d.Color
+                if ((c.R + c.G) * 0.5 - c.B) >= 0.22 and c.R >= 0.45 and c.G >= 0.35 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function getTrophyCanonicalPart(trophyObj)
+        if trophyObj:IsA("BasePart") then return trophyObj end
+        local h = trophyObj:FindFirstChild("Handle", true)
+        if h and h:IsA("BasePart") then return h end
+        if trophyObj:IsA("Model") and trophyObj.PrimaryPart then return trophyObj.PrimaryPart end
+        local bestMesh, bestMeshVol = nil, -1
+        local bestAny, bestAnyVol = nil, -1
+        for _, d in ipairs(trophyObj:GetDescendants()) do
+            if d:IsA("BasePart") and d.Transparency < 0.9 then
+                local vol = d.Size.X * d.Size.Y * d.Size.Z
+                if d:IsA("MeshPart") and vol > bestMeshVol then
+                    bestMeshVol = vol
+                    bestMesh = d
+                end
+                if vol > bestAnyVol then
+                    bestAnyVol = vol
+                    bestAny = d
+                end
+            end
+        end
+        return bestMesh or bestAny
+    end
+
+    local function classifyTrophyAgainstAxes(trophyObj, colAxis, rowAxis)
+        -- Chiếu toàn bộ 8 góc 3D của mọi mảnh Cúp lên trục cột (colAxis) và trục hàng (rowAxis) -> đo độ rộng vật lý thật của 2 tay cầm!
+        local parts = trophyObj:IsA("BasePart") and { trophyObj } or trophyObj:GetDescendants()
+        local minC, maxC = math.huge, -math.huge
+        local minR, maxR = math.huge, -math.huge
+        local anyPart = false
+        for _, d in ipairs(parts) do
+            if d:IsA("BasePart") and d.Transparency < 0.9 then
+                anyPart = true
+                local cf = d.CFrame
+                local hx, hy, hz = d.Size.X * 0.5, d.Size.Y * 0.5, d.Size.Z * 0.5
+                local cCenter = d.Position:Dot(colAxis)
+                local rCenter = d.Position:Dot(rowAxis)
+                local cHalf = math.abs(cf.XVector:Dot(colAxis)) * hx
+                    + math.abs(cf.YVector:Dot(colAxis)) * hy
+                    + math.abs(cf.ZVector:Dot(colAxis)) * hz
+                local rHalf = math.abs(cf.XVector:Dot(rowAxis)) * hx
+                    + math.abs(cf.YVector:Dot(rowAxis)) * hy
+                    + math.abs(cf.ZVector:Dot(rowAxis)) * hz
+                if (cCenter - cHalf) < minC then minC = cCenter - cHalf end
+                if (cCenter + cHalf) > maxC then maxC = cCenter + cHalf end
+                if (rCenter - rHalf) < minR then minR = rCenter - rHalf end
+                if (rCenter + rHalf) > maxR then maxR = rCenter + rHalf end
+            end
+        end
+        if anyPart then
+            local spanC = maxC - minC
+            local spanR = maxR - minR
+            if math.abs(spanC - spanR) >= 0.08 then
+                return (spanC > spanR) and "horiz" or "vert"
+            end
+        end
+        local refPart = getTrophyCanonicalPart(trophyObj)
+        if refPart then
+            local look = horizUnitSg(refPart.CFrame.LookVector) or Vector3.new(1, 0, 0)
+            return (math.abs(look:Dot(colAxis)) >= math.abs(look:Dot(rowAxis))) and "horiz" or "vert"
+        end
+        return "horiz"
+    end
+
+    local function findMatchingGardenPedestals(hc, trophiesFolder, trophies)
+        if not hc or #trophies == 0 then return {} end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ignore = { trophiesFolder }
+        if Player.Character then table.insert(ignore, Player.Character) end
+        params.FilterDescendantsInstances = ignore
+
+        local refPed = nil
+        for _, t in ipairs(trophies) do
+            local res = workspace:Raycast(t.Pos + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), params)
+            if res and res.Instance and res.Instance:IsA("BasePart") then
+                local sz = res.Instance.Size
+                if math.max(sz.X, sz.Z) <= 18 and math.max(sz.X, sz.Z) >= 1.5 then
+                    refPed = res.Instance
+                    break
+                end
+            end
+        end
+        if not refPed then return {} end
+
+        local cx, cz = 0, 0
+        for _, t in ipairs(trophies) do cx = cx + t.Pos.X; cz = cz + t.Pos.Z end
+        cx, cz = cx / #trophies, cz / #trophies
+
+        local refSz = refPed.Size
+        local refY = refPed.Position.Y
+        local refMat = refPed.Material
+        local found = {}
+        for _, desc in ipairs(hc:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.Material == refMat and desc.Transparency < 0.9
+                and not desc:IsDescendantOf(trophiesFolder) then
+                local p = desc.Position
+                if math.abs(p.Y - refY) <= 2.2 then
+                    local dx, dz = p.X - cx, p.Z - cz
+                    if (dx * dx + dz * dz) <= 13225 then
+                        local sz = desc.Size
+                        local matchDirect = math.abs(sz.X - refSz.X) <= 1.2 and math.abs(sz.Y - refSz.Y) <= 1.2 and math.abs(sz.Z - refSz.Z) <= 1.2
+                        local matchRot = math.abs(sz.X - refSz.Z) <= 1.2 and math.abs(sz.Y - refSz.Y) <= 1.2 and math.abs(sz.Z - refSz.X) <= 1.2
+                        if matchDirect or matchRot then
+                            table.insert(found, desc)
                         end
                     end
                 end
             end
         end
-        if not refPart then return Vector3.new(1, 0, 0) end
-        local sz = refPart.Size
-        local cf = refPart.CFrame
-        if sz.X >= sz.Z * 1.15 then
-            return horizUnitSg(cf.XVector) or Vector3.new(1, 0, 0)
-        elseif sz.Z >= sz.X * 1.15 then
-            return horizUnitSg(cf.ZVector) or Vector3.new(0, 0, 1)
-        end
-        return horizUnitSg(cf.LookVector) or horizUnitSg(cf.RightVector) or Vector3.new(1, 0, 0)
+        return found
     end
 
     local function readGardenTrophyGrid(hc)
@@ -1386,6 +1494,8 @@
 
         local trophies = {}
         local trophySet = {}
+        local allSpots = {}
+
         local function addTrophy(obj)
             if not obj or trophySet[obj] then return end
             local pos = getModelCenterPos(obj)
@@ -1396,53 +1506,16 @@
                 if (dx * dx + dz * dz) <= 6.25 then return end
             end
             trophySet[obj] = true
-            table.insert(trophies, {
+            local rec = {
                 Obj = obj,
                 Name = obj.Name,
                 Pos = pos,
-                Dir = getTrophyHorizDir(obj),
                 IsTrophy = true,
-            })
+            }
+            table.insert(trophies, rec)
+            table.insert(allSpots, rec)
         end
 
-        -- Ưu tiên 1: Quét trực tiếp Trophies.Quest (chứa Trophy1..Trophy5)
-        local questSub = trophiesFolder:FindFirstChild("Quest")
-        if questSub then
-            for _, ch in ipairs(questSub:GetChildren()) do
-                if ch:IsA("Model") or ch:IsA("BasePart") then
-                    addTrophy(ch)
-                end
-            end
-        end
-
-        -- Ưu tiên 2: Quét đệ quy mọi Model/Part có tên Trophy hoặc chứa Handle bên trong Trophies
-        if #trophies < 5 then
-            for _, desc in ipairs(trophiesFolder:GetDescendants()) do
-                if (desc:IsA("Model") or desc:IsA("BasePart")) then
-                    local insideCollected = false
-                    local anc = desc.Parent
-                    while anc and anc ~= trophiesFolder do
-                        if trophySet[anc] then insideCollected = true; break end
-                        anc = anc.Parent
-                    end
-                    if not insideCollected then
-                        local ln = string.lower(desc.Name)
-                        if ln:find("trophy", 1, true)
-                            or (desc:IsA("Model") and desc:FindFirstChild("Handle") ~= nil) then
-                            addTrophy(desc)
-                        end
-                    end
-                end
-            end
-        end
-
-        if #trophies == 0 then return nil end
-
-        -- Thu thập thêm các ô trống / cây / bệ bên trong Trophies (Default / Blank / Trees / direct children) để đủ 10 điểm lưới 2×5
-        local allSpots = {}
-        for _, t in ipairs(trophies) do
-            table.insert(allSpots, t)
-        end
         local function tryAddBlankSpot(obj)
             if not obj or trophySet[obj] then return end
             local pos = getModelCenterPos(obj)
@@ -1456,11 +1529,44 @@
                 Obj = obj,
                 Name = obj.Name,
                 Pos = pos,
-                Dir = nil,
                 IsTrophy = false,
             })
         end
 
+        -- Ưu tiên 1: Quét thư mục Trophies.Quest (phân biệt chặt Cúp thật vs ô Trống/Cây — KHÔNG đánh dấu nhầm ô trống thành Cúp!)
+        local questSub = trophiesFolder:FindFirstChild("Quest")
+        if questSub then
+            for _, ch in ipairs(questSub:GetChildren()) do
+                if ch:IsA("Model") or ch:IsA("BasePart") then
+                    if isActualTrophyObj(ch) then
+                        addTrophy(ch)
+                    else
+                        tryAddBlankSpot(ch)
+                    end
+                end
+            end
+        end
+
+        -- Ưu tiên 2: Quét đệ quy mọi Cúp thật bên trong Trophies
+        if #trophies < 5 then
+            for _, desc in ipairs(trophiesFolder:GetDescendants()) do
+                if desc:IsA("Model") or desc:IsA("BasePart") then
+                    local insideCollected = false
+                    local anc = desc.Parent
+                    while anc and anc ~= trophiesFolder do
+                        if trophySet[anc] then insideCollected = true; break end
+                        anc = anc.Parent
+                    end
+                    if not insideCollected and isActualTrophyObj(desc) then
+                        addTrophy(desc)
+                    end
+                end
+            end
+        end
+
+        if #trophies == 0 then return nil end
+
+        -- Thu thập các ô trống/cây/bệ bên trong Trophies (Default / Blank / sibling)
         for _, ch in ipairs(trophiesFolder:GetChildren()) do
             if ch:IsA("Folder") then
                 if ch ~= questSub then
@@ -1477,52 +1583,25 @@
             end
         end
 
-        -- Tính trục chính 2D (PCA covariance) từ tập điểm tìm được: colAxis = trục dài 5 cột, rowAxis = trục ngắn 2 hàng
-        local cx, cz, cy = 0, 0, 0
+        -- Nếu bên trong Trophies chưa có đủ 10 điểm -> dùng Raycast tìm đúng 10 bệ đá giống hệt bệ đặt Cúp (KHÔNG quét bừa cây rừng xung quanh!)
+        local pedestalCount = 0
+        if #allSpots < 10 then
+            local peds = findMatchingGardenPedestals(hc, trophiesFolder, trophies)
+            pedestalCount = #peds
+            if #peds >= 8 and #peds <= 14 then
+                for _, ped in ipairs(peds) do
+                    tryAddBlankSpot(ped)
+                end
+            end
+        end
+
+        local cx, cy, cz = 0, 0, 0
         for _, sp in ipairs(allSpots) do
             cx = cx + sp.Pos.X
             cy = cy + sp.Pos.Y
             cz = cz + sp.Pos.Z
         end
         cx, cy, cz = cx / #allSpots, cy / #allSpots, cz / #allSpots
-
-        -- Nếu Trophies chỉ chứa đúng 5 cúp (không chứa 5 cây/ô trống), quét bổ sung các cây/bệ gần đó trong Haunted Castle cùng độ cao!
-        if #allSpots < 10 then
-            local nearbyCandidates = {}
-            for _, ch in ipairs(hc:GetChildren()) do
-                if ch ~= trophiesFolder and ch.Name ~= "Tablet" and ch.Name ~= "LabPuzzle"
-                    and string.lower(ch.Name):sub(1, 7) ~= "placard" then
-                    local list = ch:IsA("Folder") and ch:GetChildren() or { ch }
-                    for _, item in ipairs(list) do
-                        if item:IsA("Model") or item:IsA("BasePart") then
-                            local ln = string.lower(item.Name)
-                            if ln:find("tree", 1, true) or ln:find("blank", 1, true)
-                                or ln:find("pedestal", 1, true) or ln:find("pot", 1, true)
-                                or ln:find("bush", 1, true) or ln:find("trophy", 1, true) then
-                                local pos = getModelCenterPos(item)
-                                if pos and math.abs(pos.Y - cy) <= 14 then
-                                    local distXZ = math.sqrt((pos.X - cx) ^ 2 + (pos.Z - cz) ^ 2)
-                                    if distXZ <= 85 then
-                                        table.insert(nearbyCandidates, { item = item, dist = distXZ })
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-            table.sort(nearbyCandidates, function(a, b) return a.dist < b.dist end)
-            for _, cand in ipairs(nearbyCandidates) do
-                if #allSpots >= 10 then break end
-                tryAddBlankSpot(cand.item)
-            end
-            cx, cz = 0, 0
-            for _, sp in ipairs(allSpots) do
-                cx = cx + sp.Pos.X
-                cz = cz + sp.Pos.Z
-            end
-            cx, cz = cx / #allSpots, cz / #allSpots
-        end
 
         local sxx, szz, sxz = 0, 0, 0
         for _, sp in ipairs(allSpots) do
@@ -1535,7 +1614,6 @@
         local theta = 0.5 * math.atan2(2 * sxz, sxx - szz)
         local colAxis = Vector3.new(math.cos(theta), 0, math.sin(theta))
         local rowAxis = Vector3.new(-math.sin(theta), 0, math.cos(theta))
-        -- Đảm bảo colAxis là trục dài hơn (5 cột) và rowAxis là trục ngắn hơn (2 hàng)
         local minU0, maxU0, minV0, maxV0 = math.huge, -math.huge, math.huge, -math.huge
         for _, sp in ipairs(allSpots) do
             local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
@@ -1549,7 +1627,6 @@
         if (maxV0 - minV0) > (maxU0 - minU0) then
             colAxis, rowAxis = rowAxis, -colAxis
         end
-        -- Hướng rowAxis về phía Lâu Đài (Row 1 = hàng gần Lâu Đài / hàng trên trên bảng mạch) và colAxis sang phải
         local toCastle = horizUnitSg(SG_CFG.GHOST_POS - Vector3.new(cx, cy, cz))
         if toCastle and rowAxis:Dot(toCastle) < 0 then
             rowAxis = -rowAxis
@@ -1563,22 +1640,15 @@
             local rel = Vector3.new(sp.Pos.X - cx, 0, sp.Pos.Z - cz)
             sp.U = rel:Dot(colAxis)
             sp.V = rel:Dot(rowAxis)
-            if sp.IsTrophy and sp.Dir then
-                local dotCol = math.abs(sp.Dir:Dot(colAxis))
-                local dotRow = math.abs(sp.Dir:Dot(rowAxis))
-                sp.Orient = (dotCol >= dotRow) and "horiz" or "vert"
+            if sp.IsTrophy then
+                sp.Orient = classifyTrophyAgainstAxes(sp.Obj, colAxis, rowAxis)
             else
                 sp.Orient = "blank"
             end
         end
 
-        local grid = {
-            { "blank", "blank", "blank", "blank", "blank" },
-            { "blank", "blank", "blank", "blank", "blank" },
-        }
-
+        local baseGrids = {}
         if #allSpots >= 10 then
-            -- Nếu thừa > 10 điểm phụ, giữ chắc chắn toàn bộ cúp + bổ sung các ô gần tâm nhất tới đúng 10 điểm
             local picked = {}
             for _, sp in ipairs(allSpots) do
                 if sp.IsTrophy then table.insert(picked, sp) end
@@ -1600,34 +1670,71 @@
             for i = 6, 10 do table.insert(botRow, picked[i]) end
             table.sort(topRow, function(a, b) return a.U < b.U end)
             table.sort(botRow, function(a, b) return a.U < b.U end)
+            local g = {
+                { "blank", "blank", "blank", "blank", "blank" },
+                { "blank", "blank", "blank", "blank", "blank" },
+            }
             for c = 1, 5 do
-                grid[1][c] = topRow[c] and topRow[c].Orient or "blank"
-                grid[2][c] = botRow[c] and botRow[c].Orient or "blank"
+                g[1][c] = topRow[c] and topRow[c].Orient or "blank"
+                g[2][c] = botRow[c] and botRow[c].Orient or "blank"
             end
+            table.insert(baseGrids, g)
         else
-            -- Chỉ thấy các cúp (< 10 ô): tách 2 hàng theo trục V và lượng tử hóa 5 cột theo trục U
+            -- Suy ra bước cột thật (colStep) từ khoảng cách giữa các Cúp để không kéo giãn 3–4 cột thành 5 cột!
             local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
-            for _, sp in ipairs(allSpots) do
+            for _, sp in ipairs(trophies) do
                 if sp.U < minU then minU = sp.U end
                 if sp.U > maxU then maxU = sp.U end
                 if sp.V < minV then minV = sp.V end
                 if sp.V > maxV then maxV = sp.V end
             end
             local midV = (minV + maxV) * 0.5
+            local minStep = math.huge
+            for i = 1, #trophies do
+                for j = i + 1, #trophies do
+                    local du = math.abs(trophies[i].U - trophies[j].U)
+                    if du >= 5.0 and du < minStep then
+                        minStep = du
+                    end
+                end
+            end
             local spanU = math.max(1, maxU - minU)
-            for _, sp in ipairs(allSpots) do
-                if sp.IsTrophy then
+            local colStep = (minStep < math.huge) and minStep or (spanU / 4)
+            local spanCols = math.clamp(math.floor((spanU / math.max(1, colStep)) + 0.5) + 1, 1, 5)
+            local maxShift = math.max(0, 5 - spanCols)
+            for shift = 0, maxShift do
+                local g = {
+                    { "blank", "blank", "blank", "blank", "blank" },
+                    { "blank", "blank", "blank", "blank", "blank" },
+                }
+                for _, sp in ipairs(trophies) do
+                    local r = (sp.V >= midV) and 1 or 2
+                    local c = math.clamp(math.floor(((sp.U - minU) / math.max(1, colStep)) + 0.5) + 1 + shift, 1, 5)
+                    g[r][c] = sp.Orient
+                end
+                table.insert(baseGrids, g)
+            end
+            if spanCols < 5 then
+                -- Thêm dự phòng tỉ lệ trải đều 5 cột phòng trường hợp 2 cột cách nhau đúng 2*colStep
+                local gFull = {
+                    { "blank", "blank", "blank", "blank", "blank" },
+                    { "blank", "blank", "blank", "blank", "blank" },
+                }
+                for _, sp in ipairs(trophies) do
                     local r = (sp.V >= midV) and 1 or 2
                     local c = math.clamp(math.floor(((sp.U - minU) / spanU) * 4 + 0.5) + 1, 1, 5)
-                    grid[r][c] = sp.Orient
+                    gFull[r][c] = sp.Orient
                 end
+                table.insert(baseGrids, gFull)
             end
         end
 
         return {
-            grid = grid,
+            baseGrids = baseGrids,
+            grid = baseGrids[1],
             trophyCount = #trophies,
             spotCount = #allSpots,
+            pedestalCount = pedestalCount,
         }
     end
 
@@ -1752,9 +1859,38 @@
         }
     end
 
+    local function readSegmentRawSig(item)
+        local line = item.line
+        local c = line.Color
+        local p = line.Position
+        local sz = line.Size
+        local lv = line.CFrame.LookVector
+        local uv = line.CFrame.UpVector
+        return string.format(
+            "%.2f|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f|%.2f,%.2f,%.2f",
+            line.Transparency, c.R, c.G, c.B, p.X, p.Y, p.Z, sz.X, sz.Y, sz.Z,
+            lv.X, lv.Y, lv.Z, uv.X, uv.Y, uv.Z
+        )
+    end
+
     local function fireSegClick(cd, clickFn)
         local ok = pcall(clickFn, cd, 0)
         if not ok then pcall(clickFn, cd) end
+    end
+
+    -- Chờ server phản hồi thay đổi trạng thái thật của thanh Line (chống bấm đúp / trượt trạng thái khi ping cao 250–500ms!)
+    local function clickSegmentAndWaitChange(item, clickFn, timeoutSec)
+        local beforeSig = readSegmentRawSig(item)
+        fireSegClick(item.cd, clickFn)
+        local deadline = os.clock() + (timeoutSec or 1.35)
+        while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(0.05)
+            if readSegmentRawSig(item) ~= beforeSig then
+                task.wait(0.10)
+                return true
+            end
+        end
+        return false
     end
 
     local function calibrateTabletSegment(tabletInfo, clickFn)
@@ -1762,13 +1898,11 @@
         local samples = {}
         table.insert(samples, readSegmentSample(item, tabletInfo))
         for _ = 1, 2 do
-            fireSegClick(item.cd, clickFn)
-            task.wait(0.24)
+            clickSegmentAndWaitChange(item, clickFn, 1.4)
             table.insert(samples, readSegmentSample(item, tabletInfo))
         end
-        -- Click lần 3 trả về trạng thái ban đầu
-        fireSegClick(item.cd, clickFn)
-        task.wait(0.20)
+        -- Click lần 3 trả về trạng thái ban đầu (có chờ server phản hồi thật!)
+        clickSegmentAndWaitChange(item, clickFn, 1.4)
 
         local minTrans, maxTrans = math.huge, -math.huge
         local minDim, maxDim = math.huge, -math.huge
@@ -1792,9 +1926,9 @@
             return { mode = "transparency", thresh = (minTrans + maxTrans) * 0.5 }
         elseif maxDim >= 0.4 and minDim <= 0.2 then
             return { mode = "size", thresh = (minDim + maxDim) * 0.5 }
-        elseif (maxYel - minYel) >= 0.16 then
+        elseif (maxYel - minYel) >= 0.14 then
             return { mode = "color", thresh = (minYel + maxYel) * 0.5 }
-        elseif (maxDep - minDep) >= 0.12 then
+        elseif (maxDep - minDep) >= 0.10 then
             return { mode = "depth", thresh = (minDep + maxDep) * 0.5 }
         elseif maxNorm >= 0.65 and minNorm <= 0.35 then
             return { mode = "normal", thresh = 0.55 }
@@ -1823,14 +1957,23 @@
     end
 
     local function setSegmentCalibrated(item, wantedState, tabletInfo, calib, clickFn)
-        for _ = 1, 4 do
+        for _ = 1, 3 do
             if classifySegmentCalibrated(item, tabletInfo, calib) == wantedState then
                 return true
             end
-            fireSegClick(item.cd, clickFn)
-            task.wait(0.22)
+            clickSegmentAndWaitChange(item, clickFn, 1.35)
         end
         return classifySegmentCalibrated(item, tabletInfo, calib) == wantedState
+    end
+
+    local function readLiveTabletStateGrid(tabletInfo, calib)
+        local live = { {}, {} }
+        for r = 1, 2 do
+            for c = 1, 5 do
+                live[r][c] = classifySegmentCalibrated(tabletInfo.grid[r][c], tabletInfo, calib)
+            end
+        end
+        return live
     end
 
     local TROPHY_SYMMETRIES = {
@@ -1843,6 +1986,34 @@
         { flipR = true,  flipC = false, swapHV = false },
         { flipR = true,  flipC = false, swapHV = true  },
     }
+
+    local function buildStage5CandidateGrids(gardenData)
+        local candidates, seen = {}, {}
+        local sources = (gardenData and gardenData.baseGrids and #gardenData.baseGrids > 0)
+            and gardenData.baseGrids or { gardenData.grid }
+        for _, sym in ipairs(TROPHY_SYMMETRIES) do
+            for _, g in ipairs(sources) do
+                local tg = { {}, {} }
+                for r = 1, 2 do
+                    local srcR = sym.flipR and (3 - r) or r
+                    for c = 1, 5 do
+                        local srcC = sym.flipC and (6 - c) or c
+                        local w = (g[srcR] and g[srcR][srcC]) or "blank"
+                        if sym.swapHV and w ~= "blank" then
+                            w = (w == "horiz") and "vert" or "horiz"
+                        end
+                        tg[r][c] = w
+                    end
+                end
+                local sig = formatGridCompact(tg)
+                if not seen[sig] then
+                    seen[sig] = true
+                    table.insert(candidates, tg)
+                end
+            end
+        end
+        return candidates
+    end
 
     local function stepTrophiesAndTablet()
         if not ensureSea(3, "Ải 5: Xếp Bảng Điện Tầng Hầm theo Cúp") then return end
@@ -1925,47 +2096,58 @@
         if not sgState.tabletCalib then
             sgState.tabletCalib = calibrateTabletSegment(tabletInfo, clickFn)
         end
-
-        sgState.trophySymIdx = (sgState.trophySymIdx % #TROPHY_SYMMETRIES) + 1
-        local sym = TROPHY_SYMMETRIES[sgState.trophySymIdx]
-        local g = sgState.cachedGardenGrid.grid
-
-        local targetGrid = { {}, {} }
-        for r = 1, 2 do
-            local srcR = sym.flipR and (3 - r) or r
-            for c = 1, 5 do
-                local srcC = sym.flipC and (6 - c) or c
-                local w = g[srcR][srcC] or "blank"
-                if sym.swapHV and w ~= "blank" then
-                    w = (w == "horiz") and "vert" or "horiz"
-                end
-                targetGrid[r][c] = w
-            end
+        if not sgState.cachedGardenGrid.candidates then
+            sgState.cachedGardenGrid.candidates = buildStage5CandidateGrids(sgState.cachedGardenGrid)
+        end
+        local candList = sgState.cachedGardenGrid.candidates
+        if #candList == 0 then
+            sgState.cachedGardenGrid = nil
+            return
         end
 
+        sgState.trophySymIdx = (sgState.trophySymIdx % #candList) + 1
+        local targetGrid = candList[sgState.trophySymIdx]
+
         setSgStatus(string.format(
-            "⚡ Ải 5/6: Xếp bảng mạch 2×5 (thử %d/%d · %d cúp/%d ô · chế độ %s) %s",
-            sgState.trophySymIdx, #TROPHY_SYMMETRIES,
+            "⚡ Ải 5/6: Xếp bảng 2×5 (mẫu %d/%d · %d cúp/%d ô · %s) Muốn: %s",
+            sgState.trophySymIdx, #candList,
             sgState.cachedGardenGrid.trophyCount, sgState.cachedGardenGrid.spotCount,
             tostring(sgState.tabletCalib.mode), formatGridCompact(targetGrid)
         ), "sg_stage5_tablet")
 
-        for r = 1, 2 do
-            for c = 1, 5 do
-                if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
-                local item = tabletInfo.grid[r][c]
-                setSegmentCalibrated(item, targetGrid[r][c], tabletInfo, sgState.tabletCalib, clickFn)
+        -- Bấm đúng trạng thái cho từng ô (chờ server đồng bộ mỗi click) + rà soát lại 1 lượt để không lệch ô nào do ping cao!
+        for pass = 1, 2 do
+            local allMatched = true
+            for r = 1, 2 do
+                for c = 1, 5 do
+                    if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
+                    local item = tabletInfo.grid[r][c]
+                    if classifySegmentCalibrated(item, tabletInfo, sgState.tabletCalib) ~= targetGrid[r][c] then
+                        allMatched = false
+                        setSegmentCalibrated(item, targetGrid[r][c], tabletInfo, sgState.tabletCalib, clickFn)
+                    end
+                end
             end
+            if allMatched then break end
+            task.wait(0.35)
         end
 
-        task.wait(0.5)
+        local liveStr = formatGridCompact(readLiveTabletStateGrid(tabletInfo, sgState.tabletCalib))
+        setSgStatus(string.format(
+            "⚡ Ải 5/6: Mẫu %d/%d (%d cúp/%d ô) • Muốn %s | Bảng %s",
+            sgState.trophySymIdx, #candList,
+            sgState.cachedGardenGrid.trophyCount, sgState.cachedGardenGrid.spotCount,
+            formatGridCompact(targetGrid), liveStr
+        ))
+
+        task.wait(0.55)
         local progAfter = queryPuzzleProgress(true)
         if progAfter and progAfter.Trophies == true then
             sgState.cachedGardenGrid = nil
             sgState.tabletCalib = nil
             sgState.trophySymIdx = 0
             setSgStatus("✅ Đã giải xong Ải 5/6 (Cúp & Bảng Mạch 2×5)! Chuyển sang Ải 6 (Ống Màu)...", "sg_stage5_done")
-        elseif sgState.trophySymIdx == #TROPHY_SYMMETRIES then
+        elseif sgState.trophySymIdx == #candList then
             sgState.cachedGardenGrid = nil
             sgState.tabletCalib = nil
         end
@@ -2101,8 +2283,16 @@
                 end
                 for _ = 1, 5 do
                     if classifyPipeColor(tile) == wanted then break end
+                    local beforeCol = tile.Color
                     fireSegClick(cd, clickFn)
-                    task.wait(0.24)
+                    local deadline = os.clock() + 1.35
+                    while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                        task.wait(0.05)
+                        if tile.Color ~= beforeCol then
+                            task.wait(0.10)
+                            break
+                        end
+                    end
                 end
             end
         end
