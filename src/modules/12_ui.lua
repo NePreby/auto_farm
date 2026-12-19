@@ -2615,7 +2615,7 @@ runFeature("Giao diện Trái ác quỷ", function()
 
     FruitAutoSection:AddToggle("AutoBuyChipOnDupFruitToggle", {
         Title = "Tự đổi Trái bị trùng (đã có trong Kho) lấy Chip Raid",
-        Description = "Mặc định BẬT — tại Biển 2/3 (Cấp ≥ 1100), khi nhặt hoặc random trúng Trái đã đầy Kho (< 1M Beli) sẽ tự đổi lấy Special Microchip theo loại Chip ở tab Đột kích.",
+        Description = "Mặc định TẮT — bật lên để tại Biển 2/3 (Cấp ≥ 1100), khi nhặt hoặc random trúng Trái đã đầy Kho (< 1M Beli) sẽ tự đổi lấy Special Microchip theo loại Chip ở tab Đột kích.",
         Default = _G.AutoBuyChipOnDupFruit,
         Callback = function(v)
             _G.AutoBuyChipOnDupFruit = v

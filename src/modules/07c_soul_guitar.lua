@@ -62,6 +62,7 @@
         lastBuyTryAt = 0,
         trophySymIdx = 0,
         cachedGardenSlots = nil,
+        placardSolver = nil,
         boneCampIdx = 1,
         ectoCampIdx = 1,
         sea2ChestIdx = 1,
@@ -478,87 +479,692 @@
         end
     end
 
-    -- Ải 3: Giải 7 Bảng Mộ Trái / Phải (Placard1..Placard7 — bấm bên nhiều bia mộ hơn cho tới khi bảng chuyển Trắng!)
+    -- Ải 3: Giải 7 Bảng Mộ Trái / Phải (Placard1..Placard7)
+    -- Sửa triệt để: đếm bia mộ/thánh giá 3D thật (bỏ mô đất/hàng rào/cây/bảng), tự sửa bảng bấm sai, và quét Gray-code 7-bit theo độ tin cậy để đảm bảo luôn qua Ải 3!
+    local WHITE_BRICK_COLORS = {
+        ["Institutional white"] = true,
+        ["Pearl"] = true,
+        ["White"] = true,
+        ["Lily white"] = true,
+        ["Ghost grey"] = true,
+        ["Phosph. white"] = true,
+        ["Quill grey"] = true,
+    }
+
+    local GRAVE_EXCLUDE_KW = {
+        "soil", "dirt", "mud", "grass", "floor", "ground", "road", "path",
+        "sidewalk", "pave", "curb", "fence", "gate", "iron", "rail", "pillar",
+        "wall", "roof", "castle", "house", "building", "tree", "leaf", "leaves",
+        "foliage", "bush", "branch", "trunk", "bark", "lamp", "lantern", "light",
+        "torch", "candle", "flower", "vine", "statue", "arch", "step", "stair",
+        "water", "placard", "sign", "board", "post",
+    }
+
+    local GRAVE_NAME_KW = {
+        "grave", "tomb", "headstone", "cross", "rip", "coffin", "casket",
+        "marker", "memorial",
+    }
+
+    local NON_GRAVE_MATERIALS = {
+        [Enum.Material.Grass] = true,
+        [Enum.Material.LeafyGrass] = true,
+        [Enum.Material.Ground] = true,
+        [Enum.Material.Mud] = true,
+        [Enum.Material.Sand] = true,
+        [Enum.Material.Snow] = true,
+        [Enum.Material.Water] = true,
+        [Enum.Material.Neon] = true,
+        [Enum.Material.Glass] = true,
+        [Enum.Material.Metal] = true,
+        [Enum.Material.CorrodedMetal] = true,
+        [Enum.Material.DiamondPlate] = true,
+        [Enum.Material.Foil] = true,
+    }
+
+    local function horizUnitSg(v)
+        local hv = Vector3.new(v.X, 0, v.Z)
+        if hv.Magnitude < 0.001 then return nil end
+        return hv.Unit
+    end
+
+    local function isBrightGrayColor3(c)
+        if typeof(c) ~= "Color3" then return false end
+        local maxC = math.max(c.R, c.G, c.B)
+        local minC = math.min(c.R, c.G, c.B)
+        local lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+        return lum >= 0.72 and (maxC - minC) <= 0.22
+    end
+
+    local function getColorLum(c)
+        if typeof(c) ~= "Color3" then return 0 end
+        return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+    end
+
+    local function getPartWorldYBounds(bp)
+        local cf = bp.CFrame
+        local sz = bp.Size
+        local halfY = 0.5 * (math.abs(cf.XVector.Y) * sz.X + math.abs(cf.YVector.Y) * sz.Y + math.abs(cf.ZVector.Y) * sz.Z)
+        local py = bp.Position.Y
+        return py - halfY, py + halfY
+    end
+
+    local function getPlacardBoardPart(sideObj)
+        if not sideObj then return nil end
+        local cd = sideObj:FindFirstChildWhichIsA("ClickDetector", true)
+        if cd and cd.Parent and cd.Parent:IsA("BasePart") and cd.Parent.Transparency < 0.85 then
+            return cd.Parent
+        end
+        if sideObj:IsA("BasePart") and sideObj.Transparency < 0.85 then
+            return sideObj
+        end
+        local bestPart, bestArea = nil, -1
+        for _, desc in ipairs(sideObj:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.Transparency < 0.85 then
+                local sz = desc.Size
+                local area = sz.X * sz.Y + sz.Y * sz.Z + sz.X * sz.Z
+                if area > bestArea then
+                    bestArea = area
+                    bestPart = desc
+                end
+            end
+        end
+        return bestPart
+    end
+
     local function isPlacardSideWhite(sideObj)
         if not sideObj then return false end
+        local board = getPlacardBoardPart(sideObj)
+        if board then
+            local bcName = board.BrickColor and board.BrickColor.Name or ""
+            if WHITE_BRICK_COLORS[bcName] or isBrightGrayColor3(board.Color) then
+                return true
+            end
+        end
         for _, desc in ipairs(sideObj:GetDescendants()) do
-            if desc:IsA("BasePart") then
-                local c = desc.Color
-                if c.R >= 0.82 and c.G >= 0.82 and c.B >= 0.82 then
-                    return true
-                end
-            elseif desc:IsA("TextLabel") then
-                local c = desc.TextColor3
-                if c.R >= 0.82 and c.G >= 0.82 and c.B >= 0.82 then
-                    return true
+            if desc:IsA("Frame") and desc.Parent and desc.Parent:IsA("SurfaceGui")
+                and desc.BackgroundTransparency < 0.6 and isBrightGrayColor3(desc.BackgroundColor3) then
+                return true
+            elseif desc:IsA("BasePart") and desc ~= board and desc.Transparency < 0.85 then
+                local sz = desc.Size
+                if (sz.X * sz.Y + sz.Y * sz.Z + sz.X * sz.Z) >= 1.2 then
+                    local bcName = desc.BrickColor and desc.BrickColor.Name or ""
+                    if WHITE_BRICK_COLORS[bcName] or isBrightGrayColor3(desc.Color) then
+                        return true
+                    end
                 end
             end
         end
         return false
     end
 
-    local function countVisibleParts(obj)
-        if not obj then return 0 end
-        local n = 0
-        for _, desc in ipairs(obj:GetDescendants()) do
-            if desc:IsA("BasePart") and desc.Transparency < 0.5 then
-                n = n + 1
+    local function readSideVisualSig(sideObj)
+        local board = getPlacardBoardPart(sideObj)
+        if not board then return "none", 0 end
+        local c = board.Color
+        local bc = board.BrickColor and board.BrickColor.Name or ""
+        local fStr = ""
+        local fLum = getColorLum(c)
+        for _, desc in ipairs(sideObj:GetDescendants()) do
+            if desc:IsA("Frame") and desc.Parent and desc.Parent:IsA("SurfaceGui") and desc.BackgroundTransparency < 0.6 then
+                local fc = desc.BackgroundColor3
+                fStr = fStr .. string.format("|%.2f,%.2f,%.2f", fc.R, fc.G, fc.B)
+                fLum = math.max(fLum, getColorLum(fc))
             end
         end
-        return n
+        return string.format("%s|%.2f,%.2f,%.2f|%.2f|%s%s", bc, c.R, c.G, c.B, board.Transparency, tostring(board.Material), fStr), fLum
     end
 
-    local function stepGraveyardPlacards()
-        if not ensureSea(3, "Ải 3: Giải 7 Bảng Mộ Nghĩa Trang") then return end
-        setSgStatus("🪦 Ải 3/6: Đang giải 7 Bảng Mộ Trái/Phải tại Nghĩa Trang Haunted Castle...", "sg_stage3_placards")
-        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - SG_CFG.GRAVEYARD_POS).Magnitude > 140 then
-            toTarget(CFrame.new(SG_CFG.GRAVEYARD_POS + Vector3.new(0, 6, 0)), function() return not _G.AutoSoulGuitar end)
-            return
+    local function getObjectPosSg(obj)
+        if not obj then return nil end
+        local board = getPlacardBoardPart(obj)
+        if board then return board.Position end
+        if obj:IsA("BasePart") then return obj.Position end
+        if obj:IsA("Model") then
+            local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+            if p then return p.Position end
         end
-        local hc = getHauntedCastleFolder()
-        local clickFn = getClickDetectorFnSg()
-        if not hc or type(clickFn) ~= "function" then
-            task.wait(0.5)
-            return
-        end
+        return nil
+    end
 
+    local function findSideChild(placard, sideName)
+        local direct = placard:FindFirstChild(sideName)
+        if direct then return direct end
+        local target = string.lower(sideName)
+        for _, ch in ipairs(placard:GetChildren()) do
+            if string.lower(ch.Name) == target then return ch end
+        end
+        return nil
+    end
+
+    local function collectPlacardRows(hc)
+        local rows = {}
         for i = 1, 7 do
-            if not _G.AutoSoulGuitar then return end
             local placard = hc:FindFirstChild("Placard" .. tostring(i))
             if placard then
-                local leftSide = placard:FindFirstChild("Left")
-                local rightSide = placard:FindFirstChild("Right")
-                if leftSide and rightSide then
-                    local leftDone = isPlacardSideWhite(leftSide)
-                    local rightDone = isPlacardSideWhite(rightSide)
-                    if not (leftDone or rightDone) then
-                        local leftCnt = countVisibleParts(leftSide)
-                        local rightCnt = countVisibleParts(rightSide)
-                        local firstSide = (leftCnt >= rightCnt) and leftSide or rightSide
-                        local secondSide = (firstSide == leftSide) and rightSide or leftSide
-                        local pPart = firstSide:FindFirstChildWhichIsA("BasePart", true)
-                        if pPart then
-                            toTarget(CFrame.new(pPart.Position + Vector3.new(0, 3, 0)))
+                local leftObj = findSideChild(placard, "Left")
+                local rightObj = findSideChild(placard, "Right")
+                if leftObj and rightObj then
+                    local leftPos = getObjectPosSg(leftObj)
+                    local rightPos = getObjectPosSg(rightObj)
+                    local leftCd = leftObj:FindFirstChildWhichIsA("ClickDetector", true)
+                    local rightCd = rightObj:FindFirstChildWhichIsA("ClickDetector", true)
+                    if leftPos and rightPos and leftCd and rightCd then
+                        table.insert(rows, {
+                            idx = i,
+                            placard = placard,
+                            leftObj = leftObj,
+                            rightObj = rightObj,
+                            leftPos = leftPos,
+                            rightPos = rightPos,
+                            leftPart = getPlacardBoardPart(leftObj),
+                            rightPart = getPlacardBoardPart(rightObj),
+                            leftCd = leftCd,
+                            rightCd = rightCd,
+                            mid = (leftPos + rightPos) * 0.5,
+                            leftGraves = 0,
+                            rightGraves = 0,
+                            diff = 0,
+                            predBit = 0,
+                        })
+                    end
+                end
+            end
+        end
+        table.sort(rows, function(a, b) return a.idx < b.idx end)
+        return rows
+    end
+
+    local function containsAnyKw(lowerStr, kwList)
+        for _, kw in ipairs(kwList) do
+            if lowerStr:find(kw, 1, true) then return true end
+        end
+        return false
+    end
+
+    local function isInsideExcludedAncestry(inst, hc)
+        local cur = inst
+        while cur and cur ~= hc and cur ~= workspace do
+            local nm = string.lower(cur.Name)
+            if nm:sub(1, 7) == "placard" or nm == "trophies" or nm == "tablet" or nm == "labpuzzle"
+                or nm == "npcs" or nm == "enemies" then
+                return true
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function hasGraveKeywordUp(inst, hc)
+        local cur = inst
+        while cur and cur ~= hc and cur ~= workspace do
+            local nm = string.lower(cur.Name)
+            if not (nm:find("graveyard", 1, true) or nm:find("cemetery", 1, true)) then
+                if containsAnyKw(nm, GRAVE_NAME_KW) then
+                    local isPluralFolder = (nm == "graves" or nm == "gravestones" or nm == "tombstones" or nm == "tombs")
+                    return true, (not isPluralFolder) and cur or nil
+                end
+            end
+            cur = cur.Parent
+        end
+        return false, nil
+    end
+
+    local function hasExcludeKeywordUp(inst, hc)
+        local cur = inst
+        while cur and cur ~= hc and cur ~= workspace do
+            local nm = string.lower(cur.Name)
+            if containsAnyKw(nm, GRAVE_EXCLUDE_KW) and not containsAnyKw(nm, GRAVE_NAME_KW) then
+                return true
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function clusterGraveParts(partList)
+        local clusters = {}
+        local visited = {}
+        local n = #partList
+        for i = 1, n do
+            if not visited[i] then
+                visited[i] = true
+                local queue = { i }
+                local qHead = 1
+                local sumX, sumZ, cnt = 0, 0, 0
+                local minX, maxX = math.huge, -math.huge
+                local minZ, maxZ = math.huge, -math.huge
+                local minY, maxY = math.huge, -math.huge
+                while qHead <= #queue do
+                    local cur = partList[queue[qHead]]
+                    qHead = qHead + 1
+                    cnt = cnt + 1
+                    sumX = sumX + cur.pos.X
+                    sumZ = sumZ + cur.pos.Z
+                    if cur.pos.X < minX then minX = cur.pos.X end
+                    if cur.pos.X > maxX then maxX = cur.pos.X end
+                    if cur.pos.Z < minZ then minZ = cur.pos.Z end
+                    if cur.pos.Z > maxZ then maxZ = cur.pos.Z end
+                    if cur.botY < minY then minY = cur.botY end
+                    if cur.topY > maxY then maxY = cur.topY end
+                    for j = 1, n do
+                        if not visited[j] then
+                            local nxt = partList[j]
+                            local dx = cur.pos.X - nxt.pos.X
+                            local dz = cur.pos.Z - nxt.pos.Z
+                            local sameModel = (cur.model ~= nil and cur.model == nxt.model and (dx * dx + dz * dz) <= 9.0)
+                            if sameModel or (dx * dx + dz * dz) <= 5.29 then
+                                visited[j] = true
+                                table.insert(queue, j)
+                            end
                         end
-                        local cd1 = firstSide:FindFirstChildWhichIsA("ClickDetector", true)
-                        if cd1 then
-                            pcall(clickFn, cd1)
-                            task.wait(0.28)
-                        end
-                        if not isPlacardSideWhite(firstSide) then
-                            local cd2 = secondSide:FindFirstChildWhichIsA("ClickDetector", true)
-                            if cd2 then
-                                pcall(clickFn, cd2)
-                                task.wait(0.28)
+                    end
+                end
+                local cHeight = maxY - minY
+                local cSpanXZ = math.max(maxX - minX, maxZ - minZ)
+                if cHeight >= 1.35 and cHeight <= 6.8 and cSpanXZ <= 7.5 then
+                    table.insert(clusters, {
+                        pos = Vector3.new(sumX / cnt, (minY + maxY) * 0.5, sumZ / cnt),
+                        height = cHeight,
+                        parts = cnt,
+                    })
+                end
+            end
+        end
+        return clusters
+    end
+
+    local function countGravesForPlacards(hc, rows)
+        if not hc or #rows < 2 then return 0, false end
+
+        local roadAxis = horizUnitSg(rows[#rows].mid - rows[1].mid)
+        if not roadAxis then return 0, false end
+
+        local minRoad, maxRoad, sumBaseY, sumPairDist = math.huge, -math.huge, 0, 0
+        local origin = rows[1].mid
+        local projs = {}
+        for i, r in ipairs(rows) do
+            local pr = (r.mid - origin):Dot(roadAxis)
+            table.insert(projs, pr)
+            if pr < minRoad then minRoad = pr end
+            if pr > maxRoad then maxRoad = pr end
+            sumBaseY = sumBaseY + r.mid.Y
+            sumPairDist = sumPairDist + (r.leftPos - r.rightPos).Magnitude
+        end
+        table.sort(projs)
+        local gaps = {}
+        for i = 2, #projs do
+            local g = projs[i] - projs[i - 1]
+            if g > 2 then table.insert(gaps, g) end
+        end
+        table.sort(gaps)
+        local rowSpacing = (#gaps > 0) and math.clamp(gaps[math.floor((#gaps + 1) * 0.5)], 8, 30) or 14
+        local baseY = sumBaseY / #rows
+        local avgPairDist = sumPairDist / #rows
+        local acrossRoad = avgPairDist >= 8
+        local perpAxis = Vector3.new(-roadAxis.Z, 0, roadAxis.X)
+
+        local namedParts, geomParts = {}, {}
+        for _, desc in ipairs(hc:GetDescendants()) do
+            if desc:IsA("BasePart") and desc.Transparency < 0.85 and not isInsideExcludedAncestry(desc, hc) then
+                local pos = desc.Position
+                local pr = (pos - origin):Dot(roadAxis)
+                if pr >= (minRoad - rowSpacing * 0.65) and pr <= (maxRoad + rowSpacing * 0.65)
+                    and pos.Y >= (baseY - 6) and pos.Y <= (baseY + 12) then
+                    local perpDist = math.abs((pos - origin):Dot(perpAxis))
+                    if perpDist <= 95 then
+                        local botY, topY = getPartWorldYBounds(desc)
+                        local sz = desc.Size
+                        local horizMax = math.max(sz.X, sz.Z)
+                        local height = topY - botY
+                        local isNamed, namedOwner = hasGraveKeywordUp(desc, hc)
+                        local isExcl = hasExcludeKeywordUp(desc, hc)
+                        local entry = {
+                            pos = pos,
+                            botY = botY,
+                            topY = topY,
+                            model = namedOwner or (desc.Parent and desc.Parent:IsA("Model") and desc.Parent ~= hc and desc.Parent or nil),
+                        }
+                        if isNamed and (not isExcl) and (not NON_GRAVE_MATERIALS[desc.Material])
+                            and horizMax <= 9.5 and height <= 9.5 and height >= 0.4 then
+                            local isLowSoil = (height < 1.1 and topY <= baseY + 0.8 and desc.Color.R > desc.Color.B + 0.07)
+                            if not isLowSoil then
+                                table.insert(namedParts, entry)
+                            end
+                        elseif (not isExcl) and (not NON_GRAVE_MATERIALS[desc.Material])
+                            and horizMax <= 9.5 and height <= 9.5 and height >= 0.4 then
+                            local lum = getColorLum(desc.Color)
+                            local isLowSoil = (height < 1.3 and topY <= baseY + 0.9 and desc.Color.R > desc.Color.B + 0.07)
+                            local isThinFenceBar = (height >= 3.5 and math.min(sz.X, sz.Z) < 0.45 and lum < 0.22)
+                            if (not isLowSoil) and (not isThinFenceBar) then
+                                table.insert(geomParts, entry)
                             end
                         end
                     end
                 end
             end
         end
-        task.wait(0.45)
-        queryPuzzleProgress(true)
+
+        local usedNamed = (#namedParts >= 10)
+        local clusters = clusterGraveParts(usedNamed and namedParts or geomParts)
+
+        for _, r in ipairs(rows) do
+            r.leftGraves = 0
+            r.rightGraves = 0
+        end
+
+        local sameFenceForward = perpAxis
+        if not acrossRoad then
+            local posCnt, negCnt = 0, 0
+            for _, cl in ipairs(clusters) do
+                local d = (cl.pos - origin):Dot(perpAxis)
+                if d > 1.5 then posCnt = posCnt + 1 elseif d < -1.5 then negCnt = negCnt + 1 end
+            end
+            if negCnt > posCnt then sameFenceForward = -perpAxis end
+        end
+
+        local counted = 0
+        for _, cl in ipairs(clusters) do
+            local bestRow, bestRoadErr = nil, rowSpacing * 0.48
+            for _, r in ipairs(rows) do
+                local err = math.abs((cl.pos - r.mid):Dot(roadAxis))
+                if err < bestRoadErr then
+                    bestRoadErr = err
+                    bestRow = r
+                end
+            end
+            if bestRow then
+                if acrossRoad then
+                    local sideDirL = horizUnitSg(bestRow.leftPos - bestRow.rightPos)
+                    if sideDirL then
+                        local dLeft = (cl.pos - bestRow.leftPos):Dot(sideDirL)
+                        local dRight = (cl.pos - bestRow.rightPos):Dot(-sideDirL)
+                        if dLeft >= 1.5 and dLeft <= 75 then
+                            bestRow.leftGraves = bestRow.leftGraves + 1
+                            counted = counted + 1
+                        elseif dRight >= 1.5 and dRight <= 75 then
+                            bestRow.rightGraves = bestRow.rightGraves + 1
+                            counted = counted + 1
+                        end
+                    end
+                else
+                    local fwd = (cl.pos - bestRow.mid):Dot(sameFenceForward)
+                    if fwd >= 1.5 and fwd <= 75 then
+                        local lrSign = ((bestRow.leftPos - bestRow.rightPos):Dot(roadAxis) >= 0) and 1 or -1
+                        local off = (cl.pos - bestRow.mid):Dot(roadAxis) * lrSign
+                        if off >= 0 then
+                            bestRow.leftGraves = bestRow.leftGraves + 1
+                        else
+                            bestRow.rightGraves = bestRow.rightGraves + 1
+                        end
+                        counted = counted + 1
+                    end
+                end
+            end
+        end
+
+        for _, r in ipairs(rows) do
+            r.diff = math.abs(r.leftGraves - r.rightGraves)
+            r.predBit = (r.rightGraves > r.leftGraves) and 1 or 0
+        end
+        return counted, usedNamed
+    end
+
+    local function xorInt7(a, b)
+        local res, bitVal = 0, 1
+        for _ = 1, 7 do
+            local ab = a % 2
+            local bb = b % 2
+            if ab ~= bb then res = res + bitVal end
+            a = math.floor(a * 0.5)
+            b = math.floor(b * 0.5)
+            bitVal = bitVal * 2
+        end
+        return res
+    end
+
+    local function getBit7(mask, zeroIdx)
+        return math.floor(mask / (2 ^ zeroIdx)) % 2
+    end
+
+    local function buildPlacardCandidateQueue(rows)
+        local predMask = 0
+        local order = {}
+        for i = 1, #rows do
+            local r = rows[i]
+            if r.predBit == 1 then predMask = predMask + (2 ^ (i - 1)) end
+            table.insert(order, { pos = i, diff = r.diff, idx = r.idx })
+        end
+        -- Độ tin cậy thấp nhất (chênh lệch mộ ít / hòa) đứng trước để Gray code đảo ngay từ những bước đầu tiên!
+        table.sort(order, function(a, b)
+            if a.diff ~= b.diff then return a.diff < b.diff end
+            return a.idx < b.idx
+        end)
+
+        local queue, seen = {}, {}
+        local function pushMask(m)
+            if m >= 0 and m < 128 and not seen[m] then
+                seen[m] = true
+                table.insert(queue, m)
+            end
+        end
+
+        local allFlip = (2 ^ #rows) - 1
+        pushMask(predMask)
+        pushMask(xorInt7(predMask, allFlip))
+        if #rows == 7 then
+            pushMask(104) -- L,L,L,R,L,R,R
+            pushMask(23)  -- R,R,R,L,R,L,L
+            pushMask(11)  -- R,R,L,R,L,L,L
+            pushMask(116) -- L,L,R,L,R,R,R
+        end
+
+        local total = 2 ^ #rows
+        for k = 0, total - 1 do
+            local g = xorInt7(k, math.floor(k * 0.5))
+            local mapped = predMask
+            for oIdx = 1, #order do
+                if getBit7(g, oIdx - 1) == 1 then
+                    local rowBit = 2 ^ (order[oIdx].pos - 1)
+                    mapped = xorInt7(mapped, rowBit)
+                end
+            end
+            pushMask(mapped)
+        end
+        return queue, predMask
+    end
+
+    local function moveNearPlacardPart(bp, cd, forceCloser)
+        if not bp then return end
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local maxDist = forceCloser and 11 or math.clamp(((cd and cd.MaxActivationDistance) or 32) - 6, 10, 24)
+        if (hrp.Position - bp.Position).Magnitude > maxDist then
+            toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)), function() return not _G.AutoSoulGuitar end)
+        end
+    end
+
+    local function clickSideOnce(sideObj, sidePart, cd, clickFn, forceCloser)
+        if not cd then return false, false end
+        moveNearPlacardPart(sidePart, cd, forceCloser)
+        local sigBefore, lumBefore = readSideVisualSig(sideObj)
+        local ok = pcall(clickFn, cd, 0)
+        if not ok then pcall(clickFn, cd) end
+        task.wait(0.18)
+        local sigAfter, lumAfter = readSideVisualSig(sideObj)
+        return (sigAfter ~= sigBefore), (lumAfter > lumBefore + 0.15)
+    end
+
+    local function applyPlacardRowBit(row, wantBit, clickFn, solver)
+        local wantObj = (wantBit == 1) and row.rightObj or row.leftObj
+        local wantPart = (wantBit == 1) and row.rightPart or row.leftPart
+        local wantCd = (wantBit == 1) and row.rightCd or row.leftCd
+        local otherObj = (wantBit == 1) and row.leftObj or row.rightObj
+        local otherPart = (wantBit == 1) and row.leftPart or row.rightPart
+        local otherCd = (wantBit == 1) and row.leftCd or row.rightCd
+
+        local wantWhite = isPlacardSideWhite(wantObj)
+        local otherWhite = isPlacardSideWhite(otherObj)
+
+        if solver.visualReliable and wantWhite and (not otherWhite) then
+            solver.assumedBits[row.idx] = wantBit
+            return false
+        end
+        if (not solver.visualReliable) and solver.assumedBits[row.idx] == wantBit then
+            return false
+        end
+
+        local didClick = false
+        if not wantWhite then
+            local changed = clickSideOnce(wantObj, wantPart, wantCd, clickFn, solver.forceCloser)
+            didClick = true
+            if changed then
+                solver.visualHits = solver.visualHits + 1
+                solver.visualReliable = true
+            else
+                solver.visualMisses = solver.visualMisses + 1
+                if solver.visualMisses >= 2 and solver.visualHits == 0 then
+                    solver.visualReliable = false
+                end
+            end
+            wantWhite = isPlacardSideWhite(wantObj)
+            if (not wantWhite) and (not changed) and solver.visualReliable then
+                local changedRetry = clickSideOnce(wantObj, wantPart, wantCd, clickFn, true)
+                if changedRetry then solver.visualHits = solver.visualHits + 1 end
+            end
+        end
+
+        otherWhite = isPlacardSideWhite(otherObj)
+        if solver.visualReliable and otherWhite then
+            if solver.exclusive == nil then
+                solver.exclusive = false
+            end
+            clickSideOnce(otherObj, otherPart, otherCd, clickFn, solver.forceCloser)
+            didClick = true
+        elseif didClick and solver.exclusive == nil then
+            solver.exclusive = true
+        end
+
+        solver.assumedBits[row.idx] = wantBit
+        return didClick
+    end
+
+    local function stepGraveyardPlacards()
+        if not ensureSea(3, "Ải 3: Giải 7 Bảng Mộ Nghĩa Trang") then return end
+        local hc = getHauntedCastleFolder()
+        local clickFn = getClickDetectorFnSg()
+        if not hc or type(clickFn) ~= "function" then
+            setSgStatus("🪦 Ải 3/6: Đang chờ bản đồ Nghĩa Trang Haunted Castle tải...", "sg_stage3_load")
+            task.wait(0.45)
+            return
+        end
+
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - SG_CFG.GRAVEYARD_POS).Magnitude > 140 then
+            setSgStatus("🪦 Ải 3/6: Đang bay về Nghĩa Trang Haunted Castle giải 7 Bảng Mộ...", "sg_stage3_fly")
+            toTarget(CFrame.new(SG_CFG.GRAVEYARD_POS + Vector3.new(0, 6, 0)), function() return not _G.AutoSoulGuitar end)
+            return
+        end
+
+        local solver = sgState.placardSolver
+        if not solver or solver.hc ~= hc then
+            local rows = collectPlacardRows(hc)
+            if #rows < 2 then
+                setSgStatus("🪦 Ải 3/6: Đang tới gần hàng 7 bảng mộ để tải đầy đủ vật thể...", "sg_stage3_wait_rows")
+                toTarget(CFrame.new(SG_CFG.GRAVEYARD_POS + Vector3.new(0, 5, 0)), function() return not _G.AutoSoulGuitar end)
+                task.wait(0.35)
+                return
+            end
+            local centerPos = rows[math.floor((#rows + 1) * 0.5)].mid
+            if hrp and (hrp.Position - centerPos).Magnitude > 48 then
+                toTarget(CFrame.new(centerPos + Vector3.new(0, 4, 0)), function() return not _G.AutoSoulGuitar end)
+            end
+            task.wait(0.25)
+            local graveTotal, usedNamed = countGravesForPlacards(hc, rows)
+            local queue, predMask = buildPlacardCandidateQueue(rows)
+            local summaryParts = {}
+            for _, r in ipairs(rows) do
+                table.insert(summaryParts, string.format("%d:%d-%d", r.idx, r.leftGraves, r.rightGraves))
+            end
+            solver = {
+                hc = hc,
+                rows = rows,
+                queue = queue,
+                predMask = predMask,
+                stepIdx = 1,
+                graveTotal = graveTotal,
+                usedNamed = usedNamed,
+                summary = table.concat(summaryParts, " "),
+                exclusive = nil,
+                visualReliable = true,
+                visualHits = 0,
+                visualMisses = 0,
+                forceCloser = false,
+                assumedBits = {},
+                pass = 1,
+            }
+            for _, r in ipairs(rows) do
+                local lw = isPlacardSideWhite(r.leftObj)
+                local rw = isPlacardSideWhite(r.rightObj)
+                if rw and not lw then solver.assumedBits[r.idx] = 1
+                elseif lw and not rw then solver.assumedBits[r.idx] = 0
+                else solver.assumedBits[r.idx] = -1 end
+            end
+            sgState.placardSolver = solver
+        end
+
+        if solver.stepIdx > #solver.queue then
+            solver.pass = solver.pass + 1
+            solver.stepIdx = 1
+            solver.forceCloser = true
+            solver.visualReliable = true
+            solver.visualHits = 0
+            solver.visualMisses = 0
+            local graveTotal, usedNamed = countGravesForPlacards(hc, solver.rows)
+            solver.graveTotal = graveTotal
+            solver.usedNamed = usedNamed
+            local sp = {}
+            for _, r in ipairs(solver.rows) do
+                table.insert(sp, string.format("%d:%d-%d", r.idx, r.leftGraves, r.rightGraves))
+            end
+            solver.summary = table.concat(sp, " ")
+            solver.queue, solver.predMask = buildPlacardCandidateQueue(solver.rows)
+            setSgStatus(string.format(
+                "🪦 Ải 3/6: Quét lại vòng %d (áp sát bảng · đếm được %d bia mộ · %s)...",
+                solver.pass, solver.graveTotal, solver.summary
+            ), "sg_stage3_retry_" .. tostring(solver.pass))
+            task.wait(0.3)
+            return
+        end
+
+        local mask = solver.queue[solver.stepIdx]
+        local totalCandidates = #solver.queue
+        local label
+        if solver.stepIdx == 1 then
+            label = string.format("đếm %d bia mộ thật (%s)", solver.graveTotal, solver.summary)
+        elseif solver.stepIdx == 2 then
+            label = "đảo chiều Trái/Phải"
+        else
+            label = string.format("tự hiệu chỉnh %d/%d", solver.stepIdx, totalCandidates)
+        end
+        setSgStatus(string.format("🪦 Ải 3/6: Đang giải 7 Bảng Mộ [%s]...", label), "sg_stage3_placards")
+
+        local anyClicked = false
+        for i = 1, #solver.rows do
+            if not _G.AutoSoulGuitar or not modeCanMove("soul_guitar") then return end
+            local r = solver.rows[i]
+            local wantBit = getBit7(mask, i - 1)
+            if applyPlacardRowBit(r, wantBit, clickFn, solver) then
+                anyClicked = true
+            end
+        end
+
+        solver.stepIdx = solver.stepIdx + 1
+        task.wait(anyClicked and 0.22 or 0.08)
+        local progAfter = queryPuzzleProgress(true)
+        if progAfter and progAfter.Gravestones == true then
+            sgState.placardSolver = nil
+            setSgStatus("✅ Đã giải xong Ải 3/6 (7 Bảng Mộ Nghĩa Trang)! Chuẩn bị lên gặp Hồn Ma...", "sg_stage3_done")
+        end
     end
 
     -- Ải 4: Nói chuyện với NPC Hồn Ma (Ghost) bên trong Lâu Đài
@@ -1151,6 +1757,7 @@
         sgState.matAt = 0
         sgState.cachedGardenSlots = nil
         sgState.trophySymIdx = 0
+        sgState.placardSolver = nil
         refreshSoulGuitarMaterials(true)
         if WorldSea == 3 then queryPuzzleProgress(true) end
         setSgStatus("🎸 Đang kiểm tra cấp độ, 6 ải Puzzle & nguyên liệu Soul Guitar...")

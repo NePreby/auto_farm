@@ -112,7 +112,7 @@ setDefault("RaidMaxFruitPrice", 600000)
 setDefault("AutoFruitFinder", false)
 setDefault("AutoCollectFruit", false)
 setDefault("AutoStoreFruit", true)
-setDefault("AutoBuyChipOnDupFruit", true)
+setDefault("AutoBuyChipOnDupFruit", false)
 setDefault("AutoRaidOnDupFruit", true)
 setDefault("FruitESP", false)
 setDefault("AutoGachaFruit", false)
@@ -236,6 +236,11 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
     }
     RuntimeEnv.HAOTOOL_ACTION_AUTO_KEYS = ALL_ACTION_AUTO_KEYS
 
+    if not RuntimeEnv.HAOTOOL_DUP_CHIP_DEFAULT_OFF_V542 then
+        RuntimeEnv.HAOTOOL_DUP_CHIP_DEFAULT_OFF_V542 = true
+        _G.AutoBuyChipOnDupFruit = false
+    end
+
     local isValidHopResume = type(teleportState) == "table"
         and teleportState.PendingHopResume == true
         and teleportState.UserActivatedSession == true
@@ -244,16 +249,21 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
 
     if isValidHopResume then
         local hadV524 = teleportState.TeamDefaultV524 == true
+        local hadDupChipV542 = teleportState.DupChipDefaultOffV542 == true
         for key, value in pairs(teleportState) do
             if key ~= "PendingHopResume" and key ~= "UserActivatedSession" and key ~= "HopArmedAtUnix"
                 and key ~= "AllowSameJobRejoin" and key ~= "ForceManualReload"
                 and key ~= "SavedAtUnix" and key ~= "SourceJobId"
-                and key ~= "TeamDefaultMigrated" and key ~= "TeamDefaultV524" then
+                and key ~= "TeamDefaultMigrated" and key ~= "TeamDefaultV524"
+                and key ~= "DupChipDefaultOffV542" then
                 _G[key] = value
             end
         end
         if not hadV524 then
             _G.AutoChooseTeam = true
+        end
+        if not hadDupChipV542 then
+            _G.AutoBuyChipOnDupFruit = false
         end
         if _G.ServerHopNoFruit == true then
             _G.AutoCollectFruit = true
@@ -274,6 +284,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         for _, autoKey in ipairs(ALL_ACTION_AUTO_KEYS) do
             _G[autoKey] = false
         end
+        _G.AutoBuyChipOnDupFruit = false
     end
 end)()
 
@@ -349,6 +360,7 @@ local function collectTeleportState(markPendingHop, allowSameJob)
     end
     state.TeamDefaultMigrated = true
     state.TeamDefaultV524 = true
+    state.DupChipDefaultOffV542 = true
     state.SavedAtUnix = os.time()
     state.SourceJobId = tostring(game.JobId or "")
     -- CHỈ đóng dấu vé Hop 1-lần khi chính tay người dùng đã bật Auto trong phiên này VÀ đang thực hiện chuyển server; giữ chốt trong lúc teleport đang bắt tay!
