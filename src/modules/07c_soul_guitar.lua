@@ -338,25 +338,26 @@
     end
 
     local function findBasementMummyAnchor()
-        local enemies = workspace:FindFirstChild("Enemies")
-        if enemies then
-            for _, mob in ipairs(enemies:GetChildren()) do
-                if mobNameMatches(mob.Name, "Posessed Mummy") or mobNameMatches(mob.Name, "Possessed Mummy") then
-                    local root = mob:FindFirstChild("HumanoidRootPart")
-                    if root and root.Position.Y >= 5.0 then
-                        return root.Position
-                    end
-                end
-            end
-        end
+        -- Ưu tiên điểm Spawn tĩnh trong _WorldOrigin.EnemySpawns (KHÔNG đuổi theo quái đang chạy loanh quanh!)
         local wo = workspace:FindFirstChild("_WorldOrigin")
         local spawns = wo and wo:FindFirstChild("EnemySpawns")
         if spawns then
             for _, sp in ipairs(spawns:GetChildren()) do
                 if mobNameMatches(sp.Name, "Posessed Mummy") or mobNameMatches(sp.Name, "Possessed Mummy") then
                     local bp = sp:IsA("BasePart") and sp or sp:FindFirstChildWhichIsA("BasePart", true)
-                    if bp and bp.Position.Y >= 5.0 then
+                    if bp and bp.Position.Y >= 2.0 then
                         return bp.Position
+                    end
+                end
+            end
+        end
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if mobNameMatches(mob.Name, "Posessed Mummy") or mobNameMatches(mob.Name, "Possessed Mummy") then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    if root and root.Position.Y >= 2.0 then
+                        return root.Position
                     end
                 end
             end
@@ -367,7 +368,7 @@
     local function extractClickablePartsIn(container, outList, seenMap)
         if not container then return end
         for _, desc in ipairs(container:GetDescendants()) do
-            if desc:IsA("ClickDetector") then
+            if desc:IsA("ClickDetector") or desc:IsA("ProximityPrompt") then
                 local bp = nil
                 local cur = desc.Parent
                 while cur and cur ~= container do
@@ -383,7 +384,9 @@
                         or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
                     table.insert(outList, {
                         part = bp,
-                        cd = desc,
+                        colorPart = bp,
+                        cd = desc:IsA("ClickDetector") and desc or nil,
+                        pp = desc:IsA("ProximityPrompt") and desc or nil,
                         pos = bp.Position,
                         partNum = num,
                     })
@@ -392,37 +395,53 @@
         end
     end
 
-    -- Tìm 10 ô sàn vuông có ClickDetector ở Tầng Hầm (hỗ trợ đệ quy LabPuzzle/ColorFloor + tự nhận diện cụm 10 ô sàn phẳng nếu map đổi tên!)
+    -- Tìm các ô sàn vuông đổi màu (hỗ trợ đệ quy toàn Map/Workspace, ClickDetector & ProximityPrompt, cả cụm 2×5 hai bên hoặc 1×10!)
     local function findStage6FloorSource(hc)
         local map = workspace:FindFirstChild("Map")
-        local lab = (hc and hc:FindFirstChild("LabPuzzle", true)) or (map and map:FindFirstChild("LabPuzzle", true))
+        local lab = (hc and hc:FindFirstChild("LabPuzzle", true))
+            or (map and map:FindFirstChild("LabPuzzle", true))
+            or workspace:FindFirstChild("LabPuzzle")
         local floorFolder = (lab and lab:FindFirstChild("ColorFloor", true))
             or (hc and hc:FindFirstChild("ColorFloor", true))
             or (map and map:FindFirstChild("ColorFloor", true))
+            or workspace:FindFirstChild("ColorFloor")
 
         local raw = {}
         local seen = {}
         if floorFolder then
             extractClickablePartsIn(floorFolder, raw, seen)
-            if #raw >= 10 then
+            if #raw >= 5 then
                 return raw, floorFolder, lab
             end
         end
 
-        -- Fallback hình học: quét mọi ô sàn phẳng hình vuông có ClickDetector trong phạm vi Tầng Hầm Haunted Castle
-        if hc then
-            local tabletFolder = hc:FindFirstChild("Tablet", true)
-            local trophiesFolder = hc:FindFirstChild("Trophies", true)
-            local anchor = findBasementMummyAnchor() or SG_CFG.BASEMENT_FALLBACK_POS
-            local flatCands = {}
-            local flatSeen = {}
-            for _, desc in ipairs(hc:GetDescendants()) do
-                if desc:IsA("ClickDetector")
+        -- Fallback hình học: quét mọi ô sàn phẳng có ClickDetector/ProximityPrompt trong Haunted Castle & các model gần phòng hầm
+        local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        local anchor = (hrpNow and (hrpNow.Position - SG_CFG.BASEMENT_FALLBACK_POS).Magnitude <= 350 and hrpNow.Position)
+            or findBasementMummyAnchor()
+            or SG_CFG.BASEMENT_FALLBACK_POS
+        local tabletFolder = hc and hc:FindFirstChild("Tablet", true)
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies", true)
+        local flatCands = {}
+        local flatSeen = {}
+
+        local scanRoots = {}
+        if hc then table.insert(scanRoots, hc) end
+        for _, ch in ipairs(workspace:GetChildren()) do
+            if ch ~= map and ch.Name ~= "Enemies" and ch.Name ~= "Characters" and ch.Name ~= "NPCs"
+                and ch ~= Player.Character and (ch:IsA("Folder") or ch:IsA("Model")) then
+                table.insert(scanRoots, ch)
+            end
+        end
+
+        for _, rootObj in ipairs(scanRoots) do
+            for _, desc in ipairs(rootObj:GetDescendants()) do
+                if (desc:IsA("ClickDetector") or desc:IsA("ProximityPrompt"))
                     and (not tabletFolder or not desc:IsDescendantOf(tabletFolder))
                     and (not trophiesFolder or not desc:IsDescendantOf(trophiesFolder)) then
                     local bp = nil
                     local cur = desc.Parent
-                    while cur and cur ~= hc do
+                    while cur and cur ~= rootObj do
                         if cur:IsA("BasePart") then bp = cur; break end
                         cur = cur.Parent
                     end
@@ -434,19 +453,23 @@
                         local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
                         if not (ln:find("placard", 1, true) or pn:find("placard", 1, true)
                             or ln:find("segment", 1, true) or pn:find("segment", 1, true)
-                            or ln:find("grave", 1, true) or pn:find("grave", 1, true)) then
+                            or ln:find("grave", 1, true) or pn:find("grave", 1, true)
+                            or ln:find("chest", 1, true) or pn:find("chest", 1, true)
+                            or ln:find("door", 1, true) or pn:find("door", 1, true)) then
                             local sz = bp.Size
                             local horizMax = math.max(sz.X, sz.Z)
                             local horizMin = math.min(sz.X, sz.Z)
                             local dx = bp.Position.X - anchor.X
                             local dz = bp.Position.Z - anchor.Z
-                            if horizMin >= 2.5 and sz.Y <= horizMax * 0.85 and bp.Position.Y >= 4.0 and (dx * dx + dz * dz) <= 67600 then
+                            if horizMin >= 2.2 and sz.Y <= horizMax * 0.90 and bp.Position.Y >= -10.0 and (dx * dx + dz * dz) <= 78400 then
                                 flatSeen[bp] = true
                                 local num = tonumber(string.match(bp.Name, "%d+"))
                                     or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
                                 table.insert(flatCands, {
                                     part = bp,
-                                    cd = desc,
+                                    colorPart = bp,
+                                    cd = desc:IsA("ClickDetector") and desc or nil,
+                                    pp = desc:IsA("ProximityPrompt") and desc or nil,
                                     pos = bp.Position,
                                     partNum = num,
                                 })
@@ -455,31 +478,31 @@
                     end
                 end
             end
+        end
 
-            -- Gom nhóm theo độ cao Y đồng phẳng (sai số <= 1.8 studs) -> chọn cụm 10 ô sàn khớp nhất!
-            local bestGroup = nil
-            local bestScore = -1
-            for i = 1, #flatCands do
-                local refY = flatCands[i].pos.Y
-                local grp = {}
-                for j = 1, #flatCands do
-                    if math.abs(flatCands[j].pos.Y - refY) <= 1.8 then
-                        table.insert(grp, flatCands[j])
-                    end
-                end
-                local score = (#grp == 10) and 1000 or (#grp >= 10 and (500 - math.abs(#grp - 10)) or #grp)
-                if score > bestScore then
-                    bestScore = score
-                    bestGroup = grp
+        -- Gom nhóm theo độ cao Y đồng phẳng (sai số <= 2.2 studs) -> ưu tiên cụm đúng 10 ô (hoặc >= 5 ô)!
+        local bestGroup = nil
+        local bestScore = -1
+        for i = 1, #flatCands do
+            local refY = flatCands[i].pos.Y
+            local grp = {}
+            for j = 1, #flatCands do
+                if math.abs(flatCands[j].pos.Y - refY) <= 2.2 then
+                    table.insert(grp, flatCands[j])
                 end
             end
-            if bestGroup and #bestGroup >= 10 then
-                local commonParent = bestGroup[1].part.Parent
-                return bestGroup, floorFolder or commonParent or hc, lab or hc
+            local score = (#grp == 10) and 1000 or (#grp >= 5 and (500 - math.abs(#grp - 10)) or #grp)
+            if score > bestScore then
+                bestScore = score
+                bestGroup = grp
             end
-            if bestGroup and #bestGroup > #raw then
-                raw = bestGroup
-            end
+        end
+        if bestGroup and #bestGroup >= 5 then
+            local commonParent = bestGroup[1].part.Parent
+            return bestGroup, floorFolder or commonParent or hc, lab or hc
+        end
+        if bestGroup and #bestGroup > #raw then
+            raw = bestGroup
         end
 
         return raw, floorFolder, lab
@@ -513,10 +536,10 @@
         local ignore = {}
         if Player.Character then table.insert(ignore, Player.Character) end
         params.FilterDescendantsInstances = ignore
-        -- Chỉ dò sàn thật cách vị trí đứng tối đa 10 studs phía dưới & cao hơn mặt biển (Y >= 4.0), TUYỆT ĐỐI không bắt đáy biển!
+        -- Chỉ dò sàn thật cách vị trí đứng tối đa 10 studs phía dưới & cao hơn mặt biển (Y >= 2.0), TUYỆT ĐỐI không bắt đáy biển!
         local castOrigin = Vector3.new(pos.X, math.max(pos.Y + 8, 14), pos.Z)
         local res = workspace:Raycast(castOrigin, Vector3.new(0, -18, 0), params)
-        if res and res.Instance and res.Material ~= Enum.Material.Water and res.Position.Y >= 4.0 and math.abs(res.Position.Y - pos.Y) <= 10 then
+        if res and res.Instance and res.Material ~= Enum.Material.Water and res.Position.Y >= 2.0 and math.abs(res.Position.Y - pos.Y) <= 10 then
             return true, res.Position.Y
         end
         return false, nil
@@ -544,8 +567,8 @@
 
     local function resolveLiveBasementPos(hc)
         local floorTop = getColorFloorCenter(hc)
-        if floorTop and floorTop.Y >= 4.0 then
-            local safeY = math.max(floorTop.Y + 5.5, 9.0)
+        if floorTop and floorTop.Y >= -5.0 then
+            local safeY = math.max(floorTop.Y + 5.8, 7.5)
             return Vector3.new(floorTop.X, safeY, floorTop.Z), floorTop, true
         end
         -- Dự phòng 2: Đọc từ Tablet (đệ quy) kèm kiểm tra sàn khô
@@ -553,29 +576,29 @@
         if tablet then
             local s1 = tablet:FindFirstChild("Segment1", true) or tablet:FindFirstChildWhichIsA("BasePart", true)
             local p1 = s1 and (s1:IsA("BasePart") and s1 or s1:FindFirstChildWhichIsA("BasePart", true))
-            if p1 and p1.Position.Y >= 6.0 then
+            if p1 and p1.Position.Y >= 0.0 then
                 local dry, fy = isDrySolidFloorUnder(p1.Position)
-                local safeY = (dry and fy) and math.max(fy + 5.5, 9.0) or math.max(p1.Position.Y - 1.5, 9.0)
+                local safeY = (dry and fy) and math.max(fy + 5.8, 7.5) or math.max(p1.Position.Y - 1.5, 7.5)
                 return Vector3.new(p1.Position.X, safeY, p1.Position.Z), Vector3.new(p1.Position.X, fy or (safeY - 5.0), p1.Position.Z), true
             end
         end
-        -- Dự phòng 3: Weird Machine bên trong folder Haunted Castle (tuyệt đối không nhảy tới tọa độ ngoài map / dưới biển!)
+        -- Dự phòng 3: Weird Machine bên trong folder Haunted Castle
         if hc then
             for _, obj in ipairs(hc:GetDescendants()) do
                 local ln = string.lower(obj.Name)
                 if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
                     local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-                    if bp and bp.Position.Y >= 5.0 then
-                        local safeY = math.max(bp.Position.Y + 5.0, 9.0)
+                    if bp and bp.Position.Y >= -5.0 then
+                        local safeY = math.max(bp.Position.Y + 5.5, 7.5)
                         return Vector3.new(bp.Position.X, safeY, bp.Position.Z), bp.Position, true
                     end
                 end
             end
         end
-        -- Dự phòng 4: Tọa độ phòng Tầng Hầm (khu Posessed Mummy, Y ≈ 145) — bay THẲNG XUỐNG HẦM, KHÔNG đứng kẹt trên tầng NPC Nhiệm Vụ 2!
+        -- Dự phòng 4: Bay tới tâm phòng Tầng Hầm (TREO CAO Y+15 phía trên sàn, TUYỆT ĐỐI KHÔNG đứng lên đầu quái Posessed Mummy!)
         local mummyPos = findBasementMummyAnchor()
         if mummyPos then
-            return Vector3.new(mummyPos.X, math.max(mummyPos.Y + 5.0, 10.0), mummyPos.Z), mummyPos, false
+            return Vector3.new(mummyPos.X, math.max(mummyPos.Y + 15.0, 18.0), mummyPos.Z), mummyPos, false
         end
         return SG_CFG.BASEMENT_FALLBACK_POS, nil, false
     end
@@ -2495,6 +2518,19 @@
         if c.R >= 0.45 and c.G >= 0.35 and c.B < 0.35 and c.G >= c.R * 0.55 then
             return strictPipe and nil or "black"
         end
+        if strictPipe then
+            -- Quét ống màu thật: yêu cầu độ bão hòa rõ để loại hoàn toàn ống thép xanh-đen / xám tối!
+            if c.R >= 0.45 and (c.R - c.G) >= 0.22 and (c.R - c.B) >= 0.22 and c.G <= c.R * 0.48 then
+                return "red"
+            end
+            if c.G >= 0.40 and (c.G - c.R) >= 0.16 and (c.G - c.B) >= 0.14 and c.R <= c.G * 0.55 then
+                return "green"
+            end
+            if c.B >= 0.45 and (c.B - c.R) >= 0.22 and (c.B - c.G) >= 0.08 and c.R <= c.B * 0.50 then
+                return "blue"
+            end
+            return nil
+        end
         if c.R >= 0.40 and c.R > c.G + 0.16 and c.R > c.B + 0.16 and c.G <= c.R * 0.52 then
             return "red"
         end
@@ -2504,7 +2540,7 @@
         if c.B >= 0.38 and c.B > c.R + 0.14 and c.B >= c.G + 0.04 and c.R <= c.B * 0.58 then
             return "blue"
         end
-        return strictPipe and nil or "black"
+        return "black"
     end
 
     local WIKI_PIPE_FIXED = { "blue", "black", "red", "black", "green", "black", "blue", "red", "black", "black" }
@@ -2529,14 +2565,14 @@
     local function readLiveFloorCompact(spatialTiles)
         local live = {}
         for _, entry in ipairs(spatialTiles) do
-            live[entry.part] = classifyPipeColor(entry.part, false)
+            live[entry.part] = classifyPipeColor(entry.colorPart or entry.part, false)
         end
         return formatFloorCompact(spatialTiles, live)
     end
 
     local function collectStage6FloorTiles(hc)
         local raw, floorFolder, lab = findStage6FloorSource(hc)
-        if not raw or #raw < 10 then return nil, raw and #raw or 0, floorFolder, lab end
+        if not raw or #raw < 5 then return nil, raw and #raw or 0, floorFolder, lab end
 
         local namedByIdx = {}
         local namedCount = 0
@@ -2547,48 +2583,123 @@
             end
         end
 
-        local spatial = {}
+        local tiles = {}
         if namedCount == 10 then
-            for i = 1, 10 do table.insert(spatial, namedByIdx[i]) end
+            for i = 1, 10 do table.insert(tiles, namedByIdx[i]) end
         else
-            for i = 1, math.min(#raw, 10) do table.insert(spatial, raw[i]) end
+            for i = 1, math.min(#raw, 10) do table.insert(tiles, raw[i]) end
         end
 
-        -- Xác định trục dọc thật của hàng 10 ô sàn (từ cặp ô xa nhau nhất)
-        local bestA, bestB, bestD = spatial[1].pos, spatial[#spatial].pos, -1
-        for i = 1, #spatial do
-            for j = i + 1, #spatial do
-                local d = (spatial[i].pos - spatial[j].pos).Magnitude
-                if d > bestD then
-                    bestD = d
-                    bestA, bestB = spatial[i].pos, spatial[j].pos
+        -- Tìm trục dọc hành lang chuẩn 0.0° (không bị méo đường chéo khi 10 ô xếp thành 2 dãy 5 ô ở 2 bên!)
+        local axisCands = { Vector3.new(1, 0, 0), Vector3.new(0, 0, 1) }
+        for i = 1, #tiles do
+            for j = i + 1, #tiles do
+                local d = (tiles[j].pos - tiles[i].pos).Magnitude
+                if d >= 4.0 and d <= 32.0 then
+                    local u = horizUnitSg(tiles[j].pos - tiles[i].pos)
+                    if u then table.insert(axisCands, u) end
                 end
             end
         end
-        local lineAxis = horizUnitSg(bestB - bestA) or Vector3.new(1, 0, 0)
-        local perpAxis = Vector3.new(-lineAxis.Z, 0, lineAxis.X)
 
-        table.sort(spatial, function(a, b)
-            return a.pos:Dot(lineAxis) < b.pos:Dot(lineAxis)
-        end)
-
-        local sumY, sumV = 0, 0
-        for i, entry in ipairs(spatial) do
-            entry.u = entry.pos:Dot(lineAxis)
-            entry.v = entry.pos:Dot(perpAxis)
-            sumY = sumY + entry.pos.Y
-            sumV = sumV + entry.v
-            entry.spatialIdx = i
+        local bestAxis, bestPerp, bestErr = Vector3.new(1, 0, 0), Vector3.new(0, 0, 1), math.huge
+        for _, ax in ipairs(axisCands) do
+            local perp = Vector3.new(-ax.Z, 0, ax.X)
+            local minV, maxV = math.huge, -math.huge
+            local minU, maxU = math.huge, -math.huge
+            for _, t in ipairs(tiles) do
+                local u = t.pos:Dot(ax)
+                local v = t.pos:Dot(perp)
+                if u < minU then minU = u end
+                if u > maxU then maxU = u end
+                if v < minV then minV = v end
+                if v > maxV then maxV = v end
+            end
+            local err = 0
+            local spanV = maxV - minV
+            local spanU = maxU - minU
+            for _, t in ipairs(tiles) do
+                local v = t.pos:Dot(perp)
+                local e = (spanV < 5.0) and math.abs(v - (minV + maxV) * 0.5)
+                    or math.min(math.abs(v - minV), math.abs(v - maxV))
+                if e > err then err = e end
+            end
+            -- Ưu tiên trục dọc dài hơn (5 ô dọc hành lang, 2 dãy 2 bên)
+            local score = err * 10.0 + ((spanU >= spanV) and 0.0 or 25.0)
+            if score < bestErr then
+                bestErr = score
+                bestAxis = ax
+                bestPerp = perp
+            end
         end
-        local spanU = math.max(1, spatial[#spatial].u - spatial[1].u)
+
+        local minV, maxV, sumY = math.huge, -math.huge, 0
+        for _, entry in ipairs(tiles) do
+            entry.u = entry.pos:Dot(bestAxis)
+            entry.v = entry.pos:Dot(bestPerp)
+            if entry.v < minV then minV = entry.v end
+            if entry.v > maxV then maxV = entry.v end
+            sumY = sumY + entry.pos.Y
+        end
+
+        local rowGap = maxV - minV
+        local isTwoSides = (rowGap >= 6.0 and #tiles >= 6)
+        local sideA, sideB = {}, {}
+        local spatial = {}
+        local tilePitch = 10.0
+        local vSideA, vSideB = minV, maxV
+
+        if isTwoSides then
+            local vMid = (minV + maxV) * 0.5
+            local sVA, sVB = 0, 0
+            for _, entry in ipairs(tiles) do
+                if entry.v <= vMid then
+                    entry.side = 1
+                    table.insert(sideA, entry)
+                    sVA = sVA + entry.v
+                else
+                    entry.side = 2
+                    table.insert(sideB, entry)
+                    sVB = sVB + entry.v
+                end
+            end
+            table.sort(sideA, function(a, b) return a.u < b.u end)
+            table.sort(sideB, function(a, b) return a.u < b.u end)
+            if #sideA > 0 then vSideA = sVA / #sideA end
+            if #sideB > 0 then vSideB = sVB / #sideB end
+            for _, e in ipairs(sideA) do table.insert(spatial, e) end
+            for _, e in ipairs(sideB) do table.insert(spatial, e) end
+            local spanA = (#sideA >= 2) and (sideA[#sideA].u - sideA[1].u) / (#sideA - 1) or 0
+            local spanB = (#sideB >= 2) and (sideB[#sideB].u - sideB[1].u) / (#sideB - 1) or 0
+            tilePitch = math.max(spanA, spanB, 6.0)
+        else
+            for _, e in ipairs(tiles) do
+                e.side = 1
+                table.insert(spatial, e)
+            end
+            table.sort(spatial, function(a, b) return a.u < b.u end)
+            sideA = spatial
+            local spanU = math.max(1, spatial[#spatial].u - spatial[1].u)
+            tilePitch = spanU / math.max(1, #spatial - 1)
+            vSideA = (minV + maxV) * 0.5
+            vSideB = vSideA
+        end
+
+        for i, entry in ipairs(spatial) do entry.spatialIdx = i end
+
         return {
             spatial = spatial,
+            sideA = sideA,
+            sideB = sideB,
+            isTwoSides = isTwoSides,
+            vSideA = vSideA,
+            vSideB = vSideB,
             named = (namedCount == 10) and namedByIdx or nil,
-            lineAxis = lineAxis,
-            perpAxis = perpAxis,
-            tilePitch = spanU / math.max(1, #spatial - 1),
+            lineAxis = bestAxis,
+            perpAxis = bestPerp,
+            tilePitch = tilePitch,
             floorY = sumY / #spatial,
-            vFloor = sumV / #spatial,
+            vFloor = (vSideA + vSideB) * 0.5,
         }, #spatial, floorFolder, lab
     end
 
@@ -2609,7 +2720,7 @@
             end
         end
 
-        -- Nguồn 1: Quét ống màu thật (ưu tiên thư mục Pipes đệ quy -> chiếu dọc 1D quét ĐỦ ĐƯỜNG ỐNG CẢ 2 BÊN TƯỜNG & TRẦN!)
+        -- Nguồn 1: Quét ống màu thật ở CẢ 2 BÊN TƯỜNG & TRẦN — ghép riêng tường trái cho dãy trái & tường phải cho dãy phải!
         local pipesFolder = (lab and lab:FindFirstChild("Pipes", true)) or (hc and hc:FindFirstChild("Pipes", true))
         if not pipesFolder and lab then
             for _, ch in ipairs(lab:GetDescendants()) do
@@ -2636,24 +2747,28 @@
                 namedMap[tileInfo.named[i].part] = col
                 if col ~= "black" then coloredN = coloredN + 1 end
             end
-            if coloredN >= 3 and coloredN <= 7 then
+            if coloredN >= 2 and coloredN <= 8 then
                 pushCandidate("Ống theo tên", namedMap)
             end
         end
 
-        -- Chiếu dọc 1D chặt theo trục lineAxis — mở rộng vDist <= 78 studs để bắt TRỌN ống màu ở CẢ 2 BÊN TƯỜNG & TRẦN phòng hầm!
         local tabletFolder = hc and hc:FindFirstChild("Tablet", true)
         local trophiesFolder = hc and hc:FindFirstChild("Trophies", true)
         local tileSet = {}
         for _, entry in ipairs(spatial) do tileSet[entry.part] = true end
 
+        local minU, maxU = math.huge, -math.huge
+        for _, entry in ipairs(spatial) do
+            if entry.u < minU then minU = entry.u end
+            if entry.u > maxU then maxU = entry.u end
+        end
+
         local function scanPipeContainer(container, isDedicatedPipes)
-            if not container then return nil end
+            if not container then return nil, 0 end
             local votes = {}
             for i = 1, #spatial do votes[i] = { red = 0, blue = 0, green = 0 } end
-            local tolU = math.max(2.5, tileInfo.tilePitch * 0.40)
-            local minU = spatial[1].u - tolU
-            local maxU = spatial[#spatial].u + tolU
+            local tolU = math.max(2.6, tileInfo.tilePitch * 0.42)
+            local uLo, uHi = minU - tolU, maxU + tolU
             for _, desc in ipairs(container:GetDescendants()) do
                 if desc:IsA("BasePart") and desc.Transparency < 0.85
                     and (not tileSet[desc])
@@ -2661,28 +2776,45 @@
                     and (not tabletFolder or not desc:IsDescendantOf(tabletFolder))
                     and (not trophiesFolder or not desc:IsDescendantOf(trophiesFolder)) then
                     local p = desc.Position
-                    if p.Y >= (tileInfo.floorY + 1.0) and p.Y <= (tileInfo.floorY + 38.0) then
+                    if p.Y >= (tileInfo.floorY + 0.8) and p.Y <= (tileInfo.floorY + 42.0) then
                         local u = p:Dot(tileInfo.lineAxis)
-                        local vDist = math.abs(p:Dot(tileInfo.perpAxis) - tileInfo.vFloor)
-                        if u >= minU and u <= maxU and vDist <= 78.0 then
+                        local v = p:Dot(tileInfo.perpAxis)
+                        local vDistCenter = math.abs(v - tileInfo.vFloor)
+                        if u >= uLo and u <= uHi and vDistCenter <= 95.0 then
                             local sz = desc.Size
                             local thinDim = math.min(sz.X, sz.Y, sz.Z)
-                            if isDedicatedPipes or thinDim <= 4.5 then
+                            if isDedicatedPipes or thinDim <= 5.5 then
                                 local col = classifyPipeColor(desc, true)
                                 if col then
+                                    -- Nếu 2 dãy trái/phải: chỉ ghép ống bên nào vào đúng dãy ô bên đó!
+                                    local targetSide = nil
+                                    local vDistSide = vDistCenter
+                                    if tileInfo.isTwoSides then
+                                        local dA = math.abs(v - tileInfo.vSideA)
+                                        local dB = math.abs(v - tileInfo.vSideB)
+                                        if dA <= dB then
+                                            targetSide = 1
+                                            vDistSide = dA
+                                        else
+                                            targetSide = 2
+                                            vDistSide = dB
+                                        end
+                                    end
                                     local bestIdx, bestDU = nil, tolU
                                     for i = 1, #spatial do
-                                        local du = math.abs(u - spatial[i].u)
-                                        if du <= bestDU then
-                                            bestDU = du
-                                            bestIdx = i
+                                        if (not targetSide) or spatial[i].side == targetSide then
+                                            local du = math.abs(u - spatial[i].u)
+                                            if du <= bestDU then
+                                                bestDU = du
+                                                bestIdx = i
+                                            end
                                         end
                                     end
                                     if bestIdx then
-                                        local lengthScore = math.clamp(math.max(sz.X, sz.Y, sz.Z), 0.5, 22)
-                                        local overheadBoost = (vDist <= 18.0) and 1.4 or 1.0
+                                        local lengthScore = math.clamp(math.max(sz.X, sz.Y, sz.Z), 0.5, 24)
+                                        local nearBoost = (vDistSide <= 22.0) and 1.5 or 1.0
                                         local alignBoost = 1.0 - (bestDU / (tolU + 0.01)) * 0.5
-                                        votes[bestIdx][col] = votes[bestIdx][col] + lengthScore * overheadBoost * alignBoost
+                                        votes[bestIdx][col] = votes[bestIdx][col] + lengthScore * nearBoost * alignBoost
                                     end
                                 end
                             end
@@ -2704,7 +2836,7 @@
                 mapRes[spatial[i].part] = winCol
                 if winCol ~= "black" then coloredCount = coloredCount + 1 end
             end
-            if coloredCount >= 3 and coloredCount <= 7 then
+            if coloredCount >= 2 and coloredCount <= 8 then
                 return mapRes, coloredCount
             end
             return nil, 0
@@ -2721,16 +2853,7 @@
             pushCandidate("Ống 2 bên (" .. tostring(pipeCount) .. " màu)", pipeMap)
         end
 
-        -- Nguồn 2 & 3: Chuỗi chuẩn Wiki Blox Fruits áp theo THỨ TỰ KHÔNG GIAN dọc hàng 10 ô (Xuôi & Ngược)
-        local spFwd, spRev = {}, {}
-        for i = 1, #spatial do
-            spFwd[spatial[i].part] = WIKI_PIPE_FIXED[i] or "black"
-            spRev[spatial[i].part] = WIKI_PIPE_FIXED[#spatial + 1 - i] or "black"
-        end
-        pushCandidate("Wiki Xuôi", spFwd)
-        pushCandidate("Wiki Ngược", spRev)
-
-        -- Nguồn 4 & 5: Chuỗi Wiki theo thứ tự tên Part1..10 (chỉ thêm nếu khác thứ tự không gian!)
+        -- Nguồn 2 & 3: Chuỗi chuẩn Wiki Blox Fruits theo tên Part1..10 (Xuôi & Ngược)
         if tileInfo.named then
             local nmFwd, nmRev = {}, {}
             for i = 1, 10 do
@@ -2741,20 +2864,60 @@
             pushCandidate("Part1-10 Ngược", nmRev)
         end
 
+        -- Nguồn 4 & 5: Chuỗi chuẩn Wiki áp theo THỨ TỰ KHÔNG GIAN (Xuôi & Ngược)
+        local spFwd, spRev = {}, {}
+        for i = 1, #spatial do
+            spFwd[spatial[i].part] = WIKI_PIPE_FIXED[i] or "black"
+            spRev[spatial[i].part] = WIKI_PIPE_FIXED[#spatial + 1 - i] or "black"
+        end
+        pushCandidate("Wiki Xuôi", spFwd)
+        pushCandidate("Wiki Ngược", spRev)
+
         return candidates
     end
 
-    local function clickColorTileAndWait(entry, clickFn, timeoutSec)
+    local function clickColorTileAndWait(entry, clickFn, promptFn, timeoutSec)
         local tile = entry.part
-        local beforeCol = tile.Color
-        local beforeBc = tile.BrickColor
-        fireSegClick(entry.cd, clickFn)
+        -- Chụp trạng thái màu của chính ô & mọi BasePart con/cùng cụm Model (trường hợp ClickDetector ở viền ngoài còn lõi lưới bên trong đổi màu!)
+        local watchParts = { tile }
+        local watchSet = { [tile] = true }
+        for _, d in ipairs(tile:GetDescendants()) do
+            if d:IsA("BasePart") and not watchSet[d] then
+                watchSet[d] = true
+                table.insert(watchParts, d)
+            end
+        end
+        if tile.Parent and tile.Parent:IsA("Model") and #tile.Parent:GetChildren() <= 8 then
+            for _, d in ipairs(tile.Parent:GetDescendants()) do
+                if d:IsA("BasePart") and not watchSet[d] then
+                    watchSet[d] = true
+                    table.insert(watchParts, d)
+                end
+            end
+        end
+        local beforeCol, beforeBc = {}, {}
+        for i, wp in ipairs(watchParts) do
+            beforeCol[i] = wp.Color
+            beforeBc[i] = wp.BrickColor
+        end
+
+        if entry.cd and type(clickFn) == "function" then
+            fireSegClick(entry.cd, clickFn)
+        elseif entry.pp and type(promptFn) == "function" then
+            pcall(promptFn, entry.pp)
+        else
+            return false
+        end
+
         local deadline = os.clock() + (timeoutSec or 1.40)
         while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             task.wait(0.05)
-            if tile.Color ~= beforeCol or tile.BrickColor ~= beforeBc then
-                task.wait(0.10)
-                return true
+            for i, wp in ipairs(watchParts) do
+                if wp.Parent and (wp.Color ~= beforeCol[i] or wp.BrickColor ~= beforeBc[i]) then
+                    entry.colorPart = wp
+                    task.wait(0.10)
+                    return true
+                end
             end
         end
         return false
@@ -2765,7 +2928,7 @@
         local hc = getHauntedCastleFolder()
         local basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
+        if hrp and ((hrp.Position - basementPos).Magnitude > 45 or isCharInWater(Player.Character)) then
             setSgStatus(
                 basementStreamed
                     and string.format("🎨 Ải 6/6: Đang bay xuống Phòng Tầng Hầm ghép 10 ô sàn (Y=%d)...", math.floor(basementPos.Y))
@@ -2780,7 +2943,7 @@
         if not basementStreamed then
             basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
             hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if basementStreamed and hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
+            if basementStreamed and hrp and ((hrp.Position - basementPos).Magnitude > 45 or isCharInWater(Player.Character)) then
                 flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, true)
                 return
             end
@@ -2788,7 +2951,8 @@
         holdWaitHover(basementPos)
 
         local clickFn = getClickDetectorFnSg()
-        if type(clickFn) ~= "function" then
+        local promptFn = getPromptFnSg()
+        if type(clickFn) ~= "function" and type(promptFn) ~= "function" then
             setSgStatus("⚠️ Ải 6/6: Executor thiếu fireclickdetector — không thể bấm ô sàn!", "sg_stage6_noclick")
             task.wait(0.5)
             return
@@ -2797,8 +2961,12 @@
         local tileInfo, foundTiles, floorFolder, lab = collectStage6FloorTiles(hc)
         if not tileInfo then
             setSgStatus(string.format(
-                "🎨 Ải 6/6: Đang tìm 10 ô sàn vuông trong Tầng Hầm (thấy %d/10 · Y=%d)...",
-                foundTiles or 0, math.floor(basementPos.Y)
+                "🎨 Ải 6/6: Chưa thấy đủ ô sàn (thấy %d · hc=%s · lab=%s · floor=%s · Y=%d)",
+                foundTiles or 0,
+                hc and "Có" or "Ko",
+                lab and "Có" or "Ko",
+                floorFolder and "Có" or "Ko",
+                hrp and math.floor(hrp.Position.Y) or 0
             ))
             task.wait(0.55)
             return
@@ -2819,11 +2987,12 @@
         local spatial = tileInfo.spatial
 
         setSgStatus(string.format(
-            "🎨 Ải 6/6: Đang xếp sàn (Mẫu %d/%d · %s) • Muốn %s",
+            "🎨 Ải 6/6: Đang xếp %d ô sàn (%s · Mẫu %d/%d · %s) • Muốn %s",
+            #spatial, tileInfo.isTwoSides and "2 bên" or "1 hàng",
             sgState.pipePassIdx, #candList, cand.label, cand.sig
         ), "sg_stage6_pipes")
 
-        -- 2 lượt kiểm chứng chống ping cao làm trượt màu 1 ô!
+        -- 2 lượt kiểm chứng: bấm đúng màu từng ô thì dừng ngay, không bấm thừa!
         for pass = 1, 2 do
             local allMatched = true
             for i = 1, #spatial do
@@ -2831,9 +3000,9 @@
                 local entry = spatial[i]
                 local tile = entry.part
                 local wanted = cand.colorByTile[tile] or "black"
-                if classifyPipeColor(tile, false) ~= wanted then
+                if classifyPipeColor(entry.colorPart or tile, false) ~= wanted then
                     allMatched = false
-                    local safeTilePos = Vector3.new(tile.Position.X, math.max(tile.Position.Y + (tile.Size.Y * 0.5) + 5.8, 9.0), tile.Position.Z)
+                    local safeTilePos = Vector3.new(tile.Position.X, math.max(tile.Position.Y + (tile.Size.Y * 0.5) + 5.8, 7.5), tile.Position.Z)
                     hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     if hrp and ((hrp.Position - safeTilePos).Magnitude > 14 or math.abs(hrp.Position.Y - safeTilePos.Y) > 3.5 or isCharInWater(Player.Character)) then
                         flySafeVerticalTo(safeTilePos, function() return not _G.AutoSoulGuitar end, true)
@@ -2841,8 +3010,8 @@
                         holdWaitHover(safeTilePos)
                     end
                     for _ = 1, 5 do
-                        if classifyPipeColor(tile, false) == wanted then break end
-                        clickColorTileAndWait(entry, clickFn, 1.40)
+                        if classifyPipeColor(entry.colorPart or tile, false) == wanted then break end
+                        clickColorTileAndWait(entry, clickFn, promptFn, 1.40)
                     end
                 end
             end
