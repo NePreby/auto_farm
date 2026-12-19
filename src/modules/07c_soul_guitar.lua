@@ -10,8 +10,8 @@
         SWAMP_CENTER = Vector3.new(-10171.8, 138.6, 5935.0),
         GRAVEYARD_POS = Vector3.new(-8761.0, 142.5, 6161.0),
         GHOST_POS = Vector3.new(-9755.6, 271.1, 6291.1),
-        TROPHIES_POS = Vector3.new(-9530.0, 145.0, 6055.0),
-        BASEMENT_POS = Vector3.new(-9553.5, 8.5, 6135.2),
+        TROPHIES_POS = Vector3.new(-9530.0, 172.0, 6055.0),
+        CASTLE_SAFE_POS = Vector3.new(-9516.0, 175.0, 6078.0),
         HAUNTED_BONE_CAMPS = {
             Vector3.new(-8761.3, 164.8, 6161.2),
             Vector3.new(-10144.1, 138.6, 6243.4),
@@ -314,6 +314,113 @@
         local map = workspace:FindFirstChild("Map")
         if not map then return nil end
         return map:FindFirstChild("Haunted Castle") or map:FindFirstChild("HauntedCastle")
+    end
+
+    -- Dò tọa độ Sân Vườn (Trophies) và Phòng Tầng Hầm (ColorFloor / Weird Machine / Tablet) TRỰC TIẾP từ map thật — tuyệt đối KHÔNG bay xuống Y=8.5 ngoài biển!
+    local function getColorFloorCenter(hc)
+        local lab = hc and hc:FindFirstChild("LabPuzzle")
+        local floorFolder = lab and lab:FindFirstChild("ColorFloor")
+        local floorModel = (floorFolder and floorFolder:FindFirstChild("Model")) or floorFolder
+        if not floorModel then return nil end
+        local sx, sy, sz, n = 0, 0, 0, 0
+        for i = 1, 10 do
+            local p = floorModel:FindFirstChild("Part" .. tostring(i), true)
+            if p and p:IsA("BasePart") then
+                sx = sx + p.Position.X
+                sy = sy + p.Position.Y
+                sz = sz + p.Position.Z
+                n = n + 1
+            end
+        end
+        if n > 0 then
+            return Vector3.new(sx / n, sy / n, sz / n)
+        end
+        return nil
+    end
+
+    local function isDrySolidFloorUnder(pos)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ignore = {}
+        if Player.Character then table.insert(ignore, Player.Character) end
+        params.FilterDescendantsInstances = ignore
+        local res = workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -28, 0), params)
+        if res and res.Instance and res.Material ~= Enum.Material.Water then
+            return true, res.Position.Y
+        end
+        return false, nil
+    end
+
+    local function resolveLiveGardenPos(hc)
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        if trophiesFolder then
+            local src = trophiesFolder:FindFirstChild("Quest") or trophiesFolder
+            local sx, sy, sz, n = 0, 0, 0, 0
+            for _, d in ipairs(src:GetDescendants()) do
+                if d:IsA("BasePart") and d.Transparency < 0.9 then
+                    sx = sx + d.Position.X
+                    sy = sy + d.Position.Y
+                    sz = sz + d.Position.Z
+                    n = n + 1
+                end
+            end
+            if n > 0 then
+                return Vector3.new(sx / n, math.max(sy / n + 8.0, 40.0), sz / n), true
+            end
+        end
+        return SG_CFG.TROPHIES_POS, false
+    end
+
+    local function resolveLiveBasementPos(hc)
+        local floorCenter = getColorFloorCenter(hc)
+        if floorCenter then
+            return floorCenter + Vector3.new(0, 4.5, 0), floorCenter, true
+        end
+        -- Dự phòng 2: NPC / Model Weird Machine bên trong phòng tầng hầm
+        for _, root in ipairs({ hc, workspace:FindFirstChild("NPCs") }) do
+            if root then
+                for _, obj in ipairs(root:GetDescendants()) do
+                    local ln = string.lower(obj.Name)
+                    if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
+                        local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if bp then
+                            return bp.Position + Vector3.new(0, 4.0, 0), bp.Position, true
+                        end
+                    end
+                end
+            end
+        end
+        -- Dự phòng 3: Đọc từ Tablet nhưng kiểm tra chắc chắn mặt sàn khô ráo bằng raycast
+        local tablet = hc and hc:FindFirstChild("Tablet")
+        if tablet then
+            local s1 = tablet:FindFirstChild("Segment1")
+            local p1 = s1 and (s1:IsA("BasePart") and s1 or s1:FindFirstChildWhichIsA("BasePart", true))
+            if p1 then
+                local dry, fy = isDrySolidFloorUnder(p1.Position)
+                if dry and fy then
+                    return Vector3.new(p1.Position.X, fy + 4.5, p1.Position.Z), Vector3.new(p1.Position.X, fy, p1.Position.Z), true
+                end
+            end
+        end
+        -- Chưa stream Haunted Castle -> bay tới sân cao Y=175 để tải map an toàn, TUYỆT ĐỐI KHÔNG lao xuống nước!
+        return SG_CFG.CASTLE_SAFE_POS, nil, false
+    end
+
+    -- Bay an toàn giữa Vườn (cao) và Tầng Hầm (thấp): luôn bay ngang ở trên cao trước rồi hạ/lên thẳng đứng để KHÔNG cắt chéo qua mặt biển quanh đảo!
+    local function flySafeVerticalTo(destPos, earlyStopFn)
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+        local cur = hrp.Position
+        local horizDist = Vector3.new(destPos.X - cur.X, 0, destPos.Z - cur.Z).Magnitude
+        local safeHighY = math.max(168, cur.Y, destPos.Y + 12)
+        if cur.Y < destPos.Y - 22 and horizDist > 16 then
+            -- Đang ở tầng hầm cần bay lên sân vườn -> lên thẳng đứng trước rồi mới bay ngang!
+            if not toTarget(CFrame.new(cur.X, safeHighY, cur.Z), earlyStopFn) then return false end
+        elseif cur.Y > destPos.Y + 22 and horizDist > 14 then
+            -- Đang ở trên cao cần xuống tầng hầm -> bay ngang tới đúng đỉnh đầu phòng hầm trước rồi mới hạ thẳng đứng!
+            if not toTarget(CFrame.new(destPos.X, safeHighY, destPos.Z), earlyStopFn) then return false end
+        end
+        return toTarget(CFrame.new(destPos), earlyStopFn)
     end
 
     local function ensureSea(targetSea, reason)
@@ -1538,7 +1645,7 @@
         return "T[" .. table.concat(r1, "") .. "] B[" .. table.concat(r2, "") .. "]"
     end
 
-    local function readTabletGrid(tablet)
+    local function readTabletGrid(tablet, floorCenter)
         if not tablet then return nil end
         local segs = {}
         for i = 1, 10 do
@@ -1583,7 +1690,7 @@
         for i = 1, 5 do table.insert(topRow, segs[i]) end
         for i = 6, 10 do table.insert(botRow, segs[i]) end
 
-        -- Tìm trục ngang trên mặt tường (wallRight) và pháp tuyến hướng vào phòng (wallNormal)
+        -- Tìm trục ngang trên mặt tường (wallRight) và pháp tuyến hướng VÀO TRONG PHÒNG (về phía sàn ColorFloor khô ráo!)
         local bestA, bestB, bestD = topRow[1].pos, topRow[5].pos, -1
         for i = 1, 5 do
             for j = i + 1, 5 do
@@ -1596,10 +1703,21 @@
         end
         local wallRight = horizUnitSg(bestB - bestA) or Vector3.new(1, 0, 0)
         local wallNormal = horizUnitSg(Vector3.new(-wallRight.Z, 0, wallRight.X)) or Vector3.new(0, 0, 1)
-        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        local refViewer = (hrp and hrp.Position) or SG_CFG.BASEMENT_POS
-        if (refViewer - center):Dot(wallNormal) < 0 then
-            wallNormal = -wallNormal
+        if floorCenter then
+            if (floorCenter - center):Dot(wallNormal) < 0 then
+                wallNormal = -wallNormal
+            end
+        else
+            local dryPos = isDrySolidFloorUnder(center + wallNormal * 6.5)
+            local dryNeg = isDrySolidFloorUnder(center - wallNormal * 6.5)
+            if dryNeg and not dryPos then
+                wallNormal = -wallNormal
+            elseif not dryPos then
+                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - center):Dot(wallNormal) < 0 then
+                    wallNormal = -wallNormal
+                end
+            end
         end
         -- Khi đứng trước mặt bảng nhìn thẳng vào tường (-wallNormal), bên phải là (-wallNormal) x Up = wallRight
         local expectedRight = horizUnitSg((-wallNormal):Cross(Vector3.new(0, 1, 0)))
@@ -1731,9 +1849,10 @@
         local hc = getHauntedCastleFolder()
         if not sgState.cachedGardenGrid then
             setSgStatus("🏆 Ải 5/6: Đang bay ra Vườn Haunted Castle quét lưới 2×5 (5 Cúp + 5 ô trống)...", "sg_stage5_garden")
+            local gardenPos = resolveLiveGardenPos(hc)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - SG_CFG.TROPHIES_POS).Magnitude > 45 then
-                toTarget(CFrame.new(SG_CFG.TROPHIES_POS), function() return not _G.AutoSoulGuitar end)
+            if hrp and (hrp.Position - gardenPos).Magnitude > 45 then
+                flySafeVerticalTo(gardenPos, function() return not _G.AutoSoulGuitar end)
                 return
             end
             task.wait(0.55)
@@ -1753,14 +1872,28 @@
             end
         end
 
+        hc = getHauntedCastleFolder()
+        local basementPos, floorCenter, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - SG_CFG.BASEMENT_POS).Magnitude > 35 then
-            setSgStatus("⚡ Ải 5/6: Đã đọc Vườn (" .. formatGridCompact(sgState.cachedGardenGrid.grid) .. ") — đang xuống Tầng Hầm...", "sg_stage5_fly_basement")
-            toTarget(CFrame.new(SG_CFG.BASEMENT_POS), function() return not _G.AutoSoulGuitar end)
+        if hrp and (hrp.Position - basementPos).Magnitude > 35 then
+            setSgStatus(
+                basementStreamed
+                    and ("⚡ Ải 5/6: Đã đọc Vườn (" .. formatGridCompact(sgState.cachedGardenGrid.grid) .. ") — đang vào Phòng Tầng Hầm...")
+                    or "⚡ Ải 5/6: Đang bay tới Sân Lâu Đài Haunted Castle để tải tọa độ Phòng Tầng Hầm...",
+                "sg_stage5_fly_basement"
+            )
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
             return
         end
 
         hc = getHauntedCastleFolder()
+        if not basementStreamed then
+            basementPos, floorCenter, basementStreamed = resolveLiveBasementPos(hc)
+            if basementStreamed and hrp and (hrp.Position - basementPos).Magnitude > 35 then
+                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+                return
+            end
+        end
         local tablet = hc and hc:FindFirstChild("Tablet")
         local clickFn = getClickDetectorFnSg()
         if not tablet or type(clickFn) ~= "function" then
@@ -1768,17 +1901,25 @@
             return
         end
 
-        local tabletInfo = readTabletGrid(tablet)
+        local tabletInfo = readTabletGrid(tablet, floorCenter)
         if not tabletInfo then
             task.wait(0.5)
             return
         end
 
-        -- Đứng sát trước mặt bảng mạch (cách ~6 studs) để mọi ClickDetector ăn 100%!
-        local standPos = tabletInfo.center + tabletInfo.wallNormal * 6.0
+        -- Đứng trên mặt sàn khô ráo ngay trước mặt bảng mạch (cách ~6.5 studs về phía phòng, tuyệt đối không xuyên tường ra biển!)
+        local rawStand = tabletInfo.center + tabletInfo.wallNormal * 6.5
+        local standY = floorCenter and (floorCenter.Y + 4.5) or math.max(tabletInfo.center.Y - 2.0, 20.0)
+        local standPos = Vector3.new(rawStand.X, standY, rawStand.Z)
+        local dryOk, dryY = isDrySolidFloorUnder(standPos)
+        if dryOk and dryY then
+            standPos = Vector3.new(standPos.X, dryY + 4.0, standPos.Z)
+        elseif floorCenter then
+            standPos = floorCenter + Vector3.new(0, 4.5, 0)
+        end
         hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
         if hrp and (hrp.Position - standPos).Magnitude > 11 then
-            toTarget(CFrame.new(standPos), function() return not _G.AutoSoulGuitar end)
+            flySafeVerticalTo(standPos, function() return not _G.AutoSoulGuitar end)
         end
 
         if not sgState.tabletCalib then
@@ -1858,13 +1999,15 @@
     local function stepPipesAndColorFloor()
         if not ensureSea(3, "Ải 6: Ghép màu 10 ô sàn Tầng Hầm") then return end
         setSgStatus("🎨 Ải 6/6: Đang đọc màu ống nước trên trần & bấm 10 ô sàn Tầng Hầm...", "sg_stage6_pipes")
+        local hc = getHauntedCastleFolder()
+        local basementPos = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - SG_CFG.BASEMENT_POS).Magnitude > 35 then
-            toTarget(CFrame.new(SG_CFG.BASEMENT_POS), function() return not _G.AutoSoulGuitar end)
+        if hrp and (hrp.Position - basementPos).Magnitude > 35 then
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
             return
         end
 
-        local hc = getHauntedCastleFolder()
+        hc = getHauntedCastleFolder()
         local lab = hc and hc:FindFirstChild("LabPuzzle")
         local clickFn = getClickDetectorFnSg()
         if not lab or type(clickFn) ~= "function" then
@@ -2163,12 +2306,14 @@
     -- Bước cuối: Chế tạo Soul Guitar / Skull Guitar tại Cỗ Máy Kì Lạ (Weird Machine — Tầng Hầm Haunted Castle)
     local function stepCraftSoulGuitar(silentProbe)
         if not ensureSea(3, "chế tạo Soul Guitar tại Tầng Hầm Haunted Castle") then return false end
+        local hc = getHauntedCastleFolder()
+        local basementPos = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - SG_CFG.BASEMENT_POS).Magnitude > 22 then
+        if hrp and (hrp.Position - basementPos).Magnitude > 22 then
             if not silentProbe then
-                setSgStatus("🎸 Đủ 6 Ải & Nguyên Liệu! Đang bay xuống Tầng Hầm chế tạo Soul Guitar...", "sg_craft")
+                setSgStatus("🎸 Đủ 6 Ải & Nguyên Liệu! Đang vào Tầng Hầm chế tạo Soul Guitar...", "sg_craft")
             end
-            toTarget(CFrame.new(SG_CFG.BASEMENT_POS), function() return not _G.AutoSoulGuitar end)
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
             return false
         end
         if (os.clock() - sgState.lastBuyTryAt) < 2.5 then return false end
@@ -2326,7 +2471,8 @@
         -- Thử mua nhanh 1 lần nếu đang ở Biển 3 (đề phòng server có đủ nguyên liệu trước khi client sync)
         if WorldSea == 3 and (os.clock() - sgState.lastBuyTryAt) >= 20 then
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - SG_CFG.BASEMENT_POS).Magnitude <= 80 then
+            local liveBase, _, baseLoaded = resolveLiveBasementPos(getHauntedCastleFolder())
+            if baseLoaded and hrp and (hrp.Position - liveBase).Magnitude <= 80 then
                 if stepCraftSoulGuitar(true) then return end
             end
         end
