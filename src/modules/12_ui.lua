@@ -3384,9 +3384,25 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             end,
         })
 
+        RaceUpgradeSection:AddToggle("AutoRaceV4Toggle", {
+            Title = "👑 Tự động Nâng Tộc V4 trọn gói (Biển 3 · Full Gear 5)",
+            Description = "Tự mở cổng Temple of Time → Săn Mirage + Blue Gear → Gạt Cần (Pull Lever) → Đứng cửa Trial Full Moon + Vượt ải 6 Tộc + PvP Arena → Lắp Đồng Hồ Cổ → Train Awakening & mua nâng cấp Ancient One.",
+            Default = _G.AutoRaceV4,
+            Callback = function(v)
+                _G.AutoRaceV4 = v
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+                if v then
+                    notify("👑 Nâng Tộc V4", "Đã bật chuỗi tự động Nâng Tộc V4 trọn gói (" .. (RaceModule.GetRaceDisplay and RaceModule.GetRaceDisplay() or "?") .. ")!", 6)
+                else
+                    stopFarmMovement()
+                end
+            end,
+        })
+
         RaceUpgradeSection:AddToggle("AutoMirageGearToggle", {
-            Title = "Tự săn Blue Gear — Mirage V4 (Biển 3)",
-            Description = "Lên đỉnh Mirage nhìn Trăng, bật V3 kích sáng và nhặt Blue Gear.",
+            Title = "🏝️ Tự săn Blue Gear — Mirage V4 & Gạt Cần (Biển 3)",
+            Description = "Tự gọi Mirage (nếu bật lái thuyền bên dưới), lên đỉnh khóa camera nhìn Trăng + bật V3 kích sáng, nhặt Blue Gear rồi tự về Temple gạt Cần.",
             Default = _G.AutoMirageGear,
             Callback = function(v)
                 _G.AutoMirageGear = v
@@ -3396,8 +3412,16 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             end,
         })
 
+        RaceUpgradeSection:AddToggle("AutoRaceV4SailMirageToggle", {
+            Title = "⛵ Tự lái thuyền Danger 5–6 gọi Mirage khi chưa có đảo",
+            Description = "Mặc định BẬT — khi chạy Auto V4 / Mirage Gear mà server chưa có Mirage sẽ tự mua thuyền ở Tiki Outpost ra biển sâu gọi Mirage.",
+            Default = _G.AutoRaceV4SailMirage,
+            Callback = function(v) _G.AutoRaceV4SailMirage = v end,
+        })
+
         RaceUpgradeSection:AddToggle("AutoRaceTrialToggle", {
-            Title = "Tự vượt ải Trial V4 (Biển 3)",
+            Title = "⚔️ Tự vào Cửa Trial Full Moon & Vượt ải 6 Tộc (Biển 3)",
+            Description = "Tự vào Temple of Time đứng đúng cửa Tộc, tự bật V3 đồng bộ khi Full Moon, tự vượt ải (Mink · Angel · Cyborg · Shark · Human · Ghoul) & tương tác Đồng Hồ Cổ.",
             Default = _G.AutoRaceTrial,
             Callback = function(v)
                 _G.AutoRaceTrial = v
@@ -3407,18 +3431,48 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             end,
         })
 
+        RaceUpgradeSection:AddToggle("AutoRaceV4KillTrialPvPToggle", {
+            Title = "🥊 Tự đánh PvP hạ đối thủ sau Trial (vào Đồng Hồ Cổ)",
+            Description = "Mặc định BẬT — sau khi vượt xong ải cá nhân sẽ tự hạ đối thủ còn lại trong đấu trường Temple of Time để mở lối vào phòng Đồng Hồ Cổ.",
+            Default = _G.AutoRaceV4KillTrialPvP,
+            Callback = function(v) _G.AutoRaceV4KillTrialPvP = v end,
+        })
+
+        RaceUpgradeSection:AddToggle("AutoRaceV4TrainToggle", {
+            Title = "🔥 Tự Train Awakening V4 & Mua nâng cấp Ancient One",
+            Description = "Đánh quái Haunted Castle sạc thanh RaceEnergy → tự biến hình Awakening (Y) luyện bậc → tự vào Temple of Time gặp Ancient One mua nâng cấp bằng Fragments.",
+            Default = _G.AutoRaceV4Train,
+            Callback = function(v)
+                _G.AutoRaceV4Train = v
+                RuntimeEnv._modeCacheAt = 0
+                if RaceModule.ResetProbe then RaceModule.ResetProbe() end
+                if v then
+                    notify("🔥 Train Race V4", "Đã bật tự luyện Awakening V4 & tự mua nâng cấp Ancient One!", 5)
+                else
+                    stopFarmMovement()
+                end
+            end,
+        })
+
+        RaceUpgradeSection:AddToggle("AutoRaceV4HopFullMoonToggle", {
+            Title = "🌕 Tự Hop Server tìm Full Moon (cho Trial V4)",
+            Description = "Tắt mặc định — bật lên để tự nhảy phòng tìm server đang có Trăng Tròn khi đứng chờ cửa Trial V4.",
+            Default = _G.AutoRaceV4HopFullMoon,
+            Callback = function(v) _G.AutoRaceV4HopFullMoon = v end,
+        })
+
         RaceUpgradeSection:AddToggle("AutoRaceV3SkillToggle", {
-            Title = "Tự bật kỹ năng Tộc V3 & Awakening V4",
+            Title = "⚡ Tự bật kỹ năng Tộc V3 & Awakening V4",
             Default = _G.AutoRaceV3Skill,
             Callback = function(v) _G.AutoRaceV3Skill = v end,
         })
 
         RaceUpgradeSection:AddButton({
-            Title = "Kiểm tra điều kiện Nâng Tộc (V1–V4)",
+            Title = "Kiểm tra chi tiết tiến độ Nâng Tộc (V1–V4 · Lever · Ancient One)",
             Callback = function()
                 task.spawn(function()
                     if RaceModule.CheckFullStatus then
-                        notify("Nâng Tộc V1–V4", RaceModule.CheckFullStatus(), 9)
+                        notify("Nâng Tộc V1–V4", RaceModule.CheckFullStatus(), 10)
                     end
                 end)
             end,
@@ -3447,6 +3501,16 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         RaceUpgradeSection:AddButton({
             Title = "Tới Cần Gạt — Pull Lever (V4 · Biển 3)",
             Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("Lever") end end,
+        })
+
+        RaceUpgradeSection:AddButton({
+            Title = "Tới NPC Ancient One — Mua nâng cấp V4 (Biển 3)",
+            Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("AncientOne") end end,
+        })
+
+        RaceUpgradeSection:AddButton({
+            Title = "Bay lên đỉnh Great Tree — Mở cổng Temple (Biển 3)",
+            Callback = function() if RaceModule.TeleportTo then RaceModule.TeleportTo("GreatTree") end end,
         })
 
         RaceUpgradeSection:AddButton({
@@ -5137,6 +5201,11 @@ local teleportOptionMap = {
         AutoSea3QuestToggle = "AutoSea3Quest",
         AutoRaceV2Toggle = "AutoRaceV2",
         AutoRaceV3Toggle = "AutoRaceV3",
+        AutoRaceV4Toggle = "AutoRaceV4",
+        AutoRaceV4SailMirageToggle = "AutoRaceV4SailMirage",
+        AutoRaceV4KillTrialPvPToggle = "AutoRaceV4KillTrialPvP",
+        AutoRaceV4TrainToggle = "AutoRaceV4Train",
+        AutoRaceV4HopFullMoonToggle = "AutoRaceV4HopFullMoon",
         AutoCyborgRaceToggle = "AutoCyborgRace",
         CyborgFistInsertedToggle = "CyborgFistInserted",
         CyborgChestHopToggle = "CyborgChestHop",

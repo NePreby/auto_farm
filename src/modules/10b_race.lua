@@ -4,13 +4,17 @@
     local AROWE_POS       = Vector3.new(-1981, 125, -75)
     local SWAN_PIRATE_POS = Vector3.new(1065, 138, 1324)
 
-    -- Tọa độ Sea 3: Temple of Time, Cần gạt (Lever) & Cửa Trial từng tộc
+    -- Tọa độ Sea 3: Temple of Time, Cần gạt (Lever), Ancient One, Đồng Hồ Cổ & Cửa Trial từng tộc
     local TEMPLE_OF_TIME_POS = Vector3.new(28286.355, 14895.301, 102.624)
     local LEVER_POS          = Vector3.new(28575, 14937, 72)
+    local ANCIENT_ONE_POS    = Vector3.new(28973.15, 14890.0, -120.5)
+    local CLOCK_ROOM_POS     = Vector3.new(29551.0, 15069.0, -85.0)
     local GREAT_TREE_TOP_POS = Vector3.new(3028, 2281, -7325)
+    local CASTLE_SEA_POS     = Vector3.new(-5075.509, 314.515, -3150.022)
     local RACE_DOOR_POS = {
         Human   = Vector3.new(29221, 14890, -205),
         Mink    = Vector3.new(29012, 14890, -380),
+        Rabbit  = Vector3.new(29012, 14890, -380),
         Fishman = Vector3.new(28224, 14890, -210),
         Shark   = Vector3.new(28224, 14890, -210),
         Skypiea = Vector3.new(28960, 14919, 235),
@@ -18,6 +22,12 @@
         Cyborg  = Vector3.new(28492, 14895, -422),
         Ghoul   = Vector3.new(28674, 14890, 445),
     }
+    local V4_TRAIN_CAMPS = {
+        Vector3.new(-8761.3, 164.8, 6161.2),  -- Haunted Castle: Reborn Skeleton
+        Vector3.new(-9506.4, 176.1, 6172.3),  -- Haunted Castle: Demonic Soul
+        Vector3.new(-10144.1, 138.6, 6243.4), -- Haunted Castle: Living Zombie
+    }
+    local V4_TRAIN_MOBS = { "Reborn Skeleton", "Demonic Soul", "Living Zombie", "Posessed Mummy" }
 
     -- Các điểm spawn Hoa Xanh (ban đêm) và Hoa Đỏ (ban ngày) tại Sea 2
     local BLUE_FLOWER_SPOTS = {
@@ -90,9 +100,32 @@
     local cachedTrialKind = nil
     local lastInvScanAt = 0
     local cachedHasMirrorFractal = nil
+    local cachedHasValkyrieHelm = nil
     local chestFailCounts = setmetatable({}, {__mode = "k"})
     local ignoredRaceChests = setmetatable({}, {__mode = "k"})
     local blueGearNotified = false
+    local v4State = {
+        progAt = 0,
+        progRaw = nil,
+        templeUnlocked = false,
+        hasBlueGear = false,
+        leverPulled = false,
+        upgradeAt = 0,
+        upgradeKind = "unknown", -- ready_buy | need_train | need_trial | maxed | unknown
+        upgradeRaw = "",
+        upgradeCost = 0,
+        blueGearCollected = false,
+        mirageCamLocked = false,
+        lastTempleWarpAt = 0,
+        lastHopAt = 0,
+        lastDoorPulseAt = 0,
+        lastBuyAt = 0,
+        lastLeverTryAt = 0,
+        lastClockTryAt = 0,
+        trainCampIdx = 1,
+        wasTransformed = false,
+        trainSessions = 0,
+    }
 
     local function getRaceName()
         local data = getPlayerData()
@@ -134,29 +167,35 @@
     local function checkHasMirrorFractal(force)
         local now = os.clock()
         if not force and cachedHasMirrorFractal ~= nil and (now - lastInvScanAt) < 12 then
-            return cachedHasMirrorFractal
+            return cachedHasMirrorFractal, cachedHasValkyrieHelm == true
         end
         lastInvScanAt = now
-        local found = false
+        local foundFractal = false
+        local foundHelm = false
         local ok, inv = safeCommF("getInventory")
         if ok and type(inv) == "table" then
             for _, entry in pairs(inv) do
                 local name = type(entry) == "table" and tostring(entry.Name or entry.name or "") or tostring(entry or "")
-                if string.lower(name):find("mirror fractal", 1, true) then
-                    found = true
-                    break
+                local low = string.lower(name)
+                if low:find("mirror fractal", 1, true) then
+                    foundFractal = true
+                elseif low:find("valkyrie helm", 1, true) then
+                    foundHelm = true
                 end
+                if foundFractal and foundHelm then break end
             end
         end
-        cachedHasMirrorFractal = found
-        return found
+        cachedHasMirrorFractal = foundFractal
+        cachedHasValkyrieHelm = foundHelm
+        return foundFractal, foundHelm
     end
 
     local function detectRaceTierLabel(forceProbe)
         if hasAwakeningTool() then
             return "V4"
         end
-        local anyRaceOn = _G.AutoRaceV2 or _G.AutoRaceV3 or _G.AutoCyborgRace or _G.AutoMirageGear or _G.AutoRaceTrial
+        local anyRaceOn = _G.AutoRaceV2 or _G.AutoRaceV3 or _G.AutoRaceV4 or _G.AutoRaceV4Train
+            or _G.AutoCyborgRace or _G.AutoMirageGear or _G.AutoRaceTrial
         local now = os.clock()
         if forceProbe or (anyRaceOn and (now - lastTierProbeAt >= 20)) then
             lastTierProbeAt = now
@@ -996,37 +1035,293 @@
         end
     end
 
+    -- ====== HỆ THỐNG RACE V4 TOÀN DIỆN (TEMPLE OF TIME · BLUE GEAR · PULL LEVER · 6 TRIAL · PVP ARENA · CLOCK · TRAIN ANCIENT ONE) ======
+    local function getV4FragmentsCount()
+        local data = getPlayerData()
+        local f = data and data:FindFirstChild("Fragments")
+        return f and tonumber(f.Value) or 0
+    end
+
+    local function isInTempleDimension(hrp)
+        if not hrp then
+            local char = Player.Character
+            hrp = char and char:FindFirstChild("HumanoidRootPart")
+        end
+        return hrp ~= nil and hrp.Position.Y > 10000 and hrp.Position.X > 20000
+    end
+
+    local function releaseMirageCamera()
+        if not v4State.mirageCamLocked then return end
+        v4State.mirageCamLocked = false
+        pcall(function()
+            local cam = workspace.CurrentCamera
+            if cam and cam.CameraType == Enum.CameraType.Scriptable then
+                cam.CameraType = Enum.CameraType.Custom
+            end
+        end)
+    end
+
+    local function probeV4Progress(force)
+        if WorldSea ~= 3 then return v4State end
+        local now = os.clock()
+        if (not force) and v4State.progAt > 0 and (now - v4State.progAt) < 12 then
+            return v4State
+        end
+        v4State.progAt = now
+        local ok, res = safeCommF("RaceV4Progress", "Check")
+        if ok then
+            v4State.progRaw = res
+            if type(res) == "number" then
+                if res >= 2 then v4State.templeUnlocked = true end
+                if res >= 3 then v4State.hasBlueGear = true end
+                if res >= 4 then v4State.leverPulled = true end
+            elseif type(res) == "table" then
+                if res.Teleport or res.Temple or res.Begin or res.SealedKing then
+                    v4State.templeUnlocked = true
+                end
+                if res.Gear or res.BlueGear or res.Mirage then
+                    v4State.hasBlueGear = true
+                end
+                if res.Lever or res.Pulled or res.PulledLever or res.Trials then
+                    v4State.templeUnlocked = true
+                    v4State.hasBlueGear = true
+                    v4State.leverPulled = true
+                end
+            elseif type(res) == "string" then
+                local low = string.lower(res)
+                if low:find("pull", 1, true) or low:find("lever", 1, true) then
+                    v4State.templeUnlocked = true
+                    v4State.hasBlueGear = true
+                elseif low:find("trial", 1, true) or low:find("ready", 1, true) or low:find("complete", 1, true) then
+                    v4State.templeUnlocked = true
+                    v4State.hasBlueGear = true
+                    v4State.leverPulled = true
+                end
+            end
+        end
+        if hasAwakeningTool() then
+            v4State.templeUnlocked = true
+            v4State.hasBlueGear = true
+            v4State.leverPulled = true
+        end
+        return v4State
+    end
+
+    local function probeUpgradeRace(force)
+        if WorldSea ~= 3 then return v4State end
+        local now = os.clock()
+        if (not force) and v4State.upgradeAt > 0 and (now - v4State.upgradeAt) < 12 then
+            return v4State
+        end
+        v4State.upgradeAt = now
+        local ok, res = safeCommF("UpgradeRace", "Check")
+        if not ok then return v4State end
+        v4State.upgradeRaw = tostring(res or "")
+        if type(res) == "number" then
+            -- Blox Fruits UpgradeRace("Check"): 1 = đủ điều kiện mua nâng cấp (ready_buy), 2 = cần train thêm (need_train), 3 = cần đi Trial tiếp (need_trial), 4/5 = đã max hoặc hoàn tất
+            if res == 1 then
+                v4State.upgradeKind = "ready_buy"
+            elseif res == 2 then
+                v4State.upgradeKind = "need_train"
+            elseif res == 3 then
+                v4State.upgradeKind = "need_trial"
+            elseif res >= 4 or res == -2 then
+                v4State.upgradeKind = "maxed"
+            else
+                v4State.upgradeKind = "unknown"
+            end
+        elseif type(res) == "string" then
+            local low = string.lower(res)
+            local digits = string.gsub(res, ",", "")
+            local parsedCost = tonumber(string.match(digits, "(%d%d%d+)"))
+            if parsedCost and parsedCost >= 1000 and parsedCost <= 10000 then
+                v4State.upgradeCost = parsedCost
+            end
+            if low:find("max", 1, true) or low:find("fully", 1, true) or low:find("all gear", 1, true) or low:find("mastered", 1, true) then
+                v4State.upgradeKind = "maxed"
+            elseif low:find("trial", 1, true) or low:find("clock", 1, true) or low:find("full moon", 1, true) then
+                v4State.upgradeKind = "need_trial"
+            elseif low:find("train", 1, true) or low:find("awaken", 1, true) or low:find("more", 1, true) or low:find("use your", 1, true) then
+                v4State.upgradeKind = "need_train"
+            elseif low:find("fragment", 1, true) or low:find("buy", 1, true) or low:find("ready", 1, true) or low:find("upgrade", 1, true) then
+                v4State.upgradeKind = "ready_buy"
+            else
+                v4State.upgradeKind = "unknown"
+            end
+        end
+        return v4State
+    end
+
+    local function ensureInsideTempleOfTime(statusPrefix)
+        if isInTempleDimension() then
+            v4State.templeUnlocked = true
+            return true
+        end
+        local now = os.clock()
+        if (now - v4State.lastTempleWarpAt) < 1.8 then
+            return false
+        end
+        v4State.lastTempleWarpAt = now
+
+        -- Cách 1: Dịch chuyển trực tiếp bằng RaceV4Progress("Teleport")
+        safeCommF("RaceV4Progress", "Teleport")
+        local dl = os.clock() + 0.95
+        while os.clock() < dl and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            if isInTempleDimension() then
+                v4State.templeUnlocked = true
+                return true
+            end
+            task.wait(0.08)
+        end
+
+        -- Cách 2: Cổng vào Temple of Time qua requestEntrance
+        safeCommF("requestEntrance", TEMPLE_OF_TIME_POS)
+        dl = os.clock() + 0.85
+        while os.clock() < dl and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            if isInTempleDimension() then
+                v4State.templeUnlocked = true
+                return true
+            end
+            task.wait(0.08)
+        end
+
+        -- Cách 3: Chưa mở cổng Temple -> bay lên đỉnh Great Tree gặp Mysterious Force kích mở!
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - GREAT_TREE_TOP_POS).Magnitude > 45 then
+            raceStatusText = (statusPrefix or "Race V4") .. ": Đang bay lên đỉnh Great Tree gặp Mysterious Force mở cổng Temple of Time..."
+            toTarget(CFrame.new(GREAT_TREE_TOP_POS), function()
+                return isInTempleDimension() or (not (_G.AutoRaceV4 or _G.AutoRaceTrial or _G.AutoMirageGear or _G.AutoRaceV4Train))
+            end)
+            return false
+        end
+        raceStatusText = (statusPrefix or "Race V4") .. ": Đang nói chuyện Mysterious Force trên đỉnh Great Tree..."
+        safeCommF("RaceV4Progress", "Begin")
+        task.wait(0.25)
+        safeCommF("RaceV4Progress", "Check")
+        task.wait(0.25)
+        safeCommF("RaceV4Progress", "Teleport")
+        task.wait(0.65)
+        if isInTempleDimension() then
+            v4State.templeUnlocked = true
+            return true
+        end
+        return false
+    end
+
+    local function exitTempleOfTime()
+        if not isInTempleDimension() then return true end
+        safeCommF("RaceV4Progress", "TeleportBack")
+        local dl = os.clock() + 0.95
+        while os.clock() < dl and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            if not isInTempleDimension() then return true end
+            task.wait(0.08)
+        end
+        safeCommF("requestEntrance", CASTLE_SEA_POS)
+        task.wait(0.6)
+        return not isInTempleDimension()
+    end
+
+    local function stepUnlockTempleOfTime()
+        if not ensureInsideTempleOfTime("🏛️ V4 Bước 1/4") then
+            return
+        end
+        raceStatusText = "🏛️ V4 Bước 1/4: Đã vào Temple of Time — đang kích hoạt chuỗi Sealed King..."
+        safeCommF("RaceV4Progress", "Check")
+        task.wait(0.2)
+        safeCommF("RaceV4Progress", "Begin")
+        task.wait(0.25)
+        probeV4Progress(true)
+        v4State.templeUnlocked = true
+    end
+
+    local function stepPullTempleLever()
+        if not ensureInsideTempleOfTime("🔧 V4 Gạt Cần") then
+            return
+        end
+        local map = workspace:FindFirstChild("Map")
+        local tot = map and map:FindFirstChild("Temple of Time")
+        local leverObj = tot and (tot:FindFirstChild("Lever", true) or tot:FindFirstChild("PullLever", true))
+        local leverPart = leverObj and (leverObj:IsA("BasePart") and leverObj or leverObj:FindFirstChildWhichIsA("BasePart", true))
+        local targetPos = (leverPart and leverPart.Position) or LEVER_POS
+
+        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - targetPos).Magnitude > 14 then
+            raceStatusText = "🔧 V4 Bước 3/4: Đang bay tới Cần Gạt (Pull Lever) tại Temple of Time..."
+            toTarget(CFrame.new(targetPos + Vector3.new(0, 2, 0)), function()
+                return not (_G.AutoRaceV4 or _G.AutoMirageGear)
+            end)
+            return
+        end
+
+        local now = os.clock()
+        if (now - v4State.lastLeverTryAt) < 1.8 then return end
+        v4State.lastLeverTryAt = now
+        holdWaitHover(targetPos + Vector3.new(0, 2, 0))
+        raceStatusText = "🔧 V4 Bước 3/4: Đang gạt Cần Gạt (Pull Lever) mở khóa 6 cửa Trial..."
+        if leverPart then
+            touchPartSafely(leverPart)
+        end
+        safeCommF("RaceV4Progress", "Check")
+        task.wait(0.45)
+        probeV4Progress(true)
+        if v4State.leverPulled then
+            notify("🔧 ĐÃ GẠT CẦN TEMPLE OF TIME!", "Đã mở khóa vĩnh viễn 6 cửa Trial V4 — sẵn sàng vào Trial khi Full Moon!", 8)
+        end
+    end
+
     local function stepMirageGear()
         local race = getRaceName()
         if race == "Draco" then
-            raceStatusText = "Tộc Draco V4 mở khóa qua Prehistoric Island & Dragon Tether, không dùng Mirage Blue Gear."
+            releaseMirageCamera()
+            raceStatusText = "Tộc Draco V4 mở khóa qua Đảo Tiền Sử (Prehistoric Island) & Dragon Tether, không dùng Mirage Blue Gear."
             _G.AutoMirageGear = false
             stopFarmMovement()
             return
         end
         if WorldSea ~= 3 then
+            releaseMirageCamera()
             raceStatusText = "Săn Blue Gear (V4) chỉ thực hiện tại Biển 3 (Sea 3)."
+            return
+        end
+
+        -- Nếu đang ở bên trong Temple of Time -> thoát ra ngoài biển trước khi đi săn Mirage!
+        if isInTempleDimension() then
+            exitTempleOfTime()
+            return
+        end
+
+        -- Nếu đã nhặt được Blue Gear trong phiên này -> tự quay về Temple of Time gạt Cần Gạt (Pull Lever) luôn!
+        if v4State.blueGearCollected and not v4State.leverPulled then
+            releaseMirageCamera()
+            stepPullTempleLever()
             return
         end
 
         local mirage, mirageLocPos = findMirageIsland()
         if not mirage and not mirageLocPos then
+            releaseMirageCamera()
             blueGearNotified = false
-            raceStatusText = "V4 Mirage: Chưa thấy Mirage Island trong máy chủ."
+            if _G.AutoRaceV4SailMirage == true and RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea3MirageHunt then
+                local sailState = RuntimeEnv.HAOTOOL_SEA_HUNT.StepSea3MirageHunt()
+                raceStatusText = "⛵ V4 Mirage: " .. tostring(RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS or ("Đang lái thuyền Danger 5–6 gọi Mirage (" .. tostring(sailState) .. ")..."))
+            else
+                raceStatusText = "🏝️ V4 Mirage: Chưa thấy Mirage Island trong server (bật 'Tự lái thuyền gọi Mirage' để tự đi tìm)."
+            end
             return
         end
 
         if not checkHasMirrorFractal(false) and (os.clock() - lastRaceWarnAt) >= 20 then
             lastRaceWarnAt = os.clock()
-            notify("⚠️ Mirage V4 — Thiếu Mirror Fractal", "Cần có Mirror Fractal (hạ Dough King) & đã gặp Sealed King mới kích sáng được Blue Gear!", 7)
+            notify("⚠️ Mirage V4 — Thiếu Mirror Fractal", "Cần có Mirror Fractal (hạ Dough King) & đã mở Temple of Time mới kích sáng được Blue Gear!", 7)
         end
 
         -- Nếu Mirage chỉ mới hiện trong _WorldOrigin.Locations (chưa stream vào Map) -> bay lại gần để Roblox tải đảo!
         if not mirage and mirageLocPos then
+            releaseMirageCamera()
             raceStatusText = "🏝️ Phát hiện Mirage Island từ xa! Đang bay tới tải đảo..."
             toTarget(CFrame.new(mirageLocPos + Vector3.new(0, 220, 0)), function()
                 local m = findMirageIsland()
-                return (not _G.AutoMirageGear) or (m ~= nil)
+                return (not (_G.AutoMirageGear or _G.AutoRaceV4)) or (m ~= nil)
             end)
             return
         end
@@ -1034,26 +1329,34 @@
         -- 1. Chỉ nhặt Blue Gear khi ĐÃ HIỆN HÌNH (Transparency < 0.5)
         local gear = findBlueGear(mirage)
         if gear then
+            releaseMirageCamera()
             raceStatusText = "✨ ĐÃ THẤY BLUE GEAR! Đang bay tới nhặt ngay..."
             toTarget(gear.CFrame + Vector3.new(0, 2, 0))
             touchPartSafely(gear)
+            task.wait(0.35)
+            if (not gear.Parent) or gear.Transparency >= 0.5 then
+                v4State.blueGearCollected = true
+                v4State.hasBlueGear = true
+                probeV4Progress(true)
+            end
             if not blueGearNotified then
                 blueGearNotified = true
-                notify("✨ Race V4 • Blue Gear", "Đã bay tới chạm & nhặt Blue Gear! Hãy vào Temple of Time gạt cần (Pull Lever).", 8)
+                notify("✨ Race V4 • ĐÃ NHẶT BLUE GEAR!", "Đang tự động quay về Temple of Time gạt Cần Gạt (Pull Lever) mở 6 cửa Trial!", 9)
             end
             return
         end
 
-        -- 2. Chưa thấy Blue Gear -> Lên đỉnh cao nhất Mirage, đợi ban đêm, nhìn thẳng Mặt Trăng & kích Tộc V3!
+        -- 2. Chưa thấy Blue Gear -> Lên đỉnh cao nhất Mirage, khóa camera nhìn thẳng Mặt Trăng liên tục & kích Tộc V3!
         local highest = findMirageHighestPart(mirage)
         if highest then
             local standPos = highest.Position + Vector3.new(0, 6, 0)
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - standPos).Magnitude > 22 then
+                releaseMirageCamera()
                 raceStatusText = "🏝️ Mirage đang mở: Đang bay lên đỉnh cao nhất..."
                 toTarget(CFrame.new(standPos), function()
-                    return (not _G.AutoMirageGear) or (findBlueGear(mirage) ~= nil)
+                    return (not (_G.AutoMirageGear or _G.AutoRaceV4)) or (findBlueGear(mirage) ~= nil)
                 end)
                 return
             end
@@ -1062,13 +1365,16 @@
             if isNightTime() then
                 raceStatusText = isFullMoonNow()
                     and "🌕 Mirage + Full Moon: Đang khóa camera nhìn Trăng & bật Tộc V3 kích sáng Blue Gear..."
-                    or "🌙 Mirage Ban Đêm: Đang nhìn Trăng & bật Tộc V3 kích cộng hưởng Mirror Fractal..."
+                    or "🌙 Mirage Ban Đêm: Đang khóa camera nhìn Trăng & bật Tộc V3 kích cộng hưởng Mirror Fractal..."
                 pcall(function()
                     local cam = workspace.CurrentCamera
                     local moonDir = Lighting:GetMoonDirection()
                     if cam and moonDir and moonDir.Magnitude > 0 then
-                        local pos = cam.CFrame.Position
-                        cam.CFrame = CFrame.lookAt(pos, pos + moonDir * 100)
+                        local head = char and char:FindFirstChild("Head")
+                        local originPos = (head and head.Position) or (standPos + Vector3.new(0, 2, 0))
+                        cam.CameraType = Enum.CameraType.Scriptable
+                        v4State.mirageCamLocked = true
+                        cam.CFrame = CFrame.lookAt(originPos, originPos + moonDir.Unit * 120)
                     end
                 end)
                 local now = os.clock()
@@ -1077,13 +1383,18 @@
                     activateRaceAbility(true)
                 end
             else
+                releaseMirageCamera()
                 raceStatusText = "🏝️ Đã đứng trên đỉnh Mirage — đang chờ trời tối để nhìn Trăng kích Blue Gear..."
             end
         end
     end
 
-    -- Quét ĐÚNG thư mục Trial cụ thể (KHÔNG quét workspace.Map:GetDescendants() gây lag 1 FPS!)
+    -- Quét ĐÚNG thư mục Trial cụ thể (CHỈ chạy khi đang ở trong chiều không gian Temple/Trial Y > 10000!)
     local function detectActiveTrialRoom(hrp)
+        if not isInTempleDimension(hrp) then
+            cachedTrialKind, cachedTrialFinish = nil, nil
+            return nil, nil
+        end
         local now = os.clock()
         if cachedTrialFinish and cachedTrialFinish.Parent and (now - lastTrialScanAt) < 1.0 then
             if (cachedTrialFinish.Position - hrp.Position).Magnitude <= 1400 then
@@ -1123,6 +1434,63 @@
         return nil, nil
     end
 
+    local function findTrialPvpOpponentInTemple(myRoot)
+        if not myRoot or not isInTempleDimension(myRoot) then return nil, nil, math.huge end
+        -- Chỉ PvP trong đấu trường trung tâm Temple of Time (sau khi hoàn thành ải Trial cá nhân!)
+        if (myRoot.Position - TEMPLE_OF_TIME_POS).Magnitude > 420 then
+            return nil, nil, math.huge
+        end
+        local bestPlr, bestChar, bestRoot, bestDist = nil, nil, nil, 360
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= Player then
+                local pChar = plr.Character
+                local pHum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+                local pRoot = pChar and pChar:FindFirstChild("HumanoidRootPart")
+                if pHum and pHum.Health > 0 and pRoot and isInTempleDimension(pRoot) then
+                    -- Chỉ đánh đối thủ cũng đang ở trong khu đấu trường Temple (tránh đánh người đứng ngoài cửa chờ)
+                    if (pRoot.Position - TEMPLE_OF_TIME_POS).Magnitude <= 340 then
+                        local d = (pRoot.Position - myRoot.Position).Magnitude
+                        if d < bestDist then
+                            bestDist = d
+                            bestPlr = plr
+                            bestChar = pChar
+                            bestRoot = pRoot
+                        end
+                    end
+                end
+            end
+        end
+        return bestPlr, bestChar, bestRoot, bestDist
+    end
+
+    local function tryHandleAncientClockRoom(hrp)
+        if not isInTempleDimension(hrp) then return false end
+        local map = workspace:FindFirstChild("Map")
+        local tot = map and map:FindFirstChild("Temple of Time")
+        local clockObj = tot and (tot:FindFirstChild("Clock", true) or tot:FindFirstChild("AncientClock", true))
+        local clockPart = clockObj and (clockObj:IsA("BasePart") and clockObj or clockObj:FindFirstChildWhichIsA("BasePart", true))
+        local clockPos = (clockPart and clockPart.Position) or CLOCK_ROOM_POS
+        if (hrp.Position - clockPos).Magnitude > 175 then
+            return false
+        end
+
+        raceStatusText = "🕰️ ĐÃ VÀO PHÒNG ĐỒNG HỒ CỔ! Đang áp sát Đồng Hồ để lắp Gear thức tỉnh V4..."
+        if (hrp.Position - clockPos).Magnitude > 12 then
+            toTarget(CFrame.new(clockPos + Vector3.new(0, 3, 0)))
+            return true
+        end
+        holdWaitHover(clockPos + Vector3.new(0, 3, 0))
+        local now = os.clock()
+        if (now - v4State.lastClockTryAt) >= 2.0 then
+            v4State.lastClockTryAt = now
+            if clockPart then touchPartSafely(clockPart) end
+            safeCommF("UpgradeRace", "Buy")
+            notify("🕰️ PHÒNG ĐỒNG HỒ CỔ V4!", "Đã tương tác Đồng Hồ Cổ — chọn bánh răng (Đỏ/Xanh) nếu bảng lắp Gear đang mở!", 8)
+            probeUpgradeRace(true)
+        end
+        return true
+    end
+
     local function stepRaceTrial()
         if WorldSea ~= 3 then
             raceStatusText = "Auto Trial V4 chỉ hoạt động tại Biển 3 (Sea 3)."
@@ -1133,21 +1501,46 @@
         if not hrp then return end
 
         local race = getRaceName()
-        local trialKind, trialPart = detectActiveTrialRoom(hrp)
+        if race == "Draco" then
+            raceStatusText = "Tộc Draco dùng Đảo Tiền Sử (Prehistoric Island), không đi cửa Trial Temple of Time."
+            return
+        end
 
-        -- 1. Phòng Trial vượt ải (Mink / Angel): bay thẳng tới FinishPart chạm đích
+        -- 0. Nếu chưa ở trong Temple of Time (Y < 10000): tự động Hop tìm Full Moon (nếu bật) hoặc vào thẳng Temple of Time đứng sẵn trước cửa Tộc!
+        if not isInTempleDimension(hrp) then
+            if (not isFullMoonNow()) and _G.AutoRaceV4HopFullMoon == true then
+                local now = os.clock()
+                if (now - v4State.lastHopAt) >= 7.0 then
+                    v4State.lastHopAt = now
+                    raceStatusText = "🌕 Trial V4: Chưa có Full Moon — đang tự Hop Server tìm phòng Full Moon..."
+                    notify("🌕 Hop tìm Full Moon (V4)", "Phòng hiện tại chưa có Trăng Tròn — đang đổi server mới!", 5)
+                    if type(serverHop) == "function" then serverHop(false) end
+                end
+                return
+            end
+            ensureInsideTempleOfTime("🏛️ Trial V4")
+            return
+        end
+
+        -- 1. Phòng Đồng Hồ Cổ (sau khi thắng PvP Trial!)
+        if tryHandleAncientClockRoom(hrp) then
+            return
+        end
+
+        -- 2. Đang ở trong phòng Trial vượt ải (Mink / Angel): bay thẳng tới FinishPart chạm đích!
+        local trialKind, trialPart = detectActiveTrialRoom(hrp)
         if (trialKind == "MinkTrial" or trialKind == "SkyTrial") and trialPart then
-            raceStatusText = "Auto Trial (" .. trialKind .. "): Đang bay thẳng tới đích vượt ải!"
+            raceStatusText = "🏃 Auto Trial (" .. trialKind .. "): Đang bay thẳng tới đích vượt ải!"
             toTarget(trialPart.CFrame + Vector3.new(0, 3, 0))
             touchPartSafely(trialPart)
             return
         end
 
-        -- 2. Phòng Cyborg Trial: bay lơ lửng cao né toàn bộ bom rơi!
+        -- 3. Phòng Cyborg Trial: bay lơ lửng cao né toàn bộ bom rơi!
         if trialKind == "CyborgTrial" and trialPart then
-            local safeBombPos = Vector3.new(trialPart.Position.X, trialPart.Position.Y + 65, trialPart.Position.Z)
-            raceStatusText = "Auto Trial (Cyborg): Đang bay cao né bom an toàn..."
-            if (hrp.Position - safeBombPos).Magnitude > 25 then
+            local safeBombPos = Vector3.new(trialPart.Position.X, trialPart.Position.Y + 68, trialPart.Position.Z)
+            raceStatusText = "💣 Auto Trial (Cyborg): Đang bay cao né toàn bộ bom an toàn..."
+            if (hrp.Position - safeBombPos).Magnitude > 22 then
                 toTarget(CFrame.new(safeBombPos))
             else
                 holdWaitHover(safeBombPos)
@@ -1155,16 +1548,16 @@
             return
         end
 
-        -- 3. Phòng Shark (Fishman) Trial: tiêu diệt Sea Beast trong phòng Trial bằng full chiêu đa vũ khí
+        -- 4. Phòng Shark (Fishman) Trial: tiêu diệt Sea Beast trong phòng Trial (chỉ trong chiều không gian Trial Y > 10000!)
         if race == "Fishman" or race == "Shark" then
             local seaBeasts = workspace:FindFirstChild("SeaBeasts")
             if seaBeasts then
                 for _, sb in ipairs(seaBeasts:GetChildren()) do
                     local root = sb:FindFirstChild("HumanoidRootPart") or sb.PrimaryPart or sb:FindFirstChildWhichIsA("BasePart")
                     local alive = (type(RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE) == "function" and RuntimeEnv.HAOTOOL_IS_SEABEAST_ALIVE(sb))
-                    if alive and root and (root.Position - hrp.Position).Magnitude <= 1200 then
+                    if alive and root and root.Position.Y > 10000 and (root.Position - hrp.Position).Magnitude <= 1200 then
                         local lastSkill = tostring(RuntimeEnv.HAOTOOL_SEABEAST_LAST_SKILL or "Full chiêu")
-                        raceStatusText = "Auto Trial (Shark): Đang đánh Trial Sea Beast (" .. lastSkill .. ")..."
+                        raceStatusText = "🦈 Auto Trial (Shark): Đang hạ Trial Sea Beast (" .. lastSkill .. ")..."
                         if type(RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST) == "function" then
                             RuntimeEnv.HAOTOOL_ENGAGE_SEABEAST(sb, root)
                         end
@@ -1174,14 +1567,14 @@
             end
         end
 
-        -- 4. Phòng Trial đánh quái (Human / Ghoul): tự đánh quái gần nhất trong bán kính 700 studs
+        -- 5. Phòng Trial đánh quái (Human / Ghoul): CHỈ đánh quái nằm trong chiều không gian Trial (Y > 10000, bán kính <= 550 studs)!
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
-            local closest, bestDist = nil, 700
+            local closest, bestDist = nil, 550
             for _, mob in ipairs(enemies:GetChildren()) do
                 local hum = mob:FindFirstChildOfClass("Humanoid")
                 local root = mob:FindFirstChild("HumanoidRootPart")
-                if hum and hum.Health > 0 and root then
+                if hum and hum.Health > 0 and root and root.Position.Y > 10000 then
                     local d = (root.Position - hrp.Position).Magnitude
                     if d < bestDist then
                         bestDist = d
@@ -1190,16 +1583,264 @@
                 end
             end
             if closest then
-                raceStatusText = "Auto Trial: Đang tiêu diệt " .. closest.Name .. "..."
+                raceStatusText = "⚔️ Auto Trial (" .. getRaceDisplayName(race) .. "): Đang dọn " .. closest.Name .. "..."
                 engageTarget(closest, closest.Name, _G.SelectWeapon, false)
                 return
             end
         end
 
+        -- 6. Đấu trường PvP sau khi vượt ải Trial (hạ đối thủ cuối cùng để mở cầu thang vào Đồng Hồ Cổ!)
+        if _G.AutoRaceV4KillTrialPvP == true then
+            local oppPlr, oppChar, oppRoot, oppDist = findTrialPvpOpponentInTemple(hrp)
+            if oppPlr and oppChar and oppRoot then
+                activateRaceAbility(false)
+                if oppDist > 45 then
+                    raceStatusText = string.format("🥊 PvP Trial V4: Đang áp sát đối thủ %s (%dm)...", oppPlr.Name, math.floor(oppDist))
+                    toTarget(CFrame.new(oppRoot.Position + Vector3.new(0, 12, 0)), function()
+                        return (not (_G.AutoRaceTrial or _G.AutoRaceV4)) or (not oppRoot.Parent)
+                    end)
+                else
+                    raceStatusText = "🥊 PvP Trial V4: Đang hạ " .. oppPlr.Name .. " giành quyền vào Đồng Hồ Cổ!"
+                    engageTarget(oppChar, oppPlr.Name, _G.SelectWeapon, true, true)
+                end
+                return
+            end
+        end
+
+        -- 7. Chưa vào phòng Trial -> tự đứng sát Cửa Trial đúng Tộc & tự bật Tộc V3 đồng bộ khi Full Moon!
         clearFarmTarget()
-        raceStatusText = isFullMoonNow()
-            and "🌕 Full Moon! Đứng trước Cửa Trial đúng Tộc & bấm kích hoạt Tộc V3 để mở phòng Trial!"
-            or "Auto Trial V4: Đang chờ vào phòng Trial (dùng nút Di chuyển tới Cửa Tộc trước giờ Full Moon)."
+        local doorPos = RACE_DOOR_POS[race] or TEMPLE_OF_TIME_POS
+        if (hrp.Position - doorPos).Magnitude > 14 then
+            raceStatusText = "🚪 Trial V4: Đang bay tới Cửa Trial tộc " .. getRaceDisplayName(race) .. "..."
+            toTarget(CFrame.new(doorPos + Vector3.new(0, 2.5, 0)), function()
+                return not (_G.AutoRaceTrial or _G.AutoRaceV4)
+            end)
+            return
+        end
+        holdWaitHover(doorPos + Vector3.new(0, 2.5, 0))
+
+        if isFullMoonNow() then
+            raceStatusText = "🌕 FULL MOON tại Cửa " .. getRaceDisplayName(race) .. "! Đang tự bật Tộc V3 đồng bộ mở Trial (cần 3 tộc khác nhau)..."
+            local now = os.clock()
+            if (now - v4State.lastDoorPulseAt) >= 2.2 then
+                v4State.lastDoorPulseAt = now
+                activateRaceAbility(true)
+            end
+        else
+            if _G.AutoRaceV4HopFullMoon == true then
+                local now = os.clock()
+                if (now - v4State.lastHopAt) >= 7.0 then
+                    v4State.lastHopAt = now
+                    raceStatusText = "🌕 Trial V4: Hết/chưa có Full Moon — đang Hop Server tìm Full Moon..."
+                    if type(serverHop) == "function" then serverHop(false) end
+                end
+            else
+                raceStatusText = "⏳ Đã đứng sẵn tại Cửa Trial " .. getRaceDisplayName(race) .. " — chờ Full Moon để tự bật V3 vào ải!"
+            end
+        end
+    end
+
+    -- Tự động Train Awakening V4 (tích đầy RaceEnergy -> biến hình Y -> cạn thanh) & Mua nâng cấp tại Ancient One!
+    local function stepTrainRaceV4()
+        if WorldSea ~= 3 then
+            raceStatusText = "Train Awakening V4 & nâng cấp Ancient One chỉ hoạt động tại Biển 3 (Sea 3)."
+            return
+        end
+        if not hasAwakeningTool() then
+            raceStatusText = "⚠️ Chưa mở khóa Tộc V4 (chưa có kỹ năng Awakening) — hãy hoàn thành Trial 1 trước!"
+            return
+        end
+
+        probeUpgradeRace(false)
+
+        -- 1. Đã đủ điều kiện nâng cấp tại Ancient One -> vào Temple of Time mua ngay!
+        if v4State.upgradeKind == "maxed" then
+            clearFarmTarget()
+            stopFarmMovement()
+            raceStatusText = "🎉 TỘC V4 ĐÃ ĐẠT FULL MAX GEAR 5 (HOÀN TẤT TOÀN BỘ)!"
+            _G.AutoRaceV4Train = false
+            notify("👑 Tộc V4 Full Max!", raceStatusText, 9)
+            return
+        elseif v4State.upgradeKind == "need_trial" then
+            clearFarmTarget()
+            raceStatusText = "🏛️ Đã Train xong cấp hiện tại! Hãy đi Trial Full Moon tiếp theo để lắp Gear mới (bật Auto V4 hoặc Auto Trial)."
+            return
+        elseif v4State.upgradeKind == "ready_buy" then
+            local frags = getV4FragmentsCount()
+            local needFrags = (v4State.upgradeCost and v4State.upgradeCost > 0) and v4State.upgradeCost or 1000
+            if frags < needFrags then
+                clearFarmTarget()
+                raceStatusText = string.format("💎 Ancient One sẵn sàng nâng cấp V4! Cần %d Fragments (hiện có %d Fragments).", needFrags, frags)
+                return
+            end
+            if not ensureInsideTempleOfTime("🧙 Ancient One V4") then
+                return
+            end
+            local ancPos = resolveLiveNpcPos("Ancient One", ANCIENT_ONE_POS)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - ancPos).Magnitude > 16 then
+                raceStatusText = "🧙 Đang bay tới NPC Ancient One (Temple of Time) mua nâng cấp V4..."
+                toTarget(CFrame.new(ancPos + Vector3.new(0, 3, 0)))
+                return
+            end
+            holdWaitHover(ancPos + Vector3.new(0, 3, 0))
+            local now = os.clock()
+            if (now - v4State.lastBuyAt) >= 2.2 then
+                v4State.lastBuyAt = now
+                raceStatusText = "🧙 Đang mua nâng cấp Train V4 tại Ancient One..."
+                safeCommF("UpgradeRace", "Buy")
+                task.wait(0.55)
+                probeUpgradeRace(true)
+                if v4State.upgradeKind ~= "ready_buy" then
+                    notify("✨ ĐÃ MUA NÂNG CẤP V4!", "Ancient One đã nâng bậc Tộc V4 thành công! Trạng thái mới: " .. tostring(v4State.upgradeKind), 8)
+                end
+            end
+            return
+        end
+
+        -- 2. Đang cần Train Awakening (hoặc chưa rõ -> đánh quái Haunted Castle tích thanh RaceEnergy & biến hình Y!)
+        if isInTempleDimension() then
+            exitTempleOfTime()
+            return
+        end
+
+        local char = Player.Character
+        local energyVal = char and char:FindFirstChild("RaceEnergy")
+        local transformedVal = char and char:FindFirstChild("RaceTransformed")
+        local energyPct = energyVal and math.floor(math.clamp(tonumber(energyVal.Value) or 0, 0, 1) * 100) or 0
+        local isTransformed = transformedVal and transformedVal.Value == true
+
+        if v4State.wasTransformed and not isTransformed then
+            v4State.wasTransformed = false
+            v4State.trainSessions = v4State.trainSessions + 1
+            probeUpgradeRace(true)
+            if v4State.upgradeKind == "ready_buy" or v4State.upgradeKind == "need_trial" or v4State.upgradeKind == "maxed" then
+                return
+            end
+        elseif isTransformed then
+            v4State.wasTransformed = true
+        end
+
+        if energyPct >= 100 and not isTransformed then
+            activateRaceAbility(true)
+        end
+
+        -- Tìm quái Haunted Castle (đông & hồi nhanh) để sạc RaceEnergy và duy trì Awakening
+        local enemies = workspace:FindFirstChild("Enemies")
+        local bestMob, bestDist = nil, math.huge
+        local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+        if enemies and myRoot then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                local root = mob:FindFirstChild("HumanoidRootPart")
+                if hum and hum.Health > 0 and root then
+                    for _, kw in ipairs(V4_TRAIN_MOBS) do
+                        if mobNameMatches(mob.Name, kw) then
+                            local d = (root.Position - myRoot.Position).Magnitude
+                            if d < bestDist then
+                                bestDist = d
+                                bestMob = mob
+                            end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
+        if bestMob then
+            raceStatusText = string.format(
+                "🔥 Train V4 [%s · Năng lượng %d%% · Đã biến hình %d lần]: Đang đánh %s...",
+                isTransformed and "ĐANG BIẾN HÌNH V4" or "Đang sạc thanh V4",
+                energyPct, v4State.trainSessions, bestMob.Name
+            )
+            engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, false)
+        else
+            clearFarmTarget()
+            v4State.trainCampIdx = (v4State.trainCampIdx % #V4_TRAIN_CAMPS) + 1
+            local campPos = V4_TRAIN_CAMPS[v4State.trainCampIdx]
+            raceStatusText = string.format("🔥 Train V4 (Năng lượng %d%%): Đang bay tới bãi quái Haunted Castle...", energyPct)
+            toTarget(CFrame.new(campPos), function()
+                return not (_G.AutoRaceV4Train or _G.AutoRaceV4)
+            end)
+        end
+    end
+
+    -- Tổng chỉ huy Nâng Tộc V4 Trọn Gói (tự động quyết định đúng bước tiếp theo từ đầu tới Full Max Gear 5!)
+    local function stepAutoRaceV4()
+        local race = getRaceName()
+        if race == "Draco" then
+            raceStatusText = "🐉 Tộc Draco V4 mở khóa qua Đảo Tiền Sử (Prehistoric Island) & Dragon Tether (bật 'Tự làm Đảo Tiền Sử' ở tab Săn Biển)."
+            return
+        end
+        if getPlayerLevel() < 1500 then
+            raceStatusText = "👑 Nâng Tộc V4 yêu cầu Cấp ≥ 1500 & Biển 3 (hiện tại Lv." .. tostring(getPlayerLevel()) .. ")."
+            return
+        end
+        if WorldSea ~= 3 then
+            local now = os.clock()
+            raceStatusText = "👑 Auto V4: Đang tự động chuyển sang Biển 3 (Sea 3)..."
+            if (now - lastSeaTravelAt) >= 12 then
+                lastSeaTravelAt = now
+                if saveTeleportState then pcall(saveTeleportState) end
+                notify("👑 Nâng Tộc V4", "Đang tự động chuyển sang Biển 3 (Zou) để làm chuỗi Race V4...", 6)
+                invokeCommF("TravelZou")
+            end
+            return
+        end
+
+        local tier = detectRaceTierLabel(false)
+        if tier == "V1" or tier == "V2" then
+            raceStatusText = "⚠️ Cần nâng lên Tộc V3 trước khi làm V4 (hiện tại " .. tier .. " — hãy bật 'Tự nâng Tộc V2 / V3' trước)."
+            return
+        end
+
+        probeV4Progress(false)
+        if hasAwakeningTool() then
+            probeUpgradeRace(false)
+            if v4State.upgradeKind == "maxed" then
+                clearFarmTarget()
+                stopFarmMovement()
+                raceStatusText = "🎉 CHÚC MỪNG! TỘC " .. getRaceDisplayName(race) .. " ĐÃ FULL MAX V4 (GEAR 5)!"
+                _G.AutoRaceV4 = false
+                notify("👑 Race V4 Full Max!", raceStatusText, 10)
+                return
+            elseif v4State.upgradeKind == "ready_buy" or v4State.upgradeKind == "need_train" then
+                stepTrainRaceV4()
+                return
+            else
+                -- Cần đi Trial tiếp (Gear 2 -> Gear 5)
+                stepRaceTrial()
+                return
+            end
+        end
+
+        -- Chưa có V4 (cần kiểm tra Mirror Fractal -> Mở Temple -> Blue Gear Mirage -> Pull Lever -> Trial 1!)
+        if not v4State.leverPulled then
+            local hasFractal = checkHasMirrorFractal(false)
+            if not hasFractal then
+                clearFarmTarget()
+                raceStatusText = "🪞 V4 Bước 0: Thiếu Mirror Fractal! Hãy bật 'Auto Dough King' ở tab Sự Kiện để lấy Mirror Fractal trước."
+                if (os.clock() - lastRaceWarnAt) >= 20 then
+                    lastRaceWarnAt = os.clock()
+                    notify("🪞 Thiếu Mirror Fractal (V4)", "Cần hạ Dough King lấy Mirror Fractal trước khi kích sáng Blue Gear trên Mirage!", 7)
+                end
+                return
+            end
+            if v4State.hasBlueGear or v4State.blueGearCollected then
+                stepPullTempleLever()
+                return
+            end
+            if not v4State.templeUnlocked then
+                stepUnlockTempleOfTime()
+                return
+            end
+            stepMirageGear()
+            return
+        end
+
+        -- Đã gạt Cần Gạt (Lever) xong -> Vào Trial Full Moon mở khóa V4!
+        stepRaceTrial()
     end
 
     -- ====== HỆ THỐNG TỰ KIẾM KEY RÂU ĐEN (FIST OF DARKNESS) & TỰ SĂN TỘC CYBORG TRỌN GÓI (BIỂN 2) ======
@@ -1829,13 +2470,35 @@
     function RaceModule.CheckFullStatus()
         local race = getRaceName()
         local tier = detectRaceTierLabel(true)
-        local mirror = WorldSea == 3 and (checkHasMirrorFractal(true) and "Có ✓" or "Chưa có ✗") or "N/A"
+        local hasFractal, hasHelm = false, false
+        if WorldSea == 3 then
+            hasFractal, hasHelm = checkHasMirrorFractal(true)
+            probeV4Progress(true)
+            if hasAwakeningTool() then probeUpgradeRace(true) end
+        end
         local mObj, mPos = findMirageIsland()
         local mirageStr = (mObj or mPos) and "Đang xuất hiện ✓" or "Không có"
         local moonStr = isFullMoonNow() and "🌕 FULL MOON!" or (isNightTime() and "🌙 Ban đêm" or "☀️ Ban ngày")
+        local v4Line = ""
+        if WorldSea == 3 then
+            local leverStr = v4State.leverPulled and "Đã gạt ✓" or ((v4State.hasBlueGear or v4State.blueGearCollected) and "Có Blue Gear (chưa gạt)" or "Chưa")
+            local upgMap = {
+                ready_buy = "Đủ điều kiện mua Ancient One ✓",
+                need_train = "Cần Train Awakening thêm",
+                need_trial = "Sẵn sàng đi Trial tiếp ✓",
+                maxed = "FULL MAX GEAR 5 ✓",
+            }
+            local upgStr = hasAwakeningTool() and (upgMap[v4State.upgradeKind] or tostring(v4State.upgradeRaw ~= "" and v4State.upgradeRaw or "Đang V4")) or "Chưa mở V4"
+            v4Line = string.format(
+                "\nMirror Fractal: %s | Valkyrie Helm: %s\nCần Gạt Lever: %s | Ancient One: %s | Frags: %d",
+                hasFractal and "Có ✓" or "Chưa ✗",
+                hasHelm and "Có ✓" or "Chưa ✗",
+                leverStr, upgStr, getV4FragmentsCount()
+            )
+        end
         return string.format(
-            "Tộc: %s [%s]\nThời gian: %s | Mirage: %s\nMirror Fractal: %s | Beli: %s\nTrạng thái: %s",
-            getRaceDisplayName(race), tier, moonStr, mirageStr, mirror, tostring(getPlayerBeli()), raceStatusText
+            "Tộc: %s [%s] | %s | Mirage: %s%s\nTrạng thái: %s",
+            getRaceDisplayName(race), tier, moonStr, mirageStr, v4Line, raceStatusText
         )
     end
 
@@ -1844,11 +2507,15 @@
     end
 
     function RaceModule.ResetProbe()
+        releaseMirageCamera()
         lastAroweCheck = 0
         lastAlchemistCheck = 0
         lastRaceWarnAt = 0
         lastSeaTravelAt = 0
         v3TurnInAt = 0
+        v4State.progAt = 0
+        v4State.upgradeAt = 0
+        v4State.lastTempleWarpAt = 0
         if resetCyborgFistState then resetCyborgFistState() end
     end
 
@@ -1885,35 +2552,51 @@
                 notify("Nâng Tộc V3", "Đã bay tới NPC Arowe (phòng ẩn đồi Diamond).", 4)
             elseif key == "TempleOfTime" then
                 if WorldSea ~= 3 then notify("Race V4", "Temple of Time ở Biển 3 (Sea 3).", 4); return end
-                invokeCommF("requestEntrance", TEMPLE_OF_TIME_POS)
-                task.wait(0.45)
-                manualTeleportTo(CFrame.new(TEMPLE_OF_TIME_POS))
-                notify("Race V4", "Đã di chuyển tới Temple of Time.", 4)
+                if ensureInsideTempleOfTime("Race V4") then
+                    manualTeleportTo(CFrame.new(TEMPLE_OF_TIME_POS))
+                    notify("Race V4", "Đã di chuyển an toàn vào Temple of Time.", 4)
+                else
+                    notify("Race V4", "Chưa mở cổng Temple — đã bay lên đỉnh Great Tree kích mở Mysterious Force!", 5)
+                end
             elseif key == "GreatTree" then
                 if WorldSea ~= 3 then notify("Race V4", "Great Tree ở Biển 3 (Sea 3).", 4); return end
+                if isInTempleDimension() then exitTempleOfTime() end
                 manualTeleportTo(CFrame.new(GREAT_TREE_TOP_POS))
-                notify("Race V4", "Đã bay lên đỉnh Great Tree.", 4)
+                safeCommF("RaceV4Progress", "Begin")
+                notify("Race V4", "Đã bay lên đỉnh Great Tree & kích hoạt Mysterious Force.", 4)
             elseif key == "Lever" then
                 if WorldSea ~= 3 then notify("Race V4", "Cần gạt (Lever) ở Temple of Time (Sea 3).", 4); return end
-                invokeCommF("requestEntrance", TEMPLE_OF_TIME_POS)
-                task.wait(0.45)
-                manualTeleportTo(CFrame.new(LEVER_POS))
-                -- Thử tự tương tác với Lever tại Temple of Time nếu đã có Blue Gear
+                if not ensureInsideTempleOfTime("Race V4") then
+                    notify("Race V4", "Chưa vào được Temple of Time — hãy mở cổng tại đỉnh Great Tree trước!", 5)
+                    return
+                end
                 local map = workspace:FindFirstChild("Map")
                 local tot = map and map:FindFirstChild("Temple of Time")
                 local lever = tot and (tot:FindFirstChild("Lever", true) or tot:FindFirstChild("PullLever", true))
-                if lever then
-                    local lp = lever:IsA("BasePart") and lever or lever:FindFirstChildWhichIsA("BasePart", true)
-                    if lp then touchPartSafely(lp) end
+                local lp = lever and (lever:IsA("BasePart") and lever or lever:FindFirstChildWhichIsA("BasePart", true))
+                manualTeleportTo(CFrame.new((lp and lp.Position) or LEVER_POS))
+                if lp then touchPartSafely(lp) end
+                safeCommF("RaceV4Progress", "Check")
+                notify("Race V4", "Đã tới & tương tác Cần Gạt (Pull Lever) tại Temple of Time.", 5)
+            elseif key == "AncientOne" then
+                if WorldSea ~= 3 then notify("Race V4", "Ancient One ở Temple of Time (Sea 3).", 4); return end
+                if not ensureInsideTempleOfTime("Race V4") then
+                    notify("Race V4", "Chưa vào được Temple of Time!", 5)
+                    return
                 end
-                notify("Race V4", "Đã tới vị trí Cần Gạt (Pull Lever) tại Temple of Time.", 5)
+                local ancPos = resolveLiveNpcPos("Ancient One", ANCIENT_ONE_POS)
+                manualTeleportTo(CFrame.new(ancPos + Vector3.new(0, 3, 0)))
+                probeUpgradeRace(true)
+                notify("Race V4 • Ancient One", "Đã tới NPC Ancient One (" .. tostring(v4State.upgradeRaw ~= "" and v4State.upgradeRaw or v4State.upgradeKind) .. ").", 6)
             elseif key == "RaceDoor" then
                 if WorldSea ~= 3 then notify("Race V4", "Cửa Trial ở Temple of Time (Sea 3).", 4); return end
+                if not ensureInsideTempleOfTime("Race V4") then
+                    notify("Race V4", "Chưa vào được Temple of Time — hãy mở cổng tại đỉnh Great Tree trước!", 5)
+                    return
+                end
                 local race = getRaceName()
                 local pos = RACE_DOOR_POS[race] or TEMPLE_OF_TIME_POS
-                invokeCommF("requestEntrance", TEMPLE_OF_TIME_POS)
-                task.wait(0.45)
-                manualTeleportTo(CFrame.new(pos))
+                manualTeleportTo(CFrame.new(pos + Vector3.new(0, 2.5, 0)))
                 notify("Race V4", "Đã tới cửa Trial của tộc " .. getRaceDisplayName(race) .. ".", 4)
             elseif key == "MirageTop" then
                 local mirage, mirageLocPos = findMirageIsland()
@@ -1934,14 +2617,20 @@
     end
 
     function RaceModule.GetPriorityMode()
+        if _G.AutoRaceV4 then
+            return "race_v4"
+        end
         if _G.AutoMirageGear and WorldSea == 3 then
             local mObj, mPos = findMirageIsland()
-            if mObj ~= nil or mPos ~= nil then
+            if mObj ~= nil or mPos ~= nil or _G.AutoRaceV4SailMirage == true or (v4State.blueGearCollected and not v4State.leverPulled) then
                 return "race_mirage"
             end
         end
         if _G.AutoRaceTrial and WorldSea == 3 then
             return "race_trial"
+        end
+        if _G.AutoRaceV4Train and WorldSea == 3 then
+            return "race_v4_train"
         end
         if _G.AutoCyborgRace then
             return "race_cyborg"
@@ -1961,16 +2650,24 @@
     -- Vòng thực thi Auto Nâng Tộc V2 / V3 / V4 / Cyborg / Kiếm Key Râu Đen (ngủ 0.75s khi tắt hết)
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            local anyRaceToggle = _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoCyborgRace or _G.AutoFistOfDarkness or _G.AutoRaceV2 or _G.AutoRaceV3
+            local anyRaceToggle = _G.AutoRaceV4 or _G.AutoMirageGear or _G.AutoRaceTrial or _G.AutoRaceV4Train
+                or _G.AutoCyborgRace or _G.AutoFistOfDarkness or _G.AutoRaceV2 or _G.AutoRaceV3
             local mode = anyRaceToggle and getActiveMovementMode() or nil
-            local isRaceMode = mode == "race_mirage" or mode == "race_trial"
+            local isRaceMode = mode == "race_v4" or mode == "race_mirage" or mode == "race_trial" or mode == "race_v4_train"
                 or mode == "race_cyborg" or mode == "fist_darkness"
                 or mode == "race_v2" or mode == "race_v3"
+            if not (mode == "race_v4" or mode == "race_mirage") then
+                releaseMirageCamera()
+            end
             task.wait(isRaceMode and 0.12 or 0.75)
-            if mode == "race_mirage" then
+            if mode == "race_v4" then
+                runFeature("Auto Nâng Tộc V4", stepAutoRaceV4)
+            elseif mode == "race_mirage" then
                 runFeature("Auto Mirage Gear", stepMirageGear)
             elseif mode == "race_trial" then
                 runFeature("Auto Race Trial", stepRaceTrial)
+            elseif mode == "race_v4_train" then
+                runFeature("Auto Train Awakening V4", stepTrainRaceV4)
             elseif mode == "race_cyborg" then
                 runFeature("Auto Săn Tộc Cyborg", stepCyborgUnlock)
             elseif mode == "fist_darkness" then

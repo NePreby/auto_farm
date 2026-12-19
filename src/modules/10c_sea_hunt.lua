@@ -1479,6 +1479,87 @@
         return "sailing"
     end
 
+    -- Helper cho Race V4: tự mua thuyền tại bến Tiki Outpost (Biển 3) và tuần tra vùng Danger 5/6 để gọi Đảo Bí Ẩn (Mirage Island)
+    SeaHunt.StepSea3MirageHunt = function()
+        if WorldSea ~= 3 then return "wrong_sea" end
+        local isl = scanSpecialSeaIslands(false)
+        if isl.mirage or isl.miragePos then
+            return "mirage_found", isl.mirage, isl.miragePos
+        end
+
+        local targetKind, targetObj, targetRoot = findAliveSeaTarget()
+        if targetKind and targetObj and targetRoot then
+            stepSeaCombat(targetKind, targetObj, targetRoot)
+            return "fighting"
+        end
+        clearFarmTarget()
+
+        local boat, seat = findMyBoat()
+        if not boat or not seat then
+            spawnNewBoatAtDock(false)
+            return "spawning_boat"
+        end
+
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not hrp then return "no_char" end
+
+        if hum.SeatPart ~= seat then
+            if hum.Sit or hum.SeatPart ~= nil then
+                unseatFromBoatIfNeeded()
+            end
+            if (hrp.Position - seat.Position).Magnitude > 18 then
+                setSeaStatus("Mirage V4: Đang bay về ghế lái thuyền " .. tostring(boat.Name) .. "...")
+                toTarget(CFrame.new(seat.Position + Vector3.new(0, 5, 0)))
+                return "boarding"
+            end
+            stopFarmMovement()
+            reboardAttempts = reboardAttempts + 1
+            pcall(function()
+                seat.Disabled = false
+                seat.CanTouch = true
+                if reboardAttempts % 3 == 0 then
+                    hrp.CFrame = seat.CFrame + Vector3.new(0, 12, 0)
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    task.wait(0.14)
+                end
+                hrp.CFrame = seat.CFrame * CFrame.new(0, 1.2, 0)
+                hrp.AssemblyLinearVelocity = Vector3.new(0, -14, 0)
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                if firetouchinterest and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    firetouchinterest(hrp, seat, 0)
+                    task.wait(0.04)
+                    if seat.Parent and hrp.Parent and seat:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                        firetouchinterest(hrp, seat, 1)
+                    end
+                end
+            end)
+            task.wait(0.28)
+            return "boarding"
+        end
+        reboardAttempts = 0
+
+        local boatRoot = seat or boat.PrimaryPart
+        local bPos = boatRoot.Position
+        if bPos.X > -18100 then
+            setSeaStatus("Mirage V4: Đang lái " .. tostring(boat.Name) .. " rời bến Tiki ra biển sâu Danger 5–6...")
+            steerBoatToPos(boat, seat, Vector3.new(-18450, 21, 420))
+        elseif bPos.X > -35500 then
+            setSeaStatus("Mirage V4: Đang tiến ra vùng biển Danger 5–6 tìm Mirage Island...")
+            steerBoatToPos(boat, seat, Vector3.new(-37500, 21, 500))
+        else
+            local now = os.clock()
+            if (now - lastPatrolFlipAt) >= 18 then
+                lastPatrolFlipAt = now
+                patrolSign = -patrolSign
+            end
+            setSeaStatus("Mirage V4: Đang tuần tra Danger 5–6 gọi Đảo Bí Ẩn (Mirage Island)...")
+            steerBoatToPos(boat, seat, Vector3.new(-38500, 21, 500 + (2200 * patrolSign)))
+        end
+        return "sailing"
+    end
+
     RuntimeEnv.HAOTOOL_SEA_HUNT = SeaHunt
 
     -- Vòng lặp nền Săn Biển (tự ngủ tiết kiệm CPU khi tắt toàn bộ công tắc Săn Biển)
