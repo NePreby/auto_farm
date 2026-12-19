@@ -317,36 +317,81 @@
         return map:FindFirstChild("Haunted Castle") or map:FindFirstChild("HauntedCastle")
     end
 
-    -- Dò tọa độ Sân Vườn (Trophies) và Phòng Tầng Hầm (ColorFloor / Weird Machine / Tablet) TRỰC TIẾP từ map thật — tuyệt đối KHÔNG bay xuống Y=8.5 ngoài biển!
+    -- Dò tọa độ Sân Vườn (Trophies) và Phòng Tầng Hầm (ColorFloor / Tablet / Weird Machine) TRỰC TIẾP từ map thật — tuyệt đối KHÔNG bay xuống biển!
+    local function isCharInWater(char)
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not hrp then return false end
+        local st = hum:GetState()
+        if st == Enum.HumanoidStateType.Swimming then return true end
+        if hum.FloorMaterial == Enum.Material.Water then return true end
+        return hrp.Position.Y <= 2.8
+    end
+
     local function getColorFloorCenter(hc)
         local lab = hc and hc:FindFirstChild("LabPuzzle")
         local floorFolder = lab and lab:FindFirstChild("ColorFloor")
-        local floorModel = (floorFolder and floorFolder:FindFirstChild("Model")) or floorFolder
-        if not floorModel then return nil end
-        local sx, sy, sz, n = 0, 0, 0, 0
-        for i = 1, 10 do
-            local p = floorModel:FindFirstChild("Part" .. tostring(i), true)
-            if p and p:IsA("BasePart") then
-                sx = sx + p.Position.X
-                sy = sy + p.Position.Y
-                sz = sz + p.Position.Z
-                n = n + 1
+        if not floorFolder then return nil end
+        local tiles = {}
+        local seen = {}
+        for _, desc in ipairs(floorFolder:GetDescendants()) do
+            if desc:IsA("ClickDetector") then
+                local bp = nil
+                local cur = desc.Parent
+                while cur and cur ~= floorFolder do
+                    if cur:IsA("BasePart") then bp = cur; break end
+                    cur = cur.Parent
+                end
+                if not bp and desc.Parent and desc.Parent:IsA("Model") then
+                    bp = desc.Parent.PrimaryPart or desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+                end
+                if bp and not seen[bp] then
+                    seen[bp] = true
+                    table.insert(tiles, bp)
+                end
             end
         end
-        if n > 0 then
-            return Vector3.new(sx / n, sy / n, sz / n)
+        if #tiles == 0 then
+            local floorModel = floorFolder:FindFirstChild("Model") or floorFolder
+            for i = 1, 10 do
+                local p = floorModel:FindFirstChild("Part" .. tostring(i), true)
+                if p and p:IsA("BasePart") and not seen[p] then
+                    seen[p] = true
+                    table.insert(tiles, p)
+                end
+            end
         end
-        return nil
+        if #tiles == 0 then return nil end
+        -- Chọn ĐÚNG mặt trên của ô sàn nằm gần trung tâm nhất (luôn đứng trên vật thể sàn thật, KHÔNG rơi vào khoảng trống/tường!)
+        local sx, sy, sz = 0, 0, 0
+        for _, p in ipairs(tiles) do
+            sx = sx + p.Position.X
+            sy = sy + p.Position.Y
+            sz = sz + p.Position.Z
+        end
+        local mean = Vector3.new(sx / #tiles, sy / #tiles, sz / #tiles)
+        local bestTile, bestDist = tiles[1], math.huge
+        for _, p in ipairs(tiles) do
+            local d = (p.Position - mean).Magnitude
+            if d < bestDist then
+                bestDist = d
+                bestTile = p
+            end
+        end
+        return Vector3.new(bestTile.Position.X, bestTile.Position.Y + (bestTile.Size.Y * 0.5), bestTile.Position.Z)
     end
 
     local function isDrySolidFloorUnder(pos)
         local params = RaycastParams.new()
         params.FilterType = Enum.RaycastFilterType.Exclude
+        params.IgnoreWater = false
         local ignore = {}
         if Player.Character then table.insert(ignore, Player.Character) end
         params.FilterDescendantsInstances = ignore
-        local res = workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -28, 0), params)
-        if res and res.Instance and res.Material ~= Enum.Material.Water then
+        -- Chỉ dò sàn thật cách vị trí đứng tối đa 9 studs phía dưới & cao hơn mặt biển (Y >= 2.5), TUYỆT ĐỐI không bắt đáy biển!
+        local castOrigin = Vector3.new(pos.X, math.max(pos.Y + 8, 12), pos.Z)
+        local res = workspace:Raycast(castOrigin, Vector3.new(0, -18, 0), params)
+        if res and res.Instance and res.Material ~= Enum.Material.Water and res.Position.Y >= 2.5 and math.abs(res.Position.Y - pos.Y) <= 10 then
             return true, res.Position.Y
         end
         return false, nil
@@ -373,33 +418,39 @@
     end
 
     local function resolveLiveBasementPos(hc)
-        local floorCenter = getColorFloorCenter(hc)
-        if floorCenter then
-            return floorCenter + Vector3.new(0, 4.5, 0), floorCenter, true
+        local floorTop = getColorFloorCenter(hc)
+        if floorTop then
+            local safeY = math.max(floorTop.Y + 4.8, 8.5)
+            return Vector3.new(floorTop.X, safeY, floorTop.Z), floorTop, true
         end
-        -- Dự phòng 2: NPC / Model Weird Machine bên trong phòng tầng hầm
-        for _, root in ipairs({ hc, workspace:FindFirstChild("NPCs") }) do
-            if root then
-                for _, obj in ipairs(root:GetDescendants()) do
-                    local ln = string.lower(obj.Name)
-                    if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
-                        local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-                        if bp then
-                            return bp.Position + Vector3.new(0, 4.0, 0), bp.Position, true
+        -- Chỉ tin Weird Machine khi bản đồ Haunted Castle ĐÃ tải phòng hầm (tránh nhảy vào vùng biển chưa load sàn!)
+        local labOrTablet = hc and (hc:FindFirstChild("LabPuzzle") or hc:FindFirstChild("Tablet"))
+        if labOrTablet then
+            for _, root in ipairs({ hc, workspace:FindFirstChild("NPCs") }) do
+                if root then
+                    for _, obj in ipairs(root:GetDescendants()) do
+                        local ln = string.lower(obj.Name)
+                        if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
+                            local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                            if bp and bp.Position.Y >= 2.5 then
+                                local safeY = math.max(bp.Position.Y + 4.5, 8.5)
+                                return Vector3.new(bp.Position.X, safeY, bp.Position.Z), bp.Position, true
+                            end
                         end
                     end
                 end
             end
         end
-        -- Dự phòng 3: Đọc từ Tablet nhưng kiểm tra chắc chắn mặt sàn khô ráo bằng raycast
+        -- Dự phòng 3: Đọc từ Tablet kèm xác minh mặt sàn khô ráo thực sự (Y >= 2.5)
         local tablet = hc and hc:FindFirstChild("Tablet")
         if tablet then
             local s1 = tablet:FindFirstChild("Segment1")
             local p1 = s1 and (s1:IsA("BasePart") and s1 or s1:FindFirstChildWhichIsA("BasePart", true))
-            if p1 then
+            if p1 and p1.Position.Y >= 4.0 then
                 local dry, fy = isDrySolidFloorUnder(p1.Position)
                 if dry and fy then
-                    return Vector3.new(p1.Position.X, fy + 4.5, p1.Position.Z), Vector3.new(p1.Position.X, fy, p1.Position.Z), true
+                    local safeY = math.max(fy + 4.8, 8.5)
+                    return Vector3.new(p1.Position.X, safeY, p1.Position.Z), Vector3.new(p1.Position.X, fy, p1.Position.Z), true
                 end
             end
         end
@@ -407,21 +458,50 @@
         return SG_CFG.CASTLE_SAFE_POS, nil, false
     end
 
-    -- Bay an toàn giữa Vườn (cao) và Tầng Hầm (thấp): luôn bay ngang ở trên cao trước rồi hạ/lên thẳng đứng để KHÔNG cắt chéo qua mặt biển quanh đảo!
-    local function flySafeVerticalTo(destPos, earlyStopFn)
-        local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+    -- Bay an toàn tuyệt đối chống rơi biển: nhấc khỏi mặt nước trước, giữ holdWaitHover giữa các chặng & khóa treo khô ráo tại đích!
+    local function flySafeVerticalTo(destPos, earlyStopFn, hoverAtDest)
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return false end
         local cur = hrp.Position
         local horizDist = Vector3.new(destPos.X - cur.X, 0, destPos.Z - cur.Z).Magnitude
         local safeHighY = math.max(168, cur.Y, destPos.Y + 12)
+
+        -- Nếu đang bị chìm dưới nước hoặc tụt dưới mặt sàn -> nhấc thẳng đứng lên cao trước!
+        if isCharInWater(char) then
+            local liftY = (destPos.Y >= 80 or horizDist > 75) and safeHighY or math.max(destPos.Y + 2.0, 10.0)
+            holdWaitHover(Vector3.new(cur.X, liftY, cur.Z))
+            task.wait(0.08)
+            hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then return false end
+            cur = hrp.Position
+            horizDist = Vector3.new(destPos.X - cur.X, 0, destPos.Z - cur.Z).Magnitude
+        end
+
+        -- Nếu đã ở bên trong cùng tầng hầm (<= 75 studs, chênh cao <= 18 studs, không ở dưới nước) -> lướt ngang thẳng ở độ cao khô ráo!
+        if destPos.Y < 80 and cur.Y < 80 and horizDist <= 75 and math.abs(cur.Y - destPos.Y) <= 18 and cur.Y >= 4.0 then
+            local okIn = toTarget(CFrame.new(destPos), earlyStopFn)
+            if hoverAtDest and okIn then
+                holdWaitHover(destPos)
+            end
+            return okIn
+        end
+
         if cur.Y < destPos.Y - 22 and horizDist > 16 then
             -- Đang ở tầng hầm cần bay lên sân vườn -> lên thẳng đứng trước rồi mới bay ngang!
             if not toTarget(CFrame.new(cur.X, safeHighY, cur.Z), earlyStopFn) then return false end
+            holdWaitHover(Vector3.new(cur.X, safeHighY, cur.Z))
         elseif cur.Y > destPos.Y + 22 and horizDist > 14 then
-            -- Đang ở trên cao cần xuống tầng hầm -> bay ngang tới đúng đỉnh đầu phòng hầm trước rồi mới hạ thẳng đứng!
+            -- Đang ở trên cao cần xuống tầng hầm -> bay ngang tới đúng đỉnh đầu phòng hầm, neo giữ rồi mới hạ thẳng đứng!
             if not toTarget(CFrame.new(destPos.X, safeHighY, destPos.Z), earlyStopFn) then return false end
+            holdWaitHover(Vector3.new(destPos.X, safeHighY, destPos.Z))
         end
-        return toTarget(CFrame.new(destPos), earlyStopFn)
+
+        local ok = toTarget(CFrame.new(destPos), earlyStopFn)
+        if hoverAtDest and ok then
+            holdWaitHover(destPos)
+        end
+        return ok
     end
 
     local function ensureSea(targetSea, reason)
@@ -2144,22 +2224,22 @@
         hc = getHauntedCastleFolder()
         local basementPos, floorCenter, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - basementPos).Magnitude > 35 then
+        if hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
             setSgStatus(
                 basementStreamed
                     and ("⚡ Ải 5/6: Đã đọc Vườn (" .. formatGridCompact(sgState.cachedGardenGrid.grid) .. ") — đang vào Phòng Tầng Hầm...")
                     or "⚡ Ải 5/6: Đang bay tới Sân Lâu Đài Haunted Castle để tải tọa độ Phòng Tầng Hầm...",
                 "sg_stage5_fly_basement"
             )
-            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, basementStreamed)
             return
         end
 
         hc = getHauntedCastleFolder()
         if not basementStreamed then
             basementPos, floorCenter, basementStreamed = resolveLiveBasementPos(hc)
-            if basementStreamed and hrp and (hrp.Position - basementPos).Magnitude > 35 then
-                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+            if basementStreamed and hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
+                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, true)
                 return
             end
         end
@@ -2176,19 +2256,30 @@
             return
         end
 
-        -- Đứng trên mặt sàn khô ráo ngay trước mặt bảng mạch (cách ~6.5 studs về phía phòng, tuyệt đối không xuyên tường ra biển!)
-        local rawStand = tabletInfo.center + tabletInfo.wallNormal * 6.5
-        local standY = floorCenter and (floorCenter.Y + 4.5) or math.max(tabletInfo.center.Y - 2.0, 20.0)
-        local standPos = Vector3.new(rawStand.X, standY, rawStand.Z)
-        local dryOk, dryY = isDrySolidFloorUnder(standPos)
-        if dryOk and dryY then
-            standPos = Vector3.new(standPos.X, dryY + 4.0, standPos.Z)
-        elseif floorCenter then
-            standPos = floorCenter + Vector3.new(0, 4.5, 0)
+        -- Luôn đứng hướng VÀO TRONG PHÒNG (về phía sàn ColorFloor khô ráo) và khóa treo holdWaitHover chống rơi xuyên sàn xuống biển!
+        local standPos
+        if floorCenter then
+            local inward = horizUnitSg(floorCenter - tabletInfo.center) or tabletInfo.wallNormal
+            local rawIn = tabletInfo.center + inward * 7.5
+            local safeY = math.max(floorCenter.Y + 4.8, 8.5)
+            standPos = Vector3.new(rawIn.X, safeY, rawIn.Z)
+        else
+            local rawStand = tabletInfo.center + tabletInfo.wallNormal * 6.5
+            local standY = math.max(tabletInfo.center.Y - 1.5, 10.0)
+            standPos = Vector3.new(rawStand.X, standY, rawStand.Z)
+            local dryOk, dryY = isDrySolidFloorUnder(standPos)
+            if dryOk and dryY then
+                standPos = Vector3.new(standPos.X, math.max(dryY + 4.8, 8.5), standPos.Z)
+            end
         end
         hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - standPos).Magnitude > 11 then
-            flySafeVerticalTo(standPos, function() return not _G.AutoSoulGuitar end)
+        if hrp and ((hrp.Position - standPos).Magnitude > 9 or math.abs(hrp.Position.Y - standPos.Y) > 3.0 or isCharInWater(Player.Character)) then
+            flySafeVerticalTo(standPos, function() return not _G.AutoSoulGuitar end, true)
+        end
+        holdWaitHover(standPos)
+        if isCharInWater(Player.Character) and floorCenter then
+            standPos = Vector3.new(floorCenter.X, math.max(floorCenter.Y + 5.2, 9.5), floorCenter.Z)
+            holdWaitHover(standPos)
         end
 
         if not sgState.tabletCalib then
@@ -2574,24 +2665,27 @@
         local hc = getHauntedCastleFolder()
         local basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - basementPos).Magnitude > 35 then
+        if hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
             setSgStatus(
                 basementStreamed
                     and "🎨 Ải 6/6: Đang vào Phòng Tầng Hầm ghép màu 10 ô sàn..."
                     or "🎨 Ải 6/6: Đang bay tới Haunted Castle tải tọa độ Phòng Tầng Hầm...",
                 "sg_stage6_fly"
             )
-            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, basementStreamed)
             return
         end
 
         hc = getHauntedCastleFolder()
         if not basementStreamed then
             basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
-            if basementStreamed and hrp and (hrp.Position - basementPos).Magnitude > 35 then
-                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+            if basementStreamed and hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
+                flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, true)
                 return
             end
+        end
+        if basementStreamed then
+            holdWaitHover(basementPos)
         end
 
         local lab = hc and hc:FindFirstChild("LabPuzzle")
@@ -2637,11 +2731,12 @@
                 local wanted = cand.colorByTile[tile] or "black"
                 if classifyPipeColor(tile, false) ~= wanted then
                     allMatched = false
+                    local safeTilePos = Vector3.new(tile.Position.X, math.max(tile.Position.Y + (tile.Size.Y * 0.5) + 4.8, 8.5), tile.Position.Z)
                     hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp and (hrp.Position - tile.Position).Magnitude > 16 then
-                        local safeTilePos = tile.Position + Vector3.new(0, (tile.Size.Y * 0.5) + 3.5, 0)
-                        toTarget(CFrame.new(safeTilePos), function() return not _G.AutoSoulGuitar end)
-                        stopFarmMovement()
+                    if hrp and ((hrp.Position - safeTilePos).Magnitude > 14 or math.abs(hrp.Position.Y - safeTilePos.Y) > 3.0 or isCharInWater(Player.Character)) then
+                        flySafeVerticalTo(safeTilePos, function() return not _G.AutoSoulGuitar end, true)
+                    else
+                        holdWaitHover(safeTilePos)
                     end
                     for _ = 1, 5 do
                         if classifyPipeColor(tile, false) == wanted then break end
@@ -2862,18 +2957,19 @@
     local function stepCraftSoulGuitar(silentProbe)
         if not ensureSea(3, "chế tạo Soul Guitar tại Tầng Hầm Haunted Castle") then return false end
         local hc = getHauntedCastleFolder()
-        local basementPos = resolveLiveBasementPos(hc)
+        local basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
         local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - basementPos).Magnitude > 22 then
+        if hrp and ((hrp.Position - basementPos).Magnitude > 22 or isCharInWater(Player.Character)) then
             if not silentProbe then
                 setSgStatus("🎸 Đủ 6 Ải & Nguyên Liệu! Đang vào Tầng Hầm chế tạo Soul Guitar...", "sg_craft")
             end
-            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end)
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, basementStreamed)
             return false
         end
+        if not basementStreamed then return false end
         if (os.clock() - sgState.lastBuyTryAt) < 2.5 then return false end
         sgState.lastBuyTryAt = os.clock()
-        stopFarmMovement()
+        holdWaitHover(basementPos)
         safeCommF("soulGuitarBuy", true)
         task.wait(0.25)
         safeCommF("soulGuitarBuy")
@@ -2971,6 +3067,20 @@
         if isInRaid and isInRaid() then
             stepFarmFragmentsRaid()
             return
+        end
+
+        -- Chốt cứu hộ tức thì: nếu nhân vật bị tụt xuống nước ở Biển 3 -> nhấc ngay lên mặt sàn khô (không giật xa > 90 studs)!
+        if WorldSea == 3 and isCharInWater(Player.Character) then
+            local rNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if rNow then
+                local hcNow = getHauntedCastleFolder()
+                local safeBase, _, loadedBase = resolveLiveBasementPos(hcNow)
+                if loadedBase and (rNow.Position - safeBase).Magnitude <= 90 then
+                    holdWaitHover(safeBase)
+                else
+                    holdWaitHover(Vector3.new(rNow.Position.X, math.max(rNow.Position.Y + 28, 45), rNow.Position.Z))
+                end
+            end
         end
 
         -- Giai đoạn 1: Kiểm tra & giải xong cả 6 Ải Puzzle tại Biển 3 Haunted Castle (lưu vĩnh viễn!)
