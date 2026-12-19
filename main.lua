@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.5.3"
+local RequestedScriptVersion = "5.5.4"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -21870,6 +21870,8 @@ end)()
         tabletCalib = nil,
         pipePassIdx = 0,
         stage6Candidates = nil,
+        stage6ClickMethod = nil,
+        lastStage6ToastAt = 0,
         placardSolver = nil,
         boneCampIdx = 1,
         ectoCampIdx = 1,
@@ -22185,6 +22187,25 @@ end)()
         local seen = {}
         if floorFolder then
             extractClickablePartsIn(floorFolder, raw, seen)
+            if #raw < 10 then
+                for i = 1, 10 do
+                    local p = floorFolder:FindFirstChild("Part" .. tostring(i), true)
+                    local bp = p and (p:IsA("BasePart") and p or p:FindFirstChildWhichIsA("BasePart", true))
+                    if bp and not seen[bp] then
+                        seen[bp] = true
+                        local cd = p:FindFirstChildWhichIsA("ClickDetector", true)
+                        local pp = p:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        table.insert(raw, {
+                            part = bp,
+                            colorPart = bp,
+                            cd = cd,
+                            pp = pp,
+                            pos = bp.Position,
+                            partNum = i,
+                        })
+                    end
+                end
+            end
             if #raw >= 5 then
                 return raw, floorFolder, lab
             end
@@ -24097,26 +24118,30 @@ end)()
         ["Really black"] = "black", ["Black"] = "black", ["Dark stone grey"] = "black", ["Smoky grey"] = "black", ["Medium stone grey"] = "black", ["Fossil"] = "black",
     }
     local function classifyPipeColor(bpOrColor, strictPipe)
-        if typeof(bpOrColor) == "Instance" and bpOrColor:IsA("BasePart") then
-            local bc = bpOrColor.BrickColor and bpOrColor.BrickColor.Name or ""
-            local mapped = PIPE_BRICK_MAP[bc]
-            if mapped then
-                if strictPipe and mapped == "black" then return nil end
-                return mapped
+        if typeof(bpOrColor) == "Instance" then
+            if bpOrColor:IsA("BasePart") then
+                local bc = bpOrColor.BrickColor and bpOrColor.BrickColor.Name or ""
+                local mapped = PIPE_BRICK_MAP[bc]
+                if mapped then
+                    if strictPipe and mapped == "black" then return nil end
+                    return mapped
+                end
+                bpOrColor = bpOrColor.Color
+            elseif bpOrColor:IsA("Texture") or bpOrColor:IsA("Decal") then
+                bpOrColor = bpOrColor.Color3
+            elseif bpOrColor:IsA("Light") then
+                bpOrColor = bpOrColor.Color
+            elseif bpOrColor:IsA("GuiObject") then
+                bpOrColor = bpOrColor.BackgroundColor3
             end
-            bpOrColor = bpOrColor.Color
         end
         local c = bpOrColor
         if typeof(c) ~= "Color3" then return strictPipe and nil or "black" end
         local hi = math.max(c.R, c.G, c.B)
         local lo = math.min(c.R, c.G, c.B)
-        if hi < 0.28 or (hi - lo) < 0.14 then
-            return strictPipe and nil or "black"
-        end
-        if c.R >= 0.45 and c.G >= 0.35 and c.B < 0.35 and c.G >= c.R * 0.55 then
-            return strictPipe and nil or "black"
-        end
         if strictPipe then
+            if hi < 0.28 or (hi - lo) < 0.14 then return nil end
+            if c.R >= 0.45 and c.G >= 0.35 and c.B < 0.35 and c.G >= c.R * 0.55 then return nil end
             if c.R >= 0.45 and (c.R - c.G) >= 0.22 and (c.R - c.B) >= 0.22 and c.G <= c.R * 0.48 then
                 return "red"
             end
@@ -24128,13 +24153,16 @@ end)()
             end
             return nil
         end
-        if c.R >= 0.40 and c.R > c.G + 0.16 and c.R > c.B + 0.16 and c.G <= c.R * 0.52 then
+        if hi < 0.17 or (hi - lo) < 0.07 then
+            return "black"
+        end
+        if c.R >= 0.24 and c.R > c.G + 0.10 and c.R > c.B + 0.10 then
             return "red"
         end
-        if c.G >= 0.35 and c.G > c.R + 0.12 and c.G > c.B + 0.08 and c.R <= c.G * 0.60 then
+        if c.G >= 0.19 and c.G > c.R + 0.06 and c.G > c.B + 0.06 then
             return "green"
         end
-        if c.B >= 0.38 and c.B > c.R + 0.14 and c.B >= c.G + 0.04 and c.R <= c.B * 0.58 then
+        if c.B >= 0.22 and c.B > c.R + 0.08 and c.B >= c.G + 0.04 then
             return "blue"
         end
         return "black"
@@ -24442,43 +24470,117 @@ end)()
         pushCandidate("Wiki Ngược", spRev)
         return candidates
     end
+    local function readVisualPropColor(obj)
+        if not obj or not obj.Parent then return nil, nil end
+        if obj:IsA("BasePart") then return obj.Color, obj.BrickColor end
+        if obj:IsA("Texture") or obj:IsA("Decal") then return obj.Color3, nil end
+        if obj:IsA("Light") then return obj.Color, nil end
+        if obj:IsA("GuiObject") then return obj.BackgroundColor3, nil end
+        return nil, nil
+    end
+    local function tapTileViaScreen(tile)
+        local cam = workspace.CurrentCamera
+        if not cam or not VirtualInputManager or not tile or not tile.Parent then return false end
+        local oldType = cam.CameraType
+        local oldCF = cam.CFrame
+        local aimPt = tile.Position + Vector3.new(math.min(3.2, tile.Size.X * 0.28), tile.Size.Y * 0.5, 0)
+        local okTap = pcall(function()
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.new(aimPt + Vector3.new(0, 12.5, 2.5), aimPt)
+            RunService.RenderStepped:Wait()
+            local vp, onScr = cam:WorldToViewportPoint(aimPt)
+            if onScr and vp.Z > 0 then
+                local tx, ty = math.floor(vp.X), math.floor(vp.Y)
+                pcall(function()
+                    VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                    task.wait(0.05)
+                    VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                end)
+                pcall(function()
+                    VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                    task.wait(0.05)
+                    VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                end)
+            end
+        end)
+        pcall(function()
+            cam.CFrame = oldCF
+            cam.CameraType = oldType
+        end)
+        return okTap
+    end
     local function clickColorTileAndWait(entry, clickFn, promptFn, timeoutSec)
         local tile = entry.part
-        local watchParts = { tile }
+        local watchObjs = { tile }
         local watchSet = { [tile] = true }
-        for _, d in ipairs(tile:GetDescendants()) do
-            if d:IsA("BasePart") and not watchSet[d] then
-                watchSet[d] = true
-                table.insert(watchParts, d)
-            end
-        end
-        if tile.Parent and tile.Parent:IsA("Model") and #tile.Parent:GetChildren() <= 8 then
-            for _, d in ipairs(tile.Parent:GetDescendants()) do
-                if d:IsA("BasePart") and not watchSet[d] then
+        local function addWatchFrom(root)
+            if not root then return end
+            for _, d in ipairs(root:GetDescendants()) do
+                if (not watchSet[d]) and (d:IsA("BasePart") or d:IsA("Texture") or d:IsA("Decal") or d:IsA("Light") or d:IsA("Frame")) then
                     watchSet[d] = true
-                    table.insert(watchParts, d)
+                    table.insert(watchObjs, d)
                 end
             end
         end
-        local beforeCol, beforeBc = {}, {}
-        for i, wp in ipairs(watchParts) do
-            beforeCol[i] = wp.Color
-            beforeBc[i] = wp.BrickColor
+        addWatchFrom(tile)
+        if tile.Parent and tile.Parent:IsA("Model") and #tile.Parent:GetChildren() <= 8 then
+            addWatchFrom(tile.Parent)
         end
-        if entry.cd and type(clickFn) == "function" then
-            fireSegClick(entry.cd, clickFn)
-        elseif entry.pp and type(promptFn) == "function" then
-            pcall(promptFn, entry.pp)
-        else
+        local function snapshotWatch()
+            local cols, bcs = {}, {}
+            for i, wo in ipairs(watchObjs) do
+                local c, bc = readVisualPropColor(wo)
+                cols[i], bcs[i] = c, bc
+            end
+            return cols, bcs
+        end
+        local function waitColorDelta(beforeCol, beforeBc, waitSec)
+            local deadline = os.clock() + waitSec
+            while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                task.wait(0.05)
+                for i, wo in ipairs(watchObjs) do
+                    local c, bc = readVisualPropColor(wo)
+                    if (c and beforeCol[i] and c ~= beforeCol[i]) or (bc and beforeBc[i] and bc ~= beforeBc[i]) then
+                        entry.colorPart = wo
+                        task.wait(0.10)
+                        return true
+                    end
+                end
+            end
             return false
         end
-        local deadline = os.clock() + (timeoutSec or 1.40)
-        while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(0.05)
-            for i, wp in ipairs(watchParts) do
-                if wp.Parent and (wp.Color ~= beforeCol[i] or wp.BrickColor ~= beforeBc[i]) then
-                    entry.colorPart = wp
-                    task.wait(0.10)
+        local function invokeMethod(methodName)
+            if methodName == "cd0" and entry.cd and type(clickFn) == "function" then
+                pcall(clickFn, entry.cd, 0)
+                return true
+            elseif methodName == "cd1" and entry.cd and type(clickFn) == "function" then
+                pcall(clickFn, entry.cd)
+                pcall(clickFn, entry.cd, 4, "MouseClick")
+                return true
+            elseif methodName == "pp" and entry.pp and type(promptFn) == "function" then
+                pcall(promptFn, entry.pp)
+                return true
+            elseif methodName == "vim" then
+                return tapTileViaScreen(tile)
+            end
+            return false
+        end
+        local order = {}
+        if sgState.stage6ClickMethod then
+            table.insert(order, sgState.stage6ClickMethod)
+        end
+        for _, m in ipairs({ "cd0", "cd1", "pp", "vim" }) do
+            if m ~= sgState.stage6ClickMethod then
+                table.insert(order, m)
+            end
+        end
+        local totalTimeout = timeoutSec or 1.25
+        for idx, methodName in ipairs(order) do
+            local bCol, bBc = snapshotWatch()
+            if invokeMethod(methodName) then
+                local waitTime = (idx == 1 and sgState.stage6ClickMethod) and totalTimeout or 0.72
+                if waitColorDelta(bCol, bBc, waitTime) then
+                    sgState.stage6ClickMethod = methodName
                     return true
                 end
             end
@@ -24512,21 +24614,21 @@ end)()
         holdWaitHover(basementPos)
         local clickFn = getClickDetectorFnSg()
         local promptFn = getPromptFnSg()
-        if type(clickFn) ~= "function" and type(promptFn) ~= "function" then
-            setSgStatus("⚠️ Ải 6/6: Executor thiếu fireclickdetector — không thể bấm ô sàn!", "sg_stage6_noclick")
-            task.wait(0.5)
-            return
-        end
         local tileInfo, foundTiles, floorFolder, lab = collectStage6FloorTiles(hc)
         if not tileInfo then
-            setSgStatus(string.format(
+            local msg = string.format(
                 "🎨 Ải 6/6: Chưa thấy đủ ô sàn (thấy %d · hc=%s · lab=%s · floor=%s · Y=%d)",
                 foundTiles or 0,
                 hc and "Có" or "Ko",
                 lab and "Có" or "Ko",
                 floorFolder and "Có" or "Ko",
                 hrp and math.floor(hrp.Position.Y) or 0
-            ))
+            )
+            setSgStatus(msg)
+            if (os.clock() - sgState.lastStage6ToastAt) >= 6.0 then
+                sgState.lastStage6ToastAt = os.clock()
+                notify("🎨 Ải 6/6 Soul Guitar", msg, 5)
+            end
             task.wait(0.55)
             return
         end
@@ -24542,11 +24644,17 @@ end)()
         sgState.pipePassIdx = (sgState.pipePassIdx % #candList) + 1
         local cand = candList[sgState.pipePassIdx]
         local spatial = tileInfo.spatial
-        setSgStatus(string.format(
-            "🎨 Ải 6/6: Đang xếp %d ô sàn (%s · Mẫu %d/%d · %s) • Muốn %s",
+        local startMsg = string.format(
+            "🎨 Ải 6/6: Xếp %d ô (%s · Mẫu %d/%d · %s) • Muốn %s",
             #spatial, tileInfo.isTwoSides and "2 bên" or "1 hàng",
             sgState.pipePassIdx, #candList, cand.label, cand.sig
-        ), "sg_stage6_pipes")
+        )
+        setSgStatus(startMsg, "sg_stage6_pipes")
+        if (os.clock() - sgState.lastStage6ToastAt) >= 5.0 then
+            sgState.lastStage6ToastAt = os.clock()
+            notify("🎨 Ải 6/6 Soul Guitar", startMsg, 4)
+        end
+        local anyClickChanged = false
         for pass = 1, 2 do
             local allMatched = true
             for i = 1, #spatial do
@@ -24565,7 +24673,9 @@ end)()
                     end
                     for _ = 1, 5 do
                         if classifyPipeColor(entry.colorPart or tile, false) == wanted then break end
-                        clickColorTileAndWait(entry, clickFn, promptFn, 1.40)
+                        if clickColorTileAndWait(entry, clickFn, promptFn, 1.30) then
+                            anyClickChanged = true
+                        end
                     end
                 end
             end
@@ -24573,15 +24683,20 @@ end)()
             task.wait(0.35)
         end
         local liveSig = readLiveFloorCompact(spatial)
-        setSgStatus(string.format(
-            "🎨 Ải 6/6: Mẫu %d/%d (%s) • Muốn %s | Sàn %s",
-            sgState.pipePassIdx, #candList, cand.label, cand.sig, liveSig
-        ))
+        local doneMsg = string.format(
+            "🎨 Ải 6/6: Mẫu %d/%d (%s · %s) • Muốn %s | Sàn %s",
+            sgState.pipePassIdx, #candList, cand.label,
+            tostring(sgState.stage6ClickMethod or (anyClickChanged and "ok" or "no-chg")),
+            cand.sig, liveSig
+        )
+        setSgStatus(doneMsg)
+        notify("🎨 Ải 6/6 Soul Guitar", doneMsg, 4)
         task.wait(0.55)
         local progAfter = queryPuzzleProgress(true)
         if progAfter and progAfter.Pipes == true then
             sgState.pipePassIdx = 0
             sgState.stage6Candidates = nil
+            sgState.stage6ClickMethod = nil
             setSgStatus("✅ Đã hoàn thành toàn bộ 6/6 Ải Puzzle Soul Guitar! Chuyển sang kiểm tra nguyên liệu & chế tạo...", "sg_stage6_done")
         elseif sgState.pipePassIdx == #candList then
             sgState.stage6Candidates = nil
@@ -24841,6 +24956,8 @@ end)()
         sgState.trophySymIdx = 0
         sgState.pipePassIdx = 0
         sgState.stage6Candidates = nil
+        sgState.stage6ClickMethod = nil
+        sgState.lastStage6ToastAt = 0
         sgState.placardSolver = nil
         refreshSoulGuitarMaterials(true)
         if WorldSea == 3 then queryPuzzleProgress(true) end
