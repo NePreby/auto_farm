@@ -731,7 +731,7 @@ local function applyModernChrome()
 
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(1.5)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 3.0 or 1.5) or 8.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and fLeft.Parent then
                     local perf = RuntimeEnv.HAOTOOL_PERF
                     local fpsNow = perf and perf.GetFPS and perf.GetFPS() or 60
@@ -885,6 +885,9 @@ local raidPriceValueToLabel = {
     [960000] = "≤ 960k (Rocket → Magma)",
 }
 local fpsCapLabels = {
+    "10 FPS (Treo 6–10 Acc / MuMu)",
+    "15 FPS (Treo 3–5 Acc / MuMu)",
+    "20 FPS (Cân bằng nhẹ)",
     "30 FPS (Tiết kiệm pin)",
     "60 FPS (Mượt chuẩn)",
     "90 FPS",
@@ -892,6 +895,9 @@ local fpsCapLabels = {
     "Không giới hạn",
 }
 local fpsCapLabelToValue = {
+    ["10 FPS (Treo 6–10 Acc / MuMu)"] = 10,
+    ["15 FPS (Treo 3–5 Acc / MuMu)"] = 15,
+    ["20 FPS (Cân bằng nhẹ)"] = 20,
     ["30 FPS (Tiết kiệm pin)"] = 30,
     ["60 FPS (Mượt chuẩn)"] = 60,
     ["90 FPS"] = 90,
@@ -899,6 +905,9 @@ local fpsCapLabelToValue = {
     ["Không giới hạn"] = 0,
 }
 local fpsCapValueToLabel = {
+    [10] = "10 FPS (Treo 6–10 Acc / MuMu)",
+    [15] = "15 FPS (Treo 3–5 Acc / MuMu)",
+    [20] = "20 FPS (Cân bằng nhẹ)",
     [30] = "30 FPS (Tiết kiệm pin)",
     [60] = "60 FPS (Mượt chuẩn)",
     [90] = "90 FPS",
@@ -1739,7 +1748,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
     local lastEventSummaryRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(4)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 6.0 or 4.0) or 10.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and eventStatusParagraph and eventStatusParagraph.SetDesc and EventModule.GetSummary then
                 local summary = EventModule.GetSummary()
@@ -1843,13 +1852,14 @@ runFeature("Giao diện Boss & Sự kiện", function()
 
     local doughKingStatusParagraph = DoughKingSection:AddParagraph({
         Title = "Tiến độ & Trạng thái Dough King",
-        Content = (EventModule.GetDoughKingStatus and EventModule.GetDoughKingStatus(false)) or "Chưa bật Auto Boss Dough King.",
+        Content = "Bật Auto Dough King hoặc bấm nút 'Kiểm tra tiến độ Dough King' bên dưới để xem Ca Cao & 500 quái.",
     })
 
     local lastDkStatusRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(3.5)
+            local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            task.wait(vis and (_G.AutoDoughKing and 3.5 or 12.0) or 10.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and doughKingStatusParagraph and doughKingStatusParagraph.SetDesc
                 and EventModule.GetDoughKingStatus then
@@ -2849,15 +2859,18 @@ runFeature("Giao diện Võ & Kiếm", function()
                 or "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
         })
 
+        local lastFsRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.8 or 6.0)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoFightingStyleQuest and 2.2 or 6.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and fsLiveParagraph and fsLiveParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
-                    pcall(function()
-                        fsLiveParagraph:SetDesc(RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()
+                    if txt ~= lastFsRendered then
+                        lastFsRendered = txt
+                        pcall(function() fsLiveParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -2982,15 +2995,18 @@ runFeature("Giao diện Võ & Kiếm", function()
                 or "Chọn Kiếm hoặc Song Kiếm bên dưới rồi bật Auto để chạy nhiệm vụ.",
         })
 
+        local lastSwRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 6.0)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSwordQuest and 2.5 or 6.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and swStatusParagraph and swStatusParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
-                    pcall(function()
-                        swStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText()
+                    if txt ~= lastSwRendered then
+                        lastSwRendered = txt
+                        pcall(function() swStatusParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -3091,19 +3107,22 @@ runFeature("Giao diện Võ & Kiếm", function()
 
         local sgStatusParagraph = SoulGuitarSection:AddParagraph({
             Title = "Tiến độ 6 Ải Puzzle & Nguyên liệu Soul Guitar",
-            Content = (sgController and sgController.GetLiveSummaryText and sgController.GetLiveSummaryText(false))
-                or "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto bên dưới để giải 6 ải & chế tạo.",
+            Content = "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto hoặc bấm 'Kiểm tra tiến độ' bên dưới.",
         })
 
+        local lastSgRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.5)
+                local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                task.wait(vis and (_G.AutoSoulGuitar and 3.0 or 12.0) or 10.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and sgStatusParagraph and sgStatusParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
-                    pcall(function()
-                        sgStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false))
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false)
+                    if txt ~= lastSgRendered then
+                        lastSgRendered = txt
+                        pcall(function() sgStatusParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -3321,7 +3340,7 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         local lastRaceStatusRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(2.5)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and raceStatusParagraph and raceStatusParagraph.SetDesc and RaceModule.GetStatus then
                     local statusText = RaceModule.GetStatus()
@@ -3500,15 +3519,18 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
                 or "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
         })
 
+        local lastSecretRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(1.2)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSecret3000 and 1.8 or 5.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and secretLiveTaskParagraph and secretLiveTaskParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText then
-                    pcall(function()
-                        secretLiveTaskParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText()
+                    if txt ~= lastSecretRendered then
+                        lastSecretRendered = txt
+                        pcall(function() secretLiveTaskParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -4309,6 +4331,38 @@ runFeature("Giao diện Hệ thống", function()
         end)
 
         PerformanceSection:AddButton({
+            Title = "🖥️ Tối ưu Treo Nhiều Acc / MuMu Player (15 FPS · 1 chạm)",
+            Description = "15 FPS + tắt âm thanh/VFX/bóng/ESP/hoạt ảnh + khóa getgc(true) + dọn RAM từ 500MB + tự Reconnect đa acc.",
+            Callback = function()
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset then
+                    RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset(false)
+                end
+            end,
+        })
+
+        PerformanceSection:AddButton({
+            Title = "🖤 Treo Ngầm Nhiều Acc Siêu Nhẹ (10 FPS + Tắt Render 3D)",
+            Description = "Giảm tới ~85% CPU & GPU trên MuMu Player — lý tưởng khi mở 4–10 giả lập chạy song song.",
+            Callback = function()
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset then
+                    RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset(true)
+                end
+            end,
+        })
+
+        PerformanceSection:AddToggle("MultiAccModeToggle", {
+            Title = "Chế độ Treo Nhiều Acc / MuMu Player Siêu Nhẹ",
+            Description = "Tắt âm thanh game, ẩn phụ kiện người chơi khác, chặn getgc(true) gây văng RAM, hạ nhịp vòng nền và siết ngưỡng chống OOM xuống 500MB.",
+            Default = _G.MultiAccMode,
+            Callback = function(v)
+                _G.MultiAccMode = v
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.SetMultiAccMode then
+                    RuntimeEnv.HAOTOOL_PERF.SetMultiAccMode(v, false)
+                end
+            end,
+        })
+
+        PerformanceSection:AddButton({
             Title = "Cấu hình treo đa chức năng chống văng (1 chạm)",
             Description = "Thiết lập 30 FPS, dọn RAM định kỳ, tắt VFX/Damage/Hoạt ảnh và tự kết nối lại.",
             Callback = function()
@@ -4399,7 +4453,7 @@ runFeature("Giao diện Hệ thống", function()
         PerformanceSection:AddDropdown("TargetFPSCapDrop", {
             Title = "Giới hạn khung hình (FPS Cap)",
             Values = fpsCapLabels,
-            Default = fpsCapValueToLabel[tonumber(_G.TargetFPSCap)] or fpsCapLabels[2],
+            Default = fpsCapValueToLabel[tonumber(_G.TargetFPSCap)] or "60 FPS (Mượt chuẩn)",
             Callback = function(v)
                 local cap = fpsCapLabelToValue[v]
                 if cap ~= nil then
@@ -4409,6 +4463,11 @@ runFeature("Giao diện Hệ thống", function()
                     end
                 end
             end,
+        })
+
+        PerformanceSection:AddParagraph({
+            Title = "Mẹo cấu hình giả lập MuMu Player treo nhiều acc không văng",
+            Content = "• Mỗi tab MuMu: 2 Core CPU · 2–3 GB RAM · Độ phân giải 720×405 (hoặc 960×540) · DPI 160.\n• Đồ họa MuMu: Vulkan (hoặc DirectX) · Giới hạn 20–30 FPS trong cài đặt MuMu · Tắt âm thanh giả lập.\n• Trong game: bấm nút '🖤 Treo Ngầm Nhiều Acc Siêu Nhẹ' ở trên (10 FPS + Tắt Render 3D) khi đã bật xong Auto.",
         })
 
         PerformanceSection:AddButton({
@@ -4916,7 +4975,7 @@ end)
 -- Chỉ cập nhật danh sách Boss khi cửa sổ đang mở để tiết kiệm CPU.
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(4)
+        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 8.0 or 4.5) or 12.0)
         if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and refreshBossInterface then
             pcall(refreshBossInterface, false)
         end
@@ -5014,6 +5073,7 @@ local teleportOptionMap = {
         HideDamageCounterToggle = "HideDamageCounter",
         Disable3DRenderToggle = "Disable3DRender",
         TargetFPSCapDrop = "TargetFPSCap",
+        MultiAccModeToggle = "MultiAccMode",
         AutoUpdateFromGit = "AutoUpdateFromGit",
         GitUrlInput = "HAOTOOL_GIT_URL",
         AutoFarmObs = "AutoFarmObs",
@@ -5186,7 +5246,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
             elseif optionId == "RaidMaxFruitPriceDrop" then
                 displayValue = raidPriceValueToLabel[tonumber(value)] or raidPriceLabels[3]
             elseif optionId == "TargetFPSCapDrop" then
-                displayValue = fpsCapValueToLabel[tonumber(value)] or fpsCapLabels[2]
+                displayValue = fpsCapValueToLabel[tonumber(value)] or "60 FPS (Mượt chuẩn)"
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedFightingStyleAutoDrop" then
@@ -5274,7 +5334,7 @@ refreshStopAutoButtonVisibility()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.6)
+        task.wait((_G.Disable3DRender or _G.MultiAccMode) and 1.5 or 0.9)
         refreshStopAutoButtonVisibility()
     end
 end)

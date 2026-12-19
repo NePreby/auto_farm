@@ -277,9 +277,14 @@
         end
 
         if (out.ectoplasm == 0 or out.darkFragments == 0 or out.bones == 0)
-            and (force or (now - sgState.lastGcAt) >= 10.0) then
-            sgState.lastGcAt = now
-            scanGcMaterialsFallback(out)
+            and (_G.AutoSoulGuitar == true or force == true)
+            and _G.MultiAccMode ~= true
+            and (now - sgState.lastGcAt) >= 90.0 then
+            local memNow = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb()) or 0
+            if memNow < 520 then
+                sgState.lastGcAt = now
+                scanGcMaterialsFallback(out)
+            end
         end
 
         sgState.owned = out.owned
@@ -1727,8 +1732,11 @@
     end
 
     SoulGuitarAuto.GetLiveSummaryText = function(force)
-        refreshSoulGuitarMaterials(force == true)
-        local prog = (WorldSea == 3) and queryPuzzleProgress(force == true) or sgState.prog
+        if force == true or _G.AutoSoulGuitar == true or sgState.matAt == 0 then
+            refreshSoulGuitarMaterials(force == true)
+        end
+        local prog = (WorldSea == 3 and (force == true or _G.AutoSoulGuitar == true or not sgState.progChecked))
+            and queryPuzzleProgress(force == true) or sgState.prog
         if sgState.owned then
             return "✅ ĐÃ SỞ HỮU SOUL GUITAR (SKULL GUITAR)!\nTrạng thái: Hoàn thành."
         end
@@ -1873,7 +1881,8 @@
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local active = _G.AutoSoulGuitar == true and modeCanMove("soul_guitar")
-            task.wait(active and 0.08 or 0.65)
+            local waitSec = active and (_G.MultiAccMode and 0.10 or 0.08) or (_G.AutoSoulGuitar and 0.65 or 2.0)
+            task.wait(waitSec)
             if active then
                 runFeature("Auto Soul Guitar", SoulGuitarAuto.Step)
             end

@@ -165,6 +165,7 @@ function clearAllESP()
     for _, target in ipairs(targets) do destroyESPEntry(target) end
     clearIslandESP()
 end
+RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP = clearAllESP
 
 function pruneESP(seen)
     local targets = {}

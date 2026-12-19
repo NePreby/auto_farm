@@ -13456,6 +13456,8 @@ end
     local vfxHookedContainers = setmetatable({}, {__mode = "k"})
     local optimizedContainers = setmetatable({}, {__mode = "k"})
     local mapHooked = false
+    local audioMuted = false
+    local prevMasterVolume = nil
     local afkOverlayGui = nil
     local afkStatusLabel = nil
     local afkDetailLabel = nil
@@ -13485,8 +13487,77 @@ end
         elseif obj:IsA("Explosion") then
             pcall(function() obj.Visible = false end)
             return true
+        elseif _G.MultiAccMode == true and (obj:IsA("Highlight") or obj:IsA("SurfaceAppearance")) then
+            if obj:IsA("Highlight") and obj.Enabled then
+                pcall(function() obj.Enabled = false end)
+                return true
+            end
+        elseif _G.MultiAccMode == true and obj:IsA("Sound") and obj.Volume > 0 then
+            pcall(function() obj.Volume = 0 end)
+            return true
+        elseif _G.MultiAccMode == true and obj:IsA("BillboardGui") and obj.Enabled
+            and not string.find(obj.Name, "HAOTOOL", 1, true) then
+            pcall(function() obj.Enabled = false end)
+            return true
         end
         return false
+    end
+
+    local function setAudioMuted(muted)
+        local wantMute = muted == true
+        if wantMute == audioMuted then return end
+        audioMuted = wantMute
+        pcall(function()
+            local renv = (type(getrenv) == "function") and getrenv() or nil
+            local usFn = (renv and renv.UserSettings) or RuntimeEnv.UserSettings
+            if type(usFn) == "function" then
+                local ugs = usFn():GetService("UserGameSettings")
+                if wantMute then
+                    if prevMasterVolume == nil then
+                        prevMasterVolume = ugs.MasterVolume
+                    end
+                    ugs.MasterVolume = 0
+                elseif prevMasterVolume ~= nil then
+                    ugs.MasterVolume = prevMasterVolume
+                    prevMasterVolume = nil
+                end
+            end
+        end)
+        if wantMute then
+            pcall(function()
+                local ss = game:GetService("SoundService")
+                if ss then
+                    for _, obj in ipairs(ss:GetDescendants()) do
+                        if obj:IsA("Sound") and obj.Volume > 0 then
+                            pcall(function() obj.Volume = 0 end)
+                        end
+                    end
+                end
+            end)
+        end
+    end
+
+    local function stripOtherPlayerCosmetics()
+        local stripped = 0
+        pcall(function()
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= Player and plr.Character then
+                    for _, ch in ipairs(plr.Character:GetChildren()) do
+                        if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Shirt")
+                            or ch:IsA("Pants") or ch:IsA("ShirtGraphic") or ch:IsA("CharacterMesh") then
+                            pcall(function() ch:Destroy() end)
+                            stripped = stripped + 1
+                        end
+                    end
+                    for _, desc in ipairs(plr.Character:GetDescendants()) do
+                        if suppressVfxObject(desc) then
+                            stripped = stripped + 1
+                        end
+                    end
+                end
+            end
+        end)
+        return stripped
     end
 
     local function hookVfxContainer(container)
@@ -13893,7 +13964,12 @@ end
         end)
         if not off then
             destroyAfkOverlay()
+            Perf.ApplyFPSCap(_G.TargetFPSCap)
             return
+        end
+        if _G.MultiAccMode == true then
+            local curCap = tonumber(_G.TargetFPSCap) or 15
+            Perf.ApplyFPSCap((curCap > 0 and curCap < 10) and curCap or 10)
         end
 
         destroyAfkOverlay()
@@ -14056,12 +14132,15 @@ end
     Perf.GetHealthSummary = function()
         local totalMb, luaMb = Perf.GetMemoryMb()
         local activeCnt = Perf.GetActiveFeatureCount()
-        local badge = totalMb >= 800 and "🔴 RAM cao (khuyên bật Tắt Render 3D)"
-            or (totalMb >= 650 and "🟡 RAM trung bình (đang tự dọn ngầm)"
+        local multiOn = _G.MultiAccMode == true
+        local highLim = multiOn and 620 or 680
+        local midLim = multiOn and 490 or 540
+        local badge = totalMb >= highLim and "🔴 RAM cao (khuyên bật Tắt Render 3D / MuMu Lite)"
+            or (totalMb >= midLim and "🟡 RAM trung bình (đang tự dọn ngầm)"
             or "🟢 An toàn & ổn định")
         return string.format(
-            "RAM: %d MB (Lua %d MB) • FPS: %d • Ping: %dms\nĐang chạy song song: %d chức năng • Tình trạng: %s",
-            totalMb, luaMb, liveFPS, Perf.GetPingMs(), activeCnt, badge
+            "RAM: %d MB (Lua %d MB) • FPS: %d • Ping: %dms\nĐang chạy: %d chức năng • MuMu Multi-Acc: %s • %s",
+            totalMb, luaMb, liveFPS, Perf.GetPingMs(), activeCnt, multiOn and "BẬT" or "TẮT", badge
         )
     end
 
@@ -14073,27 +14152,40 @@ end
             local beforeMb = Perf.GetMemoryMb()
             local cleared = 0
             pcall(function()
-                -- 1. Tắt/dọn rác hiệu ứng VFX sinh ra khi farm nhiều chức năng liên tục
+                -- 1. Tắt/dọn rác hiệu ứng VFX (BỎ QUA Locations / EnemySpawns / PlayerSpawns tránh quét hàng nghìn mốc tĩnh!)
                 for _, folderName in ipairs({ "_WorldOrigin", "Effects" }) do
                     local f = Workspace:FindFirstChild(folderName)
                     if f then
-                        local items = f:GetDescendants()
-                        for i, obj in ipairs(items) do
+                        local processed = 0
+                        for _, child in ipairs(f:GetChildren()) do
                             if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
-                            if suppressVfxObject(obj) then
-                                cleared = cleared + 1
+                            local cn = child.Name
+                            if cn ~= "Locations" and cn ~= "EnemySpawns" and cn ~= "PlayerSpawns" and cn ~= "SafeZones" then
+                                if suppressVfxObject(child) then cleared = cleared + 1 end
+                                local items = child:GetDescendants()
+                                for _, obj in ipairs(items) do
+                                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                                    if suppressVfxObject(obj) then
+                                        cleared = cleared + 1
+                                    end
+                                    processed = processed + 1
+                                    if processed % 90 == 0 then task.wait() end
+                                end
                             end
-                            if i % 80 == 0 then task.wait() end
                         end
                     end
+                end
+                if _G.MultiAccMode == true then
+                    cleared = cleared + stripOtherPlayerCosmetics()
                 end
                 -- 2. Xả bớt bộ nhớ đệm tên quái / chuỗi nội bộ
                 if type(RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE) == "function" then
                     RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE()
                 end
-                -- 3. Thu gom rác Lua từng bước (không gây đứng hình)
-                for _ = 1, 4 do
-                    collectgarbage("step", 250)
+                -- 3. Thu gom rác Lua từng bước (không gây đứng hình trên giả lập Android/MuMu)
+                local gcSteps = _G.MultiAccMode and 6 or 4
+                for _ = 1, gcSteps do
+                    collectgarbage("step", 280)
                     task.wait(0.03)
                 end
             end)
@@ -14103,11 +14195,116 @@ end
                 local diff = math.max(0, beforeMb - afterMb)
                 notify(
                     "🧹 Đã dọn RAM & rác VFX",
-                    string.format("RAM hiện tại: %d MB (giảm %d MB • Lua %d MB)\nĐã tắt %d hiệu ứng thừa.", afterMb, diff, luaMb, cleared),
+                    string.format("RAM hiện tại: %d MB (giảm %d MB • Lua %d MB)\nĐã tối ưu %d hiệu ứng/vật thể thừa.", afterMb, diff, luaMb, cleared),
                     5
                 )
             end
         end)
+    end
+
+    Perf.SetMultiAccMode = function(enabled, silent)
+        local on = enabled == true
+        _G.MultiAccMode = on
+        setAudioMuted(on)
+        if on then
+            optimizeLightingAndTerrain()
+            ensureVfxHooks()
+            Perf.SetHideDamageCounter(true)
+            stripOtherPlayerCosmetics()
+            if (tonumber(_G.TargetFPSCap) or 60) > 20 or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                _G.TargetFPSCap = 15
+            end
+            Perf.ApplyFPSCap(_G.Disable3DRender and 10 or _G.TargetFPSCap)
+            if not silent then
+                notify(
+                    "🖥️ Đã bật chế độ Treo Nhiều Acc (MuMu Lite)",
+                    "Tắt âm thanh + gỡ phụ kiện người chơi khác + khóa getgc(true) + siết ngưỡng dọn RAM xuống 500MB + giảm tải vòng nền!",
+                    6
+                )
+            end
+        else
+            Perf.ApplyFPSCap(_G.TargetFPSCap)
+            if not silent then
+                notify("🖥️ Đã tắt chế độ Treo Nhiều Acc", "Đã khôi phục âm thanh và mức FPS theo cài đặt.", 4)
+            end
+        end
+    end
+
+    Perf.ApplyMuMuMultiAccPreset = function(disable3D)
+        local presetValues = {
+            MultiAccMode = true,
+            AutoAntiCrash = true,
+            AutoReconnect = true,
+            AntiAFK = true,
+            AutoFPSBoost = true,
+            AutoClearVFX = true,
+            HideDamageCounter = true,
+            NoAttackAnimation = true,
+            SafetyMode = true,
+            TargetFPSCap = 15,
+            ESPPlayer = false,
+            ESPMob = false,
+            ESPBoss = false,
+            ESPChest = false,
+            ESPFlower = false,
+            ESPIsland = false,
+            FruitESP = false,
+        }
+        for k, v in pairs(presetValues) do
+            _G[k] = v
+        end
+        local optMap = {
+            MultiAccModeToggle = true,
+            AutoAntiCrashToggle = true,
+            AutoReconnectToggle = true,
+            AntiAFKToggle = true,
+            AutoFPSBoostToggle = true,
+            AutoClearVFXToggle = true,
+            HideDamageCounterToggle = true,
+            NoAttackAnimationToggle = true,
+            SafetyModeToggle = true,
+            ESPPlayerToggle = false,
+            ESPMobToggle = false,
+            ESPBossToggle = false,
+            ESPChestToggle = false,
+            ESPFlowerToggle = false,
+            ESPIslandToggle = false,
+            FruitESPToggle = false,
+        }
+        if Fluent and Fluent.Options then
+            for optId, val in pairs(optMap) do
+                local opt = Fluent.Options[optId]
+                if opt and opt.SetValue then pcall(function() opt:SetValue(val) end) end
+            end
+            local fpsOpt = Fluent.Options.TargetFPSCapDrop
+            if fpsOpt and fpsOpt.SetValue then
+                pcall(function() fpsOpt:SetValue("15 FPS (Treo 3–5 Acc / MuMu)") end)
+            end
+        end
+        if type(RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP) == "function" then
+            pcall(RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP)
+        end
+        Perf.SetMultiAccMode(true, true)
+        Perf.SetHideDamageCounter(true)
+        Perf.SetClearVFX(true)
+        Perf.RunBoost(true, true)
+        Perf.RunRamCleanup(false)
+        if disable3D == true then
+            Perf.Set3DRenderDisabled(true)
+            if Fluent and Fluent.Options and Fluent.Options.Disable3DRenderToggle and Fluent.Options.Disable3DRenderToggle.SetValue then
+                pcall(function() Fluent.Options.Disable3DRenderToggle:SetValue(true) end)
+            end
+            if type(RuntimeEnv.HAOTOOL_TOGGLE_MENU) == "function" and RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+                pcall(RuntimeEnv.HAOTOOL_TOGGLE_MENU)
+            end
+        end
+        notify(
+            "🖥️ Đã tối ưu Treo Nhiều Acc (MuMu Player)",
+            disable3D
+                and "10 FPS (tắt 3D) + Tắt âm/VFX/Bóng/ESP + Chống OOM 500MB + Tự Reconnect có độ trễ tránh nghẽn!"
+                or "15 FPS + Tắt âm/VFX/Bóng/ESP/Hoạt ảnh + Chống OOM 500MB + Tự Reconnect đa acc!",
+            7
+        )
     end
 
     Perf.ApplyMultiFeaturePreset = function()
@@ -14153,6 +14350,7 @@ end
 
     Perf.Cleanup = function()
         pcall(function() RunService:Set3dRenderingEnabled(true) end)
+        setAudioMuted(false)
         destroyAfkOverlay()
     end
 
@@ -14162,6 +14360,7 @@ end
     task.spawn(function()
         task.wait(3.2)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        if _G.MultiAccMode then Perf.SetMultiAccMode(true, true) end
         if _G.AutoClearVFX then ensureVfxHooks() end
         if _G.HideDamageCounter then Perf.SetHideDamageCounter(true) end
         if _G.TargetFPSCap then Perf.ApplyFPSCap(_G.TargetFPSCap) end
@@ -14169,27 +14368,46 @@ end
         if _G.Disable3DRender then Perf.Set3DRenderDisabled(true) end
     end)
 
-    -- Vòng Anti-Crash & Dọn RAM ngầm thông minh (15s/lần — tự hạ tải khi chạy >= 3 chức năng hoặc RAM > 760 MB)
-    local autoProtectedHighRam = false
+    -- Vòng Anti-Crash & Dọn RAM 2 tầng chủ động (chặn OOM trước khi Android/MuMu LMK đóng app ở 750–900MB)
+    local autoProtectedTier1 = false
+    local autoProtectedTier2 = false
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(15)
+            local multiOn = _G.MultiAccMode == true
+            task.wait(multiOn and 12 or 15)
             if _G.AutoAntiCrash == true then
                 local totalMb, luaMb = Perf.GetMemoryMb()
                 local activeCnt = Perf.GetActiveFeatureCount()
-                if totalMb >= 760 or luaMb >= 45 or activeCnt >= 3 then
-                    if not autoProtectedHighRam and (totalMb >= 760 or activeCnt >= 4) then
-                        autoProtectedHighRam = true
+                local tier1Mb = multiOn and 500 or 580
+                local tier2Mb = multiOn and 640 or 720
+                if totalMb >= tier2Mb or luaMb >= 58 then
+                    if not autoProtectedTier2 then
+                        autoProtectedTier2 = true
                         optimizeLightingAndTerrain()
                         ensureVfxHooks()
                         Perf.SetHideDamageCounter(true)
-                        if (tonumber(_G.TargetFPSCap) or 60) > 30 then
-                            Perf.ApplyFPSCap(30)
+                        setAudioMuted(true)
+                        stripOtherPlayerCosmetics()
+                        local targetCap = (multiOn or _G.Disable3DRender) and 10 or 20
+                        if (tonumber(_G.TargetFPSCap) or 60) > targetCap or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                            Perf.ApplyFPSCap(targetCap)
+                        end
+                    end
+                    Perf.RunRamCleanup(false)
+                elseif totalMb >= tier1Mb or luaMb >= 38 or activeCnt >= 3 then
+                    if not autoProtectedTier1 and (totalMb >= tier1Mb or activeCnt >= 4) then
+                        autoProtectedTier1 = true
+                        optimizeLightingAndTerrain()
+                        ensureVfxHooks()
+                        Perf.SetHideDamageCounter(true)
+                        local capLim = multiOn and 15 or 30
+                        if (tonumber(_G.TargetFPSCap) or 60) > capLim or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                            Perf.ApplyFPSCap(capLim)
                         end
                     end
                     Perf.RunRamCleanup(false)
                 else
-                    pcall(function() collectgarbage("step", 150) end)
+                    pcall(function() collectgarbage("step", 160) end)
                 end
             end
         end

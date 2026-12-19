@@ -207,6 +207,7 @@ setDefault("AutoClearVFX", true)
 setDefault("HideDamageCounter", false)
 setDefault("Disable3DRender", false)
 setDefault("TargetFPSCap", 60)
+setDefault("MultiAccMode", false)
 setDefault("AutoUpdateFromGit", false)
 setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua")
 
@@ -330,7 +331,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "FruitHopDelay", "FruitHopPreferLow", "FruitHopGhoulBoss", "FruitHopAutoBuyGhoul", "FruitHopFactory", "FruitHopServerBoss", "FruitHopPirateRaid", "FruitHopAllMapBoss", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     "AutoChooseTeam", "PreferredTeam", "ShowCenterStopButton",
-    "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
+    "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "MultiAccMode", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
 
@@ -403,16 +404,26 @@ function saveTeleportState(markPendingHop, allowSameJob)
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
 
-    local ok, encoded = pcall(function()
-        return game:GetService("HttpService"):JSONEncode(collectTeleportState(markPendingHop == true, allowSameJob == true))
+    local stateObj = collectTeleportState(markPendingHop == true, allowSameJob == true)
+    local savedUnix = stateObj.SavedAtUnix
+    stateObj.SavedAtUnix = nil
+    local httpSvc = game:GetService("HttpService")
+    local okSig, sigJson = pcall(function()
+        return httpSvc:JSONEncode(stateObj)
     end)
-    if not ok then return false end
-    if markPendingHop == nil and encoded == lastTeleportStateJson then return true end
+    if not okSig then return false end
+    if markPendingHop == nil and sigJson == lastTeleportStateJson then return true end
+
+    stateObj.SavedAtUnix = savedUnix or os.time()
+    local okEnc, encoded = pcall(function()
+        return httpSvc:JSONEncode(stateObj)
+    end)
+    if not okEnc then return false end
 
     local saved = pcall(function()
         writefile(TELEPORT_STATE_FILE, encoded)
     end)
-    if saved then lastTeleportStateJson = encoded end
+    if saved then lastTeleportStateJson = sigJson end
     return saved
 end
 
@@ -915,8 +926,8 @@ end)()
 
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        -- Lưu định kỳ mỗi 2.0s thay vì 0.25s để giảm 8 lần tải JSONEncode & rác RAM GC (Player.OnTeleport vẫn lưu tức thì)
-        task.wait(2.0)
+        -- Chỉ ghi file khi cấu hình thay đổi thật (đã tách SavedAtUnix khỏi chữ ký so sánh -> giảm 99.8% I/O trên MuMu!)
+        task.wait(_G.MultiAccMode and 8.0 or 5.0)
         saveTeleportState()
     end
 end)

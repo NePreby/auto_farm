@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.4.4"
+local RequestedScriptVersion = "5.4.5"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.4 — SMART SEA 3 PORTAL ROUTING + GRAVEYARD FIX
+    HAOTOOL | BLOX FRUITS v5.4.5 — MUMU PLAYER & MULTI-ACC ULTRA OPTIMIZATION
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1119,6 +1119,7 @@ setDefault("AutoClearVFX", true)
 setDefault("HideDamageCounter", false)
 setDefault("Disable3DRender", false)
 setDefault("TargetFPSCap", 60)
+setDefault("MultiAccMode", false)
 setDefault("AutoUpdateFromGit", false)
 setDefault("HAOTOOL_GIT_URL", "https://raw.githubusercontent.com/NePreby/auto_farm/main/main.lua")
 setDefault("SelectedIsland", "")
@@ -1232,7 +1233,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoStats", "StatToUpgrade", "ServerHopNoFruit", "FruitHopDelay", "FruitHopPreferLow", "FruitHopGhoulBoss", "FruitHopAutoBuyGhoul", "FruitHopFactory", "FruitHopServerBoss", "FruitHopPirateRaid", "FruitHopAllMapBoss", "LowServerMaxPlayers",
     "AutoRedeemExpCodes", "AutoRedeemResetCodes",
     "AutoChooseTeam", "PreferredTeam", "ShowCenterStopButton",
-    "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
+    "AutoHopAdmin", "AutoAntiCrash", "AutoReconnect", "AutoFPSBoost", "AutoClearVFX", "HideDamageCounter", "Disable3DRender", "TargetFPSCap", "MultiAccMode", "AutoUpdateFromGit", "HAOTOOL_GIT_URL",
     "SelectedIsland", "SelectedNPC", "SelectedBossTP",
 }
 local TELEPORT_FOLDER = "HaoToolHub"
@@ -1299,15 +1300,24 @@ function saveTeleportState(markPendingHop, allowSameJob)
     end
     if type(writefile) ~= "function" then return false end
     ensureTeleportFolder()
-    local ok, encoded = pcall(function()
-        return game:GetService("HttpService"):JSONEncode(collectTeleportState(markPendingHop == true, allowSameJob == true))
+    local stateObj = collectTeleportState(markPendingHop == true, allowSameJob == true)
+    local savedUnix = stateObj.SavedAtUnix
+    stateObj.SavedAtUnix = nil
+    local httpSvc = game:GetService("HttpService")
+    local okSig, sigJson = pcall(function()
+        return httpSvc:JSONEncode(stateObj)
     end)
-    if not ok then return false end
-    if markPendingHop == nil and encoded == lastTeleportStateJson then return true end
+    if not okSig then return false end
+    if markPendingHop == nil and sigJson == lastTeleportStateJson then return true end
+    stateObj.SavedAtUnix = savedUnix or os.time()
+    local okEnc, encoded = pcall(function()
+        return httpSvc:JSONEncode(stateObj)
+    end)
+    if not okEnc then return false end
     local saved = pcall(function()
         writefile(TELEPORT_STATE_FILE, encoded)
     end)
-    if saved then lastTeleportStateJson = encoded end
+    if saved then lastTeleportStateJson = sigJson end
     return saved
 end
 RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD = function()
@@ -1802,7 +1812,7 @@ end)
 end)()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(2.0)
+        task.wait(_G.MultiAccMode and 8.0 or 5.0)
         saveTeleportState()
     end
 end)
@@ -19319,6 +19329,8 @@ end
     local vfxHookedContainers = setmetatable({}, {__mode = "k"})
     local optimizedContainers = setmetatable({}, {__mode = "k"})
     local mapHooked = false
+    local audioMuted = false
+    local prevMasterVolume = nil
     local afkOverlayGui = nil
     local afkStatusLabel = nil
     local afkDetailLabel = nil
@@ -19346,8 +19358,75 @@ end
         elseif obj:IsA("Explosion") then
             pcall(function() obj.Visible = false end)
             return true
+        elseif _G.MultiAccMode == true and (obj:IsA("Highlight") or obj:IsA("SurfaceAppearance")) then
+            if obj:IsA("Highlight") and obj.Enabled then
+                pcall(function() obj.Enabled = false end)
+                return true
+            end
+        elseif _G.MultiAccMode == true and obj:IsA("Sound") and obj.Volume > 0 then
+            pcall(function() obj.Volume = 0 end)
+            return true
+        elseif _G.MultiAccMode == true and obj:IsA("BillboardGui") and obj.Enabled
+            and not string.find(obj.Name, "HAOTOOL", 1, true) then
+            pcall(function() obj.Enabled = false end)
+            return true
         end
         return false
+    end
+    local function setAudioMuted(muted)
+        local wantMute = muted == true
+        if wantMute == audioMuted then return end
+        audioMuted = wantMute
+        pcall(function()
+            local renv = (type(getrenv) == "function") and getrenv() or nil
+            local usFn = (renv and renv.UserSettings) or RuntimeEnv.UserSettings
+            if type(usFn) == "function" then
+                local ugs = usFn():GetService("UserGameSettings")
+                if wantMute then
+                    if prevMasterVolume == nil then
+                        prevMasterVolume = ugs.MasterVolume
+                    end
+                    ugs.MasterVolume = 0
+                elseif prevMasterVolume ~= nil then
+                    ugs.MasterVolume = prevMasterVolume
+                    prevMasterVolume = nil
+                end
+            end
+        end)
+        if wantMute then
+            pcall(function()
+                local ss = game:GetService("SoundService")
+                if ss then
+                    for _, obj in ipairs(ss:GetDescendants()) do
+                        if obj:IsA("Sound") and obj.Volume > 0 then
+                            pcall(function() obj.Volume = 0 end)
+                        end
+                    end
+                end
+            end)
+        end
+    end
+    local function stripOtherPlayerCosmetics()
+        local stripped = 0
+        pcall(function()
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= Player and plr.Character then
+                    for _, ch in ipairs(plr.Character:GetChildren()) do
+                        if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Shirt")
+                            or ch:IsA("Pants") or ch:IsA("ShirtGraphic") or ch:IsA("CharacterMesh") then
+                            pcall(function() ch:Destroy() end)
+                            stripped = stripped + 1
+                        end
+                    end
+                    for _, desc in ipairs(plr.Character:GetDescendants()) do
+                        if suppressVfxObject(desc) then
+                            stripped = stripped + 1
+                        end
+                    end
+                end
+            end
+        end)
+        return stripped
     end
     local function hookVfxContainer(container)
         if not container or vfxHookedContainers[container] then return end
@@ -19735,7 +19814,12 @@ end
         end)
         if not off then
             destroyAfkOverlay()
+            Perf.ApplyFPSCap(_G.TargetFPSCap)
             return
+        end
+        if _G.MultiAccMode == true then
+            local curCap = tonumber(_G.TargetFPSCap) or 15
+            Perf.ApplyFPSCap((curCap > 0 and curCap < 10) and curCap or 10)
         end
         destroyAfkOverlay()
         pcall(function()
@@ -19882,12 +19966,15 @@ end
     Perf.GetHealthSummary = function()
         local totalMb, luaMb = Perf.GetMemoryMb()
         local activeCnt = Perf.GetActiveFeatureCount()
-        local badge = totalMb >= 800 and "🔴 RAM cao (khuyên bật Tắt Render 3D)"
-            or (totalMb >= 650 and "🟡 RAM trung bình (đang tự dọn ngầm)"
+        local multiOn = _G.MultiAccMode == true
+        local highLim = multiOn and 620 or 680
+        local midLim = multiOn and 490 or 540
+        local badge = totalMb >= highLim and "🔴 RAM cao (khuyên bật Tắt Render 3D / MuMu Lite)"
+            or (totalMb >= midLim and "🟡 RAM trung bình (đang tự dọn ngầm)"
             or "🟢 An toàn & ổn định")
         return string.format(
-            "RAM: %d MB (Lua %d MB) • FPS: %d • Ping: %dms\nĐang chạy song song: %d chức năng • Tình trạng: %s",
-            totalMb, luaMb, liveFPS, Perf.GetPingMs(), activeCnt, badge
+            "RAM: %d MB (Lua %d MB) • FPS: %d • Ping: %dms\nĐang chạy: %d chức năng • MuMu Multi-Acc: %s • %s",
+            totalMb, luaMb, liveFPS, Perf.GetPingMs(), activeCnt, multiOn and "BẬT" or "TẮT", badge
         )
     end
     local cleanupBusy = false
@@ -19901,21 +19988,34 @@ end
                 for _, folderName in ipairs({ "_WorldOrigin", "Effects" }) do
                     local f = Workspace:FindFirstChild(folderName)
                     if f then
-                        local items = f:GetDescendants()
-                        for i, obj in ipairs(items) do
+                        local processed = 0
+                        for _, child in ipairs(f:GetChildren()) do
                             if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
-                            if suppressVfxObject(obj) then
-                                cleared = cleared + 1
+                            local cn = child.Name
+                            if cn ~= "Locations" and cn ~= "EnemySpawns" and cn ~= "PlayerSpawns" and cn ~= "SafeZones" then
+                                if suppressVfxObject(child) then cleared = cleared + 1 end
+                                local items = child:GetDescendants()
+                                for _, obj in ipairs(items) do
+                                    if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then break end
+                                    if suppressVfxObject(obj) then
+                                        cleared = cleared + 1
+                                    end
+                                    processed = processed + 1
+                                    if processed % 90 == 0 then task.wait() end
+                                end
                             end
-                            if i % 80 == 0 then task.wait() end
                         end
                     end
+                end
+                if _G.MultiAccMode == true then
+                    cleared = cleared + stripOtherPlayerCosmetics()
                 end
                 if type(RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE) == "function" then
                     RuntimeEnv.HAOTOOL_TRIM_NAME_CACHE()
                 end
-                for _ = 1, 4 do
-                    collectgarbage("step", 250)
+                local gcSteps = _G.MultiAccMode and 6 or 4
+                for _ = 1, gcSteps do
+                    collectgarbage("step", 280)
                     task.wait(0.03)
                 end
             end)
@@ -19925,11 +20025,114 @@ end
                 local diff = math.max(0, beforeMb - afterMb)
                 notify(
                     "🧹 Đã dọn RAM & rác VFX",
-                    string.format("RAM hiện tại: %d MB (giảm %d MB • Lua %d MB)\nĐã tắt %d hiệu ứng thừa.", afterMb, diff, luaMb, cleared),
+                    string.format("RAM hiện tại: %d MB (giảm %d MB • Lua %d MB)\nĐã tối ưu %d hiệu ứng/vật thể thừa.", afterMb, diff, luaMb, cleared),
                     5
                 )
             end
         end)
+    end
+    Perf.SetMultiAccMode = function(enabled, silent)
+        local on = enabled == true
+        _G.MultiAccMode = on
+        setAudioMuted(on)
+        if on then
+            optimizeLightingAndTerrain()
+            ensureVfxHooks()
+            Perf.SetHideDamageCounter(true)
+            stripOtherPlayerCosmetics()
+            if (tonumber(_G.TargetFPSCap) or 60) > 20 or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                _G.TargetFPSCap = 15
+            end
+            Perf.ApplyFPSCap(_G.Disable3DRender and 10 or _G.TargetFPSCap)
+            if not silent then
+                notify(
+                    "🖥️ Đã bật chế độ Treo Nhiều Acc (MuMu Lite)",
+                    "Tắt âm thanh + gỡ phụ kiện người chơi khác + khóa getgc(true) + siết ngưỡng dọn RAM xuống 500MB + giảm tải vòng nền!",
+                    6
+                )
+            end
+        else
+            Perf.ApplyFPSCap(_G.TargetFPSCap)
+            if not silent then
+                notify("🖥️ Đã tắt chế độ Treo Nhiều Acc", "Đã khôi phục âm thanh và mức FPS theo cài đặt.", 4)
+            end
+        end
+    end
+    Perf.ApplyMuMuMultiAccPreset = function(disable3D)
+        local presetValues = {
+            MultiAccMode = true,
+            AutoAntiCrash = true,
+            AutoReconnect = true,
+            AntiAFK = true,
+            AutoFPSBoost = true,
+            AutoClearVFX = true,
+            HideDamageCounter = true,
+            NoAttackAnimation = true,
+            SafetyMode = true,
+            TargetFPSCap = 15,
+            ESPPlayer = false,
+            ESPMob = false,
+            ESPBoss = false,
+            ESPChest = false,
+            ESPFlower = false,
+            ESPIsland = false,
+            FruitESP = false,
+        }
+        for k, v in pairs(presetValues) do
+            _G[k] = v
+        end
+        local optMap = {
+            MultiAccModeToggle = true,
+            AutoAntiCrashToggle = true,
+            AutoReconnectToggle = true,
+            AntiAFKToggle = true,
+            AutoFPSBoostToggle = true,
+            AutoClearVFXToggle = true,
+            HideDamageCounterToggle = true,
+            NoAttackAnimationToggle = true,
+            SafetyModeToggle = true,
+            ESPPlayerToggle = false,
+            ESPMobToggle = false,
+            ESPBossToggle = false,
+            ESPChestToggle = false,
+            ESPFlowerToggle = false,
+            ESPIslandToggle = false,
+            FruitESPToggle = false,
+        }
+        if Fluent and Fluent.Options then
+            for optId, val in pairs(optMap) do
+                local opt = Fluent.Options[optId]
+                if opt and opt.SetValue then pcall(function() opt:SetValue(val) end) end
+            end
+            local fpsOpt = Fluent.Options.TargetFPSCapDrop
+            if fpsOpt and fpsOpt.SetValue then
+                pcall(function() fpsOpt:SetValue("15 FPS (Treo 3–5 Acc / MuMu)") end)
+            end
+        end
+        if type(RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP) == "function" then
+            pcall(RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP)
+        end
+        Perf.SetMultiAccMode(true, true)
+        Perf.SetHideDamageCounter(true)
+        Perf.SetClearVFX(true)
+        Perf.RunBoost(true, true)
+        Perf.RunRamCleanup(false)
+        if disable3D == true then
+            Perf.Set3DRenderDisabled(true)
+            if Fluent and Fluent.Options and Fluent.Options.Disable3DRenderToggle and Fluent.Options.Disable3DRenderToggle.SetValue then
+                pcall(function() Fluent.Options.Disable3DRenderToggle:SetValue(true) end)
+            end
+            if type(RuntimeEnv.HAOTOOL_TOGGLE_MENU) == "function" and RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+                pcall(RuntimeEnv.HAOTOOL_TOGGLE_MENU)
+            end
+        end
+        notify(
+            "🖥️ Đã tối ưu Treo Nhiều Acc (MuMu Player)",
+            disable3D
+                and "10 FPS (tắt 3D) + Tắt âm/VFX/Bóng/ESP + Chống OOM 500MB + Tự Reconnect có độ trễ tránh nghẽn!"
+                or "15 FPS + Tắt âm/VFX/Bóng/ESP/Hoạt ảnh + Chống OOM 500MB + Tự Reconnect đa acc!",
+            7
+        )
     end
     Perf.ApplyMultiFeaturePreset = function()
         local presetValues = {
@@ -19973,38 +20176,59 @@ end
     end
     Perf.Cleanup = function()
         pcall(function() RunService:Set3dRenderingEnabled(true) end)
+        setAudioMuted(false)
         destroyAfkOverlay()
     end
     RuntimeEnv.HAOTOOL_PERF = Perf
     task.spawn(function()
         task.wait(3.2)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        if _G.MultiAccMode then Perf.SetMultiAccMode(true, true) end
         if _G.AutoClearVFX then ensureVfxHooks() end
         if _G.HideDamageCounter then Perf.SetHideDamageCounter(true) end
         if _G.TargetFPSCap then Perf.ApplyFPSCap(_G.TargetFPSCap) end
         if _G.AutoFPSBoost then Perf.RunBoost(true, true) end
         if _G.Disable3DRender then Perf.Set3DRenderDisabled(true) end
     end)
-    local autoProtectedHighRam = false
+    local autoProtectedTier1 = false
+    local autoProtectedTier2 = false
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(15)
+            local multiOn = _G.MultiAccMode == true
+            task.wait(multiOn and 12 or 15)
             if _G.AutoAntiCrash == true then
                 local totalMb, luaMb = Perf.GetMemoryMb()
                 local activeCnt = Perf.GetActiveFeatureCount()
-                if totalMb >= 760 or luaMb >= 45 or activeCnt >= 3 then
-                    if not autoProtectedHighRam and (totalMb >= 760 or activeCnt >= 4) then
-                        autoProtectedHighRam = true
+                local tier1Mb = multiOn and 500 or 580
+                local tier2Mb = multiOn and 640 or 720
+                if totalMb >= tier2Mb or luaMb >= 58 then
+                    if not autoProtectedTier2 then
+                        autoProtectedTier2 = true
                         optimizeLightingAndTerrain()
                         ensureVfxHooks()
                         Perf.SetHideDamageCounter(true)
-                        if (tonumber(_G.TargetFPSCap) or 60) > 30 then
-                            Perf.ApplyFPSCap(30)
+                        setAudioMuted(true)
+                        stripOtherPlayerCosmetics()
+                        local targetCap = (multiOn or _G.Disable3DRender) and 10 or 20
+                        if (tonumber(_G.TargetFPSCap) or 60) > targetCap or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                            Perf.ApplyFPSCap(targetCap)
+                        end
+                    end
+                    Perf.RunRamCleanup(false)
+                elseif totalMb >= tier1Mb or luaMb >= 38 or activeCnt >= 3 then
+                    if not autoProtectedTier1 and (totalMb >= tier1Mb or activeCnt >= 4) then
+                        autoProtectedTier1 = true
+                        optimizeLightingAndTerrain()
+                        ensureVfxHooks()
+                        Perf.SetHideDamageCounter(true)
+                        local capLim = multiOn and 15 or 30
+                        if (tonumber(_G.TargetFPSCap) or 60) > capLim or (tonumber(_G.TargetFPSCap) or 60) == 0 then
+                            Perf.ApplyFPSCap(capLim)
                         end
                     end
                     Perf.RunRamCleanup(false)
                 else
-                    pcall(function() collectgarbage("step", 150) end)
+                    pcall(function() collectgarbage("step", 160) end)
                 end
             end
         end
@@ -21839,9 +22063,14 @@ end)()
             scanMaterialsDeep(weps, 3, {}, out)
         end
         if (out.ectoplasm == 0 or out.darkFragments == 0 or out.bones == 0)
-            and (force or (now - sgState.lastGcAt) >= 10.0) then
-            sgState.lastGcAt = now
-            scanGcMaterialsFallback(out)
+            and (_G.AutoSoulGuitar == true or force == true)
+            and _G.MultiAccMode ~= true
+            and (now - sgState.lastGcAt) >= 90.0 then
+            local memNow = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb()) or 0
+            if memNow < 520 then
+                sgState.lastGcAt = now
+                scanGcMaterialsFallback(out)
+            end
         end
         sgState.owned = out.owned
         sgState.bones = out.bones
@@ -23166,8 +23395,11 @@ end)()
         }, "\n")
     end
     SoulGuitarAuto.GetLiveSummaryText = function(force)
-        refreshSoulGuitarMaterials(force == true)
-        local prog = (WorldSea == 3) and queryPuzzleProgress(force == true) or sgState.prog
+        if force == true or _G.AutoSoulGuitar == true or sgState.matAt == 0 then
+            refreshSoulGuitarMaterials(force == true)
+        end
+        local prog = (WorldSea == 3 and (force == true or _G.AutoSoulGuitar == true or not sgState.progChecked))
+            and queryPuzzleProgress(force == true) or sgState.prog
         if sgState.owned then
             return "✅ ĐÃ SỞ HỮU SOUL GUITAR (SKULL GUITAR)!\nTrạng thái: Hoàn thành."
         end
@@ -23294,7 +23526,8 @@ end)()
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local active = _G.AutoSoulGuitar == true and modeCanMove("soul_guitar")
-            task.wait(active and 0.08 or 0.65)
+            local waitSec = active and (_G.MultiAccMode and 0.10 or 0.08) or (_G.AutoSoulGuitar and 0.65 or 2.0)
+            task.wait(waitSec)
             if active then
                 runFeature("Auto Soul Guitar", SoulGuitarAuto.Step)
             end
@@ -23445,6 +23678,7 @@ function clearAllESP()
     for _, target in ipairs(targets) do destroyESPEntry(target) end
     clearIslandESP()
 end
+RuntimeEnv.HAOTOOL_CLEAR_ALL_ESP = clearAllESP
 function pruneESP(seen)
     local targets = {}
     local activeGuiSet = {}
@@ -23477,7 +23711,7 @@ task.spawn(function()
         local fsActive = _G.AutoFightingStyleQuest == true
         local swordActive = _G.AutoSwordQuest == true
         local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or swordActive or secret3000Active
-        task.wait((fsActive or swordActive) and 0.06 or (anyQuestOn and 0.2 or 0.8))
+        task.wait((fsActive or swordActive) and (_G.MultiAccMode and 0.10 or 0.06) or (anyQuestOn and 0.25 or 1.8))
         if not anyQuestOn then
         elseif _G.AutoSea2Quest and modeCanMove("sea2") then
             runFeature("Nhiệm vụ qua Biển 2", function()
@@ -23588,7 +23822,7 @@ end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeLevel = _G.AutoFarmLevel and modeCanMove("level")
-        task.wait(activeLevel and 0.05 or 0.6)
+        task.wait(activeLevel and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmLevel and 0.6 or 1.8))
         if activeLevel then
             runFeature("Auto Farm Level", function()
                 local level = getPlayerLevel()
@@ -23903,7 +24137,7 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeMastery = _G.AutoFarmMastery and modeCanMove("mastery")
-        task.wait(activeMastery and 0.05 or 0.7)
+        task.wait(activeMastery and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmMastery and 0.7 or 2.0))
         if activeMastery then
             runFeature("Auto Farm Mastery", function()
                 local targetMob = findMob("", true)
@@ -24549,7 +24783,7 @@ do
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeFM = _G.AutoFarmFruitMastery and modeCanMove("fruit_mastery")
-            task.wait(activeFM and 0.05 or 0.6)
+            task.wait(activeFM and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmFruitMastery and 0.6 or 2.0))
             if not activeFM then
                 if (not _G.FruitFinisherUniversal) and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
                     RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING = false
@@ -24595,7 +24829,7 @@ task.spawn(function()
     local manualBossDamaged = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBoss = _G.AutoFarmBoss and modeCanMove("boss")
-        task.wait(activeBoss and 0.06 or 0.7)
+        task.wait(activeBoss and (_G.MultiAccMode and 0.10 or 0.06) or (_G.AutoFarmBoss and 0.7 or 2.0))
         if not activeBoss then
             trackedManualBoss = nil
             manualBossBaseHp = nil
@@ -24822,7 +25056,7 @@ task.spawn(function()
     end
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeSB = _G.AutoFarmSeaBeast and modeCanMove("sea_beast")
-        task.wait(activeSB and 0.08 or 0.7)
+        task.wait(activeSB and (_G.MultiAccMode and 0.11 or 0.08) or (_G.AutoFarmSeaBeast and 0.7 or 2.0))
         if activeSB then
             runFeature("Auto Sea Beast", function()
                 if WorldSea == 1 then
@@ -24860,7 +25094,7 @@ task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local factoryEnabled = _G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)
         local activeFactory = factoryEnabled and modeCanMove("factory")
-        task.wait(activeFactory and 0.08 or 0.8)
+        task.wait(activeFactory and (_G.MultiAccMode and 0.11 or 0.08) or (factoryEnabled and 0.8 or 2.2))
         if activeFactory then
             runFeature("Auto Factory", function()
                 if WorldSea ~= 2 then
@@ -25062,7 +25296,7 @@ do
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeObs = _G.AutoFarmObs and modeCanMove("obs")
-            task.wait(activeObs and 0.15 or 0.8)
+            task.wait(activeObs and 0.15 or (_G.AutoFarmObs and 0.8 or 2.2))
             if not _G.AutoFarmObs then
                 if obsPhase ~= "approach" then
                     obsPhase = "approach"
@@ -25198,7 +25432,7 @@ local lastBoneWarning = 0
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBone = _G.AutoFarmBone and modeCanMove("bone") and (not RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC)
-        task.wait(activeBone and 0.08 or 0.7)
+        task.wait(activeBone and (_G.MultiAccMode and 0.11 or 0.08) or (_G.AutoFarmBone and 0.7 or 2.0))
         if activeBone then
             runFeature("Auto Farm Bone", function()
                 if WorldSea ~= 3 then
@@ -26943,7 +27177,7 @@ do
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local mode, taskType, targetKey, payload = resolveActiveSpecialTask()
             local canRun = mode ~= nil and modeCanMove(mode)
-            task.wait(canRun and 0.1 or 0.7)
+            task.wait(canRun and (_G.MultiAccMode and 0.13 or 0.1) or 1.8)
             if canRun then
                 runFeature("Auto Vật Phẩm Boss/Võ", function()
                     if taskType == "item" then
@@ -29067,12 +29301,17 @@ end)()
                     dkState.cocoaSource = "UI"
                 end
             end
-            if cocoa == 0 and (forceRefresh or (now - dkState.lastGcScanAt) >= 8.0) then
-                dkState.lastGcScanAt = now
-                cocoa, fractal = scanClientGcInventoryStore(cocoa, fractal)
-                if cocoa > 0 then
-                    gotAnySource = true
-                    dkState.cocoaSource = "ClientStore"
+            if cocoa == 0 and (_G.AutoDoughKing == true or forceRefresh == true)
+                and _G.MultiAccMode ~= true
+                and (now - dkState.lastGcScanAt) >= 90.0 then
+                local memNow = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb()) or 0
+                if memNow < 520 then
+                    dkState.lastGcScanAt = now
+                    cocoa, fractal = scanClientGcInventoryStore(cocoa, fractal)
+                    if cocoa > 0 then
+                        gotAnySource = true
+                        dkState.cocoaSource = "ClientStore"
+                    end
                 end
             end
             if gotAnySource or cocoa > 0 then
@@ -33193,7 +33432,7 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeChest = _G.AutoFarmChest and modeCanMove("chest")
-        task.wait(activeChest and 0.35 or 0.9)
+        task.wait(activeChest and (_G.MultiAccMode and 0.45 or 0.35) or (_G.AutoFarmChest and 0.9 or 2.2))
         if activeChest then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
@@ -33300,25 +33539,34 @@ trackConnection(UserInputService.JumpRequest:Connect(function()
         end)
     end
 end))
+local function performSafeAntiAfkPulse()
+    local okVU = pcall(function()
+        local cam = workspace.CurrentCamera
+        local cf = cam and cam.CFrame or CFrame.new()
+        VirtualUser:Button2Down(Vector2.new(0, 0), cf)
+        task.wait(0.08)
+        VirtualUser:Button2Up(Vector2.new(0, 0), cf)
+    end)
+    if not okVU then
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+        task.wait(0.04)
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+    end
+end
 trackConnection(Player.Idled:Connect(function()
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if _G.AntiAFK then
-        runFeature("Anti AFK", function()
-            local okVU = pcall(function()
-                local cam = workspace.CurrentCamera
-                local cf = cam and cam.CFrame or CFrame.new()
-                VirtualUser:Button2Down(Vector2.new(0, 0), cf)
-                task.wait(0.1)
-                VirtualUser:Button2Up(Vector2.new(0, 0), cf)
-            end)
-            if not okVU then
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-                task.wait(0.04)
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
-            end
-        end)
+        runFeature("Anti AFK", performSafeAntiAfkPulse)
     end
 end))
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(720)
+        if _G.AntiAFK then
+            runFeature("Anti AFK Keepalive", performSafeAntiAfkPulse)
+        end
+    end
+end)
 task.spawn(function()
     local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -33435,7 +33683,7 @@ end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeDodge = _G.AutoDodge and getActiveMovementMode() == nil
-        task.wait(activeDodge and 0.15 or 0.8)
+        task.wait(activeDodge and 0.15 or (_G.AutoDodge and 0.8 or 2.5))
         if activeDodge and os.clock() - lastDodgeTime >= 0.8 then
             runFeature("Auto Dodge", function()
                 local char = Player.Character
@@ -33471,37 +33719,90 @@ trackConnection(Player.CharacterAdded:Connect(function(char)
 end))
 do
     local reconnectingNow = false
+    local reconnectAttempts = 0
     local okGs, guiSvc = pcall(function() return game:GetService("GuiService") end)
+    local function isDisconnectPromptVisible()
+        local hasErr = false
+        pcall(function()
+            if okGs and guiSvc and guiSvc.GetErrorCode then
+                local code = guiSvc:GetErrorCode()
+                if code and code ~= Enum.ConnectionError.OK then
+                    hasErr = true
+                end
+            end
+        end)
+        if hasErr then return true end
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            local promptGui = cg and cg:FindFirstChild("RobloxPromptGui")
+            local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
+            if overlay and overlay:FindFirstChild("ErrorPrompt") then
+                hasErr = true
+            end
+        end)
+        return hasErr
+    end
+    local function triggerPersistentReconnect(reasonMsg)
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        if _G.AutoReconnect ~= true or reconnectingNow then return end
+        reconnectingNow = true
+        task.spawn(function()
+            local lowerMsg = string.lower(tostring(reasonMsg or ""))
+            local forceFreshServer = lowerMsg:find("kick", 1, true) ~= nil
+                or lowerMsg:find("267", 1, true) ~= nil
+                or lowerMsg:find("277", 1, true) ~= nil
+                or lowerMsg:find("279", 1, true) ~= nil
+                or lowerMsg:find("773", 1, true) ~= nil
+                or lowerMsg:find("shut", 1, true) ~= nil
+                or lowerMsg:find("full", 1, true) ~= nil
+            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and _G.AutoReconnect == true do
+                reconnectAttempts = reconnectAttempts + 1
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true, not forceFreshServer)
+                else
+                    pcall(saveTeleportState, true, not forceFreshServer)
+                end
+                local jitter = (reconnectAttempts == 1)
+                    and (2.5 + math.random() * 4.0)
+                    or (8.0 + math.random() * 6.0)
+                task.wait(jitter)
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or _G.AutoReconnect ~= true then break end
+                local trySame = (not forceFreshServer) and reconnectAttempts == 1 and #Players:GetPlayers() > 1
+                local okTp = pcall(function()
+                    if trySame then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+                    else
+                        TeleportService:Teleport(game.PlaceId, Player)
+                    end
+                end)
+                if not okTp then
+                    task.wait(2.5)
+                    pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
+                end
+                task.wait(14.0)
+                if not isDisconnectPromptVisible() then
+                    break
+                end
+            end
+            reconnectingNow = false
+        end)
+    end
     if okGs and guiSvc and guiSvc.ErrorMessageChanged then
         trackConnection(guiSvc.ErrorMessageChanged:Connect(function(errMsg)
             if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-            if _G.AutoReconnect ~= true or reconnectingNow then return end
             if type(errMsg) == "string" and errMsg ~= "" then
-                reconnectingNow = true
-                task.spawn(function()
-                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true, true)
-                    else
-                        pcall(saveTeleportState, true, true)
-                    end
-                    task.wait(3.0)
-                    local okTp = pcall(function()
-                        if #Players:GetPlayers() <= 1 then
-                            TeleportService:Teleport(game.PlaceId, Player)
-                        else
-                            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
-                        end
-                    end)
-                    if not okTp then
-                        task.wait(2.0)
-                        pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
-                    end
-                    task.wait(12)
-                    reconnectingNow = false
-                end)
+                triggerPersistentReconnect(errMsg)
             end
         end))
     end
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(6.0)
+            if _G.AutoReconnect == true and (not reconnectingNow) and isDisconnectPromptVisible() then
+                triggerPersistentReconnect("watchdog_prompt")
+            end
+        end
+    end)
 end
 function buildSystemDiagnostic()
     local passed, failed, notes = 0, {}, {}
@@ -34209,7 +34510,7 @@ local function applyModernChrome()
         fRight.Parent = footer
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(1.5)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 3.0 or 1.5) or 8.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and fLeft.Parent then
                     local perf = RuntimeEnv.HAOTOOL_PERF
                     local fpsNow = perf and perf.GetFPS and perf.GetFPS() or 60
@@ -34357,6 +34658,9 @@ local raidPriceValueToLabel = {
     [960000] = "≤ 960k (Rocket → Magma)",
 }
 local fpsCapLabels = {
+    "10 FPS (Treo 6–10 Acc / MuMu)",
+    "15 FPS (Treo 3–5 Acc / MuMu)",
+    "20 FPS (Cân bằng nhẹ)",
     "30 FPS (Tiết kiệm pin)",
     "60 FPS (Mượt chuẩn)",
     "90 FPS",
@@ -34364,6 +34668,9 @@ local fpsCapLabels = {
     "Không giới hạn",
 }
 local fpsCapLabelToValue = {
+    ["10 FPS (Treo 6–10 Acc / MuMu)"] = 10,
+    ["15 FPS (Treo 3–5 Acc / MuMu)"] = 15,
+    ["20 FPS (Cân bằng nhẹ)"] = 20,
     ["30 FPS (Tiết kiệm pin)"] = 30,
     ["60 FPS (Mượt chuẩn)"] = 60,
     ["90 FPS"] = 90,
@@ -34371,6 +34678,9 @@ local fpsCapLabelToValue = {
     ["Không giới hạn"] = 0,
 }
 local fpsCapValueToLabel = {
+    [10] = "10 FPS (Treo 6–10 Acc / MuMu)",
+    [15] = "15 FPS (Treo 3–5 Acc / MuMu)",
+    [20] = "20 FPS (Cân bằng nhẹ)",
     [30] = "30 FPS (Tiết kiệm pin)",
     [60] = "60 FPS (Mượt chuẩn)",
     [90] = "90 FPS",
@@ -35129,7 +35439,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
     local lastEventSummaryRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(4)
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 6.0 or 4.0) or 10.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and eventStatusParagraph and eventStatusParagraph.SetDesc and EventModule.GetSummary then
                 local summary = EventModule.GetSummary()
@@ -35222,12 +35532,13 @@ runFeature("Giao diện Boss & Sự kiện", function()
     local DoughKingSection = BossEventTab:AddSection("Săn Boss Dough King / Vua Bột (Mirror Fractal · Biển 3)")
     local doughKingStatusParagraph = DoughKingSection:AddParagraph({
         Title = "Tiến độ & Trạng thái Dough King",
-        Content = (EventModule.GetDoughKingStatus and EventModule.GetDoughKingStatus(false)) or "Chưa bật Auto Boss Dough King.",
+        Content = "Bật Auto Dough King hoặc bấm nút 'Kiểm tra tiến độ Dough King' bên dưới để xem Ca Cao & 500 quái.",
     })
     local lastDkStatusRendered = nil
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(3.5)
+            local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            task.wait(vis and (_G.AutoDoughKing and 3.5 or 12.0) or 10.0)
             if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                 and doughKingStatusParagraph and doughKingStatusParagraph.SetDesc
                 and EventModule.GetDoughKingStatus then
@@ -36121,15 +36432,18 @@ runFeature("Giao diện Võ & Kiếm", function()
             Content = (fsController and fsController.GetLiveSummaryText and fsController.GetLiveSummaryText())
                 or "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
         })
+        local lastFsRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.8 or 6.0)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoFightingStyleQuest and 2.2 or 6.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and fsLiveParagraph and fsLiveParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
-                    pcall(function()
-                        fsLiveParagraph:SetDesc(RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()
+                    if txt ~= lastFsRendered then
+                        lastFsRendered = txt
+                        pcall(function() fsLiveParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -36242,15 +36556,18 @@ runFeature("Giao diện Võ & Kiếm", function()
             Content = (swController and swController.GetCachedSummaryText and swController.GetCachedSummaryText())
                 or "Chọn Kiếm hoặc Song Kiếm bên dưới rồi bật Auto để chạy nhiệm vụ.",
         })
+        local lastSwRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 6.0)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSwordQuest and 2.5 or 6.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and swStatusParagraph and swStatusParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
-                    pcall(function()
-                        swStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText()
+                    if txt ~= lastSwRendered then
+                        lastSwRendered = txt
+                        pcall(function() swStatusParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -36342,18 +36659,21 @@ runFeature("Giao diện Võ & Kiếm", function()
         local sgController = RuntimeEnv.HAOTOOL_SOUL_GUITAR
         local sgStatusParagraph = SoulGuitarSection:AddParagraph({
             Title = "Tiến độ 6 Ải Puzzle & Nguyên liệu Soul Guitar",
-            Content = (sgController and sgController.GetLiveSummaryText and sgController.GetLiveSummaryText(false))
-                or "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto bên dưới để giải 6 ải & chế tạo.",
+            Content = "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto hoặc bấm 'Kiểm tra tiến độ' bên dưới.",
         })
+        local lastSgRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.5)
+                local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                task.wait(vis and (_G.AutoSoulGuitar and 3.0 or 12.0) or 10.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and sgStatusParagraph and sgStatusParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
-                    pcall(function()
-                        sgStatusParagraph:SetDesc(RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false))
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false)
+                    if txt ~= lastSgRendered then
+                        lastSgRendered = txt
+                        pcall(function() sgStatusParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -36548,7 +36868,7 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         local lastRaceStatusRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(2.5)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and raceStatusParagraph and raceStatusParagraph.SetDesc and RaceModule.GetStatus then
                     local statusText = RaceModule.GetStatus()
@@ -36706,15 +37026,18 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
             Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
                 or "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
         })
+        local lastSecretRendered = nil
         task.spawn(function()
             while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(1.2)
+                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSecret3000 and 1.8 or 5.0) or 9.0)
                 if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
                     and secretLiveTaskParagraph and secretLiveTaskParagraph.SetDesc
                     and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText then
-                    pcall(function()
-                        secretLiveTaskParagraph:SetDesc(RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
-                    end)
+                    local txt = RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText()
+                    if txt ~= lastSecretRendered then
+                        lastSecretRendered = txt
+                        pcall(function() secretLiveTaskParagraph:SetDesc(txt) end)
+                    end
                 end
             end
         end)
@@ -37444,6 +37767,35 @@ runFeature("Giao diện Hệ thống", function()
             end
         end)
         PerformanceSection:AddButton({
+            Title = "🖥️ Tối ưu Treo Nhiều Acc / MuMu Player (15 FPS · 1 chạm)",
+            Description = "15 FPS + tắt âm thanh/VFX/bóng/ESP/hoạt ảnh + khóa getgc(true) + dọn RAM từ 500MB + tự Reconnect đa acc.",
+            Callback = function()
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset then
+                    RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset(false)
+                end
+            end,
+        })
+        PerformanceSection:AddButton({
+            Title = "🖤 Treo Ngầm Nhiều Acc Siêu Nhẹ (10 FPS + Tắt Render 3D)",
+            Description = "Giảm tới ~85% CPU & GPU trên MuMu Player — lý tưởng khi mở 4–10 giả lập chạy song song.",
+            Callback = function()
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset then
+                    RuntimeEnv.HAOTOOL_PERF.ApplyMuMuMultiAccPreset(true)
+                end
+            end,
+        })
+        PerformanceSection:AddToggle("MultiAccModeToggle", {
+            Title = "Chế độ Treo Nhiều Acc / MuMu Player Siêu Nhẹ",
+            Description = "Tắt âm thanh game, ẩn phụ kiện người chơi khác, chặn getgc(true) gây văng RAM, hạ nhịp vòng nền và siết ngưỡng chống OOM xuống 500MB.",
+            Default = _G.MultiAccMode,
+            Callback = function(v)
+                _G.MultiAccMode = v
+                if RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.SetMultiAccMode then
+                    RuntimeEnv.HAOTOOL_PERF.SetMultiAccMode(v, false)
+                end
+            end,
+        })
+        PerformanceSection:AddButton({
             Title = "Cấu hình treo đa chức năng chống văng (1 chạm)",
             Description = "Thiết lập 30 FPS, dọn RAM định kỳ, tắt VFX/Damage/Hoạt ảnh và tự kết nối lại.",
             Callback = function()
@@ -37525,7 +37877,7 @@ runFeature("Giao diện Hệ thống", function()
         PerformanceSection:AddDropdown("TargetFPSCapDrop", {
             Title = "Giới hạn khung hình (FPS Cap)",
             Values = fpsCapLabels,
-            Default = fpsCapValueToLabel[tonumber(_G.TargetFPSCap)] or fpsCapLabels[2],
+            Default = fpsCapValueToLabel[tonumber(_G.TargetFPSCap)] or "60 FPS (Mượt chuẩn)",
             Callback = function(v)
                 local cap = fpsCapLabelToValue[v]
                 if cap ~= nil then
@@ -37535,6 +37887,10 @@ runFeature("Giao diện Hệ thống", function()
                     end
                 end
             end,
+        })
+        PerformanceSection:AddParagraph({
+            Title = "Mẹo cấu hình giả lập MuMu Player treo nhiều acc không văng",
+            Content = "• Mỗi tab MuMu: 2 Core CPU · 2–3 GB RAM · Độ phân giải 720×405 (hoặc 960×540) · DPI 160.\n• Đồ họa MuMu: Vulkan (hoặc DirectX) · Giới hạn 20–30 FPS trong cài đặt MuMu · Tắt âm thanh giả lập.\n• Trong game: bấm nút '🖤 Treo Ngầm Nhiều Acc Siêu Nhẹ' ở trên (10 FPS + Tắt Render 3D) khi đã bật xong Auto.",
         })
         PerformanceSection:AddButton({
             Title = "Quét tối ưu sâu toàn bản đồ (1 lần)",
@@ -37980,7 +38336,7 @@ runFeature("Giao diện Chiến đấu", function()
 end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(4)
+        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 8.0 or 4.5) or 12.0)
         if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and refreshBossInterface then
             pcall(refreshBossInterface, false)
         end
@@ -38076,6 +38432,7 @@ local teleportOptionMap = {
         HideDamageCounterToggle = "HideDamageCounter",
         Disable3DRenderToggle = "Disable3DRender",
         TargetFPSCapDrop = "TargetFPSCap",
+        MultiAccModeToggle = "MultiAccMode",
         AutoUpdateFromGit = "AutoUpdateFromGit",
         GitUrlInput = "HAOTOOL_GIT_URL",
         AutoFarmObs = "AutoFarmObs",
@@ -38244,7 +38601,7 @@ if type(teleportState) == "table" and Fluent and Fluent.Options then
             elseif optionId == "RaidMaxFruitPriceDrop" then
                 displayValue = raidPriceValueToLabel[tonumber(value)] or raidPriceLabels[3]
             elseif optionId == "TargetFPSCapDrop" then
-                displayValue = fpsCapValueToLabel[tonumber(value)] or fpsCapLabels[2]
+                displayValue = fpsCapValueToLabel[tonumber(value)] or "60 FPS (Mượt chuẩn)"
             elseif optionId == "FightingStyleShopDrop" then
                 displayValue = CombatShop.GetStyleLabel(value)
             elseif optionId == "SelectedFightingStyleAutoDrop" then
@@ -38324,7 +38681,7 @@ RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
 refreshStopAutoButtonVisibility()
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(0.6)
+        task.wait((_G.Disable3DRender or _G.MultiAccMode) and 1.5 or 0.9)
         refreshStopAutoButtonVisibility()
     end
 end)

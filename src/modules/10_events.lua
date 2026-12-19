@@ -951,13 +951,18 @@
                 end
             end
 
-            -- Nguồn 5: Đọc kho React Client đang lưu trong bộ nhớ Lua (getgc — chỉ quét khi nguồn 1–4 trả 0, giới hạn 8s/lần)
-            if cocoa == 0 and (forceRefresh or (now - dkState.lastGcScanAt) >= 8.0) then
-                dkState.lastGcScanAt = now
-                cocoa, fractal = scanClientGcInventoryStore(cocoa, fractal)
-                if cocoa > 0 then
-                    gotAnySource = true
-                    dkState.cocoaSource = "ClientStore"
+            -- Nguồn 5: Đọc kho React Client (CHỈ chạy khi AutoDoughKing đang bật & KHÔNG bật MultiAccMode & RAM < 520MB, tối đa 90s/lần để chống tràn RAM Android/MuMu!)
+            if cocoa == 0 and (_G.AutoDoughKing == true or forceRefresh == true)
+                and _G.MultiAccMode ~= true
+                and (now - dkState.lastGcScanAt) >= 90.0 then
+                local memNow = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb and RuntimeEnv.HAOTOOL_PERF.GetMemoryMb()) or 0
+                if memNow < 520 then
+                    dkState.lastGcScanAt = now
+                    cocoa, fractal = scanClientGcInventoryStore(cocoa, fractal)
+                    if cocoa > 0 then
+                        gotAnySource = true
+                        dkState.cocoaSource = "ClientStore"
+                    end
                 end
             end
 

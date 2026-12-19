@@ -14,7 +14,7 @@ task.spawn(function()
         local fsActive = _G.AutoFightingStyleQuest == true
         local swordActive = _G.AutoSwordQuest == true
         local anyQuestOn = _G.AutoSea2Quest or _G.AutoSea3Quest or _G.AutoSaberQuest or _G.AutoElectricV1Quest or fsActive or swordActive or secret3000Active
-        task.wait((fsActive or swordActive) and 0.06 or (anyQuestOn and 0.2 or 0.8))
+        task.wait((fsActive or swordActive) and (_G.MultiAccMode and 0.10 or 0.06) or (anyQuestOn and 0.25 or 1.8))
         if not anyQuestOn then
             -- Ngủ tiết kiệm CPU khi không bật NV tự động nào
         elseif _G.AutoSea2Quest and modeCanMove("sea2") then
@@ -131,7 +131,7 @@ end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeLevel = _G.AutoFarmLevel and modeCanMove("level")
-        task.wait(activeLevel and 0.05 or 0.6)
+        task.wait(activeLevel and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmLevel and 0.6 or 1.8))
 
         if activeLevel then
             runFeature("Auto Farm Level", function()
@@ -492,7 +492,7 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeMastery = _G.AutoFarmMastery and modeCanMove("mastery")
-        task.wait(activeMastery and 0.05 or 0.7)
+        task.wait(activeMastery and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmMastery and 0.7 or 2.0))
 
         if activeMastery then
             runFeature("Auto Farm Mastery", function()
@@ -1219,7 +1219,7 @@ do
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeFM = _G.AutoFarmFruitMastery and modeCanMove("fruit_mastery")
-            task.wait(activeFM and 0.05 or 0.6)
+            task.wait(activeFM and (_G.MultiAccMode and 0.09 or 0.05) or (_G.AutoFarmFruitMastery and 0.6 or 2.0))
 
             if not activeFM then
                 if (not _G.FruitFinisherUniversal) and RuntimeEnv.HAOTOOL_FRUIT_MASTERY_FINISHING then
@@ -1270,7 +1270,7 @@ task.spawn(function()
     local manualBossDamaged = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBoss = _G.AutoFarmBoss and modeCanMove("boss")
-        task.wait(activeBoss and 0.06 or 0.7)
+        task.wait(activeBoss and (_G.MultiAccMode and 0.10 or 0.06) or (_G.AutoFarmBoss and 0.7 or 2.0))
 
         if not activeBoss then
             trackedManualBoss = nil
@@ -1510,7 +1510,7 @@ task.spawn(function()
 
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeSB = _G.AutoFarmSeaBeast and modeCanMove("sea_beast")
-        task.wait(activeSB and 0.08 or 0.7)
+        task.wait(activeSB and (_G.MultiAccMode and 0.11 or 0.08) or (_G.AutoFarmSeaBeast and 0.7 or 2.0))
 
         if activeSB then
             runFeature("Auto Sea Beast", function()
@@ -1551,7 +1551,7 @@ task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local factoryEnabled = _G.AutoFactory or (_G.ServerHopNoFruit and _G.FruitHopFactory)
         local activeFactory = factoryEnabled and modeCanMove("factory")
-        task.wait(activeFactory and 0.08 or 0.8)
+        task.wait(activeFactory and (_G.MultiAccMode and 0.11 or 0.08) or (factoryEnabled and 0.8 or 2.2))
         if activeFactory then
             runFeature("Auto Factory", function()
                 if WorldSea ~= 2 then
@@ -1774,7 +1774,7 @@ do
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local activeObs = _G.AutoFarmObs and modeCanMove("obs")
-            task.wait(activeObs and 0.15 or 0.8)
+            task.wait(activeObs and 0.15 or (_G.AutoFarmObs and 0.8 or 2.2))
             if not _G.AutoFarmObs then
                 if obsPhase ~= "approach" then
                     obsPhase = "approach"
@@ -1932,7 +1932,7 @@ local lastBoneWarning = 0
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeBone = _G.AutoFarmBone and modeCanMove("bone") and (not RuntimeEnv.HAOTOOL_BONE_APPROACHING_NPC)
-        task.wait(activeBone and 0.08 or 0.7)
+        task.wait(activeBone and (_G.MultiAccMode and 0.11 or 0.08) or (_G.AutoFarmBone and 0.7 or 2.0))
         if activeBone then
             runFeature("Auto Farm Bone", function()
                 if WorldSea ~= 3 then
@@ -3819,7 +3819,7 @@ do
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local mode, taskType, targetKey, payload = resolveActiveSpecialTask()
             local canRun = mode ~= nil and modeCanMove(mode)
-            task.wait(canRun and 0.1 or 0.7)
+            task.wait(canRun and (_G.MultiAccMode and 0.13 or 0.1) or 1.8)
             if canRun then
                 runFeature("Auto Vật Phẩm Boss/Võ", function()
                     if taskType == "item" then

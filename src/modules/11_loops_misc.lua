@@ -24,7 +24,7 @@ end)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeChest = _G.AutoFarmChest and modeCanMove("chest")
-        task.wait(activeChest and 0.35 or 0.9)
+        task.wait(activeChest and (_G.MultiAccMode and 0.45 or 0.35) or (_G.AutoFarmChest and 0.9 or 2.2))
         if activeChest then
             runFeature("Auto Farm Chest", function()
                 local targetChest = nil
@@ -145,26 +145,37 @@ trackConnection(UserInputService.JumpRequest:Connect(function()
     end
 end))
 
--- ====== LOOP 15: Anti-AFK (tương thích PC & Mobile) ======
+-- ====== LOOP 15: Anti-AFK (tương thích PC, Mobile & MuMu Player — kèm keepalive 12 phút chống lỗi 278 khi tắt 3D) ======
+local function performSafeAntiAfkPulse()
+    local okVU = pcall(function()
+        local cam = workspace.CurrentCamera
+        local cf = cam and cam.CFrame or CFrame.new()
+        VirtualUser:Button2Down(Vector2.new(0, 0), cf)
+        task.wait(0.08)
+        VirtualUser:Button2Up(Vector2.new(0, 0), cf)
+    end)
+    if not okVU then
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
+        task.wait(0.04)
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
+    end
+end
+
 trackConnection(Player.Idled:Connect(function()
     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
     if _G.AntiAFK then
-        runFeature("Anti AFK", function()
-            local okVU = pcall(function()
-                local cam = workspace.CurrentCamera
-                local cf = cam and cam.CFrame or CFrame.new()
-                VirtualUser:Button2Down(Vector2.new(0, 0), cf)
-                task.wait(0.1)
-                VirtualUser:Button2Up(Vector2.new(0, 0), cf)
-            end)
-            if not okVU then
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 0)
-                task.wait(0.04)
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 0)
-            end
-        end)
+        runFeature("Anti AFK", performSafeAntiAfkPulse)
     end
 end))
+
+task.spawn(function()
+    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+        task.wait(720)
+        if _G.AntiAFK then
+            runFeature("Anti AFK Keepalive", performSafeAntiAfkPulse)
+        end
+    end
+end)
 
 -- ====== LOOP 16: ESP Update Loop (ngủ hoàn toàn khi tắt tất cả ESP để 0% CPU) ======
 task.spawn(function()
@@ -292,7 +303,7 @@ end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local activeDodge = _G.AutoDodge and getActiveMovementMode() == nil
-        task.wait(activeDodge and 0.15 or 0.8)
+        task.wait(activeDodge and 0.15 or (_G.AutoDodge and 0.8 or 2.5))
         if activeDodge and os.clock() - lastDodgeTime >= 0.8 then
             runFeature("Auto Dodge", function()
                 local char = Player.Character
@@ -329,40 +340,101 @@ trackConnection(Player.CharacterAdded:Connect(function(char)
     end
 end))
 
--- ====== Tự động kết nối lại khi mất mạng / văng server (Auto Reconnect) ======
+-- ====== Tự động kết nối lại bền bỉ khi mất mạng / văng server (Multi-Acc Jitter + ErrorPrompt Watchdog) ======
 do
     local reconnectingNow = false
+    local reconnectAttempts = 0
     local okGs, guiSvc = pcall(function() return game:GetService("GuiService") end)
+
+    local function isDisconnectPromptVisible()
+        local hasErr = false
+        pcall(function()
+            if okGs and guiSvc and guiSvc.GetErrorCode then
+                local code = guiSvc:GetErrorCode()
+                if code and code ~= Enum.ConnectionError.OK then
+                    hasErr = true
+                end
+            end
+        end)
+        if hasErr then return true end
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            local promptGui = cg and cg:FindFirstChild("RobloxPromptGui")
+            local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
+            if overlay and overlay:FindFirstChild("ErrorPrompt") then
+                hasErr = true
+            end
+        end)
+        return hasErr
+    end
+
+    local function triggerPersistentReconnect(reasonMsg)
+        if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        if _G.AutoReconnect ~= true or reconnectingNow then return end
+        reconnectingNow = true
+        task.spawn(function()
+            local lowerMsg = string.lower(tostring(reasonMsg or ""))
+            local forceFreshServer = lowerMsg:find("kick", 1, true) ~= nil
+                or lowerMsg:find("267", 1, true) ~= nil
+                or lowerMsg:find("277", 1, true) ~= nil
+                or lowerMsg:find("279", 1, true) ~= nil
+                or lowerMsg:find("773", 1, true) ~= nil
+                or lowerMsg:find("shut", 1, true) ~= nil
+                or lowerMsg:find("full", 1, true) ~= nil
+            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken and _G.AutoReconnect == true do
+                reconnectAttempts = reconnectAttempts + 1
+                if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
+                    pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true, not forceFreshServer)
+                else
+                    pcall(saveTeleportState, true, not forceFreshServer)
+                end
+                -- Độ trễ ngẫu nhiên theo từng acc tránh 5-10 giả lập MuMu kết nối lại cùng 1 giây gây lỗi 773/279
+                local jitter = (reconnectAttempts == 1)
+                    and (2.5 + math.random() * 4.0)
+                    or (8.0 + math.random() * 6.0)
+                task.wait(jitter)
+                if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken or _G.AutoReconnect ~= true then break end
+
+                local trySame = (not forceFreshServer) and reconnectAttempts == 1 and #Players:GetPlayers() > 1
+                local okTp = pcall(function()
+                    if trySame then
+                        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+                    else
+                        TeleportService:Teleport(game.PlaceId, Player)
+                    end
+                end)
+                if not okTp then
+                    task.wait(2.5)
+                    pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
+                end
+                -- Chờ 14s xem teleport có thành công không; nếu bảng lỗi vẫn còn thì tự thử lại vòng sau!
+                task.wait(14.0)
+                if not isDisconnectPromptVisible() then
+                    break
+                end
+            end
+            reconnectingNow = false
+        end)
+    end
+
     if okGs and guiSvc and guiSvc.ErrorMessageChanged then
         trackConnection(guiSvc.ErrorMessageChanged:Connect(function(errMsg)
             if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-            if _G.AutoReconnect ~= true or reconnectingNow then return end
             if type(errMsg) == "string" and errMsg ~= "" then
-                reconnectingNow = true
-                task.spawn(function()
-                    if type(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT) == "function" then
-                        pcall(RuntimeEnv.HAOTOOL_PREPARE_TELEPORT, true, true)
-                    else
-                        pcall(saveTeleportState, true, true)
-                    end
-                    task.wait(3.0)
-                    local okTp = pcall(function()
-                        if #Players:GetPlayers() <= 1 then
-                            TeleportService:Teleport(game.PlaceId, Player)
-                        else
-                            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
-                        end
-                    end)
-                    if not okTp then
-                        task.wait(2.0)
-                        pcall(function() TeleportService:Teleport(game.PlaceId, Player) end)
-                    end
-                    task.wait(12)
-                    reconnectingNow = false
-                end)
+                triggerPersistentReconnect(errMsg)
             end
         end))
     end
+
+    -- Watchdog 6 giây phòng trường hợp Android/MuMu hiện ErrorPrompt mà không bắn ErrorMessageChanged
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(6.0)
+            if _G.AutoReconnect == true and (not reconnectingNow) and isDisconnectPromptVisible() then
+                triggerPersistentReconnect("watchdog_prompt")
+            end
+        end
+    end)
 end
 
 function buildSystemDiagnostic()
