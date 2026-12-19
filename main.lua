@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.5.1"
+local RequestedScriptVersion = "5.5.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -21817,6 +21817,7 @@ end)()
         GHOST_POS = Vector3.new(-9755.6, 271.1, 6291.1),
         TROPHIES_POS = Vector3.new(-9530.0, 172.0, 6055.0),
         CASTLE_SAFE_POS = Vector3.new(-9516.0, 175.0, 6078.0),
+        BASEMENT_FALLBACK_POS = Vector3.new(-9582.0, 145.0, 6188.0),
         HAUNTED_BONE_CAMPS = {
             Vector3.new(-8761.3, 164.8, 6161.2),
             Vector3.new(-10144.1, 138.6, 6243.4),
@@ -22097,7 +22098,15 @@ end)()
     local function getHauntedCastleFolder()
         local map = workspace:FindFirstChild("Map")
         if not map then return nil end
-        return map:FindFirstChild("Haunted Castle") or map:FindFirstChild("HauntedCastle")
+        local direct = map:FindFirstChild("Haunted Castle") or map:FindFirstChild("HauntedCastle")
+        if direct then return direct end
+        for _, ch in ipairs(map:GetChildren()) do
+            local ln = string.lower(ch.Name)
+            if ln:find("haunted", 1, true) and ln:find("castle", 1, true) then
+                return ch
+            end
+        end
+        return nil
     end
     local function isCharInWater(char)
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -22108,53 +22117,160 @@ end)()
         if hum.FloorMaterial == Enum.Material.Water then return true end
         return hrp.Position.Y <= 2.8
     end
-    local function getColorFloorCenter(hc)
-        local lab = hc and hc:FindFirstChild("LabPuzzle")
-        local floorFolder = lab and lab:FindFirstChild("ColorFloor")
-        if not floorFolder then return nil end
-        local tiles = {}
-        local seen = {}
-        for _, desc in ipairs(floorFolder:GetDescendants()) do
+    local function findBasementMummyAnchor()
+        local enemies = workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if mobNameMatches(mob.Name, "Posessed Mummy") or mobNameMatches(mob.Name, "Possessed Mummy") then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    if root and root.Position.Y >= 5.0 then
+                        return root.Position
+                    end
+                end
+            end
+        end
+        local wo = workspace:FindFirstChild("_WorldOrigin")
+        local spawns = wo and wo:FindFirstChild("EnemySpawns")
+        if spawns then
+            for _, sp in ipairs(spawns:GetChildren()) do
+                if mobNameMatches(sp.Name, "Posessed Mummy") or mobNameMatches(sp.Name, "Possessed Mummy") then
+                    local bp = sp:IsA("BasePart") and sp or sp:FindFirstChildWhichIsA("BasePart", true)
+                    if bp and bp.Position.Y >= 5.0 then
+                        return bp.Position
+                    end
+                end
+            end
+        end
+        return nil
+    end
+    local function extractClickablePartsIn(container, outList, seenMap)
+        if not container then return end
+        for _, desc in ipairs(container:GetDescendants()) do
             if desc:IsA("ClickDetector") then
                 local bp = nil
                 local cur = desc.Parent
-                while cur and cur ~= floorFolder do
+                while cur and cur ~= container do
                     if cur:IsA("BasePart") then bp = cur; break end
                     cur = cur.Parent
                 end
                 if not bp and desc.Parent and desc.Parent:IsA("Model") then
                     bp = desc.Parent.PrimaryPart or desc.Parent:FindFirstChildWhichIsA("BasePart", true)
                 end
-                if bp and not seen[bp] then
-                    seen[bp] = true
-                    table.insert(tiles, bp)
+                if bp and not seenMap[bp] then
+                    seenMap[bp] = true
+                    local num = tonumber(string.match(bp.Name, "%d+"))
+                        or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
+                    table.insert(outList, {
+                        part = bp,
+                        cd = desc,
+                        pos = bp.Position,
+                        partNum = num,
+                    })
                 end
             end
         end
-        if #tiles == 0 then
-            local floorModel = floorFolder:FindFirstChild("Model") or floorFolder
-            for i = 1, 10 do
-                local p = floorModel:FindFirstChild("Part" .. tostring(i), true)
-                if p and p:IsA("BasePart") and not seen[p] then
-                    seen[p] = true
-                    table.insert(tiles, p)
-                end
+    end
+    local function findStage6FloorSource(hc)
+        local map = workspace:FindFirstChild("Map")
+        local lab = (hc and hc:FindFirstChild("LabPuzzle", true)) or (map and map:FindFirstChild("LabPuzzle", true))
+        local floorFolder = (lab and lab:FindFirstChild("ColorFloor", true))
+            or (hc and hc:FindFirstChild("ColorFloor", true))
+            or (map and map:FindFirstChild("ColorFloor", true))
+        local raw = {}
+        local seen = {}
+        if floorFolder then
+            extractClickablePartsIn(floorFolder, raw, seen)
+            if #raw >= 10 then
+                return raw, floorFolder, lab
             end
         end
-        if #tiles == 0 then return nil end
+        if hc then
+            local tabletFolder = hc:FindFirstChild("Tablet", true)
+            local trophiesFolder = hc:FindFirstChild("Trophies", true)
+            local anchor = findBasementMummyAnchor() or SG_CFG.BASEMENT_FALLBACK_POS
+            local flatCands = {}
+            local flatSeen = {}
+            for _, desc in ipairs(hc:GetDescendants()) do
+                if desc:IsA("ClickDetector")
+                    and (not tabletFolder or not desc:IsDescendantOf(tabletFolder))
+                    and (not trophiesFolder or not desc:IsDescendantOf(trophiesFolder)) then
+                    local bp = nil
+                    local cur = desc.Parent
+                    while cur and cur ~= hc do
+                        if cur:IsA("BasePart") then bp = cur; break end
+                        cur = cur.Parent
+                    end
+                    if not bp and desc.Parent and desc.Parent:IsA("Model") then
+                        bp = desc.Parent.PrimaryPart or desc.Parent:FindFirstChildWhichIsA("BasePart", true)
+                    end
+                    if bp and not flatSeen[bp] then
+                        local ln = string.lower(bp.Name)
+                        local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
+                        if not (ln:find("placard", 1, true) or pn:find("placard", 1, true)
+                            or ln:find("segment", 1, true) or pn:find("segment", 1, true)
+                            or ln:find("grave", 1, true) or pn:find("grave", 1, true)) then
+                            local sz = bp.Size
+                            local horizMax = math.max(sz.X, sz.Z)
+                            local horizMin = math.min(sz.X, sz.Z)
+                            local dx = bp.Position.X - anchor.X
+                            local dz = bp.Position.Z - anchor.Z
+                            if horizMin >= 2.5 and sz.Y <= horizMax * 0.85 and bp.Position.Y >= 4.0 and (dx * dx + dz * dz) <= 67600 then
+                                flatSeen[bp] = true
+                                local num = tonumber(string.match(bp.Name, "%d+"))
+                                    or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
+                                table.insert(flatCands, {
+                                    part = bp,
+                                    cd = desc,
+                                    pos = bp.Position,
+                                    partNum = num,
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+            local bestGroup = nil
+            local bestScore = -1
+            for i = 1, #flatCands do
+                local refY = flatCands[i].pos.Y
+                local grp = {}
+                for j = 1, #flatCands do
+                    if math.abs(flatCands[j].pos.Y - refY) <= 1.8 then
+                        table.insert(grp, flatCands[j])
+                    end
+                end
+                local score = (#grp == 10) and 1000 or (#grp >= 10 and (500 - math.abs(#grp - 10)) or #grp)
+                if score > bestScore then
+                    bestScore = score
+                    bestGroup = grp
+                end
+            end
+            if bestGroup and #bestGroup >= 10 then
+                local commonParent = bestGroup[1].part.Parent
+                return bestGroup, floorFolder or commonParent or hc, lab or hc
+            end
+            if bestGroup and #bestGroup > #raw then
+                raw = bestGroup
+            end
+        end
+        return raw, floorFolder, lab
+    end
+    local function getColorFloorCenter(hc)
+        local raw = findStage6FloorSource(hc)
+        if not raw or #raw == 0 then return nil end
         local sx, sy, sz = 0, 0, 0
-        for _, p in ipairs(tiles) do
-            sx = sx + p.Position.X
-            sy = sy + p.Position.Y
-            sz = sz + p.Position.Z
+        for _, entry in ipairs(raw) do
+            sx = sx + entry.pos.X
+            sy = sy + entry.pos.Y
+            sz = sz + entry.pos.Z
         end
-        local mean = Vector3.new(sx / #tiles, sy / #tiles, sz / #tiles)
-        local bestTile, bestDist = tiles[1], math.huge
-        for _, p in ipairs(tiles) do
-            local d = (p.Position - mean).Magnitude
+        local mean = Vector3.new(sx / #raw, sy / #raw, sz / #raw)
+        local bestTile, bestDist = raw[1].part, math.huge
+        for _, entry in ipairs(raw) do
+            local d = (entry.pos - mean).Magnitude
             if d < bestDist then
                 bestDist = d
-                bestTile = p
+                bestTile = entry.part
             end
         end
         return Vector3.new(bestTile.Position.X, bestTile.Position.Y + (bestTile.Size.Y * 0.5), bestTile.Position.Z)
@@ -22166,15 +22282,15 @@ end)()
         local ignore = {}
         if Player.Character then table.insert(ignore, Player.Character) end
         params.FilterDescendantsInstances = ignore
-        local castOrigin = Vector3.new(pos.X, math.max(pos.Y + 8, 12), pos.Z)
+        local castOrigin = Vector3.new(pos.X, math.max(pos.Y + 8, 14), pos.Z)
         local res = workspace:Raycast(castOrigin, Vector3.new(0, -18, 0), params)
-        if res and res.Instance and res.Material ~= Enum.Material.Water and res.Position.Y >= 2.5 and math.abs(res.Position.Y - pos.Y) <= 10 then
+        if res and res.Instance and res.Material ~= Enum.Material.Water and res.Position.Y >= 4.0 and math.abs(res.Position.Y - pos.Y) <= 10 then
             return true, res.Position.Y
         end
         return false, nil
     end
     local function resolveLiveGardenPos(hc)
-        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies", true)
         if trophiesFolder then
             local src = trophiesFolder:FindFirstChild("Quest") or trophiesFolder
             local sx, sy, sz, n = 0, 0, 0, 0
@@ -22194,40 +22310,37 @@ end)()
     end
     local function resolveLiveBasementPos(hc)
         local floorTop = getColorFloorCenter(hc)
-        if floorTop then
-            local safeY = math.max(floorTop.Y + 4.8, 8.5)
+        if floorTop and floorTop.Y >= 4.0 then
+            local safeY = math.max(floorTop.Y + 5.5, 9.0)
             return Vector3.new(floorTop.X, safeY, floorTop.Z), floorTop, true
         end
-        local labOrTablet = hc and (hc:FindFirstChild("LabPuzzle") or hc:FindFirstChild("Tablet"))
-        if labOrTablet then
-            for _, root in ipairs({ hc, workspace:FindFirstChild("NPCs") }) do
-                if root then
-                    for _, obj in ipairs(root:GetDescendants()) do
-                        local ln = string.lower(obj.Name)
-                        if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
-                            local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-                            if bp and bp.Position.Y >= 2.5 then
-                                local safeY = math.max(bp.Position.Y + 4.5, 8.5)
-                                return Vector3.new(bp.Position.X, safeY, bp.Position.Z), bp.Position, true
-                            end
-                        end
+        local tablet = hc and hc:FindFirstChild("Tablet", true)
+        if tablet then
+            local s1 = tablet:FindFirstChild("Segment1", true) or tablet:FindFirstChildWhichIsA("BasePart", true)
+            local p1 = s1 and (s1:IsA("BasePart") and s1 or s1:FindFirstChildWhichIsA("BasePart", true))
+            if p1 and p1.Position.Y >= 6.0 then
+                local dry, fy = isDrySolidFloorUnder(p1.Position)
+                local safeY = (dry and fy) and math.max(fy + 5.5, 9.0) or math.max(p1.Position.Y - 1.5, 9.0)
+                return Vector3.new(p1.Position.X, safeY, p1.Position.Z), Vector3.new(p1.Position.X, fy or (safeY - 5.0), p1.Position.Z), true
+            end
+        end
+        if hc then
+            for _, obj in ipairs(hc:GetDescendants()) do
+                local ln = string.lower(obj.Name)
+                if ln:find("weird", 1, true) and ln:find("machine", 1, true) then
+                    local bp = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                    if bp and bp.Position.Y >= 5.0 then
+                        local safeY = math.max(bp.Position.Y + 5.0, 9.0)
+                        return Vector3.new(bp.Position.X, safeY, bp.Position.Z), bp.Position, true
                     end
                 end
             end
         end
-        local tablet = hc and hc:FindFirstChild("Tablet")
-        if tablet then
-            local s1 = tablet:FindFirstChild("Segment1")
-            local p1 = s1 and (s1:IsA("BasePart") and s1 or s1:FindFirstChildWhichIsA("BasePart", true))
-            if p1 and p1.Position.Y >= 4.0 then
-                local dry, fy = isDrySolidFloorUnder(p1.Position)
-                if dry and fy then
-                    local safeY = math.max(fy + 4.8, 8.5)
-                    return Vector3.new(p1.Position.X, safeY, p1.Position.Z), Vector3.new(p1.Position.X, fy, p1.Position.Z), true
-                end
-            end
+        local mummyPos = findBasementMummyAnchor()
+        if mummyPos then
+            return Vector3.new(mummyPos.X, math.max(mummyPos.Y + 5.0, 10.0), mummyPos.Z), mummyPos, false
         end
-        return SG_CFG.CASTLE_SAFE_POS, nil, false
+        return SG_CFG.BASEMENT_FALLBACK_POS, nil, false
     end
     local function flySafeVerticalTo(destPos, earlyStopFn, hoverAtDest)
         local char = Player.Character
@@ -22235,9 +22348,9 @@ end)()
         if not hrp then return false end
         local cur = hrp.Position
         local horizDist = Vector3.new(destPos.X - cur.X, 0, destPos.Z - cur.Z).Magnitude
-        local safeHighY = math.max(168, cur.Y, destPos.Y + 12)
+        local safeHighY = math.max(178, cur.Y, destPos.Y + 18)
         if isCharInWater(char) then
-            local liftY = (destPos.Y >= 80 or horizDist > 75) and safeHighY or math.max(destPos.Y + 2.0, 10.0)
+            local liftY = (destPos.Y >= 80 or horizDist > 85) and safeHighY or math.max(destPos.Y + 2.0, 12.0)
             holdWaitHover(Vector3.new(cur.X, liftY, cur.Z))
             task.wait(0.08)
             hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -22245,7 +22358,7 @@ end)()
             cur = hrp.Position
             horizDist = Vector3.new(destPos.X - cur.X, 0, destPos.Z - cur.Z).Magnitude
         end
-        if destPos.Y < 80 and cur.Y < 80 and horizDist <= 75 and math.abs(cur.Y - destPos.Y) <= 18 and cur.Y >= 4.0 then
+        if horizDist <= 110 and math.abs(cur.Y - destPos.Y) <= 24 and cur.Y >= 5.0 then
             local okIn = toTarget(CFrame.new(destPos), earlyStopFn)
             if hoverAtDest and okIn then
                 holdWaitHover(destPos)
@@ -23225,7 +23338,7 @@ end)()
         return found
     end
     local function readGardenTrophyGrid(hc)
-        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies", true)
         if not trophiesFolder then return nil end
         local trophies = {}
         local trophySet = {}
@@ -23867,7 +23980,7 @@ end)()
                 return
             end
         end
-        local tablet = hc and hc:FindFirstChild("Tablet")
+        local tablet = hc and hc:FindFirstChild("Tablet", true)
         local clickFn = getClickDetectorFnSg()
         if not tablet or type(clickFn) ~= "function" then
             task.wait(0.5)
@@ -24018,35 +24131,9 @@ end)()
         end
         return formatFloorCompact(spatialTiles, live)
     end
-    local function collectStage6FloorTiles(floorFolder)
-        if not floorFolder then return nil end
-        local raw = {}
-        local seenPart = {}
-        for _, desc in ipairs(floorFolder:GetDescendants()) do
-            if desc:IsA("ClickDetector") then
-                local bp = nil
-                local cur = desc.Parent
-                while cur and cur ~= floorFolder do
-                    if cur:IsA("BasePart") then bp = cur; break end
-                    cur = cur.Parent
-                end
-                if not bp and desc.Parent and desc.Parent:IsA("Model") then
-                    bp = desc.Parent.PrimaryPart or desc.Parent:FindFirstChildWhichIsA("BasePart", true)
-                end
-                if bp and not seenPart[bp] then
-                    seenPart[bp] = true
-                    local num = tonumber(string.match(bp.Name, "%d+"))
-                        or (desc.Parent and tonumber(string.match(desc.Parent.Name, "%d+")))
-                    table.insert(raw, {
-                        part = bp,
-                        cd = desc,
-                        pos = bp.Position,
-                        partNum = num,
-                    })
-                end
-            end
-        end
-        if #raw < 10 then return nil end
+    local function collectStage6FloorTiles(hc)
+        local raw, floorFolder, lab = findStage6FloorSource(hc)
+        if not raw or #raw < 10 then return nil, raw and #raw or 0, floorFolder, lab end
         local namedByIdx = {}
         local namedCount = 0
         for _, entry in ipairs(raw) do
@@ -24093,7 +24180,7 @@ end)()
             tilePitch = spanU / math.max(1, #spatial - 1),
             floorY = sumY / #spatial,
             vFloor = sumV / #spatial,
-        }
+        }, #spatial, floorFolder, lab
     end
     local function buildStage6Candidates(hc, lab, floorFolder, tileInfo)
         local candidates = {}
@@ -24110,10 +24197,10 @@ end)()
                 })
             end
         end
-        local pipesFolder = lab and lab:FindFirstChild("Pipes")
+        local pipesFolder = (lab and lab:FindFirstChild("Pipes", true)) or (hc and hc:FindFirstChild("Pipes", true))
         if not pipesFolder and lab then
-            for _, ch in ipairs(lab:GetChildren()) do
-                if string.lower(ch.Name):find("pipe", 1, true) then
+            for _, ch in ipairs(lab:GetDescendants()) do
+                if (ch:IsA("Folder") or ch:IsA("Model")) and string.lower(ch.Name):find("pipe", 1, true) then
                     pipesFolder = ch
                     break
                 end
@@ -24139,25 +24226,28 @@ end)()
                 pushCandidate("Ống theo tên", namedMap)
             end
         end
-        local tabletFolder = hc and hc:FindFirstChild("Tablet")
-        local trophiesFolder = hc and hc:FindFirstChild("Trophies")
+        local tabletFolder = hc and hc:FindFirstChild("Tablet", true)
+        local trophiesFolder = hc and hc:FindFirstChild("Trophies", true)
+        local tileSet = {}
+        for _, entry in ipairs(spatial) do tileSet[entry.part] = true end
         local function scanPipeContainer(container, isDedicatedPipes)
             if not container then return nil end
             local votes = {}
             for i = 1, #spatial do votes[i] = { red = 0, blue = 0, green = 0 } end
-            local tolU = math.max(2.2, tileInfo.tilePitch * 0.38)
+            local tolU = math.max(2.5, tileInfo.tilePitch * 0.40)
             local minU = spatial[1].u - tolU
             local maxU = spatial[#spatial].u + tolU
             for _, desc in ipairs(container:GetDescendants()) do
                 if desc:IsA("BasePart") and desc.Transparency < 0.85
-                    and (not desc:IsDescendantOf(floorFolder))
+                    and (not tileSet[desc])
+                    and (not floorFolder or floorFolder == hc or not desc:IsDescendantOf(floorFolder))
                     and (not tabletFolder or not desc:IsDescendantOf(tabletFolder))
                     and (not trophiesFolder or not desc:IsDescendantOf(trophiesFolder)) then
                     local p = desc.Position
-                    if p.Y >= (tileInfo.floorY + 1.2) and p.Y <= (tileInfo.floorY + 34.0) then
+                    if p.Y >= (tileInfo.floorY + 1.0) and p.Y <= (tileInfo.floorY + 38.0) then
                         local u = p:Dot(tileInfo.lineAxis)
                         local vDist = math.abs(p:Dot(tileInfo.perpAxis) - tileInfo.vFloor)
-                        if u >= minU and u <= maxU and vDist <= 38.0 then
+                        if u >= minU and u <= maxU and vDist <= 78.0 then
                             local sz = desc.Size
                             local thinDim = math.min(sz.X, sz.Y, sz.Z)
                             if isDedicatedPipes or thinDim <= 4.5 then
@@ -24172,8 +24262,8 @@ end)()
                                         end
                                     end
                                     if bestIdx then
-                                        local lengthScore = math.clamp(math.max(sz.X, sz.Y, sz.Z), 0.5, 20)
-                                        local overheadBoost = (vDist <= 14.0) and 1.5 or 1.0
+                                        local lengthScore = math.clamp(math.max(sz.X, sz.Y, sz.Z), 0.5, 22)
+                                        local overheadBoost = (vDist <= 18.0) and 1.4 or 1.0
                                         local alignBoost = 1.0 - (bestDU / (tolU + 0.01)) * 0.5
                                         votes[bestIdx][col] = votes[bestIdx][col] + lengthScore * overheadBoost * alignBoost
                                     end
@@ -24210,7 +24300,7 @@ end)()
             pipeMap, pipeCount = scanPipeContainer(hc, false)
         end
         if pipeMap then
-            pushCandidate("Ống thật (" .. tostring(pipeCount) .. " màu)", pipeMap)
+            pushCandidate("Ống 2 bên (" .. tostring(pipeCount) .. " màu)", pipeMap)
         end
         local spFwd, spRev = {}, {}
         for i = 1, #spatial do
@@ -24253,34 +24343,36 @@ end)()
         if hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
             setSgStatus(
                 basementStreamed
-                    and "🎨 Ải 6/6: Đang vào Phòng Tầng Hầm ghép màu 10 ô sàn..."
-                    or "🎨 Ải 6/6: Đang bay tới Haunted Castle tải tọa độ Phòng Tầng Hầm...",
+                    and string.format("🎨 Ải 6/6: Đang bay xuống Phòng Tầng Hầm ghép 10 ô sàn (Y=%d)...", math.floor(basementPos.Y))
+                    or string.format("🎨 Ải 6/6: Đang bay xuống Tầng Hầm Haunted Castle (Y=%d) để tải 10 ô sàn...", math.floor(basementPos.Y)),
                 "sg_stage6_fly"
             )
-            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, basementStreamed)
+            flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, true)
             return
         end
         hc = getHauntedCastleFolder()
         if not basementStreamed then
             basementPos, _, basementStreamed = resolveLiveBasementPos(hc)
+            hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if basementStreamed and hrp and ((hrp.Position - basementPos).Magnitude > 35 or isCharInWater(Player.Character)) then
                 flySafeVerticalTo(basementPos, function() return not _G.AutoSoulGuitar end, true)
                 return
             end
         end
-        if basementStreamed then
-            holdWaitHover(basementPos)
-        end
-        local lab = hc and hc:FindFirstChild("LabPuzzle")
+        holdWaitHover(basementPos)
         local clickFn = getClickDetectorFnSg()
-        local floorFolder = lab and lab:FindFirstChild("ColorFloor")
-        if not lab or not floorFolder or type(clickFn) ~= "function" then
+        if type(clickFn) ~= "function" then
+            setSgStatus("⚠️ Ải 6/6: Executor thiếu fireclickdetector — không thể bấm ô sàn!", "sg_stage6_noclick")
             task.wait(0.5)
             return
         end
-        local tileInfo = collectStage6FloorTiles(floorFolder)
+        local tileInfo, foundTiles, floorFolder, lab = collectStage6FloorTiles(hc)
         if not tileInfo then
-            task.wait(0.5)
+            setSgStatus(string.format(
+                "🎨 Ải 6/6: Đang tìm 10 ô sàn vuông trong Tầng Hầm (thấy %d/10 · Y=%d)...",
+                foundTiles or 0, math.floor(basementPos.Y)
+            ))
+            task.wait(0.55)
             return
         end
         if not sgState.stage6Candidates or #sgState.stage6Candidates == 0 then
@@ -24308,9 +24400,9 @@ end)()
                 local wanted = cand.colorByTile[tile] or "black"
                 if classifyPipeColor(tile, false) ~= wanted then
                     allMatched = false
-                    local safeTilePos = Vector3.new(tile.Position.X, math.max(tile.Position.Y + (tile.Size.Y * 0.5) + 4.8, 8.5), tile.Position.Z)
+                    local safeTilePos = Vector3.new(tile.Position.X, math.max(tile.Position.Y + (tile.Size.Y * 0.5) + 5.8, 9.0), tile.Position.Z)
                     hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp and ((hrp.Position - safeTilePos).Magnitude > 14 or math.abs(hrp.Position.Y - safeTilePos.Y) > 3.0 or isCharInWater(Player.Character)) then
+                    if hrp and ((hrp.Position - safeTilePos).Magnitude > 14 or math.abs(hrp.Position.Y - safeTilePos.Y) > 3.5 or isCharInWater(Player.Character)) then
                         flySafeVerticalTo(safeTilePos, function() return not _G.AutoSoulGuitar end, true)
                     else
                         holdWaitHover(safeTilePos)
