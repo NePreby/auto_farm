@@ -81,12 +81,39 @@
         "gift", "present", "christmas", "holiday", "candy", "stocking", "ornament", "easter", "egg", "pumpkin"
     }
     local HOLIDAY_MOB_KEYWORDS = {
-        "elf", "thief", "thieves", "intrud", "festive", "snowman", "santa",
+        "elf", "elf thief", "elf thieves", "gift thief", "present thief", "christmas thief", "holiday thief",
+        "intrud", "festive", "boxed snowman", "evil snowman", "frosty snowman", "santa",
         "grinch", "pumpkin", "reindeer", "krampus", "holiday",
         "mimic", "greedy", "naughty", "toy", "nutcracker", "gingerbread", "goblin",
         "goon", "boxed", "runaway", "sneaky", "mischief",
         "gift", "present",
     }
+
+    local regularQuestMobSet = nil
+    local function isRegularQuestMobName(rawName)
+        if not rawName or rawName == "" then return false end
+        local low = string.lower(tostring(rawName))
+        if low:find("sweet thief", 1, true) or low:find("hải tặc kẹo ngọt", 1, true)
+            or low:find("candy pirate", 1, true) or low:find("candy rebel", 1, true)
+            or low:find("snow demon", 1, true) then
+            return true
+        end
+        if not regularQuestMobSet then
+            regularQuestMobSet = {}
+            local normFn = type(normalizeMobName) == "function" and normalizeMobName or function(s) return string.lower(tostring(s or "")) end
+            for _, tbl in ipairs({ QuestsSea1, QuestsSea2, QuestsSea3 }) do
+                if type(tbl) == "table" then
+                    for _, q in ipairs(tbl) do
+                        if q.MobName then
+                            regularQuestMobSet[normFn(q.MobName)] = true
+                        end
+                    end
+                end
+            end
+        end
+        local normFn = type(normalizeMobName) == "function" and normalizeMobName or function(s) return string.lower(tostring(s or "")) end
+        return regularQuestMobSet[normFn(rawName)] == true
+    end
 
     local lastEventScanAt = 0
     local cachedEventSummary = "Đang quét sự kiện trong máy chủ..."
@@ -339,7 +366,7 @@
         local enemies = workspace:FindFirstChild("Enemies")
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
-                if isAliveMob(mob) then
+                if isAliveMob(mob) and not isRegularQuestMobName(mob.Name) then
                     local low = string.lower(mob.Name)
                     for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
                         if low:find(kw, 1, true) then
@@ -2527,7 +2554,7 @@
             local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 12.0) and xmas.lastBoxAttackPos or nil
             local bestMob, bestDist, bestNearBox = nil, 1500, false
             for _, mob in ipairs(enemies:GetChildren()) do
-                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
+                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not isRegularQuestMobName(mob.Name) then
                     local lm = string.lower(mob.Name)
                     local isHoliday = false
                     for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
