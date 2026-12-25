@@ -1425,13 +1425,13 @@ do
         bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
         bv.Velocity = Vector3.zero
 
-        local aimPos = part.Position + Vector3.new(0, math.min(2.2, math.max(0.5, part.Size.Y * 0.25)), 0)
-        local reach = math.clamp(math.min(part.Size.X, part.Size.Z) * 0.5 + 3.2, 3.6, 7.2)
+        local aimPos = part.Position + Vector3.new(0, math.min(1.8, math.max(0.4, part.Size.Y * 0.25)), 0)
+        local reach = math.clamp(math.min(part.Size.X, part.Size.Z) * 0.5 + 2.0, 2.5, 4.2)
         local offset = Vector3.new(hrp.Position.X - part.Position.X, 0, hrp.Position.Z - part.Position.Z)
         local horizDir = offset.Magnitude > 0.25 and offset.Unit or Vector3.new(0, 0, 1)
         local standPos = Vector3.new(
             part.Position.X + horizDir.X * reach,
-            math.max(aimPos.Y, part.Position.Y + 1.5),
+            math.max(aimPos.Y, part.Position.Y + 0.8),
             part.Position.Z + horizDir.Z * reach
         )
         hrp.CFrame = CFrame.lookAt(standPos, aimPos)
@@ -1522,6 +1522,17 @@ do
                     VirtualUser:Button1Down(Vector2.new(0, 0), cf)
                     task.wait(0.01)
                     VirtualUser:Button1Up(Vector2.new(0, 0), cf)
+                    local size = cam and cam.ViewportSize or Vector2.new(800, 600)
+                    local tx, ty = math.floor(size.X * 0.68), math.floor(size.Y * 0.28)
+                    if UserInputService.TouchEnabled then
+                        VirtualInputManager:SendTouchEvent(1, 0, tx, ty)
+                        task.wait(0.015)
+                        VirtualInputManager:SendTouchEvent(1, 2, tx, ty)
+                    else
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                        task.wait(0.01)
+                        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                    end
                 end)
                 RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
                 sendingVirtualAttack = false

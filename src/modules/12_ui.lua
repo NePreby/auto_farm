@@ -1988,9 +1988,13 @@ runFeature("Giao diện Sự kiện Noel", function()
 
     candy:AddToggle("ChristmasFarmGiftBoxesToggle", {
         Title = "Đập hộp quà và đánh yêu tinh",
-        Description = "Thu thập Stockings và Ornaments tại North Pole.",
+        Description = "Tự quét & đập Hộp Quà bằng M1/chiêu và hạ quái nhảy ra khi bật Tự động sự kiện Noel hoặc Tự động farm Kẹo.",
         Default = _G.ChristmasFarmGiftBoxes,
-        Callback = function(v) _G.ChristmasFarmGiftBoxes = v end,
+        Callback = function(v)
+            _G.ChristmasFarmGiftBoxes = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
     })
 
     local festive = tab:AddSection("Festive Gacha")
