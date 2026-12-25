@@ -294,9 +294,11 @@ local BossesSea3 = {
     {Name="Cake Prince",      Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="Dough King",       Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="rip_indra True Form", Level=5000, Position=Vector3.new(-5359,424,-2735)},
-    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2600, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2800, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Ancient Beast (Sea Dungeon U31)", Level=3200, Position=Vector3.new(-42000,80,500)},
     {Name="Kitsune Lord (Sea Dungeon U31)", Level=3500, Position=Vector3.new(-42000,80,500)},
     {Name="Gas Knight (Sea Dungeon U31)", Level=4000, Position=Vector3.new(-42000,80,500)},
+    {Name="Lucien (Sea Dungeon U31)", Level=4500, Position=Vector3.new(-42000,80,500)},
     {Name="Zero (Sea Dungeon U31)", Level=5000, Position=Vector3.new(-42000,80,500)},
 }
 

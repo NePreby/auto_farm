@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.8.0"
+local RequestedScriptVersion = "5.8.1"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.4.9 — ZERO-TILT 2x5 TROPHY LATTICE SOLVER (NO COLLISION)
+    HAOTOOL | BLOX FRUITS v5.8.1 — CHRISTMAS 2026 & UPDATE 31 (NOEL + GIFT PROBE)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -2107,9 +2107,11 @@ local BossesSea3 = {
     {Name="Cake Prince",      Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="Dough King",       Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="rip_indra True Form", Level=5000, Position=Vector3.new(-5359,424,-2735)},
-    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2600, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2800, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Ancient Beast (Sea Dungeon U31)", Level=3200, Position=Vector3.new(-42000,80,500)},
     {Name="Kitsune Lord (Sea Dungeon U31)", Level=3500, Position=Vector3.new(-42000,80,500)},
     {Name="Gas Knight (Sea Dungeon U31)", Level=4000, Position=Vector3.new(-42000,80,500)},
+    {Name="Lucien (Sea Dungeon U31)", Level=4500, Position=Vector3.new(-42000,80,500)},
     {Name="Zero (Sea Dungeon U31)", Level=5000, Position=Vector3.new(-42000,80,500)},
 }
 local RaidChips = {
@@ -30420,6 +30422,7 @@ end)()
         "grinch", "pumpkin", "reindeer", "krampus", "holiday",
         "mimic", "greedy", "naughty", "toy", "nutcracker", "gingerbread", "goblin",
         "goon", "boxed", "runaway", "sneaky", "mischief",
+        "shipment", "guard", "coal",
         "gift", "present",
     }
     local regularQuestMobSet = nil
@@ -31872,6 +31875,10 @@ end)()
             pendingDropCollectPos = nil,
             lastScanCount = 0,
             lastProbeNote = "",
+            lastProbeFileAt = 0,
+            krampusPortalScanAt = 0,
+            krampusPortalObj = nil,
+            krampusPortalPart = nil,
         }
         local function setXmasStatus(msg)
             xmas.status = msg
@@ -32180,12 +32187,16 @@ end)()
                     end
                 end
             end
-            local bestPart, bestObj, bestDist = nil, nil, math.huge
+            local bestPart, bestObj, bestDist, bestTier = nil, nil, math.huge, -1
             local function scanGiftContainer(cont)
                 if not cont then return end
                 for _, obj in ipairs(cont:GetChildren()) do
                     local ln = string.lower(obj.Name)
-                    if (ln:find("present", 1, true) or ln:find("gift", 1, true)) and not xmas.ignoredHourlyDrops[obj] then
+                    if (ln:find("present", 1, true) or ln:find("gift", 1, true))
+                        and not ln:find("fruit", 1, true) and not ln:find("chest", 1, true)
+                        and not ln:find("npc", 1, true) and not ln:find("gacha", 1, true)
+                        and not ln:find("shop", 1, true) and not ln:find("santa", 1, true)
+                        and not xmas.ignoredHourlyDrops[obj] then
                         local isBreakableBox = obj:FindFirstChildOfClass("Humanoid") ~= nil
                             or obj:FindFirstChild("Health") ~= nil
                             or obj:FindFirstChild("HP") ~= nil
@@ -32197,8 +32208,11 @@ end)()
                         if hasInteract and not isBreakableBox then
                             local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
                             if p and p.Transparency < 0.95 then
+                                local hasPersonalGlow = obj:FindFirstChildWhichIsA("Highlight", true) ~= nil
+                                local tier = hasPersonalGlow and 2 or 1
                                 local d = (p.Position - hrp.Position).Magnitude
-                                if d < bestDist then
+                                if tier > bestTier or (tier == bestTier and d < bestDist) then
+                                    bestTier = tier
                                     bestDist = d
                                     bestPart = p
                                     bestObj = obj
@@ -32209,6 +32223,8 @@ end)()
                 end
             end
             scanGiftContainer(workspace)
+            scanGiftContainer(workspace:FindFirstChild("_WorldOrigin"))
+            scanGiftContainer(workspace:FindFirstChild("Drops"))
             if npModel then
                 scanGiftContainer(npModel)
                 scanGiftContainer(npModel:FindFirstChild("Presents") or npModel:FindFirstChild("Gifts"))
@@ -32636,21 +32652,32 @@ end)()
                 engageSpawnedBoss(krampus, false, npPos)
                 return true
             end
-            for _, src in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
-                if src then
-                    for _, desc in ipairs(src:GetDescendants()) do
-                        local ln = string.lower(desc.Name)
-                        if ln:find("krampus", 1, true) and (ln:find("portal", 1, true) or desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChildOfClass("ProximityPrompt")) then
-                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
-                            if bp and bp.Transparency < 0.95 then
-                                setXmasStatus("🌀 Cổng Boss Krampus đang mở! Đang bay vào chiến đấu...")
-                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)))
-                                triggerPromptOrTouch(desc, true)
-                                return true
+            local nowK = os.clock()
+            if (nowK - (xmas.krampusPortalScanAt or 0)) >= 2.0 then
+                xmas.krampusPortalScanAt = nowK
+                xmas.krampusPortalObj = nil
+                xmas.krampusPortalPart = nil
+                for _, src in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
+                    if src and not xmas.krampusPortalObj then
+                        for _, desc in ipairs(src:GetDescendants()) do
+                            local ln = string.lower(desc.Name)
+                            if ln:find("krampus", 1, true) and (ln:find("portal", 1, true) or desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChildOfClass("ProximityPrompt")) then
+                                local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                                if bp and bp.Transparency < 0.95 then
+                                    xmas.krampusPortalObj = desc
+                                    xmas.krampusPortalPart = bp
+                                    break
+                                end
                             end
                         end
                     end
                 end
+            end
+            if xmas.krampusPortalObj and xmas.krampusPortalObj.Parent and xmas.krampusPortalPart and xmas.krampusPortalPart.Parent then
+                setXmasStatus("🌀 Cổng Boss Krampus đang mở! Đang bay vào chiến đấu...")
+                toTarget(CFrame.new(xmas.krampusPortalPart.Position + Vector3.new(0, 3, 0)))
+                triggerPromptOrTouch(xmas.krampusPortalObj, true)
+                return true
             end
             if _G.ChristmasAutoKrampus ~= true then return false end
             if xmas.stockings < 10 or xmas.ornaments < 30 then return false end
@@ -33048,6 +33075,15 @@ end)()
                 end
                 recordExternalSparkle(workspace:FindFirstChild("Effects"))
                 recordExternalSparkle(workspace:FindFirstChild("_WorldOrigin"))
+                for _, wCh in ipairs(workspace:GetChildren()) do
+                    if (wCh:IsA("ParticleEmitter") or wCh:IsA("Sparkles")) then
+                    elseif wCh:IsA("BasePart") and not isExcludedPropName(string.lower(wCh.Name))
+                        and (wCh.Position - hrp.Position).Magnitude <= 2800 then
+                        if wCh:FindFirstChildWhichIsA("ParticleEmitter", true) or wCh:FindFirstChildWhichIsA("Sparkles", true) then
+                            table.insert(extSparklePts, wCh.Position)
+                        end
+                    end
+                end
                 local probeNearestDist, probeNote = 260, ""
                 local function noteRejected(obj, bpPart, reason)
                     if not obj or not bpPart then return end
@@ -33200,7 +33236,8 @@ end)()
                 end
                 local function shouldSkipContainer(nl)
                     if isChestNameOrContainer(nl) then return true end
-                    return nl:find("tree", 1, true) ~= nil or nl:find("water", 1, true) ~= nil
+                    return nl == "tree" or nl == "trees" or nl:find("christmastree", 1, true) ~= nil
+                        or nl:find("water", 1, true) ~= nil
                         or nl:find("terrain", 1, true) ~= nil or nl:find("lighting", 1, true) ~= nil
                         or nl == "npcs" or nl == "boats" or nl == "seabeasts" or nl == "camera"
                 end
@@ -33240,6 +33277,25 @@ end)()
                         end
                     end
                 end
+                pcall(function()
+                    local cs = game:GetService("CollectionService")
+                    if cs and cs.GetAllTags then
+                        for _, tag in ipairs(cs:GetAllTags()) do
+                            local tl = string.lower(tostring(tag))
+                            if not tl:find("chest", 1, true) and (
+                                tl:find("gift", 1, true) or tl:find("present", 1, true)
+                                or tl:find("christmas", 1, true) or tl:find("xmas", 1, true)
+                                or tl:find("holiday", 1, true) or tl:find("noel", 1, true)
+                                or tl:find("bloxmas", 1, true) or tl:find("breakable", 1, true)
+                                or tl:find("destructible", 1, true) or tl:find("candy", 1, true)
+                            ) then
+                                for _, inst in ipairs(cs:GetTagged(tag)) do
+                                    inspectCandidate(inst)
+                                end
+                            end
+                        end
+                    end
+                end)
                 if mapFolder then
                     for _, isl in ipairs(mapFolder:GetChildren()) do
                         if isl ~= npModel and not shouldSkipContainer(string.lower(isl.Name)) then
@@ -33257,6 +33313,86 @@ end)()
                 xmas.boxScanCache = rebuilt
                 xmas.lastScanCount = #rebuilt
                 xmas.lastProbeNote = probeNote
+                if #rebuilt == 0 and (now - (xmas.lastProbeFileAt or 0)) >= 15.0 then
+                    xmas.lastProbeFileAt = now
+                    pcall(function()
+                        local cs = game:GetService("CollectionService")
+                        local rows = {}
+                        local seenP = {}
+                        local function probeScan(container)
+                            if not container then return end
+                            for _, d in ipairs(container:GetDescendants()) do
+                                if (d:IsA("Model") or d:IsA("BasePart")) and not seenP[d] then
+                                    if not (myChar and d:IsDescendantOf(myChar))
+                                        and not (chestFolder and d:IsDescendantOf(chestFolder))
+                                        and not (npcsFolder and d:IsDescendantOf(npcsFolder)) then
+                                        local p = d:IsA("BasePart") and d or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
+                                        if p and p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= 220 then
+                                            local dl = string.lower(d.Name)
+                                            local interested = dl:find("gift", 1, true) or dl:find("present", 1, true)
+                                                or dl:find("box", 1, true) or dl:find("xmas", 1, true) or dl:find("christmas", 1, true)
+                                                or dl:find("holiday", 1, true) or dl:find("candy", 1, true) or dl:find("crate", 1, true)
+                                                or dl:find("reward", 1, true) or dl:find("drop", 1, true) or dl:find("spawn", 1, true)
+                                                or d:FindFirstChildWhichIsA("ParticleEmitter", true) ~= nil
+                                                or d:FindFirstChildWhichIsA("Sparkles", true) ~= nil
+                                                or d:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
+                                                or d:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+                                                or d:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
+                                            if interested and p.Size.Magnitude <= 18 then
+                                                seenP[d] = true
+                                                local flags = {}
+                                                if d:FindFirstChildWhichIsA("ParticleEmitter", true) then table.insert(flags, "PE") end
+                                                if d:FindFirstChildWhichIsA("Sparkles", true) then table.insert(flags, "SP") end
+                                                if d:FindFirstChildWhichIsA("Highlight", true) then table.insert(flags, "HL") end
+                                                if d:FindFirstChildWhichIsA("PointLight", true) then table.insert(flags, "PL") end
+                                                if d:FindFirstChildWhichIsA("ProximityPrompt", true) then table.insert(flags, "PP") end
+                                                if d:FindFirstChildWhichIsA("TouchTransmitter", true) then table.insert(flags, "TT") end
+                                                if d:FindFirstChildWhichIsA("ClickDetector", true) then table.insert(flags, "CD") end
+                                                if d:FindFirstChildOfClass("Humanoid") then table.insert(flags, "HUM") end
+                                                if d:FindFirstChildWhichIsA("SpecialMesh", true) then table.insert(flags, "SM") end
+                                                local tags = {}
+                                                if cs and cs.GetTags then
+                                                    local okT, tList = pcall(function() return cs:GetTags(d) end)
+                                                    if okT and type(tList) == "table" then tags = tList end
+                                                end
+                                                local attrs = {}
+                                                if d.GetAttributes then
+                                                    for ak in pairs(d:GetAttributes()) do table.insert(attrs, tostring(ak)) end
+                                                end
+                                                table.insert(rows, {
+                                                    dist = (p.Position - hrp.Position).Magnitude,
+                                                    line = string.format("[%.0fm] %s (%s) sz=%.1f,%.1f,%.1f tr=%.2f flags=[%s] tags=[%s] attrs=[%s]",
+                                                        (p.Position - hrp.Position).Magnitude,
+                                                        d:GetFullName(), d.ClassName,
+                                                        p.Size.X, p.Size.Y, p.Size.Z, p.Transparency,
+                                                        table.concat(flags, ","), table.concat(tags, ","), table.concat(attrs, ",")),
+                                                })
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        probeScan(workspace)
+                        table.sort(rows, function(a, b) return a.dist < b.dist end)
+                        local out = { string.format("HAOTOOL v5.8.1 GIFT PROBE @ Sea%s | npModel=%s | pos=%.0f,%.0f,%.0f | found=0",
+                            tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z) }
+                        for i = 1, math.min(30, #rows) do
+                            table.insert(out, rows[i].line)
+                        end
+                        local payload = table.concat(out, "\n")
+                        if type(writefile) == "function" then
+                            if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                                pcall(makefolder, "HaoToolHub")
+                            end
+                            writefile("HaoToolHub/gift_probe.txt", payload)
+                        end
+                        if #rows > 0 then
+                            xmas.lastProbeNote = rows[1].line:sub(1, 78)
+                            warn("[HAOTOOL GIFT PROBE] " .. rows[1].line)
+                        end
+                    end)
+                end
             end
             local bestBox, bestPart, bestDist, bestScore = nil, nil, math.huge, -1
             for _, item in ipairs(xmas.boxScanCache) do
@@ -33490,18 +33626,34 @@ end)()
                 RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
                 return false
             end
-            local clicked, _, modalOpened = FruitStorage.RollFestiveWinterGacha()
-            task.wait(0.3)
-            readChristmasInventory(true)
+            local maxSpins = isManual and 1 or 10
+            local confirmedSpins = 0
+            for _ = 1, maxSpins do
+                if not isManual and not _G.ChristmasAutoGacha then break end
+                local preSpinCandy = xmas.candy
+                local preSpinSource = xmas.candySource
+                if not preSpinSource or preSpinCandy < 250 then break end
+                local clicked, _, modalOpened = FruitStorage.RollFestiveWinterGacha()
+                task.wait(0.35)
+                readChristmasInventory(true)
+                local spent = preSpinCandy - xmas.candy
+                if clicked and modalOpened and preSpinSource == xmas.candySource and spent >= 200 then
+                    confirmedSpins = confirmedSpins + 1
+                    xmas.festiveStatus = string.format("Đã quay %d lượt tại Zioles (còn %d Kẹo).", confirmedSpins, xmas.candy)
+                    if isManual or xmas.candy < 250 then break end
+                    task.wait(0.25)
+                else
+                    break
+                end
+            end
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
+            if confirmedSpins > 0 then
                 xmas.nextAutoGachaAt = os.clock() + 3
-                xmas.festiveStatus = "Đã xác nhận 1 lượt, trừ 250 Kẹo."
-                notify("Festive Gacha", xmas.festiveStatus .. " Còn " .. xmas.candy .. " Kẹo.", 6)
+                notify("Festive Gacha", xmas.festiveStatus, 6)
                 return true
             end
             xmas.nextAutoGachaAt = os.clock() + 45
-            xmas.festiveStatus = "Chưa xác nhận trừ 250 Kẹo. Không tính lượt."
+            xmas.festiveStatus = "Chưa xác nhận trừ Kẹo (250). Không tính lượt."
             if isManual then notify("Festive Gacha", xmas.festiveStatus, 5) end
             return false
         end
