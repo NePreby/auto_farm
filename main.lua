@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.7.7"
+local RequestedScriptVersion = "5.7.8"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -31868,6 +31868,8 @@ end)()
             boxScanAt = 0,
             lastBoxAttackAt = 0,
             lastBoxAttackPos = nil,
+            waitSpawnAfterBreakUntil = 0,
+            pendingDropCollectPos = nil,
         }
         local function setXmasStatus(msg)
             xmas.status = msg
@@ -32828,27 +32830,33 @@ end)()
             return false
         end
         local function readGiftBoxHealthMetric(boxObj, boxPart)
-            if not boxObj or not boxObj.Parent then return 0, 0, 1 end
+            if not boxObj or not boxObj.Parent then return 0, 0, 1, "" end
+            local colorSig = ""
+            if boxPart and boxPart.Parent and boxPart.Color then
+                colorSig = string.format("%.2f,%.2f,%.2f,%s",
+                    boxPart.Color.R, boxPart.Color.G, boxPart.Color.B,
+                    tostring(boxObj:FindFirstChildOfClass("Highlight") ~= nil))
+            end
             local hum = boxObj:FindFirstChildOfClass("Humanoid")
             if hum then
-                return tonumber(hum.Health) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+                return tonumber(hum.Health) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0), colorSig
             end
             local valObj = boxObj:FindFirstChild("Health", true) or boxObj:FindFirstChild("HP", true)
             if valObj and (valObj:IsA("IntValue") or valObj:IsA("NumberValue")) then
-                return tonumber(valObj.Value) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+                return tonumber(valObj.Value) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0), colorSig
             end
             if boxObj.GetAttribute then
-                local attrHp = tonumber(boxObj:GetAttribute("Health") or boxObj:GetAttribute("HP"))
+                local attrHp = tonumber(boxObj:GetAttribute("Health") or boxObj:GetAttribute("HP") or boxObj:GetAttribute("Hits") or boxObj:GetAttribute("Durability"))
                 if attrHp then
-                    return attrHp, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+                    return attrHp, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0), colorSig
                 end
             end
-            return 1, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+            return 1, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0), colorSig
         end
         local function findGiftOrHolidayMob(enemies, hrp)
             if not enemies or not hrp then return nil, false end
             local now = os.clock()
-            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 12.0) and xmas.lastBoxAttackPos or nil
+            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 30.0) and xmas.lastBoxAttackPos or nil
             local bestMob, bestDist, bestNearBox = nil, 1500, false
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not isRegularQuestMobName(mob.Name) then
@@ -32859,9 +32867,9 @@ end)()
                     end
                     local root = mob:FindFirstChild("HumanoidRootPart")
                     local spawnedFromBox = false
-                    if recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 115 then
+                    if recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 150 then
                         local hum = mob:FindFirstChildOfClass("Humanoid")
-                        if not hum or hum.MaxHealth < 120000 or isHoliday then
+                        if not hum or hum.MaxHealth < 600000 or isHoliday then
                             spawnedFromBox = true
                         end
                     end
@@ -33219,15 +33227,51 @@ end)()
             end
             return touchedAny
         end
+        local function handlePostBrokenBoxSpawn(spawnPos)
+            xmas.lastBoxAttackPos = spawnPos
+            xmas.lastBoxAttackAt = os.clock()
+            xmas.waitSpawnAfterBreakUntil = os.clock() + 1.35
+            xmas.pendingDropCollectPos = spawnPos
+            setXmasStatus("🍬 Hộp Quà đã vỡ! Đang chờ quái (1-3 con) & thu Kẹo rơi...")
+            for _ = 1, 5 do
+                task.wait(0.18)
+                if not (_G.AutoChristmasEvent or _G.AutoFarmCandy) then break end
+                collectNearbyBrokenBoxDrops(spawnPos, 60)
+                local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                local mobNow = findGiftOrHolidayMob(workspace:FindFirstChild("Enemies"), hrpNow)
+                if mobNow then
+                    xmas.lastBoxAttackAt = os.clock()
+                    engageTarget(mobNow, mobNow.Name, _G.SelectWeapon, true)
+                    return true
+                end
+            end
+            if clearFarmTarget then clearFarmTarget() end
+            pcall(setNoclip, false)
+            return true
+        end
         local function runGiftBoxesAndElvesStep(npModel, npPos)
             local now = os.clock()
             local enemies = workspace:FindFirstChild("Enemies")
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             local bestMob, nearBox = findGiftOrHolidayMob(enemies, hrp)
             if bestMob then
-                setXmasStatus((nearBox and "🎁⚔️ Đang hạ quái từ Hộp Quà: " or "🧝 Đang hạ quái sự kiện: ") .. tostring(bestMob.Name) .. " (Candy/Stockings/Ornaments)...")
+                if nearBox then
+                    xmas.lastBoxAttackAt = now
+                end
+                setXmasStatus((nearBox and "🎁⚔️ Đang hạ quái từ Hộp Quà: " or "🧝 Đang hạ quái sự kiện: ") .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
                 engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
+                if xmas.pendingDropCollectPos then
+                    collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                end
                 return true
+            end
+            if now < (xmas.waitSpawnAfterBreakUntil or 0) and xmas.pendingDropCollectPos then
+                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                task.wait(0.12)
+                return true
+            elseif xmas.pendingDropCollectPos and now >= (xmas.waitSpawnAfterBreakUntil or 0) then
+                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                xmas.pendingDropCollectPos = nil
             end
             if hrp then
                 local bestBox, bestPart, bestDist = findBestBreakableGiftBox(npModel, npPos, hrp)
@@ -33247,20 +33291,27 @@ end)()
                         local hitNow = os.clock()
                         xmas.lastBoxAttackPos = bestPart.Position
                         xmas.lastBoxAttackAt = hitNow
-                        local hpNow, descCnt, transNow = readGiftBoxHealthMetric(bestBox, bestPart)
+                        local hpNow, descCnt, transNow, colorSig = readGiftBoxHealthMetric(bestBox, bestPart)
                         local st = xmas.boxState[bestBox]
                         if not st then
-                            st = { firstAt = hitNow, lastProgressAt = hitNow, lastHp = hpNow, lastCnt = descCnt, lastTrans = transNow }
+                            st = {
+                                firstAt = hitNow, lastProgressAt = hitNow,
+                                lastHp = hpNow, lastCnt = descCnt, lastTrans = transNow, lastColorSig = colorSig,
+                                touchedOnce = false, tookHit = hasRealSparkle(bestBox),
+                            }
                             xmas.boxState[bestBox] = st
-                        elseif hpNow < st.lastHp or descCnt < st.lastCnt or (transNow - st.lastTrans) >= 0.05 then
+                            if bestBox:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil then
+                                st.touchedOnce = true
+                                hrp.CFrame = CFrame.new(bestPart.Position + Vector3.new(0, 1.4, 0))
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                            end
+                        elseif hpNow ~= st.lastHp or descCnt ~= st.lastCnt or (transNow - st.lastTrans) >= 0.05 or colorSig ~= st.lastColorSig then
                             st.lastProgressAt = hitNow
+                            st.tookHit = true
                             st.lastHp = hpNow
                             st.lastCnt = descCnt
                             st.lastTrans = transNow
-                        end
-                        if bestBox:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil then
-                            hrp.CFrame = CFrame.new(bestPart.Position + Vector3.new(0, 1.4, 0))
-                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            st.lastColorSig = colorSig
                         end
                         triggerPromptOrTouch(bestBox, true)
                         local hum = bestBox:FindFirstChildOfClass("Humanoid")
@@ -33271,36 +33322,32 @@ end)()
                             RuntimeEnv.HAOTOOL_ATTACK_PROP(bestBox, bestPart, _G.SelectWeapon, true)
                         end
                         task.wait(0.08)
-                        local hpAfter, _, transAfter = readGiftBoxHealthMetric(bestBox, bestPart)
+                        local hpAfter, _, transAfter, colorAfter = readGiftBoxHealthMetric(bestBox, bestPart)
+                        if colorAfter ~= st.lastColorSig then
+                            st.tookHit = true
+                            st.lastProgressAt = os.clock()
+                            st.lastColorSig = colorAfter
+                        end
                         if (not bestBox.Parent) or hpAfter <= 0 or transAfter >= 0.92 then
                             xmas.ignoredBoxes[bestBox] = os.clock() + 180
                             xmas.boxState[bestBox] = nil
                             xmas.boxScanAt = 0
-                            xmas.lastBoxAttackPos = bestPart.Parent and bestPart.Position or boxPos
-                            xmas.lastBoxAttackAt = os.clock()
-                            setXmasStatus("🍬 Hộp Quà đã vỡ! Đang thu Kẹo & kiểm tra quái vừa chui ra...")
-                            task.wait(0.32)
-                            collectNearbyBrokenBoxDrops(xmas.lastBoxAttackPos, 48)
-                            local mobSpawned = findGiftOrHolidayMob(workspace:FindFirstChild("Enemies"), hrp)
-                            if mobSpawned then
-                                engageTarget(mobSpawned, mobSpawned.Name, _G.SelectWeapon, true)
-                            else
+                            return handlePostBrokenBoxSpawn(bestPart.Parent and bestPart.Position or boxPos)
+                        else
+                            local maxBreakWait = st.tookHit and 9.5 or 4.0
+                            if (os.clock() - st.lastProgressAt) >= maxBreakWait then
+                                xmas.ignoredBoxes[bestBox] = os.clock() + 300
+                                xmas.boxState[bestBox] = nil
+                                xmas.boxScanAt = 0
                                 if clearFarmTarget then clearFarmTarget() end
                                 pcall(setNoclip, false)
                             end
-                        elseif (os.clock() - st.lastProgressAt) >= 4.8 then
-                            xmas.ignoredBoxes[bestBox] = os.clock() + 300
-                            xmas.boxState[bestBox] = nil
-                            xmas.boxScanAt = 0
-                            if clearFarmTarget then clearFarmTarget() end
-                            pcall(setNoclip, false)
                         end
                     elseif not bestBox.Parent then
-                        xmas.lastBoxAttackPos = boxPos
-                        xmas.lastBoxAttackAt = os.clock()
+                        xmas.ignoredBoxes[bestBox] = os.clock() + 180
+                        xmas.boxState[bestBox] = nil
                         xmas.boxScanAt = 0
-                        task.wait(0.28)
-                        collectNearbyBrokenBoxDrops(boxPos, 48)
+                        return handlePostBrokenBoxSpawn(boxPos)
                     end
                     return true
                 end
