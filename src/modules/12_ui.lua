@@ -1943,10 +1943,17 @@ runFeature("Giao diện Sự kiện Noel", function()
             _G.AutoChristmasEvent = v
             EventModule.ResetChristmasStatus()
             RuntimeEnv._modeCacheAt = 0
-            if not v then
-                stopFarmMovement()
-            else
+            if v then
+                disableOtherCoreFarm("AutoFarmChest", "AutoFarmChest")
+                disableOtherCoreFarm("AutoDoughKingToggle", "AutoDoughKing")
+                disableOtherCoreFarm("AutoCyborgRaceToggle", "AutoCyborgRace")
+                disableOtherCoreFarm("AutoFistOfDarknessToggle", "AutoFistOfDarkness")
+                disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
+                disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
+                disableOtherCoreFarm("AutoFarmFruitMasteryToggle", "AutoFarmFruitMastery")
                 notify("Sự kiện Noel", "Đã bật Auto Noel.", 5)
+            else
+                stopFarmMovement()
             end
         end,
     })
@@ -1971,10 +1978,17 @@ runFeature("Giao diện Sự kiện Noel", function()
             _G.AutoFarmCandy = v
             EventModule.ResetChristmasStatus()
             RuntimeEnv._modeCacheAt = 0
-            if not v then
-                stopFarmMovement()
-            else
+            if v then
+                disableOtherCoreFarm("AutoFarmChest", "AutoFarmChest")
+                disableOtherCoreFarm("AutoDoughKingToggle", "AutoDoughKing")
+                disableOtherCoreFarm("AutoCyborgRaceToggle", "AutoCyborgRace")
+                disableOtherCoreFarm("AutoFistOfDarknessToggle", "AutoFistOfDarkness")
+                disableOtherCoreFarm("AutoFarmLevel", "AutoFarmLevel")
+                disableOtherCoreFarm("AutoFarmMastery", "AutoFarmMastery")
+                disableOtherCoreFarm("AutoFarmFruitMasteryToggle", "AutoFarmFruitMastery")
                 notify("🍬 Auto Farm Kẹo", "Đã bật Auto Farm Kẹo (Candy).", 5)
+            else
+                stopFarmMovement()
             end
         end,
     })
