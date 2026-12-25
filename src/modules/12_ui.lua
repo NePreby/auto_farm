@@ -1965,7 +1965,7 @@ runFeature("Giao diện Sự kiện Noel", function()
     local candy = tab:AddSection("Kẹo và hộp quà")
     candy:AddToggle("AutoFarmCandyToggle", {
         Title = "Tự động farm Kẹo",
-        Description = "Đánh quái cùng cấp và yêu tinh. Hoạt động cả khi tắt Auto Noel.",
+        Description = "Tuần tra các đảo đập Hộp Quà, đánh quái nhảy ra & giao quà Santa kiếm Kẹo (hoạt động cả khi tắt Auto Noel).",
         Default = _G.AutoFarmCandy,
         Callback = function(v)
             _G.AutoFarmCandy = v

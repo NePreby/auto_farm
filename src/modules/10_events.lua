@@ -1610,8 +1610,8 @@
             festiveStatus = nil,
             lastDeliverDoneAt = 0,
             candyCampIdx = 1,
-            candyCampEmptySince = 0,
-            candyCampSwitchAt = 0,
+            candyPatrolWaitUntil = 0,
+            candyPatrolQuickAt = 0,
             visitedChimneys = setmetatable({}, { __mode = "k" }),
             ignoredHourlyDrops = setmetatable({}, { __mode = "k" }),
             ignoredBoxes = setmetatable({}, { __mode = "k" }),
@@ -2560,8 +2560,8 @@
             if not hrp then return nil, nil, math.huge end
             local now = os.clock()
             local myChar = Player.Character
-            -- Quét North Pole + mọi đảo/thư mục sự kiện trên bản đồ (cache mỗi 2.0s tránh lag MuMu/Mobile)
-            if (now - xmas.boxScanAt) >= 2.0 then
+            -- Quét North Pole + mọi đảo/thư mục sự kiện trên bản đồ (cache mỗi 0.9s tránh lag MuMu/Mobile)
+            if (now - xmas.boxScanAt) >= 0.9 then
                 xmas.boxScanAt = now
                 local rebuilt = {}
                 local seen = {}
@@ -2581,7 +2581,7 @@
                     local bp = targetObj:IsA("BasePart") and targetObj
                         or targetObj.PrimaryPart
                         or targetObj:FindFirstChildWhichIsA("BasePart", true)
-                    if not bp or bp.Transparency >= 0.92 or bp.Size.Magnitude > 45 then return end
+                    if not bp or bp.Transparency >= 0.92 or bp.Size.Magnitude > 45 or bp.Size.Magnitude < 0.8 then return end
                     table.insert(rebuilt, { obj = targetObj, part = bp })
                 end
 
@@ -2631,7 +2631,7 @@
                 if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
                     and (not exp or now >= exp) then
                     local d = (bp.Position - hrp.Position).Magnitude
-                    if d <= 1600 and d < bestDist then
+                    if d <= 3200 and d < bestDist then
                         bestDist = d
                         bestBox = targetObj
                         bestPart = bp
@@ -2782,104 +2782,158 @@
             return FruitStorage.WithGachaLock(rollWinterGacha, isManual)
         end
 
-        stepCandyMobFarm = function()
-            local now = os.clock()
-            readChristmasInventory(false)
-
-            -- 1. Hạ quái sự kiện Giáng Sinh / quái vừa ra từ Hộp Quà gần nhất
-            local enemies = workspace:FindFirstChild("Enemies")
-            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            local bestHoliday, nearBox = findGiftOrHolidayMob(enemies, hrp)
-            if bestHoliday then
-                setXmasStatus(string.format(nearBox and "🎁⚔️ Farm Kẹo: hạ quái Hộp Quà %s (Kẹo: %d)" or "🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
-                engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
-                return true
-            end
-
-            -- 2. Tùy chọn: kết hợp Giao Quà Santa (8 Ống Khói) hoặc đập Gift Box khi đang ở North Pole
-            if _G.CandyIncludeNorthPole ~= false then
-                local deliveryReady = xmas.carryingGift
-                    or (_G.ChristmasDeliveries ~= false and (now - xmas.lastDeliverDoneAt) >= 1800 and now >= xmas.santaMissingUntil)
-                if deliveryReady then
-                    local arrivedNP, npModel, npPos = travelToNorthPole("🍬 Đang ghé North Pole giao quà Santa 8 ống khói (+Kẹo)...")
-                    if not arrivedNP then
-                        setXmasStatus("🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)...")
-                        return true
-                    end
-                    local santaNpc = findSantaNpcStrict(npModel, npPos)
-                    if (not xmas.carryingGift) and not santaNpc then
-                        xmas.santaMissingUntil = os.clock() + 300
-                    elseif runChimneyDeliveryStep(npModel, npPos) then
-                        setXmasStatus(string.format("🎅 Đang giao Quà Santa 8 Ống Khói (Kẹo: %d)...", xmas.candy))
-                        return true
-                    end
+        local function buildCandyGiftPatrolRoute(npPos)
+            local route = {}
+            local seen = {}
+            local function pushSpot(name, pos)
+                if not pos or pos.Y < -100 or pos.Magnitude > 22000 then return end
+                for _, item in ipairs(route) do
+                    if (item.pos - pos).Magnitude < 320 then return end
                 end
-
-                local npModel, npPos = findNorthPoleIsland()
-                if _G.ChristmasFarmGiftBoxes ~= false and runGiftBoxesAndElvesStep(npModel, npPos) then
-                    return true
+                if not seen[name] then
+                    seen[name] = true
+                    table.insert(route, { name = name, pos = pos })
                 end
             end
 
-            -- 3. Farm cụm quái cùng tầm cấp (+/- 100 cấp) chuẩn Blox Fruits để rơi Kẹo liên tục ở mọi Sea!
-            local lvl = getPlayerLevel()
-            local quest = getQuestData(lvl)
-            if not quest then
-                setXmasStatus("⚠️ Chưa tìm thấy bãi quái phù hợp cấp " .. tostring(lvl))
-                return false
+            if _G.CandyIncludeNorthPole ~= false and npPos then
+                pushSpot("North Pole", npPos)
             end
-
-            if not ensureQuestArea(quest) then
-                setXmasStatus("🍬 Đang di chuyển tới bãi farm Kẹo: " .. tostring(quest.MobName) .. "...")
-                return true
-            end
-
-            if not hasActiveQuest() then
-                pcall(startQuest, quest)
-            end
-
-            local liveMob = findMob(quest.MobName, false, quest.MobPosition)
-            if liveMob then
-                xmas.candyCampEmptySince = 0
-                setXmasStatus(string.format("🍬 Farm Kẹo: %s (Lv %d) · Kẹo hiện có: %d", tostring(quest.MobName), lvl, xmas.candy))
-                engageTarget(liveMob, quest.MobName, _G.SelectWeapon, true)
-                return true
-            end
-
-            local isSubmerged = quest.Travel == "Submerged"
-            local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
-            local clusters = WorldResolver.GetMobSpawnClusters(quest.MobName, isSubmerged, quest.MobPosition)
-            if #clusters >= 2 and hrp then
-                if xmas.candyCampEmptySince == 0 then xmas.candyCampEmptySince = now end
-                if (now - xmas.candyCampEmptySince) >= 0.45 and (now - xmas.candyCampSwitchAt) >= 1.4 then
-                    for step = 1, #clusters do
-                        local idx = ((xmas.candyCampIdx + step - 1) % #clusters) + 1
-                        local cand = clusters[idx]
-                        if Vector3.new(hrp.Position.X - cand.X, 0, hrp.Position.Z - cand.Z).Magnitude >= 95 then
-                            xmas.candyCampIdx = idx
-                            xmas.candyCampSwitchAt = now
-                            xmas.candyCampEmptySince = 0
-                            local safeCand = WorldResolver.EnsureSafeAboveWater(cand, isSubmerged, waitLift)
-                            setXmasStatus(string.format("🍬 Đổi bãi %d/%d farm Kẹo (%s) · Kẹo: %d", idx, #clusters, tostring(quest.MobName), xmas.candy))
-                            toTarget(CFrame.new(safeCand), function()
-                                return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, cand) ~= nil)
-                            end)
-                            return true
+            if type(getSeaIslands) == "function" then
+                local islMap = getSeaIslands()
+                if type(islMap) == "table" then
+                    for name, pos in pairs(islMap) do
+                        local low = string.lower(tostring(name))
+                        if not low:find("submerged", 1, true) and not low:find("mirage", 1, true)
+                            and not low:find("cursed ship", 1, true) and not low:find("underwater", 1, true)
+                            and not low:find("upper skylands", 1, true) and not low:find("dark arena", 1, true) then
+                            pushSpot(tostring(name), pos)
                         end
                     end
                 end
             end
+            table.sort(route, function(a, b)
+                if a.name == "North Pole" then return true end
+                if b.name == "North Pole" then return false end
+                return a.name < b.name
+            end)
+            return route
+        end
 
-            local safeSpot = WorldResolver.EnsureSafeAboveWater(quest.MobPosition, isSubmerged, waitLift)
-            if hrp and ((hrp.Position - safeSpot).Magnitude > 35) then
-                setXmasStatus(string.format("🍬 Đang bay tới bãi %s farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy))
-                toTarget(CFrame.new(safeSpot), function()
-                    return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, quest.MobPosition) ~= nil)
-                end)
-            else
-                holdWaitHover(safeSpot)
-                setXmasStatus(string.format("⏳ Chờ %s hồi sinh để farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy))
+        local function hasAnyLiveBoxOrMobNear(npModel, npPos, hrp)
+            if not hrp then return false end
+            local enemies = workspace:FindFirstChild("Enemies")
+            if findGiftOrHolidayMob(enemies, hrp) ~= nil then
+                return true
             end
+            local b = findBestBreakableGiftBox(npModel, npPos, hrp)
+            return b ~= nil
+        end
+
+        stepCandyMobFarm = function()
+            local now = os.clock()
+            readChristmasInventory(false)
+
+            -- 1. Hạ quái sự kiện / quái vừa nhảy ra từ Hộp Quà (Elf / Thief / Goon / Mimic...)
+            local enemies = workspace:FindFirstChild("Enemies")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            local bestHoliday, nearBox = findGiftOrHolidayMob(enemies, hrp)
+            if bestHoliday then
+                xmas.candyPatrolWaitUntil = 0
+                setXmasStatus(string.format(nearBox and "🎁⚔️ Farm Kẹo: hạ quái Hộp Quà %s (Kẹo: %d)" or "🍬 Farm Kẹo: hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
+                engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
+                return true
+            end
+
+            -- 2. Quét & đập Hộp Quà đang thấy quanh nhân vật ở bất kỳ đảo nào!
+            local npModel, npPos = findNorthPoleIsland()
+            if _G.ChristmasFarmGiftBoxes ~= false and runGiftBoxesAndElvesStep(npModel, npPos) then
+                xmas.candyPatrolWaitUntil = 0
+                return true
+            end
+
+            -- 3. Tùy chọn: kết hợp Giao Quà Santa (8 Ống Khói) khi sẵn sàng để lấy burst Kẹo
+            if _G.CandyIncludeNorthPole ~= false then
+                local deliveryReady = xmas.carryingGift
+                    or (_G.ChristmasDeliveries ~= false and (now - xmas.lastDeliverDoneAt) >= 1800 and now >= xmas.santaMissingUntil and now >= xmas.lastSantaRetryAt)
+                if deliveryReady then
+                    local arrivedNP, npM2, npP2 = travelToNorthPole("🍬 Đang ghé North Pole giao quà Santa 8 ống khói (+Kẹo)...")
+                    if not arrivedNP then
+                        setXmasStatus("🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)...")
+                        return true
+                    end
+                    local santaNpc = findSantaNpcStrict(npM2, npP2)
+                    if (not xmas.carryingGift) and not santaNpc then
+                        xmas.santaMissingUntil = os.clock() + 300
+                    elseif runChimneyDeliveryStep(npM2, npP2) then
+                        return true
+                    end
+                end
+            end
+
+            -- 4. Update 31: Quái thường không rơi Kẹo -> tuần tra các đảo trên Sea săn & đập Hộp Quà!
+            if not hrp then return false end
+            local route = buildCandyGiftPatrolRoute(npPos)
+            if #route == 0 then
+                setXmasStatus("⚠️ Chưa có danh sách đảo tuần tra Hộp Quà cho Biển " .. tostring(WorldSea))
+                return false
+            end
+
+            if xmas.candyCampIdx > #route or xmas.candyCampIdx < 1 then
+                xmas.candyCampIdx = 1
+            end
+            local stopItem = route[xmas.candyCampIdx]
+            local targetPos = stopItem.pos + Vector3.new(0, 60, 0)
+            local dist = (hrp.Position - stopItem.pos).Magnitude
+
+            if dist > 220 then
+                xmas.candyPatrolWaitUntil = 0
+                if WorldSea == 3 and _G.UseSea3Portals ~= false and dist > 3200 then
+                    local castleD = (stopItem.pos - Vector3.new(-5044, 316, -2812)).Magnitude
+                    local mansionD = (stopItem.pos - Vector3.new(-12548, 338, -7486)).Magnitude
+                    local hydraD = (stopItem.pos - Vector3.new(5749, 612, -276)).Magnitude
+                    if castleD <= 1800 and (hrp.Position - Vector3.new(-5075, 314, -3150)).Magnitude > 2200 then
+                        pcall(safeCommF, "requestEntrance", Vector3.new(-5075.509, 314.515, -3150.022))
+                        task.wait(0.45)
+                    elseif mansionD <= 2200 and (hrp.Position - Vector3.new(-12471, 374, -7551)).Magnitude > 2200 then
+                        pcall(safeCommF, "requestEntrance", Vector3.new(-12471.169, 374.940, -7551.677))
+                        task.wait(0.45)
+                    elseif hydraD <= 1800 and (hrp.Position - Vector3.new(5661, 1013, -334)).Magnitude > 2200 then
+                        pcall(safeCommF, "requestEntrance", Vector3.new(5661.532, 1013.091, -334.962))
+                        task.wait(0.45)
+                    end
+                end
+                setXmasStatus(string.format("🗺️ Tuần tra tìm Hộp Quà (%d/%d): %s • Kẹo: %d · Stockings: %d", xmas.candyCampIdx, #route, stopItem.name, xmas.candy, xmas.stockings))
+                toTarget(CFrame.new(targetPos), function()
+                    if not (_G.AutoFarmCandy or _G.AutoChristmasEvent) then return true end
+                    local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if not curR then return true end
+                    if (os.clock() - xmas.candyPatrolQuickAt) >= 0.45 then
+                        xmas.candyPatrolQuickAt = os.clock()
+                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR) then
+                            return true
+                        end
+                    end
+                    return false
+                end)
+                xmas.boxScanAt = 0
+                return true
+            end
+
+            -- Đã tới điểm đảo: dừng 0.85s để Roblox stream Hộp Quà vào map rồi sang đảo kế tiếp nếu trống!
+            if xmas.candyPatrolWaitUntil == 0 then
+                xmas.candyPatrolWaitUntil = now + 0.85
+                xmas.boxScanAt = 0
+                holdWaitHover(targetPos)
+                setXmasStatus(string.format("🔍 Đang quét Hộp Quà tại %s (%d/%d)...", stopItem.name, xmas.candyCampIdx, #route))
+                return true
+            elseif now < xmas.candyPatrolWaitUntil then
+                holdWaitHover(targetPos)
+                return true
+            end
+
+            xmas.candyPatrolWaitUntil = 0
+            xmas.candyCampIdx = (xmas.candyCampIdx % #route) + 1
             return true
         end
 
@@ -2887,60 +2941,64 @@
             if not _G.AutoChristmasEvent or getActiveMovementMode() ~= "event_christmas" then return end
             readChristmasInventory(false)
 
-            local arrivedNP, npModel, npPos = travelToNorthPole()
-            if not arrivedNP then return end
+            -- Khi bật kèm Tự động farm Kẹo -> chỉ khóa về North Pole lúc có sự kiện nóng (Quà :00 / Krampus / Santa), còn lại tuần tra Hộp Quà khắp các đảo!
+            local hourlyNow = (_G.ChristmasHourlyPresents ~= false and getHourlyPresentClock() == "recent")
+            local krampusLive = (findNamedSpawnBoss({ "Krampus" }) ~= nil)
+                or (_G.ChristmasAutoKrampus == true and xmas.stockings >= 10 and xmas.ornaments >= 30)
+            local npModel, npPos = findNorthPoleIsland()
+            local nowClock = os.clock()
+            local deliveryPending = (_G.ChristmasDeliveries ~= false) and (
+                xmas.carryingGift
+                or ((nowClock - xmas.lastDeliverDoneAt) >= 1800 and nowClock >= xmas.santaMissingUntil and nowClock >= xmas.lastSantaRetryAt)
+            )
+            local stayAtNorthPole = (not _G.AutoFarmCandy) or hourlyNow or krampusLive or deliveryPending
 
-            -- 1. Hộp Quà `:00` / Trái Ác Quỷ miễn phí tại North Pole
-            if _G.ChristmasHourlyPresents ~= false and getHourlyPresentClock() == "recent" then
-                if collectHourlyPresentAndFruits(npModel, npPos) then
+            if stayAtNorthPole then
+                local arrivedNP, npM, npP = travelToNorthPole()
+                if not arrivedNP then return end
+                npModel, npPos = npM, npP
+
+                if hourlyNow and collectHourlyPresentAndFruits(npModel, npPos) then
                     return
+                end
+                if runKrampusStep(npModel, npPos) then
+                    return
+                end
+                if _G.ChristmasFarmGiftBoxes ~= false then
+                    local enemiesNow = workspace:FindFirstChild("Enemies")
+                    local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    local liveGiftMob = findGiftOrHolidayMob(enemiesNow, hrpNow)
+                    if liveGiftMob then
+                        engageTarget(liveGiftMob, liveGiftMob.Name, _G.SelectWeapon, true)
+                        return
+                    end
+                end
+                if _G.ChristmasDeliveries ~= false and runChimneyDeliveryStep(npModel, npPos) then
+                    return
+                end
+                if _G.ChristmasFarmGiftBoxes ~= false and runGiftBoxesAndElvesStep(npModel, npPos) then
+                    return
+                end
+                if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
+                    if tryRollWinterGacha(false) then
+                        return
+                    end
+                end
+            else
+                if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
+                    if tryRollWinterGacha(false) then
+                        return
+                    end
                 end
             end
 
-            -- 2. Boss Krampus / Nộp 10 Stockings + 30 Ornaments tại Tree Elf
-            if runKrampusStep(npModel, npPos) then
-                return
-            end
-
-            -- 3. Quái sự kiện / quái hộp quà gần đây & Đập Hộp Quà (không để Santa retry chặn mất lượt!)
-            if _G.ChristmasFarmGiftBoxes ~= false then
-                local enemiesNow = workspace:FindFirstChild("Enemies")
-                local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                local liveGiftMob = findGiftOrHolidayMob(enemiesNow, hrpNow)
-                if liveGiftMob then
-                    engageTarget(liveGiftMob, liveGiftMob.Name, _G.SelectWeapon, true)
-                    return
-                end
-            end
-
-            -- 4. Giao quà qua 8 Ống Khói tại Santa Claus kiếm Candy
-            if _G.ChristmasDeliveries ~= false then
-                if runChimneyDeliveryStep(npModel, npPos) then
-                    return
-                end
-            end
-
-            -- 5. Đập Gift Boxes & đánh Festive Elves kiếm Stockings / Ornaments / Candy
-            if _G.ChristmasFarmGiftBoxes ~= false then
-                if runGiftBoxesAndElvesStep(npModel, npPos) then
-                    return
-                end
-            end
-
-            -- 5. Tự quay Festive Winter Gacha tại Zioles (250 Candy)
-            if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
-                if tryRollWinterGacha(false) then
-                    return
-                end
-            end
-
-            -- 6. Nếu đang bật kèm Auto Farm Kẹo -> đi farm quái cùng cấp trong lúc chờ hộp quà / `:00` tiếp theo!
+            -- Khi bật kèm Tự động farm Kẹo -> đi tuần tra các đảo tìm & đập Hộp Quà kiếm Kẹo!
             if _G.AutoFarmCandy == true then
                 stepCandyMobFarm()
                 return
             end
 
-            -- 7. Đứng chờ gọn cạnh Cây Thông Lớn ở North Pole đón đợt Quà `:00` tiếp theo
+            -- Đứng chờ gọn cạnh Cây Thông Lớn ở North Pole đón đợt Quà `:00` tiếp theo
             clearFarmTarget()
             local waitSpot = npPos + Vector3.new(0, 28, 0)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
