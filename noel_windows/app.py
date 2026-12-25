@@ -13,7 +13,7 @@ import win32con as vk
 import win32gui as gui
 from rapidocr_onnxruntime import RapidOCR
 
-from .vision import Noel, labels
+from .vision import Noel, gift_hit_flash, labels
 
 
 def pressed(key):
@@ -85,7 +85,7 @@ def run():
     ttk.Label(panel, text="Mở hội thoại Zioles trong Roblox, sau đó nhấn F6.").pack(anchor="w", pady=(5, 14))
     festive, boxes = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
     ttk.Checkbutton(panel, variable=festive, text="Chỉ quay Festive · 250 Kẹo mỗi lượt").pack(anchor="w")
-    ttk.Checkbutton(panel, variable=boxes, text="Tiến tới và đập hộp trắng nơ đỏ đang nhìn thấy").pack(anchor="w")
+    ttk.Checkbutton(panel, variable=boxes, text="Tiến tới và đập hộp quà có nơ trong tầm nhìn").pack(anchor="w")
     ttk.Separator(panel).pack(fill="x", pady=14)
     status = tk.StringVar(value="Chưa chạy. F6 bật · F8 dừng.")
     ttk.Label(panel, textvariable=status, wraplength=375, width=53, foreground="#10594c").pack(anchor="w")
@@ -110,6 +110,19 @@ def run():
         nonlocal hwnd, pending
         hwnd = pending = None
         status.set(message)
+
+    def observe_gift_hit(controller, rect, action, before):
+        def sample():
+            if bot is not controller or pressed(vk.VK_F8) or region(hwnd) != rect:
+                return
+            try:
+                if gift_hit_flash(before, capture(rect), action.target):
+                    controller.confirm_gift_hit(action.target)
+            except Exception as exc:
+                stop(f"Đã dừng · {exc}")
+
+        for delay in (5, 55, 125, 245):
+            root.after(delay, sample)
 
     def update():
         nonlocal hwnd, pending, next_at, was_down, bot
@@ -145,11 +158,14 @@ def run():
         next_at = monotonic() + 0.25
         if action.target is None:
             return
-        if not same_target(frame, capture(rect), action.target):
+        current_frame = capture(rect)
+        if not same_target(frame, current_frame, action.target):
             status.set("Mục tiêu đã đổi, đang kiểm tra lại…")
             return
         if apply_action(hwnd, rect, action):
             bot.applied(action, monotonic())
+            if action.kind == "hit":
+                observe_gift_hit(bot, rect, action, current_frame)
             next_at = monotonic() + (1.5 if action.kind == "spin" else 0.4)
         else:
             stop("Đã dừng vì cửa sổ hoặc vị trí chuột thay đổi. Nhấn F6 để chạy lại.")

@@ -1,6 +1,6 @@
 # HAOTOOL — Blox Fruits Script
 
-## Sự kiện Noel v5.6.4
+## Sự kiện Noel
 
 Tab **Sự kiện Noel** nằm ngay dưới **Boss & Sự kiện**. Tab này tập hợp lịch quà, Kẹo và hộp quà, Festive Gacha, Santa và Krampus. Các cài đặt đã lưu vẫn được giữ nguyên. Nút quay Festive đã chuyển từ **Trái ác quỷ** sang đây.
 
@@ -15,7 +15,9 @@ Chỉ dùng một cách điều khiển tại một thời điểm để tránh 
 1. Nếu thiếu thư viện, chạy `python -m pip install -r noel_windows/requirements.txt` bằng Python 3.10 hoặc 3.11.
 2. Mở `Noel.cmd` rồi chọn chế độ mong muốn. Đưa cửa sổ Roblox ra trước và nhấn **F6**. Nhấn **F8** hoặc chuyển cửa sổ để dừng.
 3. Mở hội thoại Zioles. Công cụ chỉ chọn **Festive Gacha**, sau đó kiểm tra nút quay 250 Kẹo. Nút xám sẽ được bỏ qua. Khi không thấy số dư, công cụ chỉ bấm một lần trên nút xanh cho mỗi lần mở qua Zioles. Khi số dư hiển thị liên tục, công cụ có thể quay tiếp mỗi lần số dư giảm đúng 250 Kẹo.
-4. Để đập quà, đóng hội thoại và hướng camera về hộp trắng nơ đỏ. Công cụ dùng phím mũi tên, W và chuột trái. Hãy trang bị sẵn vũ khí. Công cụ chỉ nhận diện mục tiêu đang thấy trên màn hình, không tự tìm đường xuyên đảo.
+4. Để đập quà, trang bị vũ khí, đóng hội thoại và đưa hộp quà vào tầm nhìn. Công cụ tìm nơ và ruy băng trên nhiều màu giấy gói, rồi dùng phím mũi tên, W và chuột trái để tiếp cận và đập hộp.
+
+Công cụ ưu tiên hộp có đốm sáng. Nếu không tiến lại gần được hoặc đấm 3 lần liên tiếp mà hộp không đổi màu, công cụ tạm bỏ qua hộp trong 60 giây. Khi cảnh thay đổi, hộp mới ở cùng vị trí trên màn hình vẫn được xét.
 
 Đóng khung chat trước khi chạy. Công cụ xử lý ảnh tại máy. Nếu giao diện, ánh sáng hoặc góc nhìn thay đổi, nhận diện có thể sai. Hãy theo dõi các lượt đầu.
 
