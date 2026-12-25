@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "6.3.0"
+local RequestedScriptVersion = "6.3.1"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v6.3.0 — FESTIVE GACHA 1H/SPIN COOLDOWN + PERSIST + TIMER PARSE
+    HAOTOOL | BLOX FRUITS v6.3.1 — CLEAR ALL 3 GIFT MOBS (VN/EN KEYWORDS + PACK PULL)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -30468,7 +30468,10 @@ end)()
         "mimic", "greedy", "naughty", "toy", "nutcracker", "gingerbread", "goblin",
         "goon", "boxed", "runaway", "sneaky", "mischief",
         "shipment", "guard", "coal",
-        "gift", "present",
+        "gift", "present", "evil elf", "wicked elf",
+        "kẻ trộm quà", "ke trom qua", "trộm quà", "trom qua",
+        "yêu tinh độc ác", "yeu tinh doc ac", "yêu tinh", "yeu tinh",
+        "người tuyết hộp quà", "nguoi tuyet hop qua", "hộp quà", "hop qua",
     }
     local regularQuestMobSet = nil
     local function isRegularQuestMobName(rawName)
@@ -33463,14 +33466,31 @@ end)()
                 xmas.preBreakEnemies[mob] = true
             end
         end
+        local function isHolidayMobNameOrDisplay(mob)
+            if not mob then return false end
+            local rawName = tostring(mob.Name or "")
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local dispName = hum and tostring(hum.DisplayName or "") or ""
+            if isRegularQuestMobName(rawName) and (dispName == "" or isRegularQuestMobName(dispName)) then
+                return false
+            end
+            local ln = string.lower(rawName)
+            local ld = string.lower(dispName)
+            for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                if ln:find(kw, 1, true) or (ld ~= "" and ld:find(kw, 1, true)) then
+                    return true
+                end
+            end
+            return false
+        end
         local function registerNewlySpawnedBoxMobs(enemies, boxPos)
             if not enemies or not boxPos then return 0 end
             local added = 0
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not xmas.activeBoxMobs[mob] then
-                    if not xmas.preBreakEnemies[mob] then
+                    if (not xmas.preBreakEnemies[mob]) or isHolidayMobNameOrDisplay(mob) then
                         local root = mob:FindFirstChild("HumanoidRootPart")
-                        if root and (root.Position - boxPos).Magnitude <= 95 then
+                        if root and (root.Position - boxPos).Magnitude <= 145 then
                             xmas.activeBoxMobs[mob] = true
                             added = added + 1
                         end
@@ -33486,32 +33506,26 @@ end)()
             if recentBoxPos and now <= (xmas.activeBoxMobWindowUntil or 0) then
                 registerNewlySpawnedBoxMobs(enemies, recentBoxPos)
             end
-            local aliveTrackedCount = 0
+            local alivePackCount = 0
             local bestMob, bestDist, bestTier = nil, math.huge, 0
             for _, mob in ipairs(enemies:GetChildren()) do
                 if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
                     local root = mob:FindFirstChild("HumanoidRootPart")
                     local d = root and (root.Position - hrp.Position).Magnitude or math.huge
                     local isTracked = (xmas.activeBoxMobs[mob] == true)
-                    if isTracked then
-                        aliveTrackedCount = aliveTrackedCount + 1
-                    end
-                    local lm = string.lower(mob.Name)
-                    local isHoliday = false
-                    if not isRegularQuestMobName(mob.Name) then
-                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
-                            if lm:find(kw, 1, true) then isHoliday = true; break end
-                        end
-                    end
+                    local isHoliday = isHolidayMobNameOrDisplay(mob)
                     local spawnedNear = false
-                    if (not isTracked) and recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 165
-                        and not isRegularQuestMobName(mob.Name) then
+                    if (not isTracked) and recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 185
+                        and (isHoliday or not isRegularQuestMobName(mob.Name)) then
                         local hum = mob:FindFirstChildOfClass("Humanoid")
                         if not hum or hum.MaxHealth < 600000 or isHoliday then
                             spawnedNear = true
                         end
                     end
-                    local tier = isTracked and 3 or (spawnedNear and 2 or ((isHoliday and d <= 1500) and 1 or 0))
+                    if isTracked or spawnedNear or (isHoliday and d <= 220) then
+                        alivePackCount = alivePackCount + 1
+                    end
+                    local tier = isTracked and 3 or ((spawnedNear or (isHoliday and d <= 220)) and 2 or ((isHoliday and d <= 1500) and 1 or 0))
                     if tier > 0 and (tier > bestTier or (tier == bestTier and d < bestDist)) then
                         bestTier = tier
                         bestDist = d
@@ -33521,8 +33535,29 @@ end)()
                     xmas.activeBoxMobs[mob] = nil
                 end
             end
-            xmas.lastAliveBoxMobCount = aliveTrackedCount
+            xmas.lastAliveBoxMobCount = alivePackCount
             return bestMob, (bestTier >= 2)
+        end
+        local function pullGiftPackTogether(enemies, anchorMob)
+            if not enemies or not anchorMob then return end
+            local aRoot = anchorMob:FindFirstChild("HumanoidRootPart")
+            if not aRoot then return end
+            local anchorCF = aRoot.CFrame
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if mob ~= anchorMob and isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
+                    if xmas.activeBoxMobs[mob] == true or isHolidayMobNameOrDisplay(mob) then
+                        local r = mob:FindFirstChild("HumanoidRootPart")
+                        if r and (r.Position - anchorCF.Position).Magnitude <= 145 and (r.Position - anchorCF.Position).Magnitude > 4 then
+                            pcall(function()
+                                r.CanCollide = false
+                                r.CFrame = anchorCF
+                                r.AssemblyLinearVelocity = Vector3.zero
+                                r.AssemblyAngularVelocity = Vector3.zero
+                            end)
+                        end
+                    end
+                end
+            end
         end
         local function classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder, externalSparkle)
             if not targetObj or not targetObj.Parent or not bp then return 0 end
@@ -34321,7 +34356,7 @@ end)()
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.3.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.3.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -34425,6 +34460,7 @@ end)()
                 local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
                 local prefix = nearBox and string.format("🎁⚔️ Quái Hộp Quà (còn %d con): ", cntLeft) or "🧝 Đang hạ quái sự kiện: "
                 setXmasStatus(prefix .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
+                pullGiftPackTogether(enemies, bestMob)
                 engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
                 if xmas.pendingDropCollectPos then
                     collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
@@ -34810,7 +34846,11 @@ end)()
             local bestHoliday, nearBox = findGiftOrHolidayMob(enemies, hrp)
             if bestHoliday then
                 xmas.candyPatrolWaitUntil = 0
-                setXmasStatus(string.format(nearBox and "🎁⚔️ Farm Kẹo: hạ quái Hộp Quà %s (Kẹo: %d)" or "🍬 Farm Kẹo: hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
+                local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
+                setXmasStatus(nearBox
+                    and string.format("🎁⚔️ Farm Kẹo: quái Hộp Quà (còn %d) %s • Kẹo: %d", cntLeft, tostring(bestHoliday.Name), xmas.candy)
+                    or string.format("🍬 Farm Kẹo: hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
+                pullGiftPackTogether(enemies, bestHoliday)
                 engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
                 return true
             end
@@ -34924,6 +34964,7 @@ end)()
                     local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     local liveGiftMob = findGiftOrHolidayMob(enemiesNow, hrpNow)
                     if liveGiftMob then
+                        pullGiftPackTogether(enemiesNow, liveGiftMob)
                         engageTarget(liveGiftMob, liveGiftMob.Name, _G.SelectWeapon, true)
                         return
                     end
