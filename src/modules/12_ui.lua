@@ -1745,21 +1745,6 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Content = EventModule.GetSummary and EventModule.GetSummary() or "Đang quét...",
     })
 
-    local lastEventSummaryRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 6.0 or 4.0) or 10.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and eventStatusParagraph and eventStatusParagraph.SetDesc and EventModule.GetSummary then
-                local summary = EventModule.GetSummary()
-                if summary ~= lastEventSummaryRendered then
-                    lastEventSummaryRendered = summary
-                    pcall(function() eventStatusParagraph:SetDesc(summary) end)
-                end
-            end
-        end
-    end)
-
     FarmEventSection:AddButton({
         Title = "Quét lại sự kiện ngay",
         Callback = function()
@@ -1995,23 +1980,29 @@ runFeature("Giao diện Boss & Sự kiện", function()
 
     local christmasStatusParagraph = Christmas2026Section:AddParagraph({
         Title = "Trạng thái Giáng Sinh 2026 & Update 31",
-        Content = (EventModule and EventModule.GetChristmasStatus and EventModule.GetChristmasStatus(false))
-            or "Đang quét North Pole, Quà mỗi giờ (:00), Krampus & Candy...",
+        Content = "Đang cập nhật lịch quà Noel...",
     })
 
-    local lastXmasRendered = nil
+    local lastEventSummaryRendered, lastXmasRendered
+    local function refreshEventPanels()
+        local summary = EventModule.GetSummary()
+        if summary ~= lastEventSummaryRendered then
+            eventStatusParagraph:SetDesc(summary)
+            lastEventSummaryRendered = summary
+        end
+        local txt = EventModule.GetChristmasStatus(false)
+        if txt ~= lastXmasRendered then
+            christmasStatusParagraph:SetDesc(txt)
+            lastXmasRendered = txt
+        end
+    end
+
     task.spawn(function()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 8.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and christmasStatusParagraph and christmasStatusParagraph.SetDesc
-                and EventModule and EventModule.GetChristmasStatus then
-                local txt = EventModule.GetChristmasStatus(false)
-                if txt ~= lastXmasRendered then
-                    lastXmasRendered = txt
-                    pcall(function() christmasStatusParagraph:SetDesc(txt) end)
-                end
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
+                runFeature("Hiển thị sự kiện và lịch quà Noel", refreshEventPanels)
             end
+            task.wait(1)
         end
     end)
 
@@ -2021,6 +2012,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Default = _G.AutoChristmasEvent,
         Callback = function(v)
             _G.AutoChristmasEvent = v
+            EventModule.ResetChristmasStatus()
             RuntimeEnv._modeCacheAt = 0
             if not v then
                 stopFarmMovement()
@@ -2036,6 +2028,7 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Default = _G.AutoFarmCandy,
         Callback = function(v)
             _G.AutoFarmCandy = v
+            EventModule.ResetChristmasStatus()
             RuntimeEnv._modeCacheAt = 0
             if not v then
                 stopFarmMovement()

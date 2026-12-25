@@ -1587,8 +1587,7 @@
         local SCIENTIST_SEA3_POS = Vector3.new(-5044, 316, -2812)
 
         local xmas = {
-            status = "Chờ bật Auto Sự Kiện Giáng Sinh 2026 (Update 31).",
-            candyStatus = "Chờ bật Auto Farm Kẹo (Candy).",
+            status = nil,
             invAt = 0,
             candy = 0,
             candyKnown = false,
@@ -1612,32 +1611,36 @@
         }
 
         local function setXmasStatus(msg)
-            xmas.status = tostring(msg or "")
+            xmas.status = msg
             RuntimeEnv.HAOTOOL_CHRISTMAS_STATUS = xmas.status
         end
 
-        local function isChristmasHourlyWindow(t)
-            if type(t) ~= "table" then return false end
-            if tonumber(t.year) == 2026 and tonumber(t.month) == 12 then
-                local d = tonumber(t.day) or 0
-                local h = tonumber(t.hour) or 0
-                return (d == 25 and h >= 5) or (d == 26) or (d == 27 and h < 3)
+        function EventModule.ResetChristmasStatus()
+            setXmasStatus(nil)
+        end
+
+        -- Lịch quà theo giờ ngắn hơn sự kiện Noel. Mốc kết thúc không phải một lượt quà.
+        local PRESENT_START = 1798174800 -- 25/12/2026 05:00 UTC
+        local PRESENT_END   = 1798340400 -- 27/12/2026 03:00 UTC
+
+        local function readUnixTime(getTime)
+            local ok, now = pcall(getTime)
+            if ok and type(now) == "number" and now > 0 and now < math.huge then
+                return math.floor(now)
             end
-            return true
         end
 
         local function getHourlyPresentClock()
-            local ok, t = pcall(os.date, "!*t")
-            if not ok or type(t) ~= "table" then
-                return false, 0, false
-            end
-            local min = tonumber(t.min) or 0
-            local sec = tonumber(t.sec) or 0
-            local inSpecialWindow = isChristmasHourlyWindow(t)
-            if min < 5 then
-                return true, (5 - min) * 60 - sec, inSpecialWindow
-            end
-            return false, (60 - min) * 60 - sec, inSpecialWindow
+            local now = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+            if not now then return "unknown" end
+            if now < PRESENT_START then return "before", PRESENT_START - now end
+            if now >= PRESENT_END then return "ended" end
+
+            -- Năm phút đầu chỉ đánh dấu lượt vừa tới. Đồng hồ luôn đếm tới lượt sau.
+            local elapsed = (now - PRESENT_START) % 3600
+            local nextIn = 3600 - elapsed
+            local phase = elapsed < 300 and "recent" or "waiting"
+            return phase, now + nextIn < PRESENT_END and nextIn or nil
         end
 
         local function findNorthPoleIsland()
@@ -2160,7 +2163,6 @@
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - targetCF.Position).Magnitude > 14 then
                 setXmasStatus("🎰 Đang bay tới Zioles mở Festive Gacha (Vòng Quay 250 Kẹo)...")
-                xmas.candyStatus = setXmasStatus("🎰 Đang bay tới Zioles quay Vòng Quay Lễ Hội Mùa Đông (250 Kẹo)...")
                 local arrived = manualTeleportTo(targetCF)
                 if arrived then
                     task.wait(0.4)
@@ -2234,7 +2236,7 @@
                     end
                 end
                 if bestHoliday then
-                    xmas.candyStatus = string.format("🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy)
+                    setXmasStatus(string.format("🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
                     engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
                     return true
                 end
@@ -2247,14 +2249,14 @@
                 if deliveryReady then
                     local arrivedNP, npModel, npPos = travelToNorthPole("🍬 Đang ghé North Pole giao quà Santa 8 ống khói (+Kẹo)...")
                     if not arrivedNP then
-                        xmas.candyStatus = "🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)..."
+                        setXmasStatus("🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)...")
                         return true
                     end
                     local santaNpc = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
                     if (not xmas.carryingGift) and not santaNpc then
                         xmas.santaMissingUntil = os.clock() + 300
                     elseif runChimneyDeliveryStep(npModel, npPos) then
-                        xmas.candyStatus = string.format("🎅 Đang giao Quà Santa 8 Ống Khói (Kẹo: %d)...", xmas.candy)
+                        setXmasStatus(string.format("🎅 Đang giao Quà Santa 8 Ống Khói (Kẹo: %d)...", xmas.candy))
                         return true
                     end
                 end
@@ -2262,7 +2264,7 @@
                 local npModel, npPos = findNorthPoleIsland()
                 if hrp and npPos and (hrp.Position - npPos).Magnitude <= 650 then
                     if runGiftBoxesAndElvesStep(npModel) then
-                        xmas.candyStatus = string.format("📦 Đang mở Gift Box & Yêu tinh North Pole (Kẹo: %d)...", xmas.candy)
+                        setXmasStatus(string.format("📦 Đang mở Gift Box & Yêu tinh North Pole (Kẹo: %d)...", xmas.candy))
                         return true
                     end
                 end
@@ -2272,12 +2274,12 @@
             local lvl = getPlayerLevel()
             local quest = getQuestData(lvl)
             if not quest then
-                xmas.candyStatus = "⚠️ Chưa tìm thấy bãi quái phù hợp cấp " .. tostring(lvl)
+                setXmasStatus("⚠️ Chưa tìm thấy bãi quái phù hợp cấp " .. tostring(lvl))
                 return false
             end
 
             if not ensureQuestArea(quest) then
-                xmas.candyStatus = "🍬 Đang di chuyển tới bãi farm Kẹo: " .. tostring(quest.MobName) .. "..."
+                setXmasStatus("🍬 Đang di chuyển tới bãi farm Kẹo: " .. tostring(quest.MobName) .. "...")
                 return true
             end
 
@@ -2288,7 +2290,7 @@
             local liveMob = findMob(quest.MobName, false, quest.MobPosition)
             if liveMob then
                 xmas.candyCampEmptySince = 0
-                xmas.candyStatus = string.format("🍬 Farm Kẹo: %s (Lv %d) · Kẹo hiện có: %d", tostring(quest.MobName), lvl, xmas.candy)
+                setXmasStatus(string.format("🍬 Farm Kẹo: %s (Lv %d) · Kẹo hiện có: %d", tostring(quest.MobName), lvl, xmas.candy))
                 engageTarget(liveMob, quest.MobName, _G.SelectWeapon, true)
                 return true
             end
@@ -2307,7 +2309,7 @@
                             xmas.candyCampSwitchAt = now
                             xmas.candyCampEmptySince = 0
                             local safeCand = WorldResolver.EnsureSafeAboveWater(cand, isSubmerged, waitLift)
-                            xmas.candyStatus = string.format("🍬 Đổi bãi %d/%d farm Kẹo (%s) · Kẹo: %d", idx, #clusters, tostring(quest.MobName), xmas.candy)
+                            setXmasStatus(string.format("🍬 Đổi bãi %d/%d farm Kẹo (%s) · Kẹo: %d", idx, #clusters, tostring(quest.MobName), xmas.candy))
                             toTarget(CFrame.new(safeCand), function()
                                 return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, cand) ~= nil)
                             end)
@@ -2319,13 +2321,13 @@
 
             local safeSpot = WorldResolver.EnsureSafeAboveWater(quest.MobPosition, isSubmerged, waitLift)
             if hrp and ((hrp.Position - safeSpot).Magnitude > 35) then
-                xmas.candyStatus = string.format("🍬 Đang bay tới bãi %s farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy)
+                setXmasStatus(string.format("🍬 Đang bay tới bãi %s farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy))
                 toTarget(CFrame.new(safeSpot), function()
                     return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, quest.MobPosition) ~= nil)
                 end)
             else
                 holdWaitHover(safeSpot)
-                xmas.candyStatus = string.format("⏳ Chờ %s hồi sinh để farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy)
+                setXmasStatus(string.format("⏳ Chờ %s hồi sinh để farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy))
             end
             return true
         end
@@ -2334,12 +2336,11 @@
             if not _G.AutoChristmasEvent or getActiveMovementMode() ~= "event_christmas" then return end
             readChristmasInventory(false)
 
-            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
             local arrivedNP, npModel, npPos = travelToNorthPole()
             if not arrivedNP then return end
 
             -- 1. Hộp Quà `:00` / Trái Ác Quỷ miễn phí tại North Pole
-            if _G.ChristmasHourlyPresents ~= false and (isHourActive or inSpecialWindow) then
+            if _G.ChristmasHourlyPresents ~= false and getHourlyPresentClock() == "recent" then
                 if collectHourlyPresentAndFruits(npModel, npPos) then
                     return
                 end
@@ -2386,37 +2387,55 @@
             else
                 holdWaitHover(waitSpot)
             end
-            setXmasStatus(string.format(
-                "🎄 Đang trực North Pole • Candy: %d · Stockings: %d/10 · Ornaments: %d/30 • Quà :00 sau %s",
-                xmas.candy, xmas.stockings, xmas.ornaments, formatClockShort(secToWait)
-            ))
+            setXmasStatus("🎄 Đang trực tại North Pole.")
         end
 
-        function EventModule.GetChristmasScanLine()
-            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
-            if isHourActive then
-                return "🎁 Quà Giáng Sinh :00 đang rơi tại North Pole (còn " .. formatClockShort(secToWait) .. ")!"
-            elseif inSpecialWindow then
-                return "🎄 Christmas 2026 (North Pole) • Quà :00 tiếp theo sau " .. formatClockShort(secToWait)
+        function EventModule.GetChristmasScanLine(showInactive)
+            local phase, nextIn = getHourlyPresentClock()
+            if phase == "before" then
+                if not showInactive then return nil end
+                if nextIn <= 3600 then
+                    return "🎄 Lượt quà Noel đầu tiên sau " .. formatClockShort(nextIn)
+                end
+                return "🎄 Quà theo giờ bắt đầu lúc 12:00 ngày 25/12/2026 (giờ Việt Nam)."
+            elseif phase == "ended" then
+                return showInactive and "🎄 Lịch quà Noel theo giờ đã kết thúc." or nil
+            elseif phase == "unknown" then
+                return showInactive and "⏳ Chưa xác định được giờ phát quà Noel." or nil
             end
-            return nil
+            if not nextIn then
+                return phase == "recent" and "🎁 Đến giờ phát quà Noel lượt cuối."
+                    or "🎄 Đã qua lượt quà Noel cuối cùng theo lịch."
+            end
+            local prefix = phase == "recent" and "🎁 Đến giờ phát quà Noel • " or "🎄 Quà Noel • "
+            return prefix .. "Lượt tiếp theo sau " .. formatClockShort(nextIn)
         end
 
+        local refreshingInventory = false
         function EventModule.GetChristmasStatus(forceRefresh)
-            readChristmasInventory(forceRefresh == true)
-            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            -- Không để đồng hồ và các nút trên giao diện phải đợi phản hồi túi đồ.
+            if forceRefresh then
+                readChristmasInventory(true)
+            elseif not refreshingInventory and (xmas.invAt == 0 or os.clock() - xmas.invAt >= 5) then
+                refreshingInventory = true
+                task.spawn(function()
+                    runFeature("Cập nhật túi đồ Noel", readChristmasInventory)
+                    refreshingInventory = false
+                end)
+            end
             local npModel = findNorthPoleIsland()
-            local hourText = isHourActive
-                and ("🎁 ĐANG RƠI QUÀ :00 (còn " .. formatClockShort(secToWait) .. ")")
-                or ((inSpecialWindow and "🎄 Trong kỳ Giáng Sinh • Quà :00 sau " or "⏳ Quà :00 kế tiếp sau ") .. formatClockShort(secToWait))
+            local hourText = EventModule.GetChristmasScanLine(true)
             local gacha2hText = (FruitStorage and FruitStorage.GetGachaStatus) and FruitStorage.GetGachaStatus() or "Sẵn sàng"
-            local activeDesc = _G.AutoFarmCandy and xmas.candyStatus or xmas.status
+            local activeDesc = "Auto Noel và Farm Kẹo đang tắt."
+            if _G.AutoChristmasEvent or _G.AutoFarmCandy then
+                activeDesc = xmas.status or (_G.AutoChristmasEvent and "Đã bật Auto Noel." or "Đã bật Farm Kẹo.")
+            end
             return string.format(
-                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %d · Stockings: %d/10 · Ornaments: %d/30\nRandom 2h: %s\nTrạng thái: %s",
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nRandom 2h: %s\nTrạng thái: %s",
                 hourText,
                 npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
-                xmas.candy, xmas.stockings, xmas.ornaments,
+                xmas.candyKnown and tostring(xmas.candy) or "—", xmas.stockings, xmas.ornaments,
                 gacha2hText,
                 activeDesc
             )
@@ -2575,25 +2594,22 @@
             notifyOnce("Krampus", "👹 Boss Krampus (U31)", "Boss Krampus đã mở cổng tại North Pole!")
         end
 
-        if EventModule.GetChristmasScanLine then
-            local xLine = EventModule.GetChristmasScanLine()
-            if xLine and xLine ~= "" then
-                table.insert(activeList, xLine)
-            end
-        end
-
         if #activeList == 0 then
             cachedEventSummary = "Hiện chưa có sự kiện hiếm nào đang mở tại Biển " .. WorldSea .. "."
         else
             cachedEventSummary = table.concat(activeList, "\n")
         end
+        local summary = EventModule.GetSummary()
         if forceNotify then
-            notify("Trạng thái sự kiện", cachedEventSummary, 5)
+            notify("Trạng thái sự kiện", summary, 5)
         end
-        return cachedEventSummary
+        return summary
     end
 
     function EventModule.GetSummary()
+        -- Chỉ lưu kết quả quét. Thời gian còn lại phải được tính lại khi hiển thị.
+        local line = EventModule.GetChristmasScanLine()
+        if line then return cachedEventSummary .. "\n" .. line end
         return cachedEventSummary
     end
 
