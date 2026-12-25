@@ -295,7 +295,7 @@ task.spawn(function()
                     if obj and obj.Parent and not seen[obj] then
                         seen[obj] = true
                         local fl = (row.flagStr and row.flagStr ~= "") and (" [" .. row.flagStr .. "]") or ""
-                        createESP(obj, "giftbox_dbg", dbgColor, "? " .. obj.Name .. fl)
+                        createESP(obj, "giftbox_dbg", dbgColor, "[DBG] " .. obj.Name .. fl)
                     end
                 end
             end

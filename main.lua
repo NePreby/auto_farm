@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.9.0"
+local RequestedScriptVersion = "5.9.1"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.9.0 — DEEP GIFT SCANNER FIX + ESP DEBUG PROBE
+    HAOTOOL | BLOX FRUITS v5.9.1 — FIX SELF/PLAYER/NPC PROBE & NEAREST GIFT ROUTING
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -33261,13 +33261,20 @@ end)()
                     if not targetObj then return end
                     if chestFolder and targetObj:IsDescendantOf(chestFolder) then return end
                     if npcsFolder and targetObj:IsDescendantOf(npcsFolder) then return end
-                    if myChar and targetObj:IsDescendantOf(myChar) then return end
+                    local charsFolder = workspace:FindFirstChild("Characters")
+                    if myChar and (targetObj == myChar or targetObj:IsDescendantOf(myChar)) then return end
+                    if charsFolder and (targetObj == charsFolder or targetObj:IsDescendantOf(charsFolder)) then return end
                     if targetObj:FindFirstAncestorOfClass("Tool") then return end
                     if seen[targetObj] or Players:GetPlayerFromCharacter(targetObj) ~= nil then return end
                     local curA = targetObj
                     while curA and curA ~= workspace do
                         if Players:GetPlayerFromCharacter(curA) ~= nil then return end
                         if isChestNameOrContainer(string.lower(curA.Name)) then return end
+                        if curA:IsA("Model") and curA:FindFirstChildOfClass("Humanoid") ~= nil
+                            and (not enemiesFolder or not curA:IsDescendantOf(enemiesFolder))
+                            and not isGiftOrPresentWord(string.lower(curA.Name)) then
+                            return
+                        end
                         curA = curA.Parent
                     end
                     seen[targetObj] = true
@@ -33455,9 +33462,18 @@ end)()
                             if not container then return end
                             for _, d in ipairs(container:GetDescendants()) do
                                 if (d:IsA("Model") or d:IsA("BasePart")) and not seenP[d] then
-                                    if not (myChar and d:IsDescendantOf(myChar))
-                                        and not (chestFolder and d:IsDescendantOf(chestFolder))
-                                        and not (npcsFolder and d:IsDescendantOf(npcsFolder)) then
+                                    local charsF = workspace:FindFirstChild("Characters")
+                                    local boatsF = workspace:FindFirstChild("Boats")
+                                    local skipAutoP = (myChar and (d == myChar or d:IsDescendantOf(myChar)))
+                                        or (charsF and (d == charsF or d:IsDescendantOf(charsF)))
+                                        or (chestFolder and (d == chestFolder or d:IsDescendantOf(chestFolder)))
+                                        or (npcsFolder and (d == npcsFolder or d:IsDescendantOf(npcsFolder)))
+                                        or (enemiesFolder and (d == enemiesFolder or d:IsDescendantOf(enemiesFolder)))
+                                        or (boatsF and (d == boatsF or d:IsDescendantOf(boatsF)))
+                                        or (d:FindFirstAncestorOfClass("Tool") ~= nil)
+                                        or (Players:GetPlayerFromCharacter(d) ~= nil)
+                                        or (d:FindFirstChildOfClass("Humanoid") ~= nil and not isGiftOrPresentWord(string.lower(d.Name)))
+                                    if not skipAutoP then
                                         local p = d:IsA("BasePart") and d or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
                                         if p and p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= 220 then
                                             local dl = string.lower(d.Name)
@@ -33595,73 +33611,112 @@ end)()
             local myChar = Player.Character
             local chestFolder = workspace:FindFirstChild("ChestModels")
             local npcsFolder = workspace:FindFirstChild("NPCs")
+            local enemiesFolder = workspace:FindFirstChild("Enemies")
+            local charsFolder = workspace:FindFirstChild("Characters")
+            local boatsFolder = workspace:FindFirstChild("Boats")
             local cs = nil
             pcall(function() cs = game:GetService("CollectionService") end)
             local rows = {}
             local seenP = {}
+            local function isExcludedProbeObj(d)
+                if myChar and (d == myChar or d:IsDescendantOf(myChar)) then return true end
+                if charsFolder and (d == charsFolder or d:IsDescendantOf(charsFolder)) then return true end
+                if chestFolder and (d == chestFolder or d:IsDescendantOf(chestFolder)) then return true end
+                if npcsFolder and (d == npcsFolder or d:IsDescendantOf(npcsFolder)) then return true end
+                if enemiesFolder and (d == enemiesFolder or d:IsDescendantOf(enemiesFolder)) then return true end
+                if boatsFolder and (d == boatsFolder or d:IsDescendantOf(boatsFolder)) then return true end
+                if d:FindFirstAncestorOfClass("Tool") ~= nil then return true end
+                local anc = d
+                while anc and anc ~= workspace do
+                    if Players:GetPlayerFromCharacter(anc) ~= nil then return true end
+                    if anc:IsA("Model") and anc:FindFirstChildOfClass("Humanoid") ~= nil and not isGiftOrPresentWord(string.lower(anc.Name)) then
+                        return true
+                    end
+                    anc = anc.Parent
+                end
+                return false
+            end
+            local function collectAssetIds(inst)
+                local ids = {}
+                if inst:IsA("MeshPart") then
+                    if inst.MeshId ~= "" then table.insert(ids, "mesh=" .. inst.MeshId) end
+                    if inst.TextureID ~= "" then table.insert(ids, "tex=" .. inst.TextureID) end
+                end
+                for _, ch in ipairs(inst:GetDescendants()) do
+                    if #ids >= 6 then break end
+                    if ch:IsA("MeshPart") and ch.MeshId ~= "" then
+                        table.insert(ids, "mesh=" .. ch.MeshId)
+                    elseif ch:IsA("SpecialMesh") and ch.MeshId ~= "" then
+                        table.insert(ids, "sm=" .. ch.MeshId)
+                    elseif ch:IsA("ParticleEmitter") then
+                        table.insert(ids, "pe=" .. tostring(ch.Texture))
+                    elseif (ch:IsA("Decal") or ch:IsA("Texture")) and ch.Texture ~= "" then
+                        table.insert(ids, "dc=" .. ch.Texture)
+                    end
+                end
+                return table.concat(ids, ",")
+            end
             local function scanRoot(container)
                 if not container then return end
                 for _, d in ipairs(container:GetDescendants()) do
-                    if (d:IsA("Model") or d:IsA("BasePart")) and not seenP[d] then
-                        if not (myChar and d:IsDescendantOf(myChar))
-                            and not (chestFolder and d:IsDescendantOf(chestFolder))
-                            and not (npcsFolder and d:IsDescendantOf(npcsFolder)) then
-                            local p = d:IsA("BasePart") and d or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
-                            if p and p:IsA("BasePart") then
-                                local dist = (p.Position - hrp.Position).Magnitude
-                                if dist <= radius then
-                                    local dl = string.lower(d.Name)
-                                    local hasPE = d:FindFirstChildWhichIsA("ParticleEmitter", true) ~= nil
-                                    local hasSP = d:FindFirstChildWhichIsA("Sparkles", true) ~= nil
-                                    local hasHL = d:FindFirstChildWhichIsA("Highlight", true) ~= nil
-                                    local hasPL = d:FindFirstChildWhichIsA("PointLight", true) ~= nil
-                                    local hasPP = d:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
-                                    local hasTT = d:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
-                                    local hasCD = d:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
-                                    local hasHUM = d:FindFirstChildOfClass("Humanoid") ~= nil
-                                    local hasSM = d:FindFirstChildWhichIsA("SpecialMesh", true) ~= nil
-                                    local maxDim = math.max(p.Size.X, p.Size.Y, p.Size.Z)
-                                    local minDim = math.max(0.05, math.min(p.Size.X, p.Size.Y, p.Size.Z))
-                                    local cubeLike = (maxDim >= 1.0 and maxDim <= 9.5 and minDim >= 0.7 and (maxDim / minDim) <= 2.8)
-                                    local nameHit = dl:find("gift", 1, true) or dl:find("present", 1, true)
-                                        or dl:find("box", 1, true) or dl:find("xmas", 1, true) or dl:find("christmas", 1, true)
-                                        or dl:find("holiday", 1, true) or dl:find("candy", 1, true) or dl:find("crate", 1, true)
-                                        or dl:find("reward", 1, true) or dl:find("drop", 1, true) or dl:find("cube", 1, true)
-                                        or dl:find("ribbon", 1, true) or dl:find("bow", 1, true) or dl:find("wrap", 1, true)
-                                    if (hasPE or hasSP or hasHL or hasPP or hasTT or hasCD or hasHUM or nameHit or cubeLike) and maxDim <= 14 then
-                                        seenP[d] = true
-                                        local flags = {}
-                                        if hasPE then table.insert(flags, "PE") end
-                                        if hasSP then table.insert(flags, "SP") end
-                                        if hasHL then table.insert(flags, "HL") end
-                                        if hasPL then table.insert(flags, "PL") end
-                                        if hasPP then table.insert(flags, "PP") end
-                                        if hasTT then table.insert(flags, "TT") end
-                                        if hasCD then table.insert(flags, "CD") end
-                                        if hasHUM then table.insert(flags, "HUM") end
-                                        if hasSM then table.insert(flags, "SM") end
-                                        local tags = {}
-                                        if cs and cs.GetTags then
-                                            local okT, tList = pcall(function() return cs:GetTags(d) end)
-                                            if okT and type(tList) == "table" then tags = tList end
-                                        end
-                                        local attrs = {}
-                                        if d.GetAttributes then
-                                            for ak in pairs(d:GetAttributes()) do table.insert(attrs, tostring(ak)) end
-                                        end
-                                        if #flags > 0 or #tags > 0 or #attrs > 0 or nameHit then
-                                            table.insert(rows, {
-                                                obj = d,
-                                                part = p,
-                                                dist = dist,
-                                                flagStr = table.concat(flags, ","),
-                                                priority = (nameHit and 3 or 0) + ((hasPE or hasSP or hasHL) and 3 or 0) + ((hasPP or hasTT or hasCD or hasHUM) and 2 or 0) + (#tags > 0 and 1 or 0),
-                                                line = string.format("[%.0fm] %s (%s) sz=%.1f,%.1f,%.1f tr=%.2f [%s] t=[%s] a=[%s]",
-                                                    dist, d:GetFullName(), d.ClassName,
-                                                    p.Size.X, p.Size.Y, p.Size.Z, p.Transparency,
-                                                    table.concat(flags, ","), table.concat(tags, ","), table.concat(attrs, ",")),
-                                            })
-                                        end
+                    if (d:IsA("Model") or d:IsA("BasePart")) and not seenP[d] and not isExcludedProbeObj(d) then
+                        local p = d:IsA("BasePart") and d or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
+                        if p and p:IsA("BasePart") then
+                            local dist = (p.Position - hrp.Position).Magnitude
+                            if dist <= radius then
+                                local dl = string.lower(d.Name)
+                                local hasPE = d:FindFirstChildWhichIsA("ParticleEmitter", true) ~= nil
+                                local hasSP = d:FindFirstChildWhichIsA("Sparkles", true) ~= nil
+                                local hasHL = d:FindFirstChildWhichIsA("Highlight", true) ~= nil
+                                local hasPL = d:FindFirstChildWhichIsA("PointLight", true) ~= nil
+                                local hasPP = d:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
+                                local hasTT = d:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+                                local hasCD = d:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
+                                local hasHUM = d:FindFirstChildOfClass("Humanoid") ~= nil
+                                local hasSM = d:FindFirstChildWhichIsA("SpecialMesh", true) ~= nil
+                                local maxDim = math.max(p.Size.X, p.Size.Y, p.Size.Z)
+                                local minDim = math.max(0.05, math.min(p.Size.X, p.Size.Y, p.Size.Z))
+                                local cubeLike = (maxDim >= 1.0 and maxDim <= 9.5 and minDim >= 0.7 and (maxDim / minDim) <= 2.8)
+                                local nameHit = dl:find("gift", 1, true) or dl:find("present", 1, true)
+                                    or dl:find("box", 1, true) or dl:find("xmas", 1, true) or dl:find("christmas", 1, true)
+                                    or dl:find("holiday", 1, true) or dl:find("candy", 1, true) or dl:find("crate", 1, true)
+                                    or dl:find("reward", 1, true) or dl:find("drop", 1, true) or dl:find("cube", 1, true)
+                                    or dl:find("ribbon", 1, true) or dl:find("bow", 1, true) or dl:find("wrap", 1, true)
+                                if (hasPE or hasSP or hasHL or hasPP or hasTT or hasCD or hasHUM or nameHit or cubeLike)
+                                    and maxDim <= 14 and not isExcludedPropName(dl) then
+                                    seenP[d] = true
+                                    local flags = {}
+                                    if hasPE then table.insert(flags, "PE") end
+                                    if hasSP then table.insert(flags, "SP") end
+                                    if hasHL then table.insert(flags, "HL") end
+                                    if hasPL then table.insert(flags, "PL") end
+                                    if hasPP then table.insert(flags, "PP") end
+                                    if hasTT then table.insert(flags, "TT") end
+                                    if hasCD then table.insert(flags, "CD") end
+                                    if hasHUM then table.insert(flags, "HUM") end
+                                    if hasSM then table.insert(flags, "SM") end
+                                    local tags = {}
+                                    if cs and cs.GetTags then
+                                        local okT, tList = pcall(function() return cs:GetTags(d) end)
+                                        if okT and type(tList) == "table" then tags = tList end
+                                    end
+                                    local attrs = {}
+                                    if d.GetAttributes then
+                                        for ak, av in pairs(d:GetAttributes()) do table.insert(attrs, tostring(ak) .. "=" .. tostring(av)) end
+                                    end
+                                    if #flags > 0 or #tags > 0 or #attrs > 0 or nameHit then
+                                        local idStr = collectAssetIds(d)
+                                        table.insert(rows, {
+                                            obj = d,
+                                            part = p,
+                                            dist = dist,
+                                            flagStr = table.concat(flags, ","),
+                                            priority = (nameHit and 3 or 0) + ((hasPE or hasSP or hasHL) and 3 or 0) + ((hasPP or hasTT or hasCD or hasHUM) and 2 or 0) + (#tags > 0 and 1 or 0),
+                                            line = string.format("[%.0fm] %s (%s) sz=%.1f,%.1f,%.1f tr=%.2f [%s] ids=[%s] t=[%s] a=[%s]",
+                                                dist, d:GetFullName(), d.ClassName,
+                                                p.Size.X, p.Size.Y, p.Size.Z, p.Transparency,
+                                                table.concat(flags, ","), idStr, table.concat(tags, ","), table.concat(attrs, ",")),
+                                        })
                                     end
                                 end
                             end
@@ -33675,7 +33730,7 @@ end)()
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v5.9.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v5.9.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -34080,14 +34135,14 @@ end)()
             local dist = (hrp.Position - stopItem.pos).Magnitude
             if dist > 260 then
                 xmas.candyPatrolWaitUntil = 0
-                setXmasStatus(string.format("🗺️ Tuần tra tìm Hộp Quà (%d/%d): %s • Kẹo: %d · Stockings: %d", xmas.candyCampIdx, #route, stopItem.name, xmas.candy, xmas.stockings))
+                setXmasStatus(string.format("🗺️ Chưa thấy hộp gần — qua đảo %s (%d/%d) • Kẹo: %d · Stockings: %d", stopItem.name, xmas.candyCampIdx, #route, xmas.candy, xmas.stockings))
                 toTarget(CFrame.new(targetPos), function()
                     if not (_G.AutoFarmCandy or _G.AutoChristmasEvent) then return true end
                     local curR = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     if not curR then return true end
                     if (os.clock() - xmas.candyPatrolQuickAt) >= 0.45 then
                         xmas.candyPatrolQuickAt = os.clock()
-                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 1200) then
+                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 2800) then
                             xmas.boxScanAt = 0
                             return true
                         end
@@ -39016,7 +39071,7 @@ task.spawn(function()
                     if obj and obj.Parent and not seen[obj] then
                         seen[obj] = true
                         local fl = (row.flagStr and row.flagStr ~= "") and (" [" .. row.flagStr .. "]") or ""
-                        createESP(obj, "giftbox_dbg", dbgColor, "? " .. obj.Name .. fl)
+                        createESP(obj, "giftbox_dbg", dbgColor, "[DBG] " .. obj.Name .. fl)
                     end
                 end
             end
