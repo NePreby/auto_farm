@@ -2030,6 +2030,28 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 
+    Christmas2026Section:AddToggle("AutoFarmCandyToggle", {
+        Title = "Tự động Farm Kẹo (Candy — Đánh quái cùng cấp + Yêu tinh)",
+        Description = "Tự gom quái +/- 100 cấp farm Kẹo liên tục ở mọi Sea và hạ Yêu tinh / Hộp quà Giáng Sinh.",
+        Default = _G.AutoFarmCandy,
+        Callback = function(v)
+            _G.AutoFarmCandy = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("🍬 Auto Farm Kẹo", "Đã bật Auto Farm Kẹo (Candy).", 5)
+            end
+        end,
+    })
+
+    Christmas2026Section:AddToggle("CandyIncludeNorthPoleToggle", {
+        Title = "Kết hợp giao quà Santa 8 ống khói & Gift Box khi farm Kẹo",
+        Description = "Tự ghé North Pole nhận quà Santa & giao 8 ống khói mỗi 30 phút để nhận thêm Kẹo.",
+        Default = _G.CandyIncludeNorthPole,
+        Callback = function(v) _G.CandyIncludeNorthPole = v end,
+    })
+
     Christmas2026Section:AddToggle("ChristmasHourlyPresentsToggle", {
         Title = "Ưu tiên nhặt Quà Trái Ác Quỷ mỗi giờ (:00)",
         Description = "Tự bay về North Pole quanh mốc :00 (25–27/12/2026), nhặt Quà / Trái rơi và cất rương an toàn.",
@@ -2063,10 +2085,15 @@ runFeature("Giao diện Boss & Sự kiện", function()
     })
 
     Christmas2026Section:AddToggle("ChristmasAutoGachaToggle", {
-        Title = "Tự quay Festive Winter Gacha ở Zioles (250 Candy)",
-        Description = "Tự bay sang Zioles đổi Candy lấy quà / Trái mùa đông khi đủ 250 Kẹo.",
+        Title = "Tự động Random Kẹo khi đủ 250 Kẹo (Festive Gacha)",
+        Description = "Khi đủ 250 Kẹo tự bay tới Zioles -> chọn Festive Gacha -> quay Vòng Quay Lễ Hội Mùa Đông -> tự cất Trái (chạy cả ngoài North Pole).",
         Default = _G.ChristmasAutoGacha,
-        Callback = function(v) _G.ChristmasAutoGacha = v end,
+        Callback = function(v)
+            _G.ChristmasAutoGacha = v
+            if v and EventModule and EventModule.ResetWinterGachaTimer then
+                EventModule.ResetWinterGachaTimer()
+            end
+        end,
     })
 
     Christmas2026Section:AddButton({
@@ -2820,9 +2847,15 @@ runFeature("Giao diện Trái ác quỷ", function()
     })
 
     FruitAutoSection:AddToggle("AutoGachaToggle", {
-        Title = "Tự động random Trái (mỗi 2 giờ)",
+        Title = "Tự động Random Trái (mỗi 2 giờ · Trái Ngẫu Nhiên)",
+        Description = "Mỗi 2 giờ tự tới Zioles chọn đúng 'Trái Ngẫu Nhiên' (tránh bấm nhầm Festive Gacha) và tự cất Trái vào Kho.",
         Default = _G.AutoGachaFruit,
-        Callback = function(v) _G.AutoGachaFruit = v end,
+        Callback = function(v)
+            _G.AutoGachaFruit = v
+            if v and FruitStorage and FruitStorage.ResetGachaTimer then
+                FruitStorage.ResetGachaTimer()
+            end
+        end,
     })
 
     local FruitActionSection = FruitTab:AddSection("Thao tác nhanh")
@@ -2848,6 +2881,17 @@ runFeature("Giao diện Trái ác quỷ", function()
             task.spawn(function()
                 if FruitStorage and FruitStorage.RollGacha then
                     FruitStorage.RollGacha(true)
+                end
+            end)
+        end,
+    })
+
+    FruitActionSection:AddButton({
+        Title = "🎄 Random Kẹo ngay (Festive Gacha — 250 Kẹo)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.RollWinterGachaNow then
+                    EventModule.RollWinterGachaNow()
                 end
             end)
         end,
@@ -5275,6 +5319,8 @@ local teleportOptionMap = {
         AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
         AutoChristmasEventToggle = "AutoChristmasEvent",
+        AutoFarmCandyToggle = "AutoFarmCandy",
+        CandyIncludeNorthPoleToggle = "CandyIncludeNorthPole",
         ChristmasHourlyPresentsToggle = "ChristmasHourlyPresents",
         ChristmasDeliveriesToggle = "ChristmasDeliveries",
         ChristmasFarmGiftBoxesToggle = "ChristmasFarmGiftBoxes",

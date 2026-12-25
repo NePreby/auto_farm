@@ -80,15 +80,22 @@ task.spawn(function()
     end
 end)
 
--- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ 1 lần, tự đếm ngược & không chạy xen khi đang Raid) ======
+-- ====== LOOP 12: Auto Gacha Fruit (mỗi 2 giờ) & Random Kẹo Festive Gacha (250 Kẹo) ======
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(_G.AutoGachaFruit and 3 or 5)
-        if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha then
-            local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
-            if (not inRaidNow) and FruitStorage.GetNextGachaWait() <= 0 then
+        task.wait((_G.AutoGachaFruit or _G.ChristmasAutoGacha) and 3 or 5)
+        local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
+        if not inRaidNow and (RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL or 0) <= os.clock() then
+            if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha
+                and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
                     FruitStorage.RollGacha(false)
+                end)
+            end
+            if _G.ChristmasAutoGacha and EventModule
+                and EventModule.IsWinterGachaReady and EventModule.IsWinterGachaReady() then
+                runFeature("Auto Random Kẹo (Festive Gacha)", function()
+                    EventModule.RollWinterGachaIfReady()
                 end)
             end
         end

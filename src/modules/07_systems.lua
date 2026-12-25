@@ -11479,6 +11479,8 @@ end)()
         local low = string.lower(raw)
         local looksCooldown = low:find("wait", 1, true) or low:find("come back", 1, true)
             or low:find("cooldown", 1, true) or low:find("recent", 1, true)
+            or low:find("quay lại", 1, true) or low:find("quay lai", 1, true)
+            or low:find("thử lại", 1, true)
             or low:find("hồi", 1, true) or low:find("chờ", 1, true)
             or low:find("hour", 1, true) or low:find("minute", 1, true)
             or low:find("giờ", 1, true) or low:find("phút", 1, true)
@@ -11558,29 +11560,106 @@ end)()
         return fired
     end
 
-    local function clickZiolesDialogueConfirm()
+    local function readBtnCombinedText(btn)
+        local parts = {}
+        if btn:IsA("TextButton") and type(btn.Text) == "string" and btn.Text ~= "" then
+            table.insert(parts, btn.Text)
+        end
+        for _, d in ipairs(btn:GetDescendants()) do
+            if d:IsA("TextLabel") and type(d.Text) == "string" and d.Text ~= "" then
+                table.insert(parts, d.Text)
+            end
+        end
+        return string.lower(table.concat(parts, " "))
+    end
+
+    local function isSkipOrCancelText(tLow)
+        return tLow:find("bỏ qua", 1, true) ~= nil or tLow:find("bo qua", 1, true) ~= nil
+            or tLow:find("cancel", 1, true) ~= nil or tLow:find("nevermind", 1, true) ~= nil
+            or tLow:find("đóng", 1, true) ~= nil or tLow:find("close", 1, true) ~= nil
+            or tLow == "không" or tLow == "no" or tLow == "exit"
+    end
+
+    local function isFestiveDialogueText(tLow)
+        return tLow:find("festive", 1, true) ~= nil
+            or tLow:find("lễ hội", 1, true) ~= nil or tLow:find("le hoi", 1, true) ~= nil
+            or tLow:find("mùa đông", 1, true) ~= nil or tLow:find("mua dong", 1, true) ~= nil
+            or tLow:find("winter", 1, true) ~= nil or tLow:find("holiday", 1, true) ~= nil
+            or tLow:find("christmas", 1, true) ~= nil
+    end
+
+    local function clickZiolesDialogueConfirm(preferFestive)
+        local clicked = false
         pcall(function()
             local pg = Player:FindFirstChild("PlayerGui")
             local mainGui = pg and pg:FindFirstChild("Main")
             local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
             if dlg and dlg.Visible then
-                local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
-                if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
-                    fireGuiButtonClicks(opt1)
-                    return
+                local btns = {}
+                for _, child in ipairs(dlg:GetDescendants()) do
+                    if child:IsA("GuiButton") and child.Visible then
+                        table.insert(btns, { btn = child, txt = readBtnCombinedText(child), name = string.lower(child.Name) })
+                    end
+                end
+                if preferFestive then
+                    for _, info in ipairs(btns) do
+                        if not isSkipOrCancelText(info.txt) and (isFestiveDialogueText(info.txt)
+                            or info.txt:find("kẹo", 1, true) or info.txt:find("candy", 1, true)) then
+                            fireGuiButtonClicks(info.btn)
+                            clicked = true
+                            return
+                        end
+                    end
+                else
+                    -- Ưu tiên 1: Chọn đúng nút "Trái Ngẫu Nhiên" / "Random Fruit" (tránh bấm nhầm Festive Gacha ở Option1!)
+                    for _, info in ipairs(btns) do
+                        if not isSkipOrCancelText(info.txt) and not isFestiveDialogueText(info.txt)
+                            and (info.txt:find("trái ngẫu nhiên", 1, true) or info.txt:find("random fruit", 1, true)
+                                or info.txt:find("ngẫu nhiên", 1, true) or info.txt:find("random", 1, true)) then
+                            fireGuiButtonClicks(info.btn)
+                            clicked = true
+                            return
+                        end
+                    end
+                    -- Ưu tiên 2: Trang xác nhận mua ("Mua" / "Buy" / "Confirm" / "Có" / "Yes")
+                    for _, info in ipairs(btns) do
+                        if not isSkipOrCancelText(info.txt) and not isFestiveDialogueText(info.txt)
+                            and (info.txt:find("mua", 1, true) or info.txt:find("buy", 1, true)
+                                or info.txt:find("confirm", 1, true) or info.txt:find("xác nhận", 1, true)
+                                or info.txt == "có" or info.txt == "yes" or info.txt:find("đồng ý", 1, true)
+                                or info.txt:find("roll", 1, true)) then
+                            fireGuiButtonClicks(info.btn)
+                            clicked = true
+                            return
+                        end
+                    end
+                    -- Dự phòng Option1 chỉ khi Option1 KHÔNG phải là Festive Gacha hay Bỏ qua
+                    local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
+                    if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
+                        local oTxt = readBtnCombinedText(opt1)
+                        if not isSkipOrCancelText(oTxt) and not isFestiveDialogueText(oTxt) then
+                            fireGuiButtonClicks(opt1)
+                            clicked = true
+                            return
+                        end
+                    end
                 end
             end
-            -- Dự phòng giao diện Gacha mới (nếu mở bảng Gacha riêng thay vì hộp thoại Dialogue cổ điển)
-            if pg then
+            -- Dự phòng giao diện Gacha mới (không bấm vào nút Festive/Kẹo khi đang Random Fruit thường)
+            if pg and not preferFestive then
                 for _, gui in ipairs(pg:GetChildren()) do
                     local gLow = string.lower(gui.Name)
-                    if gLow:find("gacha", 1, true) or gLow:find("zioles", 1, true) then
+                    if not gLow:find("haotool", 1, true) and not gLow:find("fluent", 1, true)
+                        and (gLow:find("gacha", 1, true) or gLow:find("zioles", 1, true)) then
                         for _, desc in ipairs(gui:GetDescendants()) do
-                            if desc:IsA("TextButton") and desc.Visible then
-                                local tLow = string.lower(desc.Text or "")
-                                if tLow:find("buy", 1, true) or tLow:find("roll", 1, true) or tLow:find("spin", 1, true)
-                                    or tLow:find("random", 1, true) or tLow:find("mua", 1, true) or tLow:find("quay", 1, true) then
+                            if desc:IsA("GuiButton") and desc.Visible then
+                                local tLow = readBtnCombinedText(desc)
+                                if not isSkipOrCancelText(tLow) and not isFestiveDialogueText(tLow)
+                                    and not tLow:find("kẹo", 1, true) and not tLow:find("candy", 1, true)
+                                    and (tLow:find("buy", 1, true) or tLow:find("roll", 1, true) or tLow:find("spin", 1, true)
+                                        or tLow:find("random", 1, true) or tLow:find("mua", 1, true) or tLow:find("quay", 1, true)) then
                                     fireGuiButtonClicks(desc)
+                                    clicked = true
                                     return
                                 end
                             end
@@ -11589,9 +11668,41 @@ end)()
                 end
             end
         end)
+        return clicked
     end
 
-    local function triggerNearbyZiolesPrompt()
+    local function findWinterGachaGuiInPlayerGui()
+        local pg = Player:FindFirstChild("PlayerGui")
+        if not pg then return nil end
+        for _, gui in ipairs(pg:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled ~= false then
+                local gLow = string.lower(gui.Name)
+                if not gLow:find("haotool", 1, true) and not gLow:find("fluent", 1, true) then
+                    local matched = gLow:find("winter", 1, true) or gLow:find("festive", 1, true)
+                        or gLow:find("holiday", 1, true) or gLow:find("christmas", 1, true)
+                    if not matched then
+                        for _, d in ipairs(gui:GetDescendants()) do
+                            if d:IsA("TextLabel") or d:IsA("TextButton") then
+                                local tl = string.lower(d.Text or "")
+                                if tl:find("lễ hội mùa đông", 1, true) or tl:find("vòng quay lễ hội", 1, true)
+                                    or tl:find("winter", 1, true) or tl:find("festive gacha", 1, true)
+                                    or (tl:find("250", 1, true) and (tl:find("kẹo", 1, true) or tl:find("keo", 1, true) or tl:find("candy", 1, true))) then
+                                    matched = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if matched then
+                        return gui
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function triggerNearbyZiolesPrompt(preferFestive)
         local npcs = workspace:FindFirstChild("NPCs")
         local containers = npcs and {npcs, workspace} or {workspace}
         local char = Player.Character
@@ -11633,11 +11744,11 @@ end)()
                         end
                         if triggered then
                             task.wait(0.4)
-                            clickZiolesDialogueConfirm()
+                            clickZiolesDialogueConfirm(preferFestive == true)
                             task.wait(0.45)
-                            clickZiolesDialogueConfirm()
+                            clickZiolesDialogueConfirm(preferFestive == true)
                             task.wait(0.45)
-                            clickZiolesDialogueConfirm()
+                            clickZiolesDialogueConfirm(preferFestive == true)
                             return true
                         end
                     end
@@ -11645,6 +11756,71 @@ end)()
             end
         end
         return false
+    end
+
+    FruitStorage.FindZiolesCFrame = findLiveGachaNpcCFrame
+    FruitStorage.GetZiolesFallbackCFrame = findGachaFallbackCFrame
+    FruitStorage.ResetGachaTimer = function() nextGachaAllowedAt = 0 end
+
+    FruitStorage.RollFestiveWinterGacha = function()
+        local beforeFruits = snapshotOwnedFruitTools()
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 10
+        safeCommF("Cousin", "Christmas")
+        safeCommF("Cousin", "Winter")
+
+        local wheelGui = findWinterGachaGuiInPlayerGui()
+        if not wheelGui then
+            triggerNearbyZiolesPrompt(true)
+            local waitUntil = os.clock() + 2.6
+            while os.clock() < waitUntil and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                wheelGui = findWinterGachaGuiInPlayerGui()
+                if wheelGui then break end
+                clickZiolesDialogueConfirm(true)
+                task.wait(0.25)
+            end
+        end
+
+        local clickedSpin = false
+        if wheelGui then
+            local rollBtn, closeBtn = nil, nil
+            for _, d in ipairs(wheelGui:GetDescendants()) do
+                if d:IsA("GuiButton") and d.Visible then
+                    local tLow = readBtnCombinedText(d)
+                    local nLow = string.lower(d.Name)
+                    local trimmedClose = tLow:gsub("^%s+", ""):gsub("%s+$", "")
+                    if trimmedClose == "đóng" or trimmedClose == "dong" or trimmedClose == "close" or nLow == "close" then
+                        closeBtn = d
+                    elseif not isSkipOrCancelText(tLow) and not tLow:find("vòng quay", 1, true)
+                        and not tLow:find("xem", 1, true)
+                        and ((tLow:find("250", 1, true) and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)))
+                            or tLow:find("spin", 1, true) or tLow:find("roll", 1, true) or nLow:find("spin", 1, true) or nLow:find("roll", 1, true)) then
+                        rollBtn = d
+                    end
+                end
+            end
+            if rollBtn then
+                clickedSpin = fireGuiButtonClicks(rollBtn)
+                local spinWait = os.clock() + 5.2
+                while os.clock() < spinWait and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                    task.wait(0.3)
+                    if findNewFruitTool(beforeFruits) ~= nil then
+                        break
+                    end
+                end
+            end
+            if closeBtn and closeBtn.Parent then
+                pcall(fireGuiButtonClicks, closeBtn)
+                task.wait(0.2)
+            end
+        end
+
+        local wonFruit = findNewFruitTool(beforeFruits)
+        RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+        if dismissFruitPromptDialog then pcall(dismissFruitPromptDialog) end
+        if _G.AutoStoreFruit ~= false and FruitStorage.StoreNow then
+            task.delay(0.6, function() FruitStorage.StoreNow(false) end)
+        end
+        return (wonFruit ~= nil) or clickedSpin, wonFruit, (wheelGui ~= nil)
     end
 
     FruitStorage.RollGacha = function(isManual)
@@ -11709,13 +11885,15 @@ end)()
             return false, lastGachaStatus
         end
 
-        -- 4. Blox Fruits Update 27–30 chặn random từ xa -> tự bay sát lại NPC Zioles (≤ 12 studs, áp dụng cho CẢ Thủ công lẫn Tự động 2h!) rồi thử quay + mở thoại tự động!
+        -- 4. Blox Fruits Update 27–31 chặn random từ xa -> tự bay sát lại NPC Zioles (≤ 12 studs, áp dụng cho CẢ Thủ công lẫn Tự động 2h!) rồi thử quay + mở thoại tự động!
         if not (newFruit or beliSpent) then
+            RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = os.clock() + 14
+            if stopFarmMovement then pcall(stopFarmMovement) end
             local targetCF = findLiveGachaNpcCFrame() or findGachaFallbackCFrame()
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if targetCF and (not hrp or (hrp.Position - targetCF.Position).Magnitude > 14) then
                 if isManual then
-                    notify("🎰 Đang bay tới Zioles", "Bản game Update 30 yêu cầu đứng sát Zioles → đang tự bay tới để quay...", 4)
+                    notify("🎰 Đang bay tới Zioles", "Bản game Update 31 yêu cầu đứng sát Zioles → đang tự bay tới để chọn Trái Ngẫu Nhiên...", 4)
                 end
                 local arrived = manualTeleportTo(targetCF)
                 if arrived then
@@ -11734,7 +11912,7 @@ end)()
                     afterBeli = getPlayerBeli()
                     beliSpent = afterBeli < beforeBeli
                     if not (newFruit or beliSpent) then
-                        if triggerNearbyZiolesPrompt() then
+                        if triggerNearbyZiolesPrompt(false) then
                             task.wait(0.9)
                             newFruit = findNewFruitTool(beforeFruits)
                             afterBeli = getPlayerBeli()
@@ -11743,7 +11921,7 @@ end)()
                     end
                 end
             else
-                if triggerNearbyZiolesPrompt() then
+                if triggerNearbyZiolesPrompt(false) then
                     task.wait(0.9)
                     newFruit = findNewFruitTool(beforeFruits)
                     afterBeli = getPlayerBeli()
@@ -11752,12 +11930,14 @@ end)()
             end
         end
 
+        RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
         if newFruit or beliSpent then
             nextGachaAllowedAt = os.clock() + GACHA_COOLDOWN_SECONDS
             local fruitLabel = newFruit or "Trái mới trong Balo"
             lastGachaStatus = "Đã random: " .. fruitLabel .. " (hồi chiêu 2 giờ)"
             notify("🎉 Random Trái Thành Công!", "Nhận được: " .. fruitLabel .. "\nLần random kế tiếp sau 2 giờ.", 8)
             RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+            if dismissFruitPromptDialog then pcall(dismissFruitPromptDialog) end
             if _G.AutoStoreFruit and FruitStorage.StoreNow then
                 task.delay(0.8, function() FruitStorage.StoreNow(false) end)
             end

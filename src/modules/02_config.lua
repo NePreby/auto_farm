@@ -74,6 +74,8 @@ setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
 setDefault("AutoChristmasEvent", false)
+setDefault("AutoFarmCandy", false)
+setDefault("CandyIncludeNorthPole", true)
 setDefault("ChristmasHourlyPresents", true)
 setDefault("ChristmasDeliveries", true)
 setDefault("ChristmasFarmGiftBoxes", true)
@@ -241,7 +243,7 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "AutoFactory", "AutoPirateRaid",
         "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
         "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
-        "AutoChristmasEvent", "ChristmasAutoKrampus", "ChristmasAutoGacha",
+        "AutoChristmasEvent", "AutoFarmCandy", "ChristmasAutoKrampus", "ChristmasAutoGacha",
         "AutoFarmObs", "AutoFarmBone", "AutoRandomBone",
         "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid",
@@ -328,7 +330,7 @@ local TELEPORT_STATE_KEYS = {
     "SeaUseSword", "SeaSwordZ", "SeaSwordX",
     "SeaUseGun", "SeaGunZ", "SeaGunX",
     "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "DungeonUnequipForMirror", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "AutoChristmasEvent", "ChristmasHourlyPresents", "ChristmasDeliveries", "ChristmasFarmGiftBoxes", "ChristmasAutoKrampus", "ChristmasAutoGacha", "EventNotifier",
+    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "AutoChristmasEvent", "AutoFarmCandy", "CandyIncludeNorthPole", "ChristmasHourlyPresents", "ChristmasDeliveries", "ChristmasFarmGiftBoxes", "ChristmasAutoKrampus", "ChristmasAutoGacha", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "PreferFistForCyborg", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",

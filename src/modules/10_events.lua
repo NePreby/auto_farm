@@ -1576,8 +1576,8 @@
         )
     end
 
-    -- ====== HỆ THỐNG SỰ KIỆN GIÁNG SINH 2026 & UPDATE 31 (NORTH POLE · QUÀ :00 · 8 ỐNG KHÓI · GIFT BOX · KRAMPUS · WINTER GACHA) ======
-    local stepChristmasEvent
+    -- ====== HỆ THỐNG SỰ KIỆN GIÁNG SINH 2026 & UPDATE 31 (NORTH POLE · QUÀ :00 · 8 ỐNG KHÓI · GIFT BOX · KRAMPUS · WINTER GACHA · FARM KẸO) ======
+    local stepChristmasEvent, stepCandyMobFarm
     do
         local NORTH_POLE_FALLBACK = {
             [1] = Vector3.new(1080, 45, -1620),    -- Biển 1: Cạnh Frozen Village
@@ -1588,16 +1588,24 @@
 
         local xmas = {
             status = "Chờ bật Auto Sự Kiện Giáng Sinh 2026 (Update 31).",
+            candyStatus = "Chờ bật Auto Farm Kẹo (Candy).",
             invAt = 0,
             candy = 0,
+            candyKnown = false,
             stockings = 0,
             ornaments = 0,
             carryingGift = false,
             lastSleighAt = 0,
             lastSantaAt = 0,
+            santaMissingUntil = 0,
             lastTreeElfAt = 0,
             lastGachaAt = 0,
+            nextAutoGachaAt = 0,
+            lastProbeAt = 0,
             lastDeliverDoneAt = 0,
+            candyCampIdx = 1,
+            candyCampEmptySince = 0,
+            candyCampSwitchAt = 0,
             visitedChimneys = setmetatable({}, { __mode = "k" }),
             ignoredBoxes = setmetatable({}, { __mode = "k" }),
             boxHits = setmetatable({}, { __mode = "k" }),
@@ -1687,7 +1695,19 @@
             xmas.invAt = now
 
             local candy, stocks, orns = xmas.candy, xmas.stockings, xmas.ornaments
+            local foundCandySignal = xmas.candyKnown
             pcall(function()
+                for _, attrHost in ipairs({ Player, getPlayerData() }) do
+                    if attrHost and attrHost.GetAttributes then
+                        for k, v in pairs(attrHost:GetAttributes()) do
+                            local lk = string.lower(tostring(k))
+                            if (lk:find("candy", 1, true) or lk:find("candies", 1, true)) and tonumber(v) then
+                                candy = math.max(0, math.floor(tonumber(v)))
+                                foundCandySignal = true
+                            end
+                        end
+                    end
+                end
                 local data = getPlayerData()
                 if data then
                     for _, d in ipairs(data:GetDescendants()) do
@@ -1695,6 +1715,7 @@
                             local ln = string.lower(d.Name)
                             if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
                                 candy = math.max(0, math.floor(tonumber(d.Value) or 0))
+                                foundCandySignal = true
                             elseif ln:find("stocking", 1, true) then
                                 stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
                             elseif ln:find("ornament", 1, true) then
@@ -1711,7 +1732,10 @@
                             local ln = string.lower(lbl.Name)
                             if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
                                 local n = tonumber((lbl.Text:gsub(",", ""):match("(%d+)")))
-                                if n then candy = math.max(candy, n) end
+                                if n then
+                                    candy = n
+                                    foundCandySignal = true
+                                end
                             end
                         end
                     end
@@ -1726,6 +1750,7 @@
                         local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value or 1) or 0
                         if nm:find("candy", 1, true) or nm:find("candies", 1, true) then
                             candy = math.max(candy, math.floor(cnt))
+                            foundCandySignal = true
                         elseif nm:find("stocking", 1, true) then
                             stocks = math.floor(cnt)
                         elseif nm:find("ornament", 1, true) then
@@ -1735,6 +1760,7 @@
                 end
             end
             xmas.candy, xmas.stockings, xmas.ornaments = candy, stocks, orns
+            xmas.candyKnown = foundCandySignal
             return xmas
         end
 
@@ -2104,33 +2130,202 @@
 
         local function tryRollWinterGacha(isManual)
             local now = os.clock()
-            if (not isManual) and (now - xmas.lastGachaAt) < 12.0 then return false end
+            if (not isManual) and now < xmas.nextAutoGachaAt then return false end
             readChristmasInventory(true)
-            if xmas.candy < 250 then
+            local beforeCandy = xmas.candy
+            if xmas.candyKnown and beforeCandy < 250 then
+                xmas.nextAutoGachaAt = now + 20
                 if isManual then
-                    notify("🎰 Festive Winter Gacha", string.format("Cần 250 Candy để quay (hiện có %d Candy).", xmas.candy), 6)
+                    notify("🎰 Festive Gacha (250 Kẹo)", string.format("Cần 250 Kẹo để quay Vòng Quay Lễ Hội Mùa Đông (hiện có %d Kẹo).", beforeCandy), 6)
                 end
                 return false
             end
+
             xmas.lastGachaAt = now
-            local zioles, zPos = findLiveNpcByKeywords({ "shady zioles", "zioles", "blox fruit gacha" }, Vector3.new(-655, 24, 1550))
+            RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = now + 15
+            stopFarmMovement()
+
+            local fallbackVec = Vector3.new(-655, 24, 1550)
+            if FruitStorage and FruitStorage.GetZiolesFallbackCFrame then
+                fallbackVec = FruitStorage.GetZiolesFallbackCFrame().Position
+            elseif WorldSea == 2 then
+                fallbackVec = Vector3.new(-385, 76, 297)
+            elseif WorldSea == 3 then
+                fallbackVec = Vector3.new(-12550, 340, -7476)
+            end
+            local ziolesCF = FruitStorage and FruitStorage.FindZiolesCFrame and FruitStorage.FindZiolesCFrame() or nil
+            local _, npcFallbackPos = findLiveNpcByKeywords({ "shady zioles", "zioles", "blox fruit gacha" }, fallbackVec)
+            local targetCF = ziolesCF or CFrame.new(npcFallbackPos + Vector3.new(0, 3, 4))
+
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - zPos).Magnitude > 14 then
-                setXmasStatus("🎰 Đang bay tới Zioles quay Festive Winter Gacha (250 Candy)...")
-                if isManual then
-                    manualTeleportTo(CFrame.new(zPos + Vector3.new(0, 3, 4)))
-                else
-                    toTarget(CFrame.new(zPos + Vector3.new(0, 3, 4)))
+            if hrp and (hrp.Position - targetCF.Position).Magnitude > 14 then
+                setXmasStatus("🎰 Đang bay tới Zioles mở Festive Gacha (Vòng Quay 250 Kẹo)...")
+                xmas.candyStatus = setXmasStatus("🎰 Đang bay tới Zioles quay Vòng Quay Lễ Hội Mùa Đông (250 Kẹo)...")
+                local arrived = manualTeleportTo(targetCF)
+                if arrived then
+                    task.wait(0.4)
+                    local liveAfter = FruitStorage and FruitStorage.FindZiolesCFrame and FruitStorage.FindZiolesCFrame() or nil
+                    if liveAfter and (liveAfter.Position - targetCF.Position).Magnitude > 10 then
+                        manualTeleportTo(liveAfter)
+                        task.wait(0.35)
+                    end
+                end
+            end
+
+            local rollOk, wonFruit, modalOpened = false, nil, false
+            if FruitStorage and FruitStorage.RollFestiveWinterGacha then
+                rollOk, wonFruit, modalOpened = FruitStorage.RollFestiveWinterGacha()
+            else
+                safeCommF("Cousin", "Christmas")
+                safeCommF("Cousin", "Winter")
+            end
+
+            task.wait(0.3)
+            readChristmasInventory(true)
+            RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
+            xmas.lastProbeAt = os.clock()
+
+            local candySpent = (xmas.candyKnown and beforeCandy >= 250 and xmas.candy < beforeCandy)
+            if wonFruit or candySpent then
+                local rewardText = wonFruit or "Phần thưởng Lễ Hội Mùa Đông"
+                xmas.nextAutoGachaAt = os.clock() + 3
+                setXmasStatus("🎉 Đã quay Festive Gacha (250 Kẹo): " .. rewardText)
+                notify("🎉 Festive Gacha Thành Công!", "Nhận được: " .. rewardText .. "\nKẹo còn lại: " .. tostring(xmas.candy), 8)
+                return true
+            end
+
+            xmas.nextAutoGachaAt = os.clock() + 45
+            if isManual then
+                notify(
+                    "🎄 Vòng Quay Lễ Hội Mùa Đông",
+                    modalOpened
+                        and string.format("Đã mở Vòng Quay Lễ Hội Mùa Đông ở Zioles (Kẹo hiện đọc được: %d · yêu cầu 250 Kẹo).", xmas.candy)
+                        or "Đã tới cạnh Zioles — hãy mở bảng Festive Gacha để kiểm tra (cần 250 Kẹo).",
+                    7
+                )
+            end
+            return false
+        end
+
+        stepCandyMobFarm = function()
+            local now = os.clock()
+            readChristmasInventory(false)
+
+            -- 1. Hạ quái sự kiện Giáng Sinh gần nhất (Elves / Thieves / Festive) rơi Kẹo & nguyên liệu không phụ thuộc cấp độ
+            local enemies = workspace:FindFirstChild("Enemies")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if enemies and hrp then
+                local bestHoliday, bestDist = nil, 1400
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if isAliveMob(mob) then
+                        local lm = string.lower(mob.Name)
+                        local isHoliday = false
+                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                            if lm:find(kw, 1, true) then isHoliday = true; break end
+                        end
+                        if isHoliday then
+                            local mr = mob:FindFirstChild("HumanoidRootPart")
+                            local d = mr and (mr.Position - hrp.Position).Magnitude or math.huge
+                            if d < bestDist then
+                                bestDist = d
+                                bestHoliday = mob
+                            end
+                        end
+                    end
+                end
+                if bestHoliday then
+                    xmas.candyStatus = string.format("🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy)
+                    engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
                     return true
                 end
             end
-            safeCommF("Cousin", "Christmas")
-            safeCommF("Cousin", "Winter")
-            if zioles then triggerPromptOrTouch(zioles, false) end
-            task.wait(0.45)
-            readChristmasInventory(true)
-            if isManual then
-                notify("🎄 Festive Winter Gacha", "Đã tương tác Zioles (nếu bảng thoại mở hãy chọn Festive Gacha — 250 Candy).", 7)
+
+            -- 2. Tùy chọn: kết hợp Giao Quà Santa (8 Ống Khói) hoặc đập Gift Box khi đang ở North Pole
+            if _G.CandyIncludeNorthPole ~= false then
+                local deliveryReady = xmas.carryingGift
+                    or (_G.ChristmasDeliveries ~= false and (now - xmas.lastDeliverDoneAt) >= 1800 and now >= xmas.santaMissingUntil)
+                if deliveryReady then
+                    local arrivedNP, npModel, npPos = travelToNorthPole("🍬 Đang ghé North Pole giao quà Santa 8 ống khói (+Kẹo)...")
+                    if not arrivedNP then
+                        xmas.candyStatus = "🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)..."
+                        return true
+                    end
+                    local santaNpc = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
+                    if (not xmas.carryingGift) and not santaNpc then
+                        xmas.santaMissingUntil = os.clock() + 300
+                    elseif runChimneyDeliveryStep(npModel, npPos) then
+                        xmas.candyStatus = string.format("🎅 Đang giao Quà Santa 8 Ống Khói (Kẹo: %d)...", xmas.candy)
+                        return true
+                    end
+                end
+
+                local npModel, npPos = findNorthPoleIsland()
+                if hrp and npPos and (hrp.Position - npPos).Magnitude <= 650 then
+                    if runGiftBoxesAndElvesStep(npModel) then
+                        xmas.candyStatus = string.format("📦 Đang mở Gift Box & Yêu tinh North Pole (Kẹo: %d)...", xmas.candy)
+                        return true
+                    end
+                end
+            end
+
+            -- 3. Farm cụm quái cùng tầm cấp (+/- 100 cấp) chuẩn Blox Fruits để rơi Kẹo liên tục ở mọi Sea!
+            local lvl = getPlayerLevel()
+            local quest = getQuestData(lvl)
+            if not quest then
+                xmas.candyStatus = "⚠️ Chưa tìm thấy bãi quái phù hợp cấp " .. tostring(lvl)
+                return false
+            end
+
+            if not ensureQuestArea(quest) then
+                xmas.candyStatus = "🍬 Đang di chuyển tới bãi farm Kẹo: " .. tostring(quest.MobName) .. "..."
+                return true
+            end
+
+            if not hasActiveQuest() then
+                pcall(startQuest, quest)
+            end
+
+            local liveMob = findMob(quest.MobName, false, quest.MobPosition)
+            if liveMob then
+                xmas.candyCampEmptySince = 0
+                xmas.candyStatus = string.format("🍬 Farm Kẹo: %s (Lv %d) · Kẹo hiện có: %d", tostring(quest.MobName), lvl, xmas.candy)
+                engageTarget(liveMob, quest.MobName, _G.SelectWeapon, true)
+                return true
+            end
+
+            local isSubmerged = quest.Travel == "Submerged"
+            local waitLift = math.max(8, tonumber(_G.FarmHeight) or 15)
+            local clusters = WorldResolver.GetMobSpawnClusters(quest.MobName, isSubmerged, quest.MobPosition)
+            if #clusters >= 2 and hrp then
+                if xmas.candyCampEmptySince == 0 then xmas.candyCampEmptySince = now end
+                if (now - xmas.candyCampEmptySince) >= 0.45 and (now - xmas.candyCampSwitchAt) >= 1.4 then
+                    for step = 1, #clusters do
+                        local idx = ((xmas.candyCampIdx + step - 1) % #clusters) + 1
+                        local cand = clusters[idx]
+                        if Vector3.new(hrp.Position.X - cand.X, 0, hrp.Position.Z - cand.Z).Magnitude >= 95 then
+                            xmas.candyCampIdx = idx
+                            xmas.candyCampSwitchAt = now
+                            xmas.candyCampEmptySince = 0
+                            local safeCand = WorldResolver.EnsureSafeAboveWater(cand, isSubmerged, waitLift)
+                            xmas.candyStatus = string.format("🍬 Đổi bãi %d/%d farm Kẹo (%s) · Kẹo: %d", idx, #clusters, tostring(quest.MobName), xmas.candy)
+                            toTarget(CFrame.new(safeCand), function()
+                                return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, cand) ~= nil)
+                            end)
+                            return true
+                        end
+                    end
+                end
+            end
+
+            local safeSpot = WorldResolver.EnsureSafeAboveWater(quest.MobPosition, isSubmerged, waitLift)
+            if hrp and ((hrp.Position - safeSpot).Magnitude > 35) then
+                xmas.candyStatus = string.format("🍬 Đang bay tới bãi %s farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy)
+                toTarget(CFrame.new(safeSpot), function()
+                    return (not _G.AutoFarmCandy and not _G.AutoChristmasEvent) or (findMob(quest.MobName, false, quest.MobPosition) ~= nil)
+                end)
+            else
+                holdWaitHover(safeSpot)
+                xmas.candyStatus = string.format("⏳ Chờ %s hồi sinh để farm Kẹo (Kẹo: %d)...", tostring(quest.MobName), xmas.candy)
             end
             return true
         end
@@ -2170,13 +2365,19 @@
             end
 
             -- 5. Tự quay Festive Winter Gacha tại Zioles (250 Candy)
-            if _G.ChristmasAutoGacha == true and xmas.candy >= 250 then
+            if _G.ChristmasAutoGacha == true and (xmas.candy >= 250 or not xmas.candyKnown) then
                 if tryRollWinterGacha(false) then
                     return
                 end
             end
 
-            -- 6. Đứng chờ gọn cạnh Cây Thông Lớn ở North Pole đón đợt Quà `:00` tiếp theo
+            -- 6. Nếu đang bật kèm Auto Farm Kẹo -> đi farm quái cùng cấp trong lúc chờ hộp quà / `:00` tiếp theo!
+            if _G.AutoFarmCandy == true then
+                stepCandyMobFarm()
+                return
+            end
+
+            -- 7. Đứng chờ gọn cạnh Cây Thông Lớn ở North Pole đón đợt Quà `:00` tiếp theo
             clearFarmTarget()
             local waitSpot = npPos + Vector3.new(0, 28, 0)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -2208,13 +2409,16 @@
             local hourText = isHourActive
                 and ("🎁 ĐANG RƠI QUÀ :00 (còn " .. formatClockShort(secToWait) .. ")")
                 or ((inSpecialWindow and "🎄 Trong kỳ Giáng Sinh • Quà :00 sau " or "⏳ Quà :00 kế tiếp sau ") .. formatClockShort(secToWait))
+            local gacha2hText = (FruitStorage and FruitStorage.GetGachaStatus) and FruitStorage.GetGachaStatus() or "Sẵn sàng"
+            local activeDesc = _G.AutoFarmCandy and xmas.candyStatus or xmas.status
             return string.format(
-                "%s\nNorth Pole: %s | Boss Krampus: %s\nCandy: %d · Stockings: %d/10 · Ornaments: %d/30\nTrạng thái: %s",
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %d · Stockings: %d/10 · Ornaments: %d/30\nRandom 2h: %s\nTrạng thái: %s",
                 hourText,
                 npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
                 xmas.candy, xmas.stockings, xmas.ornaments,
-                xmas.status
+                gacha2hText,
+                activeDesc
             )
         end
 
@@ -2230,6 +2434,25 @@
             task.spawn(function()
                 tryRollWinterGacha(true)
             end)
+        end
+
+        function EventModule.IsWinterGachaReady()
+            if _G.ChristmasAutoGacha ~= true then return false end
+            if os.clock() < xmas.nextAutoGachaAt then return false end
+            readChristmasInventory(false)
+            if xmas.candyKnown then
+                return xmas.candy >= 250
+            end
+            return (os.clock() - xmas.lastProbeAt) >= 180
+        end
+
+        function EventModule.RollWinterGachaIfReady()
+            return tryRollWinterGacha(false)
+        end
+
+        function EventModule.ResetWinterGachaTimer()
+            xmas.nextAutoGachaAt = 0
+            xmas.lastProbeAt = 0
         end
 
         function EventModule.TeleportToScientistU31()
@@ -2439,12 +2662,12 @@
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local anyEventToggle = _G.AutoDarkbeard or _G.AutoCursedCaptain
                 or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
-                or _G.AutoChristmasEvent
+                or _G.AutoChristmasEvent or _G.AutoFarmCandy
                 or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince or _G.AutoDoughKing
             local mode = anyEventToggle and getActiveMovementMode() or nil
             local isEventMode = mode == "event_darkbeard" or mode == "event_cursed_captain"
                 or mode == "event_awakened_boss" or mode == "event_magnet" or mode == "event_holiday"
-                or mode == "event_christmas"
+                or mode == "event_christmas" or mode == "farm_candy"
                 or mode == "event_boss" or mode == "pirate_raid" or mode == "elite_hunter"
                 or mode == "cake_prince" or mode == "dough_king"
             task.wait(isEventMode and 0.08 or 0.65)
@@ -2452,6 +2675,8 @@
                 -- Tiết kiệm CPU khi không ở chế độ sự kiện
             elseif mode == "event_christmas" then
                 runFeature("Auto Giáng Sinh 2026 (Update 31)", stepChristmasEvent)
+            elseif mode == "farm_candy" then
+                runFeature("Auto Farm Kẹo (Candy)", stepCandyMobFarm)
             elseif mode == "event_darkbeard" then
                 runFeature("Auto Râu Đen (Darkbeard)", function()
                     local boss = findDarkbeardBoss()

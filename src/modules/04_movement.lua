@@ -161,6 +161,8 @@ local function getActiveMovementMode(forceRefresh)
         resolved = "raid"
     elseif inRaidNow and _G.AutoSoulGuitar then
         resolved = "soul_guitar"
+    elseif (RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL or 0) > now then
+        resolved = "gacha_busy"
     -- Trái đang tồn tại được nhặt trước, sau đó ưu tiên nộp Chìa khóa / Vật phẩm rơi (tránh mất khi chết) -> Raid Trái trùng -> Nhà Máy / Hop Hunt.
     elseif (_G.AutoCollectFruit or _G.ServerHopNoFruit) and activeFruitTarget and activeFruitTarget.Parent then
         resolved = "fruit"
@@ -224,6 +226,8 @@ local function getActiveMovementMode(forceRefresh)
                         and type(RuntimeEnv.HAOTOOL_HAS_LIVE_SEA_TARGET) == "function"
                         and RuntimeEnv.HAOTOOL_HAS_LIVE_SEA_TARGET() then
                         resolved = "sea_beast"
+                    elseif _G.AutoFarmCandy then
+                        resolved = "farm_candy"
                     elseif _G.AutoFarmLevel then
                         resolved = "level"
                     elseif _G.AutoFarmBoss then

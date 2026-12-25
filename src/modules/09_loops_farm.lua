@@ -4953,6 +4953,16 @@ task.spawn(function()
                         end
                     end
 
+                    -- Nếu bật Random Kẹo & đủ 250 Kẹo -> quay Vòng Quay Lễ Hội Mùa Đông trước khi Hop
+                    if _G.ChristmasAutoGacha == true and EventModule
+                        and EventModule.IsWinterGachaReady and EventModule.IsWinterGachaReady() then
+                        RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🍬 Đang quay Festive Gacha (250 Kẹo) trước khi Hop..."
+                        EventModule.RollWinterGachaIfReady()
+                        if FruitStorage and FruitStorage.FlushBeforeHop then
+                            FruitStorage.FlushBeforeHop()
+                        end
+                    end
+
                     -- Kiểm tra lần cuối trước khi rời server
                     if not _G.ServerHopNoFruit or #getSpawnedFruits(false) > 0 then
                         return
