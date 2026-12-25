@@ -2482,7 +2482,7 @@
                 or lowName:find("present", 1, true) ~= nil
                 or lowName:find("christmasbox", 1, true) ~= nil
                 or lowName:find("holidaybox", 1, true) ~= nil
-                or lowName:find("surprisebox", 1, true) ~= nil
+                or lowName:find("surprise", 1, true) ~= nil
                 or lowName:find("mysterybox", 1, true) ~= nil
                 or lowName:find("parcel", 1, true) ~= nil then
                 return true
@@ -2490,7 +2490,8 @@
             if type(parentLowName) == "string" and (
                 parentLowName:find("gifts", 1, true) or parentLowName:find("presents", 1, true)
                 or parentLowName:find("giftbox", 1, true) or parentLowName:find("giftspawn", 1, true)
-                or parentLowName:find("presentspawn", 1, true)
+                or parentLowName:find("presentspawn", 1, true) or parentLowName == "enemies"
+                or parentLowName == "drops"
             ) then
                 return lowName:find("box", 1, true) ~= nil
                     or lowName:find("small", 1, true) ~= nil
@@ -2556,10 +2557,109 @@
             return bestMob, bestNearBox
         end
 
+        local function classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
+            if not targetObj or not targetObj.Parent or not bp then return 0 end
+            if targetObj:IsA("Model") and targetObj.GetExtentsSize then
+                local okE, ext = pcall(function() return targetObj:GetExtentsSize() end)
+                if okE and ext and (math.max(ext.X, ext.Y, ext.Z) > 12 or ext.Magnitude > 18) then
+                    return 0
+                end
+            elseif bp.Size.Magnitude > 18 then
+                return 0
+            end
+
+            local hasDamageable = false
+            local hum = targetObj:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                hasDamageable = true
+            else
+                local hpChild = targetObj:FindFirstChild("Health", true) or targetObj:FindFirstChild("HP", true)
+                if hpChild and (hpChild:IsA("IntValue") or hpChild:IsA("NumberValue")) and (tonumber(hpChild.Value) or 0) > 0 then
+                    hasDamageable = true
+                elseif targetObj.GetAttribute then
+                    local attrHp = tonumber(targetObj:GetAttribute("Health") or targetObj:GetAttribute("HP") or targetObj:GetAttribute("MaxHealth"))
+                    if attrHp and attrHp > 0 then hasDamageable = true end
+                end
+            end
+
+            -- CHỈ tính lấp lánh thật (ParticleEmitter / Sparkles / Highlight), KHÔNG nhận PointLight / đèn đường trang trí!
+            local hasSparkle = false
+            local hasInteractive = false
+            for _, d in ipairs(targetObj:GetDescendants()) do
+                if (d:IsA("ParticleEmitter") or d:IsA("Sparkles") or d:IsA("Highlight")) and d.Enabled ~= false then
+                    hasSparkle = true
+                elseif d:IsA("ProximityPrompt") and d.Enabled ~= false then
+                    local pTxt = string.lower(tostring(d.ActionText or "") .. " " .. tostring(d.ObjectText or ""))
+                    if not pTxt:find("shop", 1, true) and not pTxt:find("cửa hàng", 1, true) then
+                        hasInteractive = true
+                    end
+                elseif d:IsA("ClickDetector") then
+                    hasInteractive = true
+                end
+            end
+            if not hasSparkle and bp:IsA("BasePart") then
+                if bp:FindFirstChildOfClass("ParticleEmitter") or bp:FindFirstChildOfClass("Sparkles") then
+                    hasSparkle = true
+                end
+            end
+
+            local inMap = mapFolder ~= nil and targetObj:IsDescendantOf(mapFolder)
+            local inDynamic = (enemiesFolder ~= nil and targetObj:IsDescendantOf(enemiesFolder))
+            if not inDynamic and bp:IsA("BasePart") and bp:FindFirstChildOfClass("TouchTransmitter") and not inMap then
+                hasInteractive = true
+            end
+
+            local inDecor = false
+            local cur = targetObj.Parent
+            for _ = 1, 4 do
+                if not cur or cur == workspace or cur == mapFolder then break end
+                local cl = string.lower(cur.Name)
+                if (not inMap) and (cl == "gifts" or cl == "presents" or cl == "giftboxes"
+                    or cl == "giftspawns" or cl == "presentspawns" or cl == "drops") then
+                    inDynamic = true
+                elseif cl:find("decor", 1, true) or cl:find("scenery", 1, true)
+                    or cl:find("furniture", 1, true) or cl:find("house", 1, true)
+                    or cl:find("building", 1, true) or cl:find("tree", 1, true) then
+                    inDecor = true
+                end
+                cur = cur.Parent
+            end
+
+            -- Loại bỏ hộp quà xếp cạnh gian hàng NPC (Yêu tinh tham lam / Santa / Tree Elf) trừ khi có máu/hạt lấp lánh thật!
+            if npcsFolder and not (hasDamageable or hasSparkle) then
+                for _, npc in ipairs(npcsFolder:GetChildren()) do
+                    local nPart = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
+                    if nPart and (nPart.Position - bp.Position).Magnitude <= 26 then
+                        return 0
+                    end
+                end
+            end
+
+            if inDecor and not (hasDamageable or hasSparkle) then
+                return 0
+            end
+            if inMap and not (hasDamageable or hasSparkle or hasInteractive) then
+                return 0
+            end
+            if not (hasDamageable or hasSparkle or hasInteractive or inDynamic) then
+                return 0
+            end
+
+            local score = 0
+            if hasDamageable then score = score + 100 end
+            if hasSparkle then score = score + 80 end
+            if hasInteractive then score = score + 40 end
+            if inDynamic then score = score + 30 end
+            return score
+        end
+
         local function findBestBreakableGiftBox(npModel, npPos, hrp)
             if not hrp then return nil, nil, math.huge end
             local now = os.clock()
             local myChar = Player.Character
+            local enemiesFolder = workspace:FindFirstChild("Enemies")
+            local mapFolder = workspace:FindFirstChild("Map")
+            local npcsFolder = workspace:FindFirstChild("NPCs")
             -- Quét North Pole + mọi đảo/thư mục sự kiện trên bản đồ (cache mỗi 0.9s tránh lag MuMu/Mobile)
             if (now - xmas.boxScanAt) >= 0.9 then
                 xmas.boxScanAt = now
@@ -2581,8 +2681,11 @@
                     local bp = targetObj:IsA("BasePart") and targetObj
                         or targetObj.PrimaryPart
                         or targetObj:FindFirstChildWhichIsA("BasePart", true)
-                    if not bp or bp.Transparency >= 0.92 or bp.Size.Magnitude > 45 or bp.Size.Magnitude < 0.8 then return end
-                    table.insert(rebuilt, { obj = targetObj, part = bp })
+                    if not bp or bp.Transparency >= 0.92 or bp.Size.Magnitude > 18 or bp.Size.Magnitude < 0.8 then return end
+                    local score = classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
+                    if score > 0 then
+                        table.insert(rebuilt, { obj = targetObj, part = bp, score = score })
+                    end
                 end
 
                 local function scanDepth(root, depth)
@@ -2606,7 +2709,7 @@
                 if npModel and npModel.Parent then
                     for _, d in ipairs(npModel:GetDescendants()) do inspectCandidate(d) end
                 end
-                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Event", "Drops", "ChestModels", "Enemies", "NPCs", "_WorldOrigin" }) do
+                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Event", "Drops", "ChestModels", "Enemies", "_WorldOrigin" }) do
                     local f = workspace:FindFirstChild(cname)
                     if f then
                         if cname == "_WorldOrigin" then
@@ -2617,24 +2720,29 @@
                     end
                 end
                 for _, ch in ipairs(workspace:GetChildren()) do inspectCandidate(ch) end
-                local mapFolder = workspace:FindFirstChild("Map")
                 if mapFolder then
                     scanDepth(mapFolder, 3)
                 end
                 xmas.boxScanCache = rebuilt
             end
 
-            local bestBox, bestPart, bestDist = nil, nil, math.huge
+            local bestBox, bestPart, bestDist, bestScore = nil, nil, math.huge, -1
             for _, item in ipairs(xmas.boxScanCache) do
                 local targetObj, bp = item.obj, item.part
+                local sc = item.score or 0
                 local exp = xmas.ignoredBoxes[targetObj]
                 if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
                     and (not exp or now >= exp) then
                     local d = (bp.Position - hrp.Position).Magnitude
-                    if d <= 3200 and d < bestDist then
-                        bestDist = d
-                        bestBox = targetObj
-                        bestPart = bp
+                    if d <= 3200 then
+                        local tierNew = math.floor(sc / 40)
+                        local tierBest = math.floor(bestScore / 40)
+                        if tierNew > tierBest or (tierNew == tierBest and d < bestDist) then
+                            bestScore = sc
+                            bestDist = d
+                            bestBox = targetObj
+                            bestPart = bp
+                        end
                     end
                 end
             end
@@ -2698,9 +2806,9 @@
                         xmas.lastBoxAttackAt = os.clock()
                         if clearFarmTarget then clearFarmTarget() end
                         pcall(setNoclip, false)
-                    elseif (now - st.lastProgressAt) >= 5.5 then
-                        -- Hộp quà trang trí tĩnh không nhận sát thương sau 5.5s -> tạm bỏ qua 3 phút
-                        xmas.ignoredBoxes[bestBox] = now + 180
+                    elseif (now - st.lastProgressAt) >= 2.6 then
+                        -- Hộp quà trang trí tĩnh không nhận sát thương sau 2.6s -> tạm bỏ qua 5 phút
+                        xmas.ignoredBoxes[bestBox] = now + 300
                         xmas.boxState[bestBox] = nil
                         if clearFarmTarget then clearFarmTarget() end
                         pcall(setNoclip, false)
