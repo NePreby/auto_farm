@@ -2540,6 +2540,21 @@
                 or lowName:find("zone", 1, true) ~= nil
                 or lowName:find("delivery", 1, true) ~= nil
                 or lowName:find("indicator", 1, true) ~= nil
+                or lowName:find("chest", 1, true) ~= nil
+                or lowName:find("treasure", 1, true) ~= nil
+                or lowName:find("coin", 1, true) ~= nil
+                or lowName:find("beli", 1, true) ~= nil
+                or lowName:find("berry", 1, true) ~= nil
+                or lowName:find("bush", 1, true) ~= nil
+                or lowName:find("crystal", 1, true) ~= nil
+                or lowName:find("gem", 1, true) ~= nil
+                or lowName:find("barrel", 1, true) ~= nil
+                or lowName:find("flower", 1, true) ~= nil
+                or lowName:find("rock", 1, true) ~= nil
+                or lowName:find("stone", 1, true) ~= nil
+                or lowName:find("pillar", 1, true) ~= nil
+                or lowName:find("brazier", 1, true) ~= nil
+                or lowName:find("statue", 1, true) ~= nil
                 or lowName:find("fence", 1, true) ~= nil
                 or lowName:find("bench", 1, true) ~= nil
                 or lowName:find("table", 1, true) ~= nil
@@ -2572,7 +2587,6 @@
             ) then
                 return lowName:find("box", 1, true) ~= nil
                     or lowName:find("crate", 1, true) ~= nil
-                    or lowName:find("chest", 1, true) ~= nil
                     or lowName:find("reward", 1, true) ~= nil
                     or lowName:find("drop", 1, true) ~= nil
                     or lowName:find("small", 1, true) ~= nil
@@ -2825,9 +2839,13 @@
                     if targetObj:FindFirstAncestorOfClass("Tool") then return end
                     if seen[targetObj] or Players:GetPlayerFromCharacter(targetObj) ~= nil then return end
                     local curA = targetObj.Parent
-                    for _ = 1, 3 do
+                    for _ = 1, 6 do
                         if not curA or curA == workspace then break end
                         if Players:GetPlayerFromCharacter(curA) ~= nil then return end
+                        local al = string.lower(curA.Name)
+                        if al:find("chest", 1, true) and not (al:find("gift", 1, true) or al:find("present", 1, true)) then
+                            return
+                        end
                         curA = curA.Parent
                     end
                     seen[targetObj] = true
@@ -2841,22 +2859,27 @@
                     local nameOk = isBoxNameMatch(lowName, parentLow)
                     if not nameOk then
                         if not sparkleHint then return end
+                        local inNorthPole = npModel ~= nil and targetObj:IsDescendantOf(npModel)
                         if not (lowName:find("box", 1, true) or lowName:find("crate", 1, true)
-                            or lowName:find("chest", 1, true) or lowName:find("xmas", 1, true)
+                            or lowName:find("xmas", 1, true)
                             or lowName:find("christmas", 1, true) or lowName:find("holiday", 1, true)
                             or lowName:find("winter", 1, true) or lowName:find("noel", 1, true)
                             or lowName:find("reward", 1, true) or lowName:find("drop", 1, true)
-                            or lowName:find("loot", 1, true) or lowName:find("model", 1, true)
+                            or lowName:find("loot", 1, true)
                             or parentLow:find("gift", 1, true) or parentLow:find("present", 1, true)
                             or parentLow:find("xmas", 1, true) or parentLow:find("christmas", 1, true)
                             or parentLow:find("holiday", 1, true) or parentLow:find("winter", 1, true)
-                            or (targetObj:IsA("Model") and not targetObj:FindFirstChildOfClass("Humanoid"))) then
+                            or parentLow == "drops"
+                            or (inNorthPole and lowName == "model")) then
                             return
                         end
                     end
 
                     local bp = pickBestVisibleBoxPart(targetObj)
                     if not bp then return end
+                    if string.lower(bp.Name):find("chest", 1, true) and not (lowName:find("gift", 1, true) or lowName:find("present", 1, true)) then
+                        return
+                    end
                     if not nameOk and bp.Size.Y < 0.75 then return end
 
                     local score = classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
@@ -2868,17 +2891,21 @@
                 local function scanDepth(root, depth)
                     if not root or depth <= 0 then return end
                     for _, ch in ipairs(root:GetChildren()) do
-                        inspectCandidate(ch)
-                        if ch:IsA("Folder") or ch:IsA("Model") then
-                            local nl = string.lower(ch.Name)
-                            if nl:find("gift", 1, true) or nl:find("present", 1, true)
-                                or nl:find("christmas", 1, true) or nl:find("xmas", 1, true)
-                                or nl:find("holiday", 1, true) or nl:find("event", 1, true)
-                                or nl:find("drop", 1, true) or nl:find("chest", 1, true)
-                                or ch == npModel then
-                                for _, d in ipairs(ch:GetDescendants()) do inspectCandidate(d) end
-                            elseif depth > 1 then
-                                scanDepth(ch, depth - 1)
+                        local nl = string.lower(ch.Name)
+                        if nl:find("chest", 1, true) and not (nl:find("gift", 1, true) or nl:find("present", 1, true)) then
+                            -- Bỏ qua rương Beli/Fragment (ChestModels / Chests)
+                        else
+                            inspectCandidate(ch)
+                            if ch:IsA("Folder") or ch:IsA("Model") then
+                                if nl:find("gift", 1, true) or nl:find("present", 1, true)
+                                    or nl:find("christmas", 1, true) or nl:find("xmas", 1, true)
+                                    or nl:find("holiday", 1, true) or nl:find("event", 1, true)
+                                    or nl:find("drop", 1, true)
+                                    or ch == npModel then
+                                    for _, d in ipairs(ch:GetDescendants()) do inspectCandidate(d) end
+                                elseif depth > 1 then
+                                    scanDepth(ch, depth - 1)
+                                end
                             end
                         end
                     end
@@ -2887,7 +2914,7 @@
                 if npModel and npModel.Parent then
                     for _, d in ipairs(npModel:GetDescendants()) do inspectCandidate(d) end
                 end
-                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Event", "Drops", "ChestModels", "Enemies", "_WorldOrigin" }) do
+                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Event", "Drops", "Enemies", "_WorldOrigin" }) do
                     local f = workspace:FindFirstChild(cname)
                     if f then
                         if cname == "_WorldOrigin" then
