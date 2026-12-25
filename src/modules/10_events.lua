@@ -1840,9 +1840,6 @@
 
         local function triggerPromptOrTouch(targetObj, doTouch)
             if not targetObj or not targetObj.Parent then return false end
-            local part = targetObj:IsA("BasePart") and targetObj or targetObj:FindFirstChildWhichIsA("BasePart", true)
-            local pp = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
-            local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
             local pFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
                 or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
             local cFn = (type(fireclickdetector) == "function" and fireclickdetector)
@@ -1850,31 +1847,45 @@
             local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
                 or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
 
-            if pp and type(pFn) == "function" then
-                pcall(function()
-                    local h = pp.HoldDuration
-                    pp.HoldDuration = 0
-                    pFn(pp)
-                    pp.HoldDuration = h
-                end)
-                return true
-            end
-            if cd and type(cFn) == "function" then
-                pcall(function() cFn(cd) end)
-                return true
-            end
-            if doTouch and part and part.Parent then
-                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and type(tFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
-                    pcall(function()
-                        tFn(hrp, part, 0)
-                        task.wait(0.05)
-                        if hrp.Parent and part.Parent then tFn(hrp, part, 1) end
-                    end)
-                    return true
+            local fired = false
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            local nodes = targetObj:GetDescendants()
+            table.insert(nodes, 1, targetObj)
+            for _, d in ipairs(nodes) do
+                if d.Parent then
+                    if d:IsA("ProximityPrompt") and d.Enabled ~= false then
+                        pcall(function()
+                            local h = d.HoldDuration
+                            d.HoldDuration = 0
+                            if type(pFn) == "function" then
+                                pFn(d)
+                            else
+                                d:InputHoldBegin()
+                                task.wait(0.04)
+                                d:InputHoldEnd()
+                            end
+                            d.HoldDuration = h
+                        end)
+                        fired = true
+                    elseif d:IsA("ClickDetector") then
+                        if type(cFn) == "function" then
+                            pcall(function() cFn(d) end)
+                            fired = true
+                        end
+                    elseif doTouch and hrp and hrp.Parent and d:IsA("TouchTransmitter") and d.Parent and d.Parent:IsA("BasePart") then
+                        local tp = d.Parent
+                        if type(tFn) == "function" then
+                            pcall(function()
+                                tFn(hrp, tp, 0)
+                                task.wait(0.03)
+                                if hrp.Parent and tp.Parent then tFn(hrp, tp, 1) end
+                            end)
+                        end
+                        fired = true
+                    end
                 end
             end
-            return false
+            return fired
         end
 
         local function clickCompassSleighButton()
@@ -2535,7 +2546,6 @@
                 return lowName:find("npc", 1, true) ~= nil
                     or lowName:find("gacha", 1, true) ~= nil
                     or lowName:find("shop", 1, true) ~= nil
-                    or lowName:find("ui", 1, true) ~= nil
                     or lowName:find("gui", 1, true) ~= nil
                     or lowName:find("fruit", 1, true) ~= nil
             end
@@ -2545,7 +2555,7 @@
                 or lowName:find("dealer", 1, true) ~= nil
                 or lowName:find("gacha", 1, true) ~= nil
                 or lowName:find("shop", 1, true) ~= nil
-                or lowName:find("ui", 1, true) ~= nil
+                or lowName == "ui"
                 or lowName:find("gui", 1, true) ~= nil
                 or lowName:find("tree", 1, true) ~= nil
                 or lowName:find("house", 1, true) ~= nil
@@ -2563,6 +2573,7 @@
                 or lowName:find("portal", 1, true) ~= nil
                 or lowName:find("boat", 1, true) ~= nil
                 or lowName:find("ship", 1, true) ~= nil
+                or lowName:find("snowman", 1, true) ~= nil
                 or lowName:find("snowfall", 1, true) ~= nil
                 or lowName:find("snowflake", 1, true) ~= nil
                 or lowName:find("weather", 1, true) ~= nil
@@ -2570,22 +2581,20 @@
                 or lowName:find("cloud", 1, true) ~= nil
                 or lowName:find("rain", 1, true) ~= nil
                 or lowName:find("wind", 1, true) ~= nil
-                or lowName:find("aura", 1, true) ~= nil
                 or lowName:find("vfx", 1, true) ~= nil
                 or lowName:find("fountain", 1, true) ~= nil
-                or lowName:find("ring", 1, true) ~= nil
                 or lowName:find("circle", 1, true) ~= nil
-                or lowName:find("pad", 1, true) ~= nil
+                or lowName == "ring"
+                or lowName == "pad"
                 or lowName:find("zone", 1, true) ~= nil
                 or lowName:find("delivery", 1, true) ~= nil
                 or lowName:find("indicator", 1, true) ~= nil
                 or lowName:find("berry", 1, true) ~= nil
                 or lowName:find("bush", 1, true) ~= nil
                 or lowName:find("crystal", 1, true) ~= nil
-                or lowName:find("gem", 1, true) ~= nil
+                or lowName:find("gemstone", 1, true) ~= nil
                 or lowName:find("barrel", 1, true) ~= nil
                 or lowName:find("flower", 1, true) ~= nil
-                or lowName:find("rock", 1, true) ~= nil
                 or lowName:find("stone", 1, true) ~= nil
                 or lowName:find("pillar", 1, true) ~= nil
                 or lowName:find("brazier", 1, true) ~= nil
@@ -2630,24 +2639,24 @@
             if not targetObj then return nil end
             if targetObj:IsA("BasePart") then
                 local m = targetObj.Size.Magnitude
-                if targetObj.Transparency < 0.92 and m >= 0.8 and m <= 18 then
+                if targetObj.Transparency < 0.95 and m >= 0.12 and m <= 18 then
                     return targetObj
                 end
                 return nil
             end
             if not targetObj:IsA("Model") then return nil end
             local pp = targetObj.PrimaryPart
-            if pp and pp:IsA("BasePart") and pp.Transparency < 0.92 then
+            if pp and pp:IsA("BasePart") and pp.Transparency < 0.95 then
                 local m = pp.Size.Magnitude
-                if m >= 0.8 and m <= 18 then
+                if m >= 0.12 and m <= 18 then
                     return pp
                 end
             end
             local bestP, bestVol = nil, -1
             for _, d in ipairs(targetObj:GetDescendants()) do
-                if d:IsA("BasePart") and d.Transparency < 0.92 then
+                if d:IsA("BasePart") and d.Transparency < 0.95 then
                     local m = d.Size.Magnitude
-                    if m >= 0.8 and m <= 18 then
+                    if m >= 0.12 and m <= 18 then
                         local vol = d.Size.X * d.Size.Y * d.Size.Z
                         if vol > bestVol then
                             bestVol = vol
@@ -2659,11 +2668,13 @@
             return bestP
         end
 
-        -- CHỈ bắt hiệu ứng phát hạt/tia thật (ParticleEmitter / Sparkles / Beam / Trail), KHÔNG dùng Highlight hay đèn trang trí!
+        -- Bắt mọi ParticleEmitter (kể cả loại Enabled=false kích :Emit() từng nhịp), Sparkles, Beam, Trail
         local function hasRealSparkle(obj)
             if not obj then return false end
             for _, d in ipairs(obj:GetDescendants()) do
-                if (d:IsA("ParticleEmitter") or d:IsA("Sparkles") or d:IsA("Beam") or d:IsA("Trail")) and d.Enabled ~= false then
+                if d:IsA("ParticleEmitter") or d:IsA("Sparkles") then
+                    return true
+                elseif (d:IsA("Beam") or d:IsA("Trail")) and d.Enabled ~= false then
                     return true
                 end
             end
@@ -2765,11 +2776,14 @@
                 end
             end
 
-            -- CHỈ tính hạt lấp lánh thật (ParticleEmitter / Sparkles / Beam / Trail), KHÔNG nhận Highlight hoặc PointLight trang trí!
+            -- Bắt hạt lấp lánh thật (ParticleEmitter kể cả :Emit(), Sparkles, Beam, Trail) và nút tương tác/chạm hộp quà
             local hasSparkle = false
             local hasInteractive = false
+            local hasTouch = false
             for _, d in ipairs(targetObj:GetDescendants()) do
-                if (d:IsA("ParticleEmitter") or d:IsA("Sparkles") or d:IsA("Beam") or d:IsA("Trail")) and d.Enabled ~= false then
+                if d:IsA("ParticleEmitter") or d:IsA("Sparkles") then
+                    hasSparkle = true
+                elseif (d:IsA("Beam") or d:IsA("Trail")) and d.Enabled ~= false then
                     hasSparkle = true
                 elseif d:IsA("ProximityPrompt") and d.Enabled ~= false then
                     local pTxt = string.lower(tostring(d.ActionText or "") .. " " .. tostring(d.ObjectText or ""))
@@ -2778,6 +2792,8 @@
                     end
                 elseif d:IsA("ClickDetector") then
                     hasInteractive = true
+                elseif d:IsA("TouchTransmitter") then
+                    hasTouch = true
                 end
             end
             if not hasSparkle and bp:IsA("BasePart") then
@@ -2788,8 +2804,8 @@
 
             local inMap = mapFolder ~= nil and targetObj:IsDescendantOf(mapFolder)
             local inDynamic = (enemiesFolder ~= nil and targetObj:IsDescendantOf(enemiesFolder))
-            if not inDynamic and not inMap and bp:IsA("BasePart") and bp:FindFirstChildOfClass("TouchTransmitter")
-                and isGiftOrPresentWord(string.lower(targetObj.Name)) then
+            if (hasTouch or (bp:IsA("BasePart") and bp:FindFirstChildOfClass("TouchTransmitter") ~= nil))
+                and (not inMap or isGiftOrPresentWord(string.lower(targetObj.Name)) or hasSparkle) then
                 hasInteractive = true
             end
 
@@ -2866,7 +2882,7 @@
 
                 local function resolveCandidateOwner(desc)
                     if desc:IsA("ParticleEmitter") or desc:IsA("Sparkles") or desc:IsA("Beam") or desc:IsA("Trail") then
-                        if desc.Enabled == false then return nil end
+                        if (desc:IsA("Beam") or desc:IsA("Trail")) and desc.Enabled == false then return nil end
                         local p = desc.Parent
                         while p and p:IsA("Attachment") do p = p.Parent end
                         if not p then return nil end
@@ -2912,8 +2928,13 @@
                     local lowName = string.lower(targetObj.Name)
                     if isExcludedPropName(lowName) then return end
                     local parentLow = targetObj.Parent and string.lower(targetObj.Parent.Name) or ""
+
+                    local bp = pickBestVisibleBoxPart(targetObj)
+                    if not bp then return end
+                    if isChestNameOrContainer(string.lower(bp.Name)) then return end
+
                     local inNorthPole = (npModel ~= nil and targetObj:IsDescendantOf(npModel))
-                        or (npPos ~= nil and targetObj:IsA("BasePart") and (targetObj.Position - npPos).Magnitude <= 900)
+                        or (npPos ~= nil and (bp.Position - npPos).Magnitude <= 1100)
 
                     local sparkleHint = hasRealSparkle(targetObj)
                     local nameOk = isBoxNameMatch(lowName, parentLow)
@@ -2938,15 +2959,13 @@
                             or lowName:find("reward", 1, true) ~= nil
                             or lowName:find("loot", 1, true) ~= nil
                             or lowName:find("drop", 1, true) ~= nil
-                        if not (hasGiftContainer or hasBoxPart or hasEventWord or (inNorthPole and lowName == "model")) then
+                            or lowName:find("candy", 1, true) ~= nil
+                            or lowName:find("small", 1, true) ~= nil
+                        if not (hasGiftContainer or hasBoxPart or hasEventWord or inNorthPole) then
                             return
                         end
                     end
-
-                    local bp = pickBestVisibleBoxPart(targetObj)
-                    if not bp then return end
-                    if isChestNameOrContainer(string.lower(bp.Name)) then return end
-                    if not nameOk and bp.Size.Y < 0.75 then return end
+                    if not nameOk and bp.Size.Y < 0.35 and not inNorthPole then return end
 
                     -- Chống chạm rương Beli: bỏ qua mọi ứng viên nằm sát Rương vàng/bạc/kim cương (< 14 studs) trừ khi chắc chắn có Humanoid hoặc tên Gift/Present
                     local hasHumMob = targetObj:FindFirstChildOfClass("Humanoid") ~= nil
@@ -3126,12 +3145,16 @@
                             st.lastTrans = transNow
                         end
 
+                        if bestBox:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil then
+                            hrp.CFrame = CFrame.new(bestPart.Position + Vector3.new(0, 1.4, 0))
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                        end
                         triggerPromptOrTouch(bestBox, true)
                         local hum = bestBox:FindFirstChildOfClass("Humanoid")
                         local inEnemies = enemies ~= nil and bestBox:IsDescendantOf(enemies)
                         local usedMobCombat = (hum and hum.Health > 0 and inEnemies)
                             and engageTarget(bestBox, bestBox.Name, _G.SelectWeapon, false)
-                        if (not usedMobCombat) and type(RuntimeEnv.HAOTOOL_ATTACK_PROP) == "function" then
+                        if (not usedMobCombat) and bestBox.Parent and type(RuntimeEnv.HAOTOOL_ATTACK_PROP) == "function" then
                             RuntimeEnv.HAOTOOL_ATTACK_PROP(bestBox, bestPart, _G.SelectWeapon, true)
                         end
                         task.wait(0.08)
@@ -3153,8 +3176,8 @@
                                 if clearFarmTarget then clearFarmTarget() end
                                 pcall(setNoclip, false)
                             end
-                        elseif (os.clock() - st.lastProgressAt) >= 3.2 then
-                            -- Hộp quà trang trí tĩnh không nhận sát thương sau 3.2s đánh cận chiến -> bỏ qua 5 phút
+                        elseif (os.clock() - st.lastProgressAt) >= 4.8 then
+                            -- Hộp quà trang trí tĩnh không nhận sát thương sau 4.8s chạm + đánh cận chiến -> bỏ qua 5 phút
                             xmas.ignoredBoxes[bestBox] = os.clock() + 300
                             xmas.boxState[bestBox] = nil
                             xmas.boxScanAt = 0
@@ -3394,7 +3417,7 @@
                 xmas.candyCampIdx = 1
             end
             local stopItem = route[xmas.candyCampIdx]
-            local targetPos = stopItem.pos + Vector3.new(0, 110, 0)
+            local targetPos = stopItem.pos + Vector3.new(0, 68, 0)
             local dist = (hrp.Position - stopItem.pos).Magnitude
 
             if dist > 260 then
@@ -3406,7 +3429,8 @@
                     if not curR then return true end
                     if (os.clock() - xmas.candyPatrolQuickAt) >= 0.45 then
                         xmas.candyPatrolQuickAt = os.clock()
-                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 950) then
+                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 1100) then
+                            xmas.boxScanAt = 0
                             return true
                         end
                     end
@@ -3416,17 +3440,17 @@
                 return true
             end
 
-            -- Đã tới điểm đảo: dừng 1.65s để Roblox stream Hộp Quà đầy đủ rồi mới chuyển sang đảo kế tiếp!
+            -- Đã tới điểm đảo: dừng 2.6s ở cao độ 68 để Roblox stream đủ các hộp quà nhỏ quanh nhà rồi mới đổi đảo!
             if xmas.candyPatrolWaitUntil == 0 then
-                xmas.candyPatrolWaitUntil = now + 1.65
+                xmas.candyPatrolWaitUntil = now + 2.6
                 xmas.boxScanAt = 0
                 holdWaitHover(targetPos)
-                setXmasStatus(string.format("🔍 Đang kiểm tra Hộp Quà tại %s (%d/%d)...", stopItem.name, xmas.candyCampIdx, #route))
+                setXmasStatus(string.format("🔍 Đang quét Hộp Quà tại %s (%d/%d)...", stopItem.name, xmas.candyCampIdx, #route))
                 return true
             elseif now < xmas.candyPatrolWaitUntil then
-                if (now - xmas.boxScanAt) >= 0.6 then
+                if (now - xmas.boxScanAt) >= 0.55 then
                     xmas.boxScanAt = 0
-                    if hasAnyLiveBoxOrMobNear(npModel, npPos, hrp, 1800) then
+                    if hasAnyLiveBoxOrMobNear(npModel, npPos, hrp, 2200) then
                         xmas.candyPatrolWaitUntil = 0
                         return true
                     end
