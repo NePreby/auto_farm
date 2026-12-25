@@ -43,6 +43,8 @@ check(startTime - 7200, "25/12/2026", false)
 check(startTime - 0.1, "00:01", false)
 check(startTime, "60:00", true)
 contains(EventModule.Scan(false), "60:00")
+assert(not EventModule.GetWorldSummary():find("Quà Noel", 1, true))
+assert(not EventModule.GetWorldSummary():find("Lượt tiếp theo", 1, true))
 check(startTime + 20, "59:40", true)
 assert(not EventModule.GetSummary():find("60:00", 1, true), "Đếm ngược bị lưu từ lần quét trước")
 contains(check(startTime + 299.9, "55:01", true), "Đến giờ")
@@ -69,4 +71,18 @@ AutoFarmCandy = true
 contains(EventModule.GetChristmasStatus(false), "Đã bật Auto Noel")
 AutoChristmasEvent, AutoFarmCandy = false, false
 contains(EventModule.GetChristmasStatus(false), "đang tắt")
+
+-- Đồng hồ chạy mỗi giây, nhưng phần hiển thị chỉ tìm North Pole mỗi 5 giây.
+local elapsed, searches = 100000, 0
+os.clock = function() return elapsed end
+workspace.FindFirstChild = function(_, name)
+    if name == "Map" then searches = searches + 1 end
+end
+for i = 0, 59 do
+    elapsed, localTime = 100000 + i, startTime + 600 + i
+    contains(EventModule.GetChristmasStatus(false), string.format("%02d:%02d",
+        math.floor((3000 - i) / 60), (3000 - i) % 60))
+end
+assert(searches == 12, "Tần suất đọc bản đồ không đúng")
+assert(pending == 1, "Đã tạo thêm yêu cầu khi chưa nhận được dữ liệu túi đồ")
 print("Christmas countdown and status OK")

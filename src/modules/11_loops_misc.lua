@@ -86,7 +86,7 @@ task.spawn(function()
         task.wait((_G.AutoGachaFruit or _G.ChristmasAutoGacha) and 3 or 5)
         local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
         if not inRaidNow and (RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL or 0) <= os.clock() then
-            if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha
+            if _G.AutoGachaFruit and not _G.ChristmasAutoGacha and FruitStorage and FruitStorage.RollGacha
                 and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
                     FruitStorage.RollGacha(false)

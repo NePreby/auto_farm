@@ -1,5 +1,24 @@
 # HAOTOOL — Blox Fruits Script
 
+## Sự kiện Noel v5.6.4
+
+Tab **Sự kiện Noel** nằm ngay dưới **Boss & Sự kiện**. Tab này tập hợp lịch quà, Kẹo và hộp quà, Festive Gacha, Santa và Krampus. Các cài đặt đã lưu vẫn được giữ nguyên. Nút quay Festive đã chuyển từ **Trái ác quỷ** sang đây.
+
+Khi bật **Chỉ quay Festive Gacha**, chế độ quay Trái Ngẫu Nhiên 2 giờ sẽ tắt. Khi chưa đọc được số dư hoặc có dưới 250 Kẹo, lượt quay sẽ bị bỏ qua. Thông báo thành công cần xác nhận trừ đúng 250 Kẹo từ cùng nguồn số dư.
+
+Các bảng trạng thái chỉ làm mới khi tab tương ứng đang hiển thị. Đóng menu hoặc chuyển tab sẽ dừng cập nhật các bảng đã ẩn. Hoạt động đang chạy vẫn giữ nguyên.
+
+### Công cụ cửa sổ Windows
+
+Chỉ dùng một cách điều khiển tại một thời điểm để tránh bấm trùng. Công cụ Windows chạy độc lập và không cần nạp tập lệnh Lua.
+
+1. Nếu thiếu thư viện, chạy `python -m pip install -r noel_windows/requirements.txt` bằng Python 3.10 hoặc 3.11.
+2. Mở `Noel.cmd` rồi chọn chế độ mong muốn. Đưa cửa sổ Roblox ra trước và nhấn **F6**. Nhấn **F8** hoặc chuyển cửa sổ để dừng.
+3. Mở hội thoại Zioles. Công cụ chỉ chọn **Festive Gacha**, sau đó kiểm tra nút quay 250 Kẹo. Nút xám sẽ được bỏ qua. Khi không thấy số dư, công cụ chỉ bấm một lần trên nút xanh cho mỗi lần mở qua Zioles. Khi số dư hiển thị liên tục, công cụ có thể quay tiếp mỗi lần số dư giảm đúng 250 Kẹo.
+4. Để đập quà, đóng hội thoại và hướng camera về hộp trắng nơ đỏ. Công cụ dùng phím mũi tên, W và chuột trái. Hãy trang bị sẵn vũ khí. Công cụ chỉ nhận diện mục tiêu đang thấy trên màn hình, không tự tìm đường xuyên đảo.
+
+Đóng khung chat trước khi chạy. Công cụ xử lý ảnh tại máy. Nếu giao diện, ánh sáng hoặc góc nhìn thay đổi, nhận diện có thể sai. Hãy theo dõi các lượt đầu.
+
 ## Cách chạy trong game (Roblox Executor)
 
 ```lua
@@ -31,7 +50,8 @@ auto_farm/
     │   ├── 10_events.lua     # Auto Sự Kiện (Holiday, Pirate Raid, Cake Prince, Elite, Boss hiếm, Notifier)
     │   ├── 10b_race.lua      # Auto Nâng Tộc (Race V2 / V3 / V4, Mirage Blue Gear, Trial & Skill Tộc)
     │   ├── 11_loops_misc.lua # Vòng lặp Stats, Chest, Gacha, Speed/Jump, Anti-AFK, ESP, Dodge, Hop
-    │   └── 12_ui.lua         # Giao diện Fluent 9 tab, nút nổi H & đồng bộ cấu hình
+    │   ├── 11b_ui_status.lua # Làm mới trạng thái theo tab đang hiển thị
+    │   └── 12_ui.lua         # Giao diện Fluent 15 tab, nút nổi H & đồng bộ cấu hình
     ├── lib/
     │   └── fluent.lua        # Thư viện Fluent UI nhúng sẵn (tối ưu SelectTab 0ms)
     └── bootstrap.lua         # Lưu cache HaoToolHub & thực thi HAOTOOL_SOURCE

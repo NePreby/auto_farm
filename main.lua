@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.6.2"
+local RequestedScriptVersion = "5.6.4"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -1210,6 +1210,9 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         _G.AutoBuyChipOnDupFruit = false
     end
 end)()
+if _G.ChristmasAutoGacha then
+    _G.AutoGachaFruit = false
+end
 if _G.AutoFarmLevel and _G.AutoFarmMastery then
     _G.AutoFarmMastery = false
 end
@@ -17532,6 +17535,15 @@ end)()
     end
     local nextGachaAllowedAt = 0
     local lastGachaStatus = "Sẵn sàng kiểm tra Gacha (mỗi 2 giờ 1 lần, yêu cầu Lv 50+)"
+    local gachaBusy = false
+    function FruitStorage.WithGachaLock(callback, isManual)
+        if gachaBusy then return false, "Đang xử lý một lượt quay." end
+        gachaBusy = true
+        local ok, result, message = pcall(callback, isManual)
+        gachaBusy = false
+        if not ok then error(result, 0) end
+        return result, message
+    end
     local function formatDuration(sec)
         sec = math.max(0, math.floor(tonumber(sec) or 0))
         local h = math.floor(sec / 3600)
@@ -17635,7 +17647,9 @@ end)()
         return res ~= nil and res ~= false and res ~= 0 and res ~= "0" and res ~= ""
     end
     local function tryInvokeGachaRemotes()
+        if _G.ChristmasAutoGacha then return false, nil, "Festive only" end
         local okBuy, resBuy = safeCommF("Cousin", "Buy")
+        if _G.ChristmasAutoGacha then return false, nil, "Festive only" end
         if okBuy and isMeaningfulGachaResponse(resBuy) then
             return true, resBuy, "CommF_/Cousin"
         end
@@ -17714,6 +17728,7 @@ end)()
             or tLow:find("christmas", 1, true) ~= nil
     end
     local function clickZiolesDialogueConfirm(preferFestive)
+        if not preferFestive and _G.ChristmasAutoGacha then return false end
         local clicked = false
         pcall(function()
             local pg = Player:FindFirstChild("PlayerGui")
@@ -17728,8 +17743,8 @@ end)()
                 end
                 if preferFestive then
                     for _, info in ipairs(btns) do
-                        if not isSkipOrCancelText(info.txt) and (isFestiveDialogueText(info.txt)
-                            or info.txt:find("kẹo", 1, true) or info.txt:find("candy", 1, true)) then
+                        if not isSkipOrCancelText(info.txt) and isFestiveDialogueText(info.txt)
+                            and not info.txt:find("ngẫu nhiên", 1, true) and not info.txt:find("random", 1, true) then
                             fireGuiButtonClicks(info.btn)
                             clicked = true
                             return
@@ -17752,15 +17767,6 @@ end)()
                                 or info.txt == "có" or info.txt == "yes" or info.txt:find("đồng ý", 1, true)
                                 or info.txt:find("roll", 1, true)) then
                             fireGuiButtonClicks(info.btn)
-                            clicked = true
-                            return
-                        end
-                    end
-                    local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
-                    if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
-                        local oTxt = readBtnCombinedText(opt1)
-                        if not isSkipOrCancelText(oTxt) and not isFestiveDialogueText(oTxt) then
-                            fireGuiButtonClicks(opt1)
                             clicked = true
                             return
                         end
@@ -17822,6 +17828,7 @@ end)()
         return nil
     end
     local function triggerNearbyZiolesPrompt(preferFestive)
+        if not preferFestive and _G.ChristmasAutoGacha then return false end
         local npcs = workspace:FindFirstChild("NPCs")
         local containers = npcs and {npcs, workspace} or {workspace}
         local char = Player.Character
@@ -17879,8 +17886,6 @@ end)()
     FruitStorage.RollFestiveWinterGacha = function()
         local beforeFruits = snapshotOwnedFruitTools()
         RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 10
-        safeCommF("Cousin", "Christmas")
-        safeCommF("Cousin", "Winter")
         local wheelGui = findWinterGachaGuiInPlayerGui()
         if not wheelGui then
             triggerNearbyZiolesPrompt(true)
@@ -17904,8 +17909,8 @@ end)()
                         closeBtn = d
                     elseif not isSkipOrCancelText(tLow) and not tLow:find("vòng quay", 1, true)
                         and not tLow:find("xem", 1, true)
-                        and ((tLow:find("250", 1, true) and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)))
-                            or tLow:find("spin", 1, true) or tLow:find("roll", 1, true) or nLow:find("spin", 1, true) or nLow:find("roll", 1, true)) then
+                        and tLow:find("%f[%d]250%f[%D]") and not tLow:find("robux", 1, true)
+                        and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)) then
                         rollBtn = d
                     end
                 end
@@ -17931,9 +17936,9 @@ end)()
         if _G.AutoStoreFruit ~= false and FruitStorage.StoreNow then
             task.delay(0.6, function() FruitStorage.StoreNow(false) end)
         end
-        return (wonFruit ~= nil) or clickedSpin, wonFruit, (wheelGui ~= nil)
+        return clickedSpin, wonFruit, (wheelGui ~= nil)
     end
-    FruitStorage.RollGacha = function(isManual)
+    local function rollRegularGacha(isManual)
         local now = os.clock()
         if not isManual and now < nextGachaAllowedAt then
             return false, FruitStorage.GetGachaStatus()
@@ -18025,7 +18030,7 @@ end)()
             end
         end
         RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-        if newFruit or beliSpent then
+        if beliSpent then
             nextGachaAllowedAt = os.clock() + GACHA_COOLDOWN_SECONDS
             local fruitLabel = newFruit or "Trái mới trong Balo"
             lastGachaStatus = "Đã random: " .. fruitLabel .. " (hồi chiêu 2 giờ)"
@@ -18061,6 +18066,14 @@ end)()
             notify("🎰 Kết quả Gacha", msg, 8)
         end
         return false, msg
+    end
+    FruitStorage.RollGacha = function(isManual)
+        if _G.ChristmasAutoGacha then
+            local msg = "Đang bật chỉ quay Festive. Đã chặn lượt Trái Ngẫu Nhiên."
+            if isManual then notify("Festive Gacha", msg, 4) end
+            return false, msg
+        end
+        return FruitStorage.WithGachaLock(rollRegularGacha, isManual)
     end
     local DEALER_POS_BY_SEA = {
         [1] = Vector3.new(-655, 24, 1550),     -- Middle Town (Sea 1)
@@ -29965,7 +29978,7 @@ task.spawn(function()
                         end
                         FruitStorage.FlushBeforeHop()
                     end
-                    if _G.AutoGachaFruit == true and FruitStorage and FruitStorage.RollGacha
+                    if _G.AutoGachaFruit == true and not _G.ChristmasAutoGacha and FruitStorage and FruitStorage.RollGacha
                         and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🎲 Đang Random Trái (Gacha) trước khi Hop Server..."
                         FruitStorage.RollGacha(false)
@@ -31647,9 +31660,8 @@ end)()
             lastSantaAt = 0,
             santaMissingUntil = 0,
             lastTreeElfAt = 0,
-            lastGachaAt = 0,
             nextAutoGachaAt = 0,
-            lastProbeAt = 0,
+            festiveStatus = nil,
             lastDeliverDoneAt = 0,
             candyCampIdx = 1,
             candyCampEmptySince = 0,
@@ -31711,6 +31723,11 @@ end)()
             end
             return nil, NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3]
         end
+        local function isCandyBalance(name)
+            local key = string.lower(tostring(name)):gsub("[%s_%-]", "")
+            return key == "candy" or key == "candies" or key == "christmascandy"
+                or key == "christmascandies" or key == "candycount"
+        end
         local function readChristmasInventory(forceRefresh)
             local now = os.clock()
             local carriedGift = false
@@ -31734,16 +31751,15 @@ end)()
                 return xmas
             end
             xmas.invAt = now
-            local candy, stocks, orns = xmas.candy, xmas.stockings, xmas.ornaments
-            local foundCandySignal = xmas.candyKnown
+            local candy, candySource
+            local stocks, orns = xmas.stockings, xmas.ornaments
             pcall(function()
-                for _, attrHost in ipairs({ Player, getPlayerData() }) do
+                for index, attrHost in ipairs({ Player, getPlayerData() }) do
                     if attrHost and attrHost.GetAttributes then
                         for k, v in pairs(attrHost:GetAttributes()) do
                             local lk = string.lower(tostring(k))
-                            if (lk:find("candy", 1, true) or lk:find("candies", 1, true)) and tonumber(v) then
-                                candy = math.max(0, math.floor(tonumber(v)))
-                                foundCandySignal = true
+                            if isCandyBalance(lk) and tonumber(v) and tonumber(v) >= 0 then
+                                candy, candySource = math.floor(tonumber(v)), "attribute:" .. index .. ":" .. lk
                             end
                         end
                     end
@@ -31753,29 +31769,12 @@ end)()
                     for _, d in ipairs(data:GetDescendants()) do
                         if d:IsA("IntValue") or d:IsA("NumberValue") then
                             local ln = string.lower(d.Name)
-                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
-                                candy = math.max(0, math.floor(tonumber(d.Value) or 0))
-                                foundCandySignal = true
+                            if isCandyBalance(ln) and d.Value >= 0 then
+                                candy, candySource = math.floor(d.Value), d
                             elseif ln:find("stocking", 1, true) then
                                 stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
                             elseif ln:find("ornament", 1, true) then
                                 orns = math.max(0, math.floor(tonumber(d.Value) or 0))
-                            end
-                        end
-                    end
-                end
-                local pg = Player:FindFirstChildOfClass("PlayerGui")
-                local mainGui = pg and pg:FindFirstChild("Main")
-                if mainGui then
-                    for _, lbl in ipairs(mainGui:GetDescendants()) do
-                        if lbl:IsA("TextLabel") and type(lbl.Text) == "string" then
-                            local ln = string.lower(lbl.Name)
-                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
-                                local n = tonumber((lbl.Text:gsub(",", ""):match("(%d+)")))
-                                if n then
-                                    candy = n
-                                    foundCandySignal = true
-                                end
                             end
                         end
                     end
@@ -31786,20 +31785,19 @@ end)()
                 for key, entry in pairs(inv) do
                     if type(entry) == "table" then
                         local nm = string.lower(tostring(entry.Name or entry.name or key or ""))
-                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value or 1) or 0
-                        if nm:find("candy", 1, true) or nm:find("candies", 1, true) then
-                            candy = math.max(candy, math.floor(cnt))
-                            foundCandySignal = true
+                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value)
+                        if isCandyBalance(nm) and cnt and cnt >= 0 then
+                            candy, candySource = math.floor(cnt), "inventory:" .. nm
                         elseif nm:find("stocking", 1, true) then
-                            stocks = math.floor(cnt)
+                            stocks = math.floor(cnt or 1)
                         elseif nm:find("ornament", 1, true) then
-                            orns = math.floor(cnt)
+                            orns = math.floor(cnt or 1)
                         end
                     end
                 end
             end
-            xmas.candy, xmas.stockings, xmas.ornaments = candy, stocks, orns
-            xmas.candyKnown = foundCandySignal
+            xmas.candy, xmas.stockings, xmas.ornaments = candy or 0, stocks, orns
+            xmas.candyKnown, xmas.candySource = candy ~= nil, candySource
             return xmas
         end
         local function triggerPromptOrTouch(targetObj, doTouch)
@@ -32137,19 +32135,20 @@ end)()
             end
             return false
         end
-        local function tryRollWinterGacha(isManual)
+        local function rollWinterGacha(isManual)
             local now = os.clock()
-            if (not isManual) and now < xmas.nextAutoGachaAt then return false end
+            if not isManual and (not _G.ChristmasAutoGacha or now < xmas.nextAutoGachaAt) then return false end
             readChristmasInventory(true)
-            local beforeCandy = xmas.candy
-            if xmas.candyKnown and beforeCandy < 250 then
+            local beforeCandy, source = xmas.candy, xmas.candySource
+            if not source or beforeCandy < 250 then
                 xmas.nextAutoGachaAt = now + 20
                 if isManual then
-                    notify("🎰 Festive Gacha (250 Kẹo)", string.format("Cần 250 Kẹo để quay Vòng Quay Lễ Hội Mùa Đông (hiện có %d Kẹo).", beforeCandy), 6)
+                    notify("Festive Gacha", source and string.format("Chưa đủ Kẹo (%d/250).", beforeCandy)
+                        or "Chưa đọc được số dư Kẹo. Đã bỏ qua lượt quay.", 5)
                 end
                 return false
             end
-            xmas.lastGachaAt = now
+            xmas.festiveStatus = "Đang kiểm tra lượt 250 Kẹo…"
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = now + 15
             stopFarmMovement()
             local fallbackVec = Vector3.new(-655, 24, 1550)
@@ -32176,36 +32175,27 @@ end)()
                     end
                 end
             end
-            local rollOk, wonFruit, modalOpened = false, nil, false
-            if FruitStorage and FruitStorage.RollFestiveWinterGacha then
-                rollOk, wonFruit, modalOpened = FruitStorage.RollFestiveWinterGacha()
-            else
-                safeCommF("Cousin", "Christmas")
-                safeCommF("Cousin", "Winter")
+            if not isManual and not _G.ChristmasAutoGacha then
+                RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
+                return false
             end
+            local clicked, _, modalOpened = FruitStorage.RollFestiveWinterGacha()
             task.wait(0.3)
             readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-            xmas.lastProbeAt = os.clock()
-            local candySpent = (xmas.candyKnown and beforeCandy >= 250 and xmas.candy < beforeCandy)
-            if wonFruit or candySpent then
-                local rewardText = wonFruit or "Phần thưởng Lễ Hội Mùa Đông"
+            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
                 xmas.nextAutoGachaAt = os.clock() + 3
-                setXmasStatus("🎉 Đã quay Festive Gacha (250 Kẹo): " .. rewardText)
-                notify("🎉 Festive Gacha Thành Công!", "Nhận được: " .. rewardText .. "\nKẹo còn lại: " .. tostring(xmas.candy), 8)
+                xmas.festiveStatus = "Đã xác nhận 1 lượt, trừ 250 Kẹo."
+                notify("Festive Gacha", xmas.festiveStatus .. " Còn " .. xmas.candy .. " Kẹo.", 6)
                 return true
             end
             xmas.nextAutoGachaAt = os.clock() + 45
-            if isManual then
-                notify(
-                    "🎄 Vòng Quay Lễ Hội Mùa Đông",
-                    modalOpened
-                        and string.format("Đã mở Vòng Quay Lễ Hội Mùa Đông ở Zioles (Kẹo hiện đọc được: %d · yêu cầu 250 Kẹo).", xmas.candy)
-                        or "Đã tới cạnh Zioles — hãy mở bảng Festive Gacha để kiểm tra (cần 250 Kẹo).",
-                    7
-                )
-            end
+            xmas.festiveStatus = "Chưa xác nhận trừ 250 Kẹo. Không tính lượt."
+            if isManual then notify("Festive Gacha", xmas.festiveStatus, 5) end
             return false
+        end
+        local function tryRollWinterGacha(isManual)
+            return FruitStorage.WithGachaLock(rollWinterGacha, isManual)
         end
         stepCandyMobFarm = function()
             local now = os.clock()
@@ -32340,7 +32330,7 @@ end)()
                     return
                 end
             end
-            if _G.ChristmasAutoGacha == true and (xmas.candy >= 250 or not xmas.candyKnown) then
+            if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
                 if tryRollWinterGacha(false) then
                     return
                 end
@@ -32380,6 +32370,7 @@ end)()
             return prefix .. "Lượt tiếp theo sau " .. formatClockShort(nextIn)
         end
         local refreshingInventory = false
+        local poleCheckedAt, poleVisible = -math.huge, false
         function EventModule.GetChristmasStatus(forceRefresh)
             if forceRefresh then
                 readChristmasInventory(true)
@@ -32390,20 +32381,28 @@ end)()
                     refreshingInventory = false
                 end)
             end
-            local npModel = findNorthPoleIsland()
+            local now = os.clock()
+            if forceRefresh or now - poleCheckedAt >= 5 then
+                poleVisible = findNorthPoleIsland() ~= nil
+                poleCheckedAt = now
+            end
             local hourText = EventModule.GetChristmasScanLine(true)
-            local gacha2hText = (FruitStorage and FruitStorage.GetGachaStatus) and FruitStorage.GetGachaStatus() or "Sẵn sàng"
+            local festiveText = "Đang tắt"
+            if _G.ChristmasAutoGacha then
+                festiveText = xmas.festiveStatus or (not xmas.candyKnown and "Chờ số dư Kẹo"
+                    or (xmas.candy < 250 and "Chưa đủ 250 Kẹo" or "Đủ 250 Kẹo"))
+            end
             local activeDesc = "Auto Noel và Farm Kẹo đang tắt."
             if _G.AutoChristmasEvent or _G.AutoFarmCandy then
                 activeDesc = xmas.status or (_G.AutoChristmasEvent and "Đã bật Auto Noel." or "Đã bật Farm Kẹo.")
             end
             return string.format(
-                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nRandom 2h: %s\nTrạng thái: %s",
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nFestive Gacha: %s\nTrạng thái: %s",
                 hourText,
-                npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
+                poleVisible and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
                 xmas.candyKnown and tostring(xmas.candy) or "—", xmas.stockings, xmas.ornaments,
-                gacha2hText,
+                festiveText,
                 activeDesc
             )
         end
@@ -32423,17 +32422,14 @@ end)()
             if _G.ChristmasAutoGacha ~= true then return false end
             if os.clock() < xmas.nextAutoGachaAt then return false end
             readChristmasInventory(false)
-            if xmas.candyKnown then
-                return xmas.candy >= 250
-            end
-            return (os.clock() - xmas.lastProbeAt) >= 180
+            return xmas.candyKnown and xmas.candy >= 250
         end
         function EventModule.RollWinterGachaIfReady()
             return tryRollWinterGacha(false)
         end
         function EventModule.ResetWinterGachaTimer()
             xmas.nextAutoGachaAt = 0
-            xmas.lastProbeAt = 0
+            xmas.festiveStatus = nil
         end
         function EventModule.TeleportToScientistU31()
             task.spawn(function()
@@ -32549,6 +32545,9 @@ end)()
             notify("Trạng thái sự kiện", summary, 5)
         end
         return summary
+    end
+    function EventModule.GetWorldSummary()
+        return cachedEventSummary
     end
     function EventModule.GetSummary()
         local line = EventModule.GetChristmasScanLine()
@@ -36986,7 +36985,7 @@ task.spawn(function()
         task.wait((_G.AutoGachaFruit or _G.ChristmasAutoGacha) and 3 or 5)
         local inRaidNow = type(RuntimeEnv.HAOTOOL_IS_IN_RAID_FN) == "function" and RuntimeEnv.HAOTOOL_IS_IN_RAID_FN() or false
         if not inRaidNow and (RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL or 0) <= os.clock() then
-            if _G.AutoGachaFruit and FruitStorage and FruitStorage.RollGacha
+            if _G.AutoGachaFruit and not _G.ChristmasAutoGacha and FruitStorage and FruitStorage.RollGacha
                 and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
                 runFeature("Auto Gacha", function()
                     FruitStorage.RollGacha(false)
@@ -37361,6 +37360,60 @@ function buildSystemDiagnostic()
     return status
 end
 end)()
+local function createTabRefresh(window)
+    local jobs = {}
+    local function visible(tab)
+        return RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken
+            and RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+            and window.Root.Visible and tab.Selected
+    end
+    local function tick(job)
+        job.timer = nil
+        if not visible(job.tab) then return end
+        job.busy = true
+        runFeature("Cập nhật " .. job.tab.Name, job.refresh)
+        job.busy = false
+        if visible(job.tab) then
+            local delay = type(job.interval) == "function" and job.interval() or job.interval
+            job.timer = task.delay(delay, tick, job)
+        end
+    end
+    local function sync(job)
+        if not visible(job.tab) then
+            if job.timer then
+                task.cancel(job.timer)
+                job.timer = nil
+            end
+        elseif not job.busy and not job.timer then
+            job.timer = task.defer(tick, job)
+        end
+    end
+    local function syncAll()
+        for _, job in ipairs(jobs) do sync(job) end
+    end
+    trackConnection(window.TabDisplay:GetPropertyChangedSignal("Text"):Connect(syncAll))
+    trackConnection(window.Root:GetPropertyChangedSignal("Visible"):Connect(syncAll))
+    local function onTab(tab, interval, refresh)
+        if not tab then return end
+        local job = { tab = tab, interval = interval, refresh = refresh }
+        table.insert(jobs, job)
+        sync(job)
+    end
+    local function bindStatus(tab, paragraph, interval, read)
+        if not paragraph or not paragraph.SetDesc then return end
+        local lastText
+        onTab(tab, interval, function()
+            local text = read()
+            if not visible(tab) or not text or text == "" then return end
+            local displayed = paragraph.DescLabel and paragraph.DescLabel.Text or lastText
+            if text ~= displayed then
+                paragraph:SetDesc(text)
+                lastText = text
+            end
+        end)
+    end
+    return onTab, bindStatus
+end
 local function buildMainInterface()
 RuntimeEnv.HAOTOOL_MENU_VISIBLE = true
 local uiInitializing = true
@@ -38042,9 +38095,10 @@ local function applyModernChrome()
     end)
 end
 applyModernChrome()
-local EXPECTED_TAB_COUNT = 14
+local expectedTabCount = 0
 local createdTabCount = 0
 local function addTabSafe(name, title, icon)
+    expectedTabCount = expectedTabCount + 1
     local ok, tabOrError = pcall(function()
         return Window:AddTab({ Title = title, Icon = icon or "" })
     end)
@@ -38068,6 +38122,7 @@ UITabs.Farm         = addTabSafe("Farm cấp",       "Farm cấp",       "swords
 UITabs.FruitMastery = addTabSafe("Cày Trái",       "Cày Trái",       "flame")
 UITabs.Resource     = addTabSafe("Xương & Đồ",     "Xương & Đồ",     "package")
 UITabs.BossEvent    = addTabSafe("Boss & Sự kiện", "Boss & Sự kiện", "crown")
+UITabs.Christmas    = addTabSafe("Sự kiện Noel",   "Sự kiện Noel",   "gift")
 UITabs.SeaHunt      = addTabSafe("Săn biển",       "Săn biển",       "waves")
 UITabs.Raid         = addTabSafe("Đột kích",       "Đột kích",       "zap")
 UITabs.Fruit        = addTabSafe("Trái ác quỷ",    "Trái ác quỷ",    "apple")
@@ -38078,6 +38133,7 @@ UITabs.Teleport     = addTabSafe("Dịch chuyển",    "Dịch chuyển",    "ma
 UITabs.ESP          = addTabSafe("Hiển thị ESP",   "Hiển thị ESP",   "eye")
 UITabs.Settings     = addTabSafe("Hệ thống",       "Hệ thống",       "settings")
 RuntimeEnv.HAOTOOL_TAB_COUNT = createdTabCount
+local onTab, bindStatus = createTabRefresh(Window)
 local currentBossNames = {}
 local bossStatusLabels = {}
 local bossStatusLabelToName = {}
@@ -38224,19 +38280,7 @@ runFeature("Giao diện Tổng quan", function()
         Title = Player.DisplayName .. "  ·  HAOTOOL v" .. RequestedScriptVersion,
         Content = buildOverviewContent(),
     })
-    local lastOverviewRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and overviewParagraph and overviewParagraph.SetDesc then
-                local nextTxt = buildOverviewContent()
-                if nextTxt ~= lastOverviewRendered then
-                    lastOverviewRendered = nextTxt
-                    pcall(function() overviewParagraph:SetDesc(nextTxt) end)
-                end
-            end
-        end
-    end)
+    bindStatus(MainTab, overviewParagraph, 2.5, buildOverviewContent)
     local QuickActionSection = MainTab:AddSection("Điều khiển nhanh")
     QuickActionSection:AddButton({
         Title = "Dừng toàn bộ Auto đang chạy",
@@ -38521,19 +38565,8 @@ runFeature("Giao diện Cày Trái", function()
         Title = "Trạng thái hiện tại",
         Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "Chưa bật chế độ cày thông thạo Trái."),
     })
-    local lastFmRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.5 or 5.5)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and fmStatusParagraph and fmStatusParagraph.SetDesc then
-                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
-                if txt ~= "" and txt ~= lastFmRendered then
-                    lastFmRendered = txt
-                    pcall(function() fmStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(FruitMasteryTab, fmStatusParagraph, 1.5, function()
+        return tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
     end)
     FruitMasterySection:AddToggle("AutoFarmFruitMasteryToggle", {
         Title = "Tự động cày Thông thạo Trái",
@@ -38651,20 +38684,9 @@ runFeature("Giao diện Xương & Đồ", function()
         Title = "Xương & lượt quay hiện tại",
         Content = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "Sẵn sàng kiểm tra số Xương và lượt quay Death King."),
     })
-    local lastBoneRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and boneStatusParagraph and boneStatusParagraph.SetDesc then
-                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
-                local txt = (br and br.GetStatus and br.GetStatus()) or tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
-                if txt ~= "" and txt ~= lastBoneRendered then
-                    lastBoneRendered = txt
-                    pcall(function() boneStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(ResourceTab, boneStatusParagraph, 3, function()
+        local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+        return (br and br.GetStatus and br.GetStatus()) or tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
     end)
     BoneSection:AddToggle("AutoFarmBone", {
         Title = "Tự động farm Xương (Lâu đài ma)",
@@ -38736,23 +38758,11 @@ runFeature("Giao diện Xương & Đồ", function()
     local SpecialItemSection = ResourceTab:AddSection("Vật phẩm mở Boss & mở Võ")
     local specialItemParagraph = SpecialItemSection:AddParagraph({
         Title = "Vật phẩm đặc biệt trong túi",
-        Content = (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus())
-            or "Đang kiểm tra Hallow/Fire Essence, Fist, Chalice, Keys...",
+        Content = "Đang kiểm tra Hallow/Fire Essence, Fist, Chalice, Keys...",
     })
-    local lastSpecialRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and specialItemParagraph and specialItemParagraph.SetDesc then
-                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
-                local txt = (sp and sp.GetStatus and sp.GetStatus()) or ""
-                if txt ~= "" and txt ~= lastSpecialRendered then
-                    lastSpecialRendered = txt
-                    pcall(function() specialItemParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(ResourceTab, specialItemParagraph, 2.5, function()
+        local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+        return sp and sp.GetStatus and sp.GetStatus()
     end)
     SpecialItemSection:AddToggle("AutoSummonBossItemsToggle", {
         Title = "Tự dùng vật phẩm triệu hồi & đánh Boss",
@@ -38938,15 +38948,16 @@ runFeature("Giao diện Boss & Sự kiện", function()
     local FarmEventSection = BossEventTab:AddSection("Sự kiện thế giới")
     local eventStatusParagraph = FarmEventSection:AddParagraph({
         Title = "Trạng thái sự kiện máy chủ",
-        Content = EventModule.GetSummary and EventModule.GetSummary() or "Đang quét...",
+        Content = "Đang quét sự kiện trong máy chủ...",
     })
+    bindStatus(BossEventTab, eventStatusParagraph, 2, EventModule.GetWorldSummary)
     FarmEventSection:AddButton({
         Title = "Quét lại sự kiện ngay",
         Callback = function()
             task.spawn(function()
-                local summary = EventModule.Scan and EventModule.Scan(true) or "Không có dữ liệu."
-                if eventStatusParagraph and eventStatusParagraph.SetDesc then
-                    pcall(function() eventStatusParagraph:SetDesc(summary) end)
+                EventModule.Scan(true)
+                if eventStatusParagraph and eventStatusParagraph.SetDesc and BossEventTab.Selected then
+                    eventStatusParagraph:SetDesc(EventModule.GetWorldSummary())
                 end
             end)
         end,
@@ -39024,21 +39035,8 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Title = "Tiến độ & Trạng thái Dough King",
         Content = "Bật Auto Dough King hoặc bấm nút 'Kiểm tra tiến độ Dough King' bên dưới để xem Ca Cao & 500 quái.",
     })
-    local lastDkStatusRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-            task.wait(vis and (_G.AutoDoughKing and 3.5 or 12.0) or 10.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and doughKingStatusParagraph and doughKingStatusParagraph.SetDesc
-                and EventModule.GetDoughKingStatus then
-                local st = EventModule.GetDoughKingStatus(false)
-                if st ~= lastDkStatusRendered then
-                    lastDkStatusRendered = st
-                    pcall(function() doughKingStatusParagraph:SetDesc(st) end)
-                end
-            end
-        end
+    bindStatus(BossEventTab, doughKingStatusParagraph, function() return _G.AutoDoughKing and 3.5 or 12 end, function()
+        return EventModule.GetDoughKingStatus(false)
     end)
     DoughKingSection:AddToggle("AutoDoughKingToggle", {
         Title = "👑 Tự động săn & triệu hồi Boss Dough King (Vua Bột — Biển 3)",
@@ -39148,35 +39146,21 @@ runFeature("Giao diện Boss & Sự kiện", function()
             if not v then stopFarmMovement() end
         end,
     })
-    local Christmas2026Section = BossEventTab:AddSection("Sự kiện Giáng Sinh 2026 (Update 31 · North Pole · Krampus)")
-    local christmasStatusParagraph = Christmas2026Section:AddParagraph({
-        Title = "Trạng thái Giáng Sinh 2026 & Update 31",
-        Content = "Đang cập nhật lịch quà Noel...",
+end)
+RunService.Heartbeat:Wait()
+runFeature("Giao diện Sự kiện Noel", function()
+    local tab = UITabs.Christmas
+    local overview = tab:AddSection("North Pole")
+    local status = overview:AddParagraph({
+        Title = "Lịch quà và nguyên liệu",
+        Content = "Đang cập nhật thông tin Noel...",
     })
-    local lastEventSummaryRendered, lastXmasRendered
-    local function refreshEventPanels()
-        local summary = EventModule.GetSummary()
-        if summary ~= lastEventSummaryRendered then
-            eventStatusParagraph:SetDesc(summary)
-            lastEventSummaryRendered = summary
-        end
-        local txt = EventModule.GetChristmasStatus(false)
-        if txt ~= lastXmasRendered then
-            christmasStatusParagraph:SetDesc(txt)
-            lastXmasRendered = txt
-        end
-    end
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
-                runFeature("Hiển thị sự kiện và lịch quà Noel", refreshEventPanels)
-            end
-            task.wait(1)
-        end
+    bindStatus(tab, status, 1, function()
+        return EventModule.GetChristmasStatus(false)
     end)
-    Christmas2026Section:AddToggle("AutoChristmasEventToggle", {
-        Title = "Bật Auto Sự Kiện Giáng Sinh 2026 (Update 31)",
-        Description = "Tự đi North Pole (cả 3 Sea), gom Quà :00, giao quà Santa -> 8 ống khói, farm Box/Elf & Krampus.",
+    overview:AddToggle("AutoChristmasEventToggle", {
+        Title = "Tự động sự kiện Noel",
+        Description = "Đến North Pole và thực hiện các hoạt động đã chọn bên dưới.",
         Default = _G.AutoChristmasEvent,
         Callback = function(v)
             _G.AutoChristmasEvent = v
@@ -39185,13 +39169,24 @@ runFeature("Giao diện Boss & Sự kiện", function()
             if not v then
                 stopFarmMovement()
             else
-                notify("Giáng Sinh 2026", "Đã bật Auto North Pole & Sự Kiện Update 31.", 5)
+                notify("Sự kiện Noel", "Đã bật Auto Noel.", 5)
             end
         end,
     })
-    Christmas2026Section:AddToggle("AutoFarmCandyToggle", {
-        Title = "Tự động Farm Kẹo (Candy — Đánh quái cùng cấp + Yêu tinh)",
-        Description = "Tự gom quái +/- 100 cấp farm Kẹo liên tục ở mọi Sea và hạ Yêu tinh / Hộp quà Giáng Sinh.",
+    overview:AddButton({
+        Title = "Đến North Pole",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToNorthPole then
+                    EventModule.TeleportToNorthPole()
+                end
+            end)
+        end,
+    })
+    local candy = tab:AddSection("Kẹo và hộp quà")
+    candy:AddToggle("AutoFarmCandyToggle", {
+        Title = "Tự động farm Kẹo",
+        Description = "Đánh quái cùng cấp và yêu tinh. Hoạt động cả khi tắt Auto Noel.",
         Default = _G.AutoFarmCandy,
         Callback = function(v)
             _G.AutoFarmCandy = v
@@ -39204,63 +39199,33 @@ runFeature("Giao diện Boss & Sự kiện", function()
             end
         end,
     })
-    Christmas2026Section:AddToggle("CandyIncludeNorthPoleToggle", {
-        Title = "Kết hợp giao quà Santa 8 ống khói & Gift Box khi farm Kẹo",
-        Description = "Tự ghé North Pole nhận quà Santa & giao 8 ống khói mỗi 30 phút để nhận thêm Kẹo.",
+    candy:AddToggle("CandyIncludeNorthPoleToggle", {
+        Title = "Ghé North Pole khi farm Kẹo",
+        Description = "Kết hợp giao quà của Santa và tìm hộp quà gần đảo.",
         Default = _G.CandyIncludeNorthPole,
         Callback = function(v) _G.CandyIncludeNorthPole = v end,
     })
-    Christmas2026Section:AddToggle("ChristmasHourlyPresentsToggle", {
-        Title = "Ưu tiên nhặt Quà Trái Ác Quỷ mỗi giờ (:00)",
-        Description = "Tự bay về North Pole quanh mốc :00 (25–27/12/2026), nhặt Quà / Trái rơi và cất rương an toàn.",
-        Default = _G.ChristmasHourlyPresents,
-        Callback = function(v) _G.ChristmasHourlyPresents = v end,
-    })
-    Christmas2026Section:AddToggle("ChristmasDeliveriesToggle", {
-        Title = "Tự nhận Santa & giao Kẹo tới 8 Ống Khói",
-        Description = "Nhận Candy Bag từ Santa Claus và tự bay giao đủ 8 ống khói tại North Pole.",
-        Default = _G.ChristmasDeliveries,
-        Callback = function(v) _G.ChristmasDeliveries = v end,
-    })
-    Christmas2026Section:AddToggle("ChristmasFarmGiftBoxesToggle", {
-        Title = "Tự đập Gift Box & farm Elf kiếm Stockings / Ornaments",
-        Description = "Phá hộp quà sự kiện và hạ Yêu tinh / Cướp quà tại North Pole.",
+    candy:AddToggle("ChristmasFarmGiftBoxesToggle", {
+        Title = "Đập hộp quà và đánh yêu tinh",
+        Description = "Thu thập Stockings và Ornaments tại North Pole.",
         Default = _G.ChristmasFarmGiftBoxes,
         Callback = function(v) _G.ChristmasFarmGiftBoxes = v end,
     })
-    Christmas2026Section:AddToggle("ChristmasAutoKrampusToggle", {
-        Title = "Tự triệu hồi & săn Boss Krampus (10 Stockings + 30 Ornaments)",
-        Description = "Nộp đủ nguyên liệu cho Tree Elf / vào cổng Krampus Lair và hạ Krampus.",
-        Default = _G.ChristmasAutoKrampus,
-        Callback = function(v)
-            _G.ChristmasAutoKrampus = v
-            RuntimeEnv._modeCacheAt = 0
-            if not v then stopFarmMovement() end
-        end,
-    })
-    Christmas2026Section:AddToggle("ChristmasAutoGachaToggle", {
-        Title = "Tự động Random Kẹo khi đủ 250 Kẹo (Festive Gacha)",
-        Description = "Khi đủ 250 Kẹo tự bay tới Zioles -> chọn Festive Gacha -> quay Vòng Quay Lễ Hội Mùa Đông -> tự cất Trái (chạy cả ngoài North Pole).",
+    local festive = tab:AddSection("Festive Gacha")
+    festive:AddToggle("ChristmasAutoGachaToggle", {
+        Title = "Chỉ quay Festive Gacha",
+        Description = "Mỗi lượt cần 250 Kẹo. Bật chế độ này sẽ tắt quay Trái Ngẫu Nhiên 2 giờ.",
         Default = _G.ChristmasAutoGacha,
         Callback = function(v)
             _G.ChristmasAutoGacha = v
+            if v then disableOtherCoreFarm("AutoGachaToggle", "AutoGachaFruit") end
             if v and EventModule and EventModule.ResetWinterGachaTimer then
                 EventModule.ResetWinterGachaTimer()
             end
         end,
     })
-    Christmas2026Section:AddButton({
-        Title = "🎄 Bay tới Đảo North Pole (Cả 3 Sea)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.TeleportToNorthPole then
-                    EventModule.TeleportToNorthPole()
-                end
-            end)
-        end,
-    })
-    Christmas2026Section:AddButton({
-        Title = "🎰 Quay Festive Winter Gacha ngay (250 Candy)",
+    festive:AddButton({
+        Title = "Quay Festive ngay (250 Kẹo)",
         Callback = function()
             task.spawn(function()
                 if EventModule and EventModule.RollWinterGachaNow then
@@ -39269,14 +39234,27 @@ runFeature("Giao diện Boss & Sự kiện", function()
             end)
         end,
     })
-    Christmas2026Section:AddButton({
-        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.TeleportToScientistU31 then
-                    EventModule.TeleportToScientistU31()
-                end
-            end)
+    local activities = tab:AddSection("Quà theo giờ, Santa và Krampus")
+    activities:AddToggle("ChristmasHourlyPresentsToggle", {
+        Title = "Ưu tiên nhận quà đầu giờ",
+        Description = "Nhận quà tại North Pole theo lịch từ 25 đến 27/12/2026.",
+        Default = _G.ChristmasHourlyPresents,
+        Callback = function(v) _G.ChristmasHourlyPresents = v end,
+    })
+    activities:AddToggle("ChristmasDeliveriesToggle", {
+        Title = "Giao quà giúp Santa",
+        Description = "Nhận túi từ Santa và giao quà qua 8 ống khói.",
+        Default = _G.ChristmasDeliveries,
+        Callback = function(v) _G.ChristmasDeliveries = v end,
+    })
+    activities:AddToggle("ChristmasAutoKrampusToggle", {
+        Title = "Triệu hồi và săn Krampus",
+        Description = "Cần 10 Stockings và 30 Ornaments tại Tree Elf.",
+        Default = _G.ChristmasAutoKrampus,
+        Callback = function(v)
+            _G.ChristmasAutoKrampus = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
         end,
     })
 end)
@@ -39291,22 +39269,11 @@ runFeature("Giao diện Săn biển", function()
     local SeaBoatSection = SeaHuntTab:AddSection("Radar & Lái thuyền Săn biển")
     local seaRadarParagraph = SeaBoatSection:AddParagraph({
         Title = "Radar biển & đảo đặc biệt",
-        Content = (sh and sh.GetLiveRadarSummary and sh.GetLiveRadarSummary()) or "Đang quét Mirage / Kitsune / Tiền Sử / Sea Beast...",
+        Content = "Đang quét Mirage / Kitsune / Tiền Sử / Sea Beast...",
     })
-    local lastSeaRadarRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and seaRadarParagraph and seaRadarParagraph.SetDesc
-                and RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary then
-                local txt = RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary()
-                if txt ~= lastSeaRadarRendered then
-                    lastSeaRadarRendered = txt
-                    pcall(function() seaRadarParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(SeaHuntTab, seaRadarParagraph, 2.5, function()
+        local radar = RuntimeEnv.HAOTOOL_SEA_HUNT
+        return radar and radar.GetLiveRadarSummary and radar.GetLiveRadarSummary()
     end)
     SeaBoatSection:AddToggle("AutoSailSeaEventToggle", {
         Title = "Tự mua thuyền & lái ra vùng Săn biển",
@@ -39710,19 +39677,8 @@ runFeature("Giao diện Trái ác quỷ", function()
         Title = "Trạng thái Săn & Hop Trái",
         Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or "Bật công tắc bên dưới để tự quét bản đồ, nhặt & cất Trái rồi đổi Server liên tục."),
     })
-    local lastFruitHopRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.2 or 5.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and fruitHopStatusParagraph and fruitHopStatusParagraph.SetDesc then
-                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or lastFruitStatus or "")
-                if txt ~= "" and txt ~= lastFruitHopRendered then
-                    lastFruitHopRendered = txt
-                    pcall(function() fruitHopStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(FruitTab, fruitHopStatusParagraph, 1.2, function()
+        return tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or lastFruitStatus or "")
     end)
     FruitHopSection:AddToggle("ServerHopNoFruitToggle", {
         Title = "Tự động Hop Server Nhặt & Cất Trái liên tục",
@@ -39921,6 +39877,11 @@ runFeature("Giao diện Trái ác quỷ", function()
         Description = "Mỗi 2 giờ tự tới Zioles chọn đúng 'Trái Ngẫu Nhiên' (tránh bấm nhầm Festive Gacha) và tự cất Trái vào Kho.",
         Default = _G.AutoGachaFruit,
         Callback = function(v)
+            if v and _G.ChristmasAutoGacha then
+                disableOtherCoreFarm("AutoGachaToggle", "AutoGachaFruit")
+                notify("Festive Gacha", "Hãy tắt chế độ chỉ quay Festive trước khi bật quay Trái Ngẫu Nhiên.", 4)
+                return
+            end
             _G.AutoGachaFruit = v
             if v and FruitStorage and FruitStorage.ResetGachaTimer then
                 FruitStorage.ResetGachaTimer()
@@ -39948,16 +39909,6 @@ runFeature("Giao diện Trái ác quỷ", function()
             task.spawn(function()
                 if FruitStorage and FruitStorage.RollGacha then
                     FruitStorage.RollGacha(true)
-                end
-            end)
-        end,
-    })
-    FruitActionSection:AddButton({
-        Title = "🎄 Random Kẹo ngay (Festive Gacha — 250 Kẹo)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.RollWinterGachaNow then
-                    EventModule.RollWinterGachaNow()
                 end
             end)
         end,
@@ -40106,23 +40057,11 @@ runFeature("Giao diện Võ & Kiếm", function()
         }
         local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
             Title = "Tiến độ Võ V1 / V2 & Thông thạo",
-            Content = (fsController and fsController.GetLiveSummaryText and fsController.GetLiveSummaryText())
-                or "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
+            Content = "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
         })
-        local lastFsRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoFightingStyleQuest and 2.2 or 6.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and fsLiveParagraph and fsLiveParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()
-                    if txt ~= lastFsRendered then
-                        lastFsRendered = txt
-                        pcall(function() fsLiveParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, fsLiveParagraph, function() return _G.AutoFightingStyleQuest and 2.2 or 6 end, function()
+            local fs = RuntimeEnv.HAOTOOL_FIGHTING_STYLES
+            return fs and fs.GetLiveSummaryText and fs.GetLiveSummaryText()
         end)
         FightingStyleQuestSection:AddDropdown("SelectedFightingStyleAutoDrop", {
             Title = "Chọn Võ mục tiêu",
@@ -40233,20 +40172,9 @@ runFeature("Giao diện Võ & Kiếm", function()
             Content = (swController and swController.GetCachedSummaryText and swController.GetCachedSummaryText())
                 or "Chọn Kiếm hoặc Song Kiếm bên dưới rồi bật Auto để chạy nhiệm vụ.",
         })
-        local lastSwRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSwordQuest and 2.5 or 6.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and swStatusParagraph and swStatusParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText()
-                    if txt ~= lastSwRendered then
-                        lastSwRendered = txt
-                        pcall(function() swStatusParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, swStatusParagraph, function() return _G.AutoSwordQuest and 2.5 or 6 end, function()
+            local swords = RuntimeEnv.HAOTOOL_SWORD_QUESTS
+            return swords and swords.GetLiveSummaryText and swords.GetLiveSummaryText()
         end)
         SwordQuestSection:AddDropdown("SelectedSwordAutoDrop", {
             Title = "Chọn Kiếm / Song Kiếm mục tiêu",
@@ -40338,21 +40266,9 @@ runFeature("Giao diện Võ & Kiếm", function()
             Title = "Tiến độ 6 Ải Puzzle & Nguyên liệu Soul Guitar",
             Content = "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto hoặc bấm 'Kiểm tra tiến độ' bên dưới.",
         })
-        local lastSgRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                task.wait(vis and (_G.AutoSoulGuitar and 3.0 or 12.0) or 10.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and sgStatusParagraph and sgStatusParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false)
-                    if txt ~= lastSgRendered then
-                        lastSgRendered = txt
-                        pcall(function() sgStatusParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, sgStatusParagraph, function() return _G.AutoSoulGuitar and 3 or 12 end, function()
+            local sg = RuntimeEnv.HAOTOOL_SOUL_GUITAR
+            return sg and sg.GetLiveSummaryText and sg.GetLiveSummaryText(false)
         end)
         local syncingSgToggle = false
         local autoSgToggle = SoulGuitarSection:AddToggle("AutoSoulGuitarToggle", {
@@ -40540,21 +40456,10 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         local RaceUpgradeSection = QuestsTab:AddSection("Nâng Tộc (Race V2 · V3 · V4)")
         local raceStatusParagraph = RaceUpgradeSection:AddParagraph({
             Title = "Trạng thái Tộc hiện tại",
-            Content = RaceModule.GetStatus and RaceModule.GetStatus() or "Đang kiểm tra tộc...",
+            Content = "Đang kiểm tra tộc...",
         })
-        local lastRaceStatusRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and raceStatusParagraph and raceStatusParagraph.SetDesc and RaceModule.GetStatus then
-                    local statusText = RaceModule.GetStatus()
-                    if statusText ~= lastRaceStatusRendered then
-                        lastRaceStatusRendered = statusText
-                        pcall(function() raceStatusParagraph:SetDesc(statusText) end)
-                    end
-                end
-            end
+        bindStatus(QuestsTab, raceStatusParagraph, 3, function()
+            return RaceModule.GetStatus and RaceModule.GetStatus()
         end)
         RaceUpgradeSection:AddToggle("AutoRaceV2Toggle", {
             Title = "Tự nâng Tộc V2 (Biển 2)",
@@ -40757,23 +40662,11 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
         local Secret3000Section = QuestsTab:AddSection("Nhiệm vụ Level 3000 (40 Bí mật Biển 1)")
         local secretLiveTaskParagraph = Secret3000Section:AddParagraph({
             Title = "Nhiệm vụ đang làm & hướng dẫn",
-            Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
-                or "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
+            Content = "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
         })
-        local lastSecretRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSecret3000 and 1.8 or 5.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and secretLiveTaskParagraph and secretLiveTaskParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText then
-                    local txt = RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText()
-                    if txt ~= lastSecretRendered then
-                        lastSecretRendered = txt
-                        pcall(function() secretLiveTaskParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(QuestsTab, secretLiveTaskParagraph, function() return _G.AutoSecret3000 and 1.8 or 5 end, function()
+            local secret = RuntimeEnv.HAOTOOL_SECRET3000
+            return secret and secret.GetLiveTaskBoxText and secret.GetLiveTaskBoxText()
         end)
         local syncingSecret3000Ui = false
         local secretAutoAllToggle = Secret3000Section:AddToggle("AutoSecret3000Toggle", {
@@ -41482,23 +41375,11 @@ runFeature("Giao diện Hệ thống", function()
         local PerformanceSection = SettingsTab:AddSection("Hiệu năng & Chống văng game")
         local ramHealthParagraph = PerformanceSection:AddParagraph({
             Title = "Tình trạng RAM & FPS",
-            Content = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary())
-                or "Đang đo RAM, FPS và số tính năng đang chạy...",
+            Content = "Đang đo RAM, FPS và số tính năng đang chạy...",
         })
-        local lastRamRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and ramHealthParagraph and ramHealthParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary then
-                    local txt = RuntimeEnv.HAOTOOL_PERF.GetHealthSummary()
-                    if txt ~= lastRamRendered then
-                        lastRamRendered = txt
-                        pcall(function() ramHealthParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(SettingsTab, ramHealthParagraph, 2.5, function()
+            local perf = RuntimeEnv.HAOTOOL_PERF
+            return perf and perf.GetHealthSummary and perf.GetHealthSummary()
         end)
         PerformanceSection:AddButton({
             Title = "🖥️ Tối ưu Treo Nhiều Acc / MuMu Player (15 FPS · 1 chạm)",
@@ -42068,14 +41949,14 @@ runFeature("Giao diện Chiến đấu", function()
         })
     end
 end)
-task.spawn(function()
-    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 8.0 or 4.5) or 12.0)
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and refreshBossInterface then
-            pcall(refreshBossInterface, false)
-        end
+do
+    local function interval() return _G.MultiAccMode and 8 or 4.5 end
+    local function refresh()
+        if refreshBossInterface then refreshBossInterface(false) end
     end
-end)
+    onTab(UITabs.BossEvent, interval, refresh)
+    onTab(UITabs.Teleport, interval, refresh)
+end
 local teleportOptionMap = {
         AutoFarmLevel = "AutoFarmLevel",
         AutoFarmBossQuestToggle = "AutoFarmBossQuest",
@@ -42425,7 +42306,7 @@ if type(teleportState) == "table" then
         notify("🔄 Đã khôi phục sau Hop Server", "Tiếp tục tự động chạy: " .. tostring(resumedMode) .. ".", 6)
     end
 end
-RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == EXPECTED_TAB_COUNT
+RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == expectedTabCount
 RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
 refreshStopAutoButtonVisibility()
 task.spawn(function()
@@ -42439,7 +42320,7 @@ notify(
     "Biển " .. WorldSea
         .. " · " .. #(WorldSea == 1 and QuestsSea1 or WorldSea == 2 and QuestsSea2 or QuestsSea3) .. " nhiệm vụ"
         .. " · " .. #islandNames .. " đảo"
-        .. "\nĐã nạp " .. createdTabCount .. "/" .. EXPECTED_TAB_COUNT .. " tab · Nhấn RightControl hoặc nút H để ẩn/hiện",
+        .. "\nĐã nạp " .. createdTabCount .. "/" .. expectedTabCount .. " tab · Nhấn RightControl hoặc nút H để ẩn/hiện",
     5
 )
 print("[HAOTOOL] v" .. RequestedScriptVersion .. " sẵn sàng (Biển " .. WorldSea .. ", " .. createdTabCount .. " tab)")

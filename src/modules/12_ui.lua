@@ -1,5 +1,5 @@
 ------------------------------------------------------------
--- PHẦN 7: GIAO DIỆN FLUENT — BỐ CỤC SLATE HIỆN ĐẠI (14 TAB)
+-- PHẦN 7: GIAO DIỆN FLUENT — BỐ CỤC SLATE HIỆN ĐẠI
 ------------------------------------------------------------
 
 -- Tách toàn bộ UI khỏi chunk chính để tránh chạm giới hạn local/register của Luau.
@@ -760,10 +760,11 @@ local function applyModernChrome()
 end
 applyModernChrome()
 
--- ==================== KHỞI TẠO 14 TAB CHUYÊN BIỆT ====================
-local EXPECTED_TAB_COUNT = 14
+-- ==================== KHỞI TẠO CÁC TAB ====================
+local expectedTabCount = 0
 local createdTabCount = 0
 local function addTabSafe(name, title, icon)
+    expectedTabCount = expectedTabCount + 1
     local ok, tabOrError = pcall(function()
         return Window:AddTab({ Title = title, Icon = icon or "" })
     end)
@@ -788,6 +789,7 @@ UITabs.Farm         = addTabSafe("Farm cấp",       "Farm cấp",       "swords
 UITabs.FruitMastery = addTabSafe("Cày Trái",       "Cày Trái",       "flame")
 UITabs.Resource     = addTabSafe("Xương & Đồ",     "Xương & Đồ",     "package")
 UITabs.BossEvent    = addTabSafe("Boss & Sự kiện", "Boss & Sự kiện", "crown")
+UITabs.Christmas    = addTabSafe("Sự kiện Noel",   "Sự kiện Noel",   "gift")
 UITabs.SeaHunt      = addTabSafe("Săn biển",       "Săn biển",       "waves")
 UITabs.Raid         = addTabSafe("Đột kích",       "Đột kích",       "zap")
 UITabs.Fruit        = addTabSafe("Trái ác quỷ",    "Trái ác quỷ",    "apple")
@@ -798,6 +800,7 @@ UITabs.Teleport     = addTabSafe("Dịch chuyển",    "Dịch chuyển",    "ma
 UITabs.ESP          = addTabSafe("Hiển thị ESP",   "Hiển thị ESP",   "eye")
 UITabs.Settings     = addTabSafe("Hệ thống",       "Hệ thống",       "settings")
 RuntimeEnv.HAOTOOL_TAB_COUNT = createdTabCount
+local onTab, bindStatus = createTabRefresh(Window)
 
 local currentBossNames = {}
 local bossStatusLabels = {}
@@ -952,19 +955,7 @@ runFeature("Giao diện Tổng quan", function()
         Content = buildOverviewContent(),
     })
 
-    local lastOverviewRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and overviewParagraph and overviewParagraph.SetDesc then
-                local nextTxt = buildOverviewContent()
-                if nextTxt ~= lastOverviewRendered then
-                    lastOverviewRendered = nextTxt
-                    pcall(function() overviewParagraph:SetDesc(nextTxt) end)
-                end
-            end
-        end
-    end)
+    bindStatus(MainTab, overviewParagraph, 2.5, buildOverviewContent)
 
     local QuickActionSection = MainTab:AddSection("Điều khiển nhanh")
 
@@ -1282,19 +1273,8 @@ runFeature("Giao diện Cày Trái", function()
         Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "Chưa bật chế độ cày thông thạo Trái."),
     })
 
-    local lastFmRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.5 or 5.5)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and fmStatusParagraph and fmStatusParagraph.SetDesc then
-                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
-                if txt ~= "" and txt ~= lastFmRendered then
-                    lastFmRendered = txt
-                    pcall(function() fmStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(FruitMasteryTab, fmStatusParagraph, 1.5, function()
+        return tostring(RuntimeEnv.HAOTOOL_FRUIT_MASTERY_STATUS or "")
     end)
 
     FruitMasterySection:AddToggle("AutoFarmFruitMasteryToggle", {
@@ -1423,20 +1403,9 @@ runFeature("Giao diện Xương & Đồ", function()
         Content = tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "Sẵn sàng kiểm tra số Xương và lượt quay Death King."),
     })
 
-    local lastBoneRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and boneStatusParagraph and boneStatusParagraph.SetDesc then
-                local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
-                local txt = (br and br.GetStatus and br.GetStatus()) or tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
-                if txt ~= "" and txt ~= lastBoneRendered then
-                    lastBoneRendered = txt
-                    pcall(function() boneStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(ResourceTab, boneStatusParagraph, 3, function()
+        local br = RuntimeEnv.HAOTOOL_BONE_RANDOMIZER
+        return (br and br.GetStatus and br.GetStatus()) or tostring(RuntimeEnv.HAOTOOL_BONE_STATUS or "")
     end)
 
     BoneSection:AddToggle("AutoFarmBone", {
@@ -1515,24 +1484,12 @@ runFeature("Giao diện Xương & Đồ", function()
 
     local specialItemParagraph = SpecialItemSection:AddParagraph({
         Title = "Vật phẩm đặc biệt trong túi",
-        Content = (RuntimeEnv.HAOTOOL_SPECIAL_ITEMS and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus and RuntimeEnv.HAOTOOL_SPECIAL_ITEMS.GetStatus())
-            or "Đang kiểm tra Hallow/Fire Essence, Fist, Chalice, Keys...",
+        Content = "Đang kiểm tra Hallow/Fire Essence, Fist, Chalice, Keys...",
     })
 
-    local lastSpecialRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and specialItemParagraph and specialItemParagraph.SetDesc then
-                local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
-                local txt = (sp and sp.GetStatus and sp.GetStatus()) or ""
-                if txt ~= "" and txt ~= lastSpecialRendered then
-                    lastSpecialRendered = txt
-                    pcall(function() specialItemParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(ResourceTab, specialItemParagraph, 2.5, function()
+        local sp = RuntimeEnv.HAOTOOL_SPECIAL_ITEMS
+        return sp and sp.GetStatus and sp.GetStatus()
     end)
 
     SpecialItemSection:AddToggle("AutoSummonBossItemsToggle", {
@@ -1742,16 +1699,17 @@ runFeature("Giao diện Boss & Sự kiện", function()
 
     local eventStatusParagraph = FarmEventSection:AddParagraph({
         Title = "Trạng thái sự kiện máy chủ",
-        Content = EventModule.GetSummary and EventModule.GetSummary() or "Đang quét...",
+        Content = "Đang quét sự kiện trong máy chủ...",
     })
+    bindStatus(BossEventTab, eventStatusParagraph, 2, EventModule.GetWorldSummary)
 
     FarmEventSection:AddButton({
         Title = "Quét lại sự kiện ngay",
         Callback = function()
             task.spawn(function()
-                local summary = EventModule.Scan and EventModule.Scan(true) or "Không có dữ liệu."
-                if eventStatusParagraph and eventStatusParagraph.SetDesc then
-                    pcall(function() eventStatusParagraph:SetDesc(summary) end)
+                EventModule.Scan(true)
+                if eventStatusParagraph and eventStatusParagraph.SetDesc and BossEventTab.Selected then
+                    eventStatusParagraph:SetDesc(EventModule.GetWorldSummary())
                 end
             end)
         end,
@@ -1840,21 +1798,8 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Content = "Bật Auto Dough King hoặc bấm nút 'Kiểm tra tiến độ Dough King' bên dưới để xem Ca Cao & 500 quái.",
     })
 
-    local lastDkStatusRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-            task.wait(vis and (_G.AutoDoughKing and 3.5 or 12.0) or 10.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and doughKingStatusParagraph and doughKingStatusParagraph.SetDesc
-                and EventModule.GetDoughKingStatus then
-                local st = EventModule.GetDoughKingStatus(false)
-                if st ~= lastDkStatusRendered then
-                    lastDkStatusRendered = st
-                    pcall(function() doughKingStatusParagraph:SetDesc(st) end)
-                end
-            end
-        end
+    bindStatus(BossEventTab, doughKingStatusParagraph, function() return _G.AutoDoughKing and 3.5 or 12 end, function()
+        return EventModule.GetDoughKingStatus(false)
     end)
 
     DoughKingSection:AddToggle("AutoDoughKingToggle", {
@@ -1975,40 +1920,24 @@ runFeature("Giao diện Boss & Sự kiện", function()
             if not v then stopFarmMovement() end
         end,
     })
+end)
+RunService.Heartbeat:Wait()
 
-    local Christmas2026Section = BossEventTab:AddSection("Sự kiện Giáng Sinh 2026 (Update 31 · North Pole · Krampus)")
-
-    local christmasStatusParagraph = Christmas2026Section:AddParagraph({
-        Title = "Trạng thái Giáng Sinh 2026 & Update 31",
-        Content = "Đang cập nhật lịch quà Noel...",
+-- ==================== TAB 6: SỰ KIỆN NOEL ====================
+runFeature("Giao diện Sự kiện Noel", function()
+    local tab = UITabs.Christmas
+    local overview = tab:AddSection("North Pole")
+    local status = overview:AddParagraph({
+        Title = "Lịch quà và nguyên liệu",
+        Content = "Đang cập nhật thông tin Noel...",
     })
-
-    local lastEventSummaryRendered, lastXmasRendered
-    local function refreshEventPanels()
-        local summary = EventModule.GetSummary()
-        if summary ~= lastEventSummaryRendered then
-            eventStatusParagraph:SetDesc(summary)
-            lastEventSummaryRendered = summary
-        end
-        local txt = EventModule.GetChristmasStatus(false)
-        if txt ~= lastXmasRendered then
-            christmasStatusParagraph:SetDesc(txt)
-            lastXmasRendered = txt
-        end
-    end
-
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then
-                runFeature("Hiển thị sự kiện và lịch quà Noel", refreshEventPanels)
-            end
-            task.wait(1)
-        end
+    bindStatus(tab, status, 1, function()
+        return EventModule.GetChristmasStatus(false)
     end)
 
-    Christmas2026Section:AddToggle("AutoChristmasEventToggle", {
-        Title = "Bật Auto Sự Kiện Giáng Sinh 2026 (Update 31)",
-        Description = "Tự đi North Pole (cả 3 Sea), gom Quà :00, giao quà Santa -> 8 ống khói, farm Box/Elf & Krampus.",
+    overview:AddToggle("AutoChristmasEventToggle", {
+        Title = "Tự động sự kiện Noel",
+        Description = "Đến North Pole và thực hiện các hoạt động đã chọn bên dưới.",
         Default = _G.AutoChristmasEvent,
         Callback = function(v)
             _G.AutoChristmasEvent = v
@@ -2017,14 +1946,26 @@ runFeature("Giao diện Boss & Sự kiện", function()
             if not v then
                 stopFarmMovement()
             else
-                notify("Giáng Sinh 2026", "Đã bật Auto North Pole & Sự Kiện Update 31.", 5)
+                notify("Sự kiện Noel", "Đã bật Auto Noel.", 5)
             end
         end,
     })
 
-    Christmas2026Section:AddToggle("AutoFarmCandyToggle", {
-        Title = "Tự động Farm Kẹo (Candy — Đánh quái cùng cấp + Yêu tinh)",
-        Description = "Tự gom quái +/- 100 cấp farm Kẹo liên tục ở mọi Sea và hạ Yêu tinh / Hộp quà Giáng Sinh.",
+    overview:AddButton({
+        Title = "Đến North Pole",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToNorthPole then
+                    EventModule.TeleportToNorthPole()
+                end
+            end)
+        end,
+    })
+
+    local candy = tab:AddSection("Kẹo và hộp quà")
+    candy:AddToggle("AutoFarmCandyToggle", {
+        Title = "Tự động farm Kẹo",
+        Description = "Đánh quái cùng cấp và yêu tinh. Hoạt động cả khi tắt Auto Noel.",
         Default = _G.AutoFarmCandy,
         Callback = function(v)
             _G.AutoFarmCandy = v
@@ -2038,70 +1979,36 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 
-    Christmas2026Section:AddToggle("CandyIncludeNorthPoleToggle", {
-        Title = "Kết hợp giao quà Santa 8 ống khói & Gift Box khi farm Kẹo",
-        Description = "Tự ghé North Pole nhận quà Santa & giao 8 ống khói mỗi 30 phút để nhận thêm Kẹo.",
+    candy:AddToggle("CandyIncludeNorthPoleToggle", {
+        Title = "Ghé North Pole khi farm Kẹo",
+        Description = "Kết hợp giao quà của Santa và tìm hộp quà gần đảo.",
         Default = _G.CandyIncludeNorthPole,
         Callback = function(v) _G.CandyIncludeNorthPole = v end,
     })
 
-    Christmas2026Section:AddToggle("ChristmasHourlyPresentsToggle", {
-        Title = "Ưu tiên nhặt Quà Trái Ác Quỷ mỗi giờ (:00)",
-        Description = "Tự bay về North Pole quanh mốc :00 (25–27/12/2026), nhặt Quà / Trái rơi và cất rương an toàn.",
-        Default = _G.ChristmasHourlyPresents,
-        Callback = function(v) _G.ChristmasHourlyPresents = v end,
-    })
-
-    Christmas2026Section:AddToggle("ChristmasDeliveriesToggle", {
-        Title = "Tự nhận Santa & giao Kẹo tới 8 Ống Khói",
-        Description = "Nhận Candy Bag từ Santa Claus và tự bay giao đủ 8 ống khói tại North Pole.",
-        Default = _G.ChristmasDeliveries,
-        Callback = function(v) _G.ChristmasDeliveries = v end,
-    })
-
-    Christmas2026Section:AddToggle("ChristmasFarmGiftBoxesToggle", {
-        Title = "Tự đập Gift Box & farm Elf kiếm Stockings / Ornaments",
-        Description = "Phá hộp quà sự kiện và hạ Yêu tinh / Cướp quà tại North Pole.",
+    candy:AddToggle("ChristmasFarmGiftBoxesToggle", {
+        Title = "Đập hộp quà và đánh yêu tinh",
+        Description = "Thu thập Stockings và Ornaments tại North Pole.",
         Default = _G.ChristmasFarmGiftBoxes,
         Callback = function(v) _G.ChristmasFarmGiftBoxes = v end,
     })
 
-    Christmas2026Section:AddToggle("ChristmasAutoKrampusToggle", {
-        Title = "Tự triệu hồi & săn Boss Krampus (10 Stockings + 30 Ornaments)",
-        Description = "Nộp đủ nguyên liệu cho Tree Elf / vào cổng Krampus Lair và hạ Krampus.",
-        Default = _G.ChristmasAutoKrampus,
-        Callback = function(v)
-            _G.ChristmasAutoKrampus = v
-            RuntimeEnv._modeCacheAt = 0
-            if not v then stopFarmMovement() end
-        end,
-    })
-
-    Christmas2026Section:AddToggle("ChristmasAutoGachaToggle", {
-        Title = "Tự động Random Kẹo khi đủ 250 Kẹo (Festive Gacha)",
-        Description = "Khi đủ 250 Kẹo tự bay tới Zioles -> chọn Festive Gacha -> quay Vòng Quay Lễ Hội Mùa Đông -> tự cất Trái (chạy cả ngoài North Pole).",
+    local festive = tab:AddSection("Festive Gacha")
+    festive:AddToggle("ChristmasAutoGachaToggle", {
+        Title = "Chỉ quay Festive Gacha",
+        Description = "Mỗi lượt cần 250 Kẹo. Bật chế độ này sẽ tắt quay Trái Ngẫu Nhiên 2 giờ.",
         Default = _G.ChristmasAutoGacha,
         Callback = function(v)
             _G.ChristmasAutoGacha = v
+            if v then disableOtherCoreFarm("AutoGachaToggle", "AutoGachaFruit") end
             if v and EventModule and EventModule.ResetWinterGachaTimer then
                 EventModule.ResetWinterGachaTimer()
             end
         end,
     })
 
-    Christmas2026Section:AddButton({
-        Title = "🎄 Bay tới Đảo North Pole (Cả 3 Sea)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.TeleportToNorthPole then
-                    EventModule.TeleportToNorthPole()
-                end
-            end)
-        end,
-    })
-
-    Christmas2026Section:AddButton({
-        Title = "🎰 Quay Festive Winter Gacha ngay (250 Candy)",
+    festive:AddButton({
+        Title = "Quay Festive ngay (250 Kẹo)",
         Callback = function()
             task.spawn(function()
                 if EventModule and EventModule.RollWinterGachaNow then
@@ -2111,20 +2018,35 @@ runFeature("Giao diện Boss & Sự kiện", function()
         end,
     })
 
-    Christmas2026Section:AddButton({
-        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.TeleportToScientistU31 then
-                    EventModule.TeleportToScientistU31()
-                end
-            end)
+    local activities = tab:AddSection("Quà theo giờ, Santa và Krampus")
+    activities:AddToggle("ChristmasHourlyPresentsToggle", {
+        Title = "Ưu tiên nhận quà đầu giờ",
+        Description = "Nhận quà tại North Pole theo lịch từ 25 đến 27/12/2026.",
+        Default = _G.ChristmasHourlyPresents,
+        Callback = function(v) _G.ChristmasHourlyPresents = v end,
+    })
+
+    activities:AddToggle("ChristmasDeliveriesToggle", {
+        Title = "Giao quà giúp Santa",
+        Description = "Nhận túi từ Santa và giao quà qua 8 ống khói.",
+        Default = _G.ChristmasDeliveries,
+        Callback = function(v) _G.ChristmasDeliveries = v end,
+    })
+
+    activities:AddToggle("ChristmasAutoKrampusToggle", {
+        Title = "Triệu hồi và săn Krampus",
+        Description = "Cần 10 Stockings và 30 Ornaments tại Tree Elf.",
+        Default = _G.ChristmasAutoKrampus,
+        Callback = function(v)
+            _G.ChristmasAutoKrampus = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
         end,
     })
 end)
 RunService.Heartbeat:Wait()
 
--- ==================== TAB 6: SĂN BIỂN ====================
+-- ==================== TAB 7: SĂN BIỂN ====================
 local SeaHuntTab = UITabs.SeaHunt
 runFeature("Giao diện Săn biển", function()
     local sh = RuntimeEnv.HAOTOOL_SEA_HUNT
@@ -2137,23 +2059,12 @@ runFeature("Giao diện Săn biển", function()
 
     local seaRadarParagraph = SeaBoatSection:AddParagraph({
         Title = "Radar biển & đảo đặc biệt",
-        Content = (sh and sh.GetLiveRadarSummary and sh.GetLiveRadarSummary()) or "Đang quét Mirage / Kitsune / Tiền Sử / Sea Beast...",
+        Content = "Đang quét Mirage / Kitsune / Tiền Sử / Sea Beast...",
     })
 
-    local lastSeaRadarRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and seaRadarParagraph and seaRadarParagraph.SetDesc
-                and RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary then
-                local txt = RuntimeEnv.HAOTOOL_SEA_HUNT.GetLiveRadarSummary()
-                if txt ~= lastSeaRadarRendered then
-                    lastSeaRadarRendered = txt
-                    pcall(function() seaRadarParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(SeaHuntTab, seaRadarParagraph, 2.5, function()
+        local radar = RuntimeEnv.HAOTOOL_SEA_HUNT
+        return radar and radar.GetLiveRadarSummary and radar.GetLiveRadarSummary()
     end)
 
     SeaBoatSection:AddToggle("AutoSailSeaEventToggle", {
@@ -2473,7 +2384,7 @@ runFeature("Giao diện Săn biển", function()
     })
 end)
 
--- ==================== TAB 7: ĐỘT KÍCH ====================
+-- ==================== TAB 8: ĐỘT KÍCH ====================
 local RaidTab = UITabs.Raid
 runFeature("Giao diện Đột kích", function()
     local RaidMainSection = RaidTab:AddSection("Đột kích Trái & Thức tỉnh")
@@ -2605,7 +2516,7 @@ runFeature("Giao diện Đột kích", function()
 end)
 RunService.Heartbeat:Wait()
 
--- ==================== TAB 8: TRÁI ÁC QUỶ ====================
+-- ==================== TAB 9: TRÁI ÁC QUỶ ====================
 local FruitTab = UITabs.Fruit
 runFeature("Giao diện Trái ác quỷ", function()
     local FruitHopSection = FruitTab:AddSection("Hop Server Nhặt Trái Tự Động (Săn Trái Liên Tục)")
@@ -2615,19 +2526,8 @@ runFeature("Giao diện Trái ác quỷ", function()
         Content = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or "Bật công tắc bên dưới để tự quét bản đồ, nhặt & cất Trái rồi đổi Server liên tục."),
     })
 
-    local lastFruitHopRendered = nil
-    task.spawn(function()
-        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 1.2 or 5.0)
-            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                and fruitHopStatusParagraph and fruitHopStatusParagraph.SetDesc then
-                local txt = tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or lastFruitStatus or "")
-                if txt ~= "" and txt ~= lastFruitHopRendered then
-                    lastFruitHopRendered = txt
-                    pcall(function() fruitHopStatusParagraph:SetDesc(txt) end)
-                end
-            end
-        end
+    bindStatus(FruitTab, fruitHopStatusParagraph, 1.2, function()
+        return tostring(RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS or lastFruitStatus or "")
     end)
 
     FruitHopSection:AddToggle("ServerHopNoFruitToggle", {
@@ -2844,6 +2744,11 @@ runFeature("Giao diện Trái ác quỷ", function()
         Description = "Mỗi 2 giờ tự tới Zioles chọn đúng 'Trái Ngẫu Nhiên' (tránh bấm nhầm Festive Gacha) và tự cất Trái vào Kho.",
         Default = _G.AutoGachaFruit,
         Callback = function(v)
+            if v and _G.ChristmasAutoGacha then
+                disableOtherCoreFarm("AutoGachaToggle", "AutoGachaFruit")
+                notify("Festive Gacha", "Hãy tắt chế độ chỉ quay Festive trước khi bật quay Trái Ngẫu Nhiên.", 4)
+                return
+            end
             _G.AutoGachaFruit = v
             if v and FruitStorage and FruitStorage.ResetGachaTimer then
                 FruitStorage.ResetGachaTimer()
@@ -2874,17 +2779,6 @@ runFeature("Giao diện Trái ác quỷ", function()
             task.spawn(function()
                 if FruitStorage and FruitStorage.RollGacha then
                     FruitStorage.RollGacha(true)
-                end
-            end)
-        end,
-    })
-
-    FruitActionSection:AddButton({
-        Title = "🎄 Random Kẹo ngay (Festive Gacha — 250 Kẹo)",
-        Callback = function()
-            task.spawn(function()
-                if EventModule and EventModule.RollWinterGachaNow then
-                    EventModule.RollWinterGachaNow()
                 end
             end)
         end,
@@ -3035,7 +2929,7 @@ runFeature("Giao diện Trái ác quỷ", function()
     })
 end)
 
--- ==================== TAB 9: VÕ & KIẾM ====================
+-- ==================== TAB 10: VÕ & KIẾM ====================
 local WeaponsTab = UITabs.Weapons
 runFeature("Giao diện Võ & Kiếm", function()
     do
@@ -3047,24 +2941,12 @@ runFeature("Giao diện Võ & Kiếm", function()
 
         local fsLiveParagraph = FightingStyleQuestSection:AddParagraph({
             Title = "Tiến độ Võ V1 / V2 & Thông thạo",
-            Content = (fsController and fsController.GetLiveSummaryText and fsController.GetLiveSummaryText())
-                or "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
+            Content = "Chọn Võ V1 / V2 bên dưới rồi bật Auto để cày Mastery và mở khóa.",
         })
 
-        local lastFsRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoFightingStyleQuest and 2.2 or 6.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and fsLiveParagraph and fsLiveParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_FIGHTING_STYLES and RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_FIGHTING_STYLES.GetLiveSummaryText()
-                    if txt ~= lastFsRendered then
-                        lastFsRendered = txt
-                        pcall(function() fsLiveParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, fsLiveParagraph, function() return _G.AutoFightingStyleQuest and 2.2 or 6 end, function()
+            local fs = RuntimeEnv.HAOTOOL_FIGHTING_STYLES
+            return fs and fs.GetLiveSummaryText and fs.GetLiveSummaryText()
         end)
 
         FightingStyleQuestSection:AddDropdown("SelectedFightingStyleAutoDrop", {
@@ -3187,20 +3069,9 @@ runFeature("Giao diện Võ & Kiếm", function()
                 or "Chọn Kiếm hoặc Song Kiếm bên dưới rồi bật Auto để chạy nhiệm vụ.",
         })
 
-        local lastSwRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSwordQuest and 2.5 or 6.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and swStatusParagraph and swStatusParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SWORD_QUESTS and RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_SWORD_QUESTS.GetLiveSummaryText()
-                    if txt ~= lastSwRendered then
-                        lastSwRendered = txt
-                        pcall(function() swStatusParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, swStatusParagraph, function() return _G.AutoSwordQuest and 2.5 or 6 end, function()
+            local swords = RuntimeEnv.HAOTOOL_SWORD_QUESTS
+            return swords and swords.GetLiveSummaryText and swords.GetLiveSummaryText()
         end)
 
         SwordQuestSection:AddDropdown("SelectedSwordAutoDrop", {
@@ -3302,21 +3173,9 @@ runFeature("Giao diện Võ & Kiếm", function()
             Content = "Yêu cầu Cấp ≥ 2300 tại Biển 3 (Haunted Castle) — bật Auto hoặc bấm 'Kiểm tra tiến độ' bên dưới.",
         })
 
-        local lastSgRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                local vis = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                task.wait(vis and (_G.AutoSoulGuitar and 3.0 or 12.0) or 10.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and sgStatusParagraph and sgStatusParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SOUL_GUITAR and RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText then
-                    local txt = RuntimeEnv.HAOTOOL_SOUL_GUITAR.GetLiveSummaryText(false)
-                    if txt ~= lastSgRendered then
-                        lastSgRendered = txt
-                        pcall(function() sgStatusParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(WeaponsTab, sgStatusParagraph, function() return _G.AutoSoulGuitar and 3 or 12 end, function()
+            local sg = RuntimeEnv.HAOTOOL_SOUL_GUITAR
+            return sg and sg.GetLiveSummaryText and sg.GetLiveSummaryText(false)
         end)
 
         local syncingSgToggle = false
@@ -3454,7 +3313,7 @@ runFeature("Giao diện Võ & Kiếm", function()
 end)
 RunService.Heartbeat:Wait()
 
--- ==================== TAB 10: NHIỆM VỤ & TỘC ====================
+-- ==================== TAB 11: NHIỆM VỤ & TỘC ====================
 local QuestsTab = UITabs.Quests
 runFeature("Giao diện Nhiệm vụ & Tộc", function()
     do
@@ -3526,22 +3385,11 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
 
         local raceStatusParagraph = RaceUpgradeSection:AddParagraph({
             Title = "Trạng thái Tộc hiện tại",
-            Content = RaceModule.GetStatus and RaceModule.GetStatus() or "Đang kiểm tra tộc...",
+            Content = "Đang kiểm tra tộc...",
         })
 
-        local lastRaceStatusRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 3.0 or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and raceStatusParagraph and raceStatusParagraph.SetDesc and RaceModule.GetStatus then
-                    local statusText = RaceModule.GetStatus()
-                    if statusText ~= lastRaceStatusRendered then
-                        lastRaceStatusRendered = statusText
-                        pcall(function() raceStatusParagraph:SetDesc(statusText) end)
-                    end
-                end
-            end
+        bindStatus(QuestsTab, raceStatusParagraph, 3, function()
+            return RaceModule.GetStatus and RaceModule.GetStatus()
         end)
 
         RaceUpgradeSection:AddToggle("AutoRaceV2Toggle", {
@@ -3771,24 +3619,12 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
 
         local secretLiveTaskParagraph = Secret3000Section:AddParagraph({
             Title = "Nhiệm vụ đang làm & hướng dẫn",
-            Content = (RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText())
-                or "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
+            Content = "Bật công tắc bên dưới để bắt đầu làm 40 Bí mật mở cấp 3000.",
         })
 
-        local lastSecretRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.AutoSecret3000 and 1.8 or 5.0) or 9.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and secretLiveTaskParagraph and secretLiveTaskParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_SECRET3000 and RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText then
-                    local txt = RuntimeEnv.HAOTOOL_SECRET3000.GetLiveTaskBoxText()
-                    if txt ~= lastSecretRendered then
-                        lastSecretRendered = txt
-                        pcall(function() secretLiveTaskParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(QuestsTab, secretLiveTaskParagraph, function() return _G.AutoSecret3000 and 1.8 or 5 end, function()
+            local secret = RuntimeEnv.HAOTOOL_SECRET3000
+            return secret and secret.GetLiveTaskBoxText and secret.GetLiveTaskBoxText()
         end)
 
         local syncingSecret3000Ui = false
@@ -4094,7 +3930,7 @@ runFeature("Giao diện Nhiệm vụ & Tộc", function()
     end
 end)
 
--- ==================== TAB 12: DỊCH CHUYỂN ====================
+-- ==================== TAB 13: DỊCH CHUYỂN ====================
 local TeleportTab = UITabs.Teleport
 runFeature("Giao diện Dịch chuyển", function()
     local IslandSection = TeleportTab:AddSection("Đảo tại Biển " .. WorldSea)
@@ -4450,7 +4286,7 @@ runFeature("Giao diện Dịch chuyển", function()
 end)
 RunService.Heartbeat:Wait()
 
--- ==================== TAB 13: HIỂN THỊ ESP ====================
+-- ==================== TAB 14: HIỂN THỊ ESP ====================
 local ESPTab = UITabs.ESP
 runFeature("Giao diện ESP", function()
     local ESPTargetSection = ESPTab:AddSection("Đối tượng hiển thị")
@@ -4558,7 +4394,7 @@ runFeature("Giao diện ESP", function()
     })
 end)
 
--- ==================== TAB 14: HỆ THỐNG ====================
+-- ==================== TAB 15: HỆ THỐNG ====================
 local SettingsTab = UITabs.Settings
 runFeature("Giao diện Hệ thống", function()
     do
@@ -4566,24 +4402,12 @@ runFeature("Giao diện Hệ thống", function()
 
         local ramHealthParagraph = PerformanceSection:AddParagraph({
             Title = "Tình trạng RAM & FPS",
-            Content = (RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary())
-                or "Đang đo RAM, FPS và số tính năng đang chạy...",
+            Content = "Đang đo RAM, FPS và số tính năng đang chạy...",
         })
 
-        local lastRamRendered = nil
-        task.spawn(function()
-            while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-                task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.5 or 6.0)
-                if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
-                    and ramHealthParagraph and ramHealthParagraph.SetDesc
-                    and RuntimeEnv.HAOTOOL_PERF and RuntimeEnv.HAOTOOL_PERF.GetHealthSummary then
-                    local txt = RuntimeEnv.HAOTOOL_PERF.GetHealthSummary()
-                    if txt ~= lastRamRendered then
-                        lastRamRendered = txt
-                        pcall(function() ramHealthParagraph:SetDesc(txt) end)
-                    end
-                end
-            end
+        bindStatus(SettingsTab, ramHealthParagraph, 2.5, function()
+            local perf = RuntimeEnv.HAOTOOL_PERF
+            return perf and perf.GetHealthSummary and perf.GetHealthSummary()
         end)
 
         PerformanceSection:AddButton({
@@ -4970,7 +4794,7 @@ runFeature("Giao diện Hệ thống", function()
 end)
 RunService.Heartbeat:Wait()
 
--- ==================== TAB 11: CHIẾN ĐẤU ====================
+-- ==================== TAB 12: CHIẾN ĐẤU ====================
 local CombatTab = UITabs.Combat
 runFeature("Giao diện Chiến đấu", function()
     do
@@ -5228,15 +5052,15 @@ end)
 -- PHẦN 8: ĐỒNG BỘ TRẠNG THÁI & HOÀN TẤT
 ------------------------------------------------------------
 
--- Chỉ cập nhật danh sách Boss khi cửa sổ đang mở để tiết kiệm CPU.
-task.spawn(function()
-    while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
-        task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and (_G.MultiAccMode and 8.0 or 4.5) or 12.0)
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and refreshBossInterface then
-            pcall(refreshBossInterface, false)
-        end
+-- Hai danh sách Boss dùng chung dữ liệu và chỉ cần làm mới khi đang xem.
+do
+    local function interval() return _G.MultiAccMode and 8 or 4.5 end
+    local function refresh()
+        if refreshBossInterface then refreshBossInterface(false) end
     end
-end)
+    onTab(UITabs.BossEvent, interval, refresh)
+    onTab(UITabs.Teleport, interval, refresh)
+end
 
 -- Bản đồ đồng bộ tùy chọn UI ↔ trạng thái lưu khi chuyển máy chủ.
 local teleportOptionMap = {
@@ -5599,7 +5423,7 @@ if type(teleportState) == "table" then
     end
 end
 
-RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == EXPECTED_TAB_COUNT
+RuntimeEnv.HAOTOOL_UI_READY = createdTabCount == expectedTabCount
 RuntimeEnv.HAOTOOL_LAST_FATAL_ERROR = nil
 refreshStopAutoButtonVisibility()
 
@@ -5615,7 +5439,7 @@ notify(
     "Biển " .. WorldSea
         .. " · " .. #(WorldSea == 1 and QuestsSea1 or WorldSea == 2 and QuestsSea2 or QuestsSea3) .. " nhiệm vụ"
         .. " · " .. #islandNames .. " đảo"
-        .. "\nĐã nạp " .. createdTabCount .. "/" .. EXPECTED_TAB_COUNT .. " tab · Nhấn RightControl hoặc nút H để ẩn/hiện",
+        .. "\nĐã nạp " .. createdTabCount .. "/" .. expectedTabCount .. " tab · Nhấn RightControl hoặc nút H để ẩn/hiện",
     5
 )
 

@@ -4944,7 +4944,7 @@ task.spawn(function()
                     end
 
                     -- Nếu bật kèm Auto Random Trái và đã hồi 2 giờ -> quay & cất trước khi rời phòng
-                    if _G.AutoGachaFruit == true and FruitStorage and FruitStorage.RollGacha
+                    if _G.AutoGachaFruit == true and not _G.ChristmasAutoGacha and FruitStorage and FruitStorage.RollGacha
                         and FruitStorage.GetNextGachaWait and FruitStorage.GetNextGachaWait() <= 0 then
                         RuntimeEnv.HAOTOOL_FRUIT_HOP_STATUS = "🎲 Đang Random Trái (Gacha) trước khi Hop Server..."
                         FruitStorage.RollGacha(false)

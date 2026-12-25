@@ -11389,6 +11389,17 @@ end)()
     local nextGachaAllowedAt = 0
     local lastGachaStatus = "Sẵn sàng kiểm tra Gacha (mỗi 2 giờ 1 lần, yêu cầu Lv 50+)"
 
+    -- Một giao dịch tại một thời điểm, kể cả khi hai vòng lặp hoặc nút tay trùng nhau.
+    local gachaBusy = false
+    function FruitStorage.WithGachaLock(callback, isManual)
+        if gachaBusy then return false, "Đang xử lý một lượt quay." end
+        gachaBusy = true
+        local ok, result, message = pcall(callback, isManual)
+        gachaBusy = false
+        if not ok then error(result, 0) end
+        return result, message
+    end
+
     local function formatDuration(sec)
         sec = math.max(0, math.floor(tonumber(sec) or 0))
         local h = math.floor(sec / 3600)
@@ -11504,7 +11515,9 @@ end)()
     end
 
     local function tryInvokeGachaRemotes()
+        if _G.ChristmasAutoGacha then return false, nil, "Festive only" end
         local okBuy, resBuy = safeCommF("Cousin", "Buy")
+        if _G.ChristmasAutoGacha then return false, nil, "Festive only" end
         if okBuy and isMeaningfulGachaResponse(resBuy) then
             return true, resBuy, "CommF_/Cousin"
         end
@@ -11589,6 +11602,7 @@ end)()
     end
 
     local function clickZiolesDialogueConfirm(preferFestive)
+        if not preferFestive and _G.ChristmasAutoGacha then return false end
         local clicked = false
         pcall(function()
             local pg = Player:FindFirstChild("PlayerGui")
@@ -11603,8 +11617,8 @@ end)()
                 end
                 if preferFestive then
                     for _, info in ipairs(btns) do
-                        if not isSkipOrCancelText(info.txt) and (isFestiveDialogueText(info.txt)
-                            or info.txt:find("kẹo", 1, true) or info.txt:find("candy", 1, true)) then
+                        if not isSkipOrCancelText(info.txt) and isFestiveDialogueText(info.txt)
+                            and not info.txt:find("ngẫu nhiên", 1, true) and not info.txt:find("random", 1, true) then
                             fireGuiButtonClicks(info.btn)
                             clicked = true
                             return
@@ -11629,16 +11643,6 @@ end)()
                                 or info.txt == "có" or info.txt == "yes" or info.txt:find("đồng ý", 1, true)
                                 or info.txt:find("roll", 1, true)) then
                             fireGuiButtonClicks(info.btn)
-                            clicked = true
-                            return
-                        end
-                    end
-                    -- Dự phòng Option1 chỉ khi Option1 KHÔNG phải là Festive Gacha hay Bỏ qua
-                    local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
-                    if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
-                        local oTxt = readBtnCombinedText(opt1)
-                        if not isSkipOrCancelText(oTxt) and not isFestiveDialogueText(oTxt) then
-                            fireGuiButtonClicks(opt1)
                             clicked = true
                             return
                         end
@@ -11703,6 +11707,7 @@ end)()
     end
 
     local function triggerNearbyZiolesPrompt(preferFestive)
+        if not preferFestive and _G.ChristmasAutoGacha then return false end
         local npcs = workspace:FindFirstChild("NPCs")
         local containers = npcs and {npcs, workspace} or {workspace}
         local char = Player.Character
@@ -11765,9 +11770,6 @@ end)()
     FruitStorage.RollFestiveWinterGacha = function()
         local beforeFruits = snapshotOwnedFruitTools()
         RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 10
-        safeCommF("Cousin", "Christmas")
-        safeCommF("Cousin", "Winter")
-
         local wheelGui = findWinterGachaGuiInPlayerGui()
         if not wheelGui then
             triggerNearbyZiolesPrompt(true)
@@ -11792,8 +11794,8 @@ end)()
                         closeBtn = d
                     elseif not isSkipOrCancelText(tLow) and not tLow:find("vòng quay", 1, true)
                         and not tLow:find("xem", 1, true)
-                        and ((tLow:find("250", 1, true) and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)))
-                            or tLow:find("spin", 1, true) or tLow:find("roll", 1, true) or nLow:find("spin", 1, true) or nLow:find("roll", 1, true)) then
+                        and tLow:find("%f[%d]250%f[%D]") and not tLow:find("robux", 1, true)
+                        and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)) then
                         rollBtn = d
                     end
                 end
@@ -11820,10 +11822,10 @@ end)()
         if _G.AutoStoreFruit ~= false and FruitStorage.StoreNow then
             task.delay(0.6, function() FruitStorage.StoreNow(false) end)
         end
-        return (wonFruit ~= nil) or clickedSpin, wonFruit, (wheelGui ~= nil)
+        return clickedSpin, wonFruit, (wheelGui ~= nil)
     end
 
-    FruitStorage.RollGacha = function(isManual)
+    local function rollRegularGacha(isManual)
         local now = os.clock()
         if not isManual and now < nextGachaAllowedAt then
             return false, FruitStorage.GetGachaStatus()
@@ -11931,7 +11933,7 @@ end)()
         end
 
         RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-        if newFruit or beliSpent then
+        if beliSpent then
             nextGachaAllowedAt = os.clock() + GACHA_COOLDOWN_SECONDS
             local fruitLabel = newFruit or "Trái mới trong Balo"
             lastGachaStatus = "Đã random: " .. fruitLabel .. " (hồi chiêu 2 giờ)"
@@ -11969,6 +11971,15 @@ end)()
             notify("🎰 Kết quả Gacha", msg, 8)
         end
         return false, msg
+    end
+
+    FruitStorage.RollGacha = function(isManual)
+        if _G.ChristmasAutoGacha then
+            local msg = "Đang bật chỉ quay Festive. Đã chặn lượt Trái Ngẫu Nhiên."
+            if isManual then notify("Festive Gacha", msg, 4) end
+            return false, msg
+        end
+        return FruitStorage.WithGachaLock(rollRegularGacha, isManual)
     end
 
     -- ====== CỬA HÀNG TRÁI ÁC QUỶ TRỰC TIẾP TRONG MENU (XEM STOCK THƯỜNG + MIRAGE + MUA BELI + MỞ SHOP GAME) ======

@@ -306,6 +306,11 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
     end
 end)()
 
+-- Cấu hình cũ có thể lưu cả hai chế độ. Festive không được tiêu Beli.
+if _G.ChristmasAutoGacha then
+    _G.AutoGachaFruit = false
+end
+
 -- Level, Mastery và Fruit Mastery dùng chung quyền di chuyển; không cho tranh nhau.
 if _G.AutoFarmLevel and _G.AutoFarmMastery then
     _G.AutoFarmMastery = false

@@ -1598,9 +1598,8 @@
             lastSantaAt = 0,
             santaMissingUntil = 0,
             lastTreeElfAt = 0,
-            lastGachaAt = 0,
             nextAutoGachaAt = 0,
-            lastProbeAt = 0,
+            festiveStatus = nil,
             lastDeliverDoneAt = 0,
             candyCampIdx = 1,
             candyCampEmptySince = 0,
@@ -1672,6 +1671,13 @@
             return nil, NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3]
         end
 
+        -- Số dư chỉ đến từ dữ liệu vật phẩm. Giá trên nút "250 Kẹo" không phải số dư.
+        local function isCandyBalance(name)
+            local key = string.lower(tostring(name)):gsub("[%s_%-]", "")
+            return key == "candy" or key == "candies" or key == "christmascandy"
+                or key == "christmascandies" or key == "candycount"
+        end
+
         local function readChristmasInventory(forceRefresh)
             local now = os.clock()
             local carriedGift = false
@@ -1697,16 +1703,15 @@
             end
             xmas.invAt = now
 
-            local candy, stocks, orns = xmas.candy, xmas.stockings, xmas.ornaments
-            local foundCandySignal = xmas.candyKnown
+            local candy, candySource
+            local stocks, orns = xmas.stockings, xmas.ornaments
             pcall(function()
-                for _, attrHost in ipairs({ Player, getPlayerData() }) do
+                for index, attrHost in ipairs({ Player, getPlayerData() }) do
                     if attrHost and attrHost.GetAttributes then
                         for k, v in pairs(attrHost:GetAttributes()) do
                             local lk = string.lower(tostring(k))
-                            if (lk:find("candy", 1, true) or lk:find("candies", 1, true)) and tonumber(v) then
-                                candy = math.max(0, math.floor(tonumber(v)))
-                                foundCandySignal = true
+                            if isCandyBalance(lk) and tonumber(v) and tonumber(v) >= 0 then
+                                candy, candySource = math.floor(tonumber(v)), "attribute:" .. index .. ":" .. lk
                             end
                         end
                     end
@@ -1716,29 +1721,12 @@
                     for _, d in ipairs(data:GetDescendants()) do
                         if d:IsA("IntValue") or d:IsA("NumberValue") then
                             local ln = string.lower(d.Name)
-                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
-                                candy = math.max(0, math.floor(tonumber(d.Value) or 0))
-                                foundCandySignal = true
+                            if isCandyBalance(ln) and d.Value >= 0 then
+                                candy, candySource = math.floor(d.Value), d
                             elseif ln:find("stocking", 1, true) then
                                 stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
                             elseif ln:find("ornament", 1, true) then
                                 orns = math.max(0, math.floor(tonumber(d.Value) or 0))
-                            end
-                        end
-                    end
-                end
-                local pg = Player:FindFirstChildOfClass("PlayerGui")
-                local mainGui = pg and pg:FindFirstChild("Main")
-                if mainGui then
-                    for _, lbl in ipairs(mainGui:GetDescendants()) do
-                        if lbl:IsA("TextLabel") and type(lbl.Text) == "string" then
-                            local ln = string.lower(lbl.Name)
-                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
-                                local n = tonumber((lbl.Text:gsub(",", ""):match("(%d+)")))
-                                if n then
-                                    candy = n
-                                    foundCandySignal = true
-                                end
                             end
                         end
                     end
@@ -1750,20 +1738,19 @@
                 for key, entry in pairs(inv) do
                     if type(entry) == "table" then
                         local nm = string.lower(tostring(entry.Name or entry.name or key or ""))
-                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value or 1) or 0
-                        if nm:find("candy", 1, true) or nm:find("candies", 1, true) then
-                            candy = math.max(candy, math.floor(cnt))
-                            foundCandySignal = true
+                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value)
+                        if isCandyBalance(nm) and cnt and cnt >= 0 then
+                            candy, candySource = math.floor(cnt), "inventory:" .. nm
                         elseif nm:find("stocking", 1, true) then
-                            stocks = math.floor(cnt)
+                            stocks = math.floor(cnt or 1)
                         elseif nm:find("ornament", 1, true) then
-                            orns = math.floor(cnt)
+                            orns = math.floor(cnt or 1)
                         end
                     end
                 end
             end
-            xmas.candy, xmas.stockings, xmas.ornaments = candy, stocks, orns
-            xmas.candyKnown = foundCandySignal
+            xmas.candy, xmas.stockings, xmas.ornaments = candy or 0, stocks, orns
+            xmas.candyKnown, xmas.candySource = candy ~= nil, candySource
             return xmas
         end
 
@@ -2131,20 +2118,21 @@
             return false
         end
 
-        local function tryRollWinterGacha(isManual)
+        local function rollWinterGacha(isManual)
             local now = os.clock()
-            if (not isManual) and now < xmas.nextAutoGachaAt then return false end
+            if not isManual and (not _G.ChristmasAutoGacha or now < xmas.nextAutoGachaAt) then return false end
             readChristmasInventory(true)
-            local beforeCandy = xmas.candy
-            if xmas.candyKnown and beforeCandy < 250 then
+            local beforeCandy, source = xmas.candy, xmas.candySource
+            if not source or beforeCandy < 250 then
                 xmas.nextAutoGachaAt = now + 20
                 if isManual then
-                    notify("🎰 Festive Gacha (250 Kẹo)", string.format("Cần 250 Kẹo để quay Vòng Quay Lễ Hội Mùa Đông (hiện có %d Kẹo).", beforeCandy), 6)
+                    notify("Festive Gacha", source and string.format("Chưa đủ Kẹo (%d/250).", beforeCandy)
+                        or "Chưa đọc được số dư Kẹo. Đã bỏ qua lượt quay.", 5)
                 end
                 return false
             end
 
-            xmas.lastGachaAt = now
+            xmas.festiveStatus = "Đang kiểm tra lượt 250 Kẹo…"
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = now + 15
             stopFarmMovement()
 
@@ -2174,39 +2162,31 @@
                 end
             end
 
-            local rollOk, wonFruit, modalOpened = false, nil, false
-            if FruitStorage and FruitStorage.RollFestiveWinterGacha then
-                rollOk, wonFruit, modalOpened = FruitStorage.RollFestiveWinterGacha()
-            else
-                safeCommF("Cousin", "Christmas")
-                safeCommF("Cousin", "Winter")
+            if not isManual and not _G.ChristmasAutoGacha then
+                RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
+                return false
             end
+            local clicked, _, modalOpened = FruitStorage.RollFestiveWinterGacha()
 
             task.wait(0.3)
             readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-            xmas.lastProbeAt = os.clock()
-
-            local candySpent = (xmas.candyKnown and beforeCandy >= 250 and xmas.candy < beforeCandy)
-            if wonFruit or candySpent then
-                local rewardText = wonFruit or "Phần thưởng Lễ Hội Mùa Đông"
+            -- Trái mới có thể đến từ lượt thường, nhặt trái hoặc quà theo giờ.
+            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
                 xmas.nextAutoGachaAt = os.clock() + 3
-                setXmasStatus("🎉 Đã quay Festive Gacha (250 Kẹo): " .. rewardText)
-                notify("🎉 Festive Gacha Thành Công!", "Nhận được: " .. rewardText .. "\nKẹo còn lại: " .. tostring(xmas.candy), 8)
+                xmas.festiveStatus = "Đã xác nhận 1 lượt, trừ 250 Kẹo."
+                notify("Festive Gacha", xmas.festiveStatus .. " Còn " .. xmas.candy .. " Kẹo.", 6)
                 return true
             end
 
             xmas.nextAutoGachaAt = os.clock() + 45
-            if isManual then
-                notify(
-                    "🎄 Vòng Quay Lễ Hội Mùa Đông",
-                    modalOpened
-                        and string.format("Đã mở Vòng Quay Lễ Hội Mùa Đông ở Zioles (Kẹo hiện đọc được: %d · yêu cầu 250 Kẹo).", xmas.candy)
-                        or "Đã tới cạnh Zioles — hãy mở bảng Festive Gacha để kiểm tra (cần 250 Kẹo).",
-                    7
-                )
-            end
+            xmas.festiveStatus = "Chưa xác nhận trừ 250 Kẹo. Không tính lượt."
+            if isManual then notify("Festive Gacha", xmas.festiveStatus, 5) end
             return false
+        end
+
+        local function tryRollWinterGacha(isManual)
+            return FruitStorage.WithGachaLock(rollWinterGacha, isManual)
         end
 
         stepCandyMobFarm = function()
@@ -2366,7 +2346,7 @@
             end
 
             -- 5. Tự quay Festive Winter Gacha tại Zioles (250 Candy)
-            if _G.ChristmasAutoGacha == true and (xmas.candy >= 250 or not xmas.candyKnown) then
+            if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
                 if tryRollWinterGacha(false) then
                     return
                 end
@@ -2412,6 +2392,7 @@
         end
 
         local refreshingInventory = false
+        local poleCheckedAt, poleVisible = -math.huge, false
         function EventModule.GetChristmasStatus(forceRefresh)
             -- Không để đồng hồ và các nút trên giao diện phải đợi phản hồi túi đồ.
             if forceRefresh then
@@ -2423,20 +2404,29 @@
                     refreshingInventory = false
                 end)
             end
-            local npModel = findNorthPoleIsland()
+            -- Đồng hồ cần cập nhật mỗi giây, còn trạng thái đảo chỉ cần đọc mỗi 5 giây.
+            local now = os.clock()
+            if forceRefresh or now - poleCheckedAt >= 5 then
+                poleVisible = findNorthPoleIsland() ~= nil
+                poleCheckedAt = now
+            end
             local hourText = EventModule.GetChristmasScanLine(true)
-            local gacha2hText = (FruitStorage and FruitStorage.GetGachaStatus) and FruitStorage.GetGachaStatus() or "Sẵn sàng"
+            local festiveText = "Đang tắt"
+            if _G.ChristmasAutoGacha then
+                festiveText = xmas.festiveStatus or (not xmas.candyKnown and "Chờ số dư Kẹo"
+                    or (xmas.candy < 250 and "Chưa đủ 250 Kẹo" or "Đủ 250 Kẹo"))
+            end
             local activeDesc = "Auto Noel và Farm Kẹo đang tắt."
             if _G.AutoChristmasEvent or _G.AutoFarmCandy then
                 activeDesc = xmas.status or (_G.AutoChristmasEvent and "Đã bật Auto Noel." or "Đã bật Farm Kẹo.")
             end
             return string.format(
-                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nRandom 2h: %s\nTrạng thái: %s",
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nFestive Gacha: %s\nTrạng thái: %s",
                 hourText,
-                npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
+                poleVisible and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
                 xmas.candyKnown and tostring(xmas.candy) or "—", xmas.stockings, xmas.ornaments,
-                gacha2hText,
+                festiveText,
                 activeDesc
             )
         end
@@ -2459,10 +2449,7 @@
             if _G.ChristmasAutoGacha ~= true then return false end
             if os.clock() < xmas.nextAutoGachaAt then return false end
             readChristmasInventory(false)
-            if xmas.candyKnown then
-                return xmas.candy >= 250
-            end
-            return (os.clock() - xmas.lastProbeAt) >= 180
+            return xmas.candyKnown and xmas.candy >= 250
         end
 
         function EventModule.RollWinterGachaIfReady()
@@ -2471,7 +2458,7 @@
 
         function EventModule.ResetWinterGachaTimer()
             xmas.nextAutoGachaAt = 0
-            xmas.lastProbeAt = 0
+            xmas.festiveStatus = nil
         end
 
         function EventModule.TeleportToScientistU31()
@@ -2604,6 +2591,10 @@
             notify("Trạng thái sự kiện", summary, 5)
         end
         return summary
+    end
+
+    function EventModule.GetWorldSummary()
+        return cachedEventSummary
     end
 
     function EventModule.GetSummary()
