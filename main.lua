@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.7.8"
+local RequestedScriptVersion = "5.7.9"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -32334,18 +32334,26 @@ end)()
                                     seenParts[bp] = true
                                     table.insert(chimneys, { key = bp, obj = desc, part = bp, kind = "chimney" })
                                 end
-                            elseif (ln:find("ring", 1, true) or ln:find("deliver", 1, true) or ln:find("dropoff", 1, true)
-                                or ln:find("drop_off", 1, true) or ln:find("zone", 1, true) or ln:find("spot", 1, true))
-                                and not ln:find("fruit", 1, true) and not ln:find("shop", 1, true) and not ln:find("chest", 1, true) then
+                            elseif (ln:find("ring", 1, true) or ln:find("circle", 1, true) or ln:find("deliver", 1, true) or ln:find("dropoff", 1, true)
+                                or ln:find("drop_off", 1, true) or ln:find("zone", 1, true) or ln:find("spot", 1, true)
+                                or ln:find("pad", 1, true) or ln:find("marker", 1, true) or ln:find("fireplace", 1, true) or ln:find("hearth", 1, true)
+                                or desc:IsA("BasePart"))
+                                and not ln:find("fruit", 1, true) and not ln:find("shop", 1, true) and not ln:find("chest", 1, true)
+                                and not ln:find("safe", 1, true) and not ln:find("spawn", 1, true) and not ln:find("snow", 1, true) and not ln:find("window", 1, true) then
                                 local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
-                                local ctxOk = not (readCtxName(desc):find("shop", 1, true) or readCtxName(desc):find("gacha", 1, true) or readCtxName(desc):find("dealer", 1, true))
+                                local ctxStr = readCtxName(desc)
+                                local ctxOk = not (ctxStr:find("shop", 1, true) or ctxStr:find("gacha", 1, true)
+                                    or ctxStr:find("dealer", 1, true) or ctxStr:find("santa", 1, true) or ctxStr:find("tree elf", 1, true))
                                 if ctxOk and bp and bp.Transparency < 0.9 and not seenParts[bp] and nearNP(bp.Position) and isDistinctSpot(rings, bp.Position, 10) then
-                                    local isWhiteNeon = (bp.Material == Enum.Material.Neon and bp.Color and bp.Color.R > 0.78 and bp.Color.G > 0.78 and bp.Color.B > 0.78)
-                                    local hasWhiteGlow = isWhiteNeon
-                                        or ((ln:find("ring", 1, true) or ln:find("deliver", 1, true) or ln:find("dropoff", 1, true))
-                                            and ((desc:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil)
-                                            or (desc:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil)))
-                                    if hasWhiteGlow then
+                                    local isPureWhiteNeonDisc = (bp.Material == Enum.Material.Neon and bp.Color
+                                        and bp.Color.R > 0.84 and bp.Color.G > 0.84 and bp.Color.B > 0.84
+                                        and bp.Size.Y <= 1.4 and math.max(bp.Size.X, bp.Size.Z) >= 4.0 and math.max(bp.Size.X, bp.Size.Z) <= 18.0)
+                                    local isWhiteGlowHint = (ln:find("ring", 1, true) or ln:find("circle", 1, true) or ln:find("deliver", 1, true) or ln:find("dropoff", 1, true)
+                                        or ln:find("zone", 1, true) or ln:find("pad", 1, true) or ln:find("fireplace", 1, true) or ln:find("hearth", 1, true))
+                                        and ((bp.Material == Enum.Material.Neon and bp.Color and bp.Color.R > 0.78 and bp.Color.G > 0.78 and bp.Color.B > 0.78)
+                                        or (desc:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil)
+                                        or (desc:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil))
+                                    if isPureWhiteNeonDisc or isWhiteGlowHint then
                                         seenParts[bp] = true
                                         table.insert(rings, { key = bp, obj = desc, part = bp, kind = "ring" })
                                     end
@@ -32516,13 +32524,25 @@ end)()
             end
             return sawCooldown
         end
+        local function finishChimneyDeliveryBatch(msg)
+            xmas.lastDeliverDoneAt = os.clock()
+            xmas.activeDeliverySessionUntil = 0
+            xmas.hadCarryingGiftThisBatch = false
+            xmas.santaLastVisitedBatch = false
+            table.clear(xmas.visitedChimneys)
+            if clearFarmTarget then clearFarmTarget() end
+            pcall(setNoclip, false)
+            setXmasStatus(msg or "✅ Đã phát hết quà vào ống khói — dừng giao quà!")
+            return false
+        end
         local function runChimneyDeliveryStep(npModel, npPos)
             local now = os.clock()
-            local targets, activeRingCount = collectChimneysOnIsland(npModel, npPos)
+            local targets = collectChimneysOnIsland(npModel, npPos)
             if xmas.carryingGift then xmas.hadCarryingGiftThisBatch = true end
-            local deliveryActive = xmas.carryingGift
-                or (activeRingCount > 0 and (now - xmas.lastDeliverDoneAt) >= 120)
-                or (now < xmas.activeDeliverySessionUntil and #targets > 0)
+            if xmas.hadCarryingGiftThisBatch and not xmas.carryingGift then
+                return finishChimneyDeliveryBatch("✅ Đã phát hết quà vào ống khói — dừng giao quà!")
+            end
+            local deliveryActive = xmas.carryingGift or (now < xmas.activeDeliverySessionUntil and #targets > 0)
             if deliveryActive and #targets > 0 then
                 xmas.santaLastVisitedBatch = true
                 local pendingSpot = nil
@@ -32535,9 +32555,9 @@ end)()
                         doneCount = doneCount + 1
                     end
                 end
-                if pendingSpot then
+                if pendingSpot and doneCount < 8 then
                     local totalCount = math.max(#targets, 8)
-                    setXmasStatus(string.format("🎅 Giao Quà Ống Khói (%d/%d) — đang tới %s...", doneCount + 1, totalCount, pendingSpot.kind == "ring" and "vòng trắng trong nhà" or "ống khói trên mái"))
+                    setXmasStatus(string.format("🎅 Vào Ống Khói phát quà (%d/%d) — %s...", doneCount + 1, totalCount, pendingSpot.kind == "ring" and "vòng trắng trong nhà" or "ống khói trên mái"))
                     local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                     if pendingSpot.kind == "ring" then
                         toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 2.0, 0)))
@@ -32558,24 +32578,12 @@ end)()
                     xmas.visitedChimneys[pendingSpot.key] = os.clock()
                     task.wait(0.3)
                     readChristmasInventory(true)
-                    local _, remRings = collectChimneysOnIsland(npModel, npPos)
-                    if (xmas.hadCarryingGiftThisBatch and not xmas.carryingGift and remRings == 0) then
-                        xmas.lastDeliverDoneAt = os.clock()
-                        xmas.activeDeliverySessionUntil = 0
-                        xmas.hadCarryingGiftThisBatch = false
-                        xmas.santaLastVisitedBatch = false
-                        table.clear(xmas.visitedChimneys)
-                        setXmasStatus("✅ Đã hoàn thành đợt Giao Quà Ống Khói (+Candy)!")
+                    if xmas.hadCarryingGiftThisBatch and not xmas.carryingGift then
+                        finishChimneyDeliveryBatch("✅ Đã phát hết quà vào ống khói — dừng giao quà!")
                     end
                     return true
                 else
-                    xmas.lastDeliverDoneAt = os.clock()
-                    xmas.activeDeliverySessionUntil = 0
-                    xmas.hadCarryingGiftThisBatch = false
-                    xmas.santaLastVisitedBatch = false
-                    table.clear(xmas.visitedChimneys)
-                    setXmasStatus("✅ Đã ghé hết các Ống Khói (+Candy), chờ lượt sau!")
-                    return false
+                    return finishChimneyDeliveryBatch("✅ Đã phát hết quà tại các ống khói — dừng giao quà!")
                 end
             end
             if (now - xmas.lastDeliverDoneAt) < 1800 and not deliveryActive then
@@ -32982,17 +32990,17 @@ end)()
             if inDecor and not (hasDamageable or hasSparkle) then
                 return 0
             end
-            if inMap and not (hasDamageable or hasSparkle or hasInteractive) then
+            if not (hasDamageable or hasSparkle or hasInteractive) then
                 return 0
             end
-            if not (hasDamageable or hasSparkle or hasInteractive or inDynamic) then
+            if inMap and not (hasDamageable or hasSparkle or hasInteractive) then
                 return 0
             end
             local score = 0
             if hasDamageable then score = score + 120 end
             if hasSparkle then score = score + 120 end
             if hasInteractive then score = score + 40 end
-            if inDynamic then score = score + 30 end
+            if inDynamic then score = score + 10 end
             return score
         end
         local function findBestBreakableGiftBox(npModel, npPos, hrp)
@@ -33082,7 +33090,13 @@ end)()
                             or parentLow:find("bloxmas", 1, true) ~= nil
                             or parentLow == "_worldorigin" or parentLow == "drops"
                             or parentLow == "effects"
-                        local hasBoxPart = targetObj:IsA("Model") and targetObj:FindFirstChild("Box") ~= nil
+                        local hasBoxPart = targetObj:IsA("Model") and (
+                            targetObj:FindFirstChild("Box") ~= nil
+                            or targetObj:FindFirstChild("Ribbon") ~= nil
+                            or targetObj:FindFirstChild("Bow") ~= nil
+                            or targetObj:FindFirstChild("Lid") ~= nil
+                            or targetObj:FindFirstChild("Wrap") ~= nil
+                        )
                         local hasEventWord = lowName:find("box", 1, true) ~= nil
                             or lowName:find("crate", 1, true) ~= nil
                             or lowName:find("xmas", 1, true) ~= nil
@@ -33096,6 +33110,15 @@ end)()
                             or lowName:find("drop", 1, true) ~= nil
                             or lowName:find("candy", 1, true) ~= nil
                             or lowName:find("small", 1, true) ~= nil
+                            or lowName:find("purple", 1, true) ~= nil
+                            or lowName:find("white", 1, true) ~= nil
+                            or lowName:find("red", 1, true) ~= nil
+                            or lowName:find("blue", 1, true) ~= nil
+                            or lowName:find("green", 1, true) ~= nil
+                            or lowName:find("pink", 1, true) ~= nil
+                            or lowName:find("gold", 1, true) ~= nil
+                            or lowName:find("yellow", 1, true) ~= nil
+                            or lowName:find("orange", 1, true) ~= nil
                         if not (hasGiftContainer or hasBoxPart or hasEventWord or inNorthPole) then
                             return
                         end
@@ -33175,8 +33198,8 @@ end)()
                     and (not exp or now >= exp) then
                     local d = (bp.Position - hrp.Position).Magnitude
                     if d <= 3200 then
-                        local tierNew = math.floor(sc / 40)
-                        local tierBest = math.floor(bestScore / 40)
+                        local tierNew = (sc >= 120) and 2 or 1
+                        local tierBest = (bestScore >= 120) and 2 or (bestScore > 0 and 1 or -1)
                         if tierNew > tierBest or (tierNew == tierBest and d < bestDist) then
                             bestScore = sc
                             bestDist = d
