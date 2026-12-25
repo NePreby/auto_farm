@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.7.9"
+local RequestedScriptVersion = "5.8.0"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -31870,6 +31870,8 @@ end)()
             lastBoxAttackPos = nil,
             waitSpawnAfterBreakUntil = 0,
             pendingDropCollectPos = nil,
+            lastScanCount = 0,
+            lastProbeNote = "",
         }
         local function setXmasStatus(msg)
             xmas.status = msg
@@ -32896,7 +32898,7 @@ end)()
             end
             return bestMob, bestNearBox
         end
-        local function classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
+        local function classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder, externalSparkle)
             if not targetObj or not targetObj.Parent or not bp then return 0 end
             if bp.Size.Magnitude > 18 or math.max(bp.Size.X, bp.Size.Y, bp.Size.Z) > 12.5 then
                 return 0
@@ -32934,7 +32936,7 @@ end)()
                     if attrHp and attrHp > 0 then hasDamageable = true end
                 end
             end
-            local hasSparkle = false
+            local hasSparkle = (externalSparkle == true)
             local hasInteractive = false
             local hasTouch = false
             for _, d in ipairs(targetObj:GetDescendants()) do
@@ -33028,16 +33030,54 @@ end)()
                         if cp then table.insert(chestPositions, cp.Position) end
                     end
                 end
+                local extSparklePts = {}
+                local function recordExternalSparkle(container)
+                    if not container then return end
+                    for _, d in ipairs(container:GetDescendants()) do
+                        if (d:IsA("ParticleEmitter") or d:IsA("Sparkles")) then
+                            local host = d.Parent
+                            while host and host:IsA("Attachment") do host = host.Parent end
+                            if host and host:IsA("BasePart") then
+                                local hl = string.lower(host.Name)
+                                if not isExcludedPropName(hl) and (host.Position - hrp.Position).Magnitude <= 2800 then
+                                    table.insert(extSparklePts, host.Position)
+                                end
+                            end
+                        end
+                    end
+                end
+                recordExternalSparkle(workspace:FindFirstChild("Effects"))
+                recordExternalSparkle(workspace:FindFirstChild("_WorldOrigin"))
+                local probeNearestDist, probeNote = 260, ""
+                local function noteRejected(obj, bpPart, reason)
+                    if not obj or not bpPart then return end
+                    local d = (bpPart.Position - hrp.Position).Magnitude
+                    if d < probeNearestDist then
+                        probeNearestDist = d
+                        local pn = obj.Parent and obj.Parent.Name or "?"
+                        probeNote = string.format("%s/%s:%s(%dm)", pn, obj.Name, reason, math.floor(d))
+                    end
+                end
                 local function resolveCandidateOwner(desc)
                     if desc:IsA("ParticleEmitter") or desc:IsA("Sparkles") or desc:IsA("Beam") or desc:IsA("Trail") then
                         if (desc:IsA("Beam") or desc:IsA("Trail")) and desc.Enabled == false then return nil end
                         local p = desc.Parent
                         while p and p:IsA("Attachment") do p = p.Parent end
                         if not p then return nil end
-                        if p:IsA("BasePart") and p.Parent and p.Parent:IsA("Model") and p.Parent ~= workspace and p.Parent ~= mapFolder then
-                            if not isExcludedPropName(string.lower(p.Parent.Name)) then
-                                return p.Parent
+                        if p:IsA("BasePart") then
+                            local curM = p.Parent
+                            local bestM = nil
+                            for _ = 1, 3 do
+                                if not curM or not curM:IsA("Model") or curM == workspace or curM == mapFolder or curM == npModel then break end
+                                local mLow = string.lower(curM.Name)
+                                if isExcludedPropName(mLow) then break end
+                                local okE, ext = pcall(function() return curM:GetExtentsSize() end)
+                                if okE and ext and math.max(ext.X, ext.Y, ext.Z) > 28 then break end
+                                bestM = curM
+                                curM = curM.Parent
                             end
+                            if bestM then return bestM end
+                            return p
                         end
                         if p:IsA("Model") or p:IsA("BasePart") then return p end
                         return nil
@@ -33054,6 +33094,14 @@ end)()
                         return desc
                     end
                     return nil
+                end
+                local function hasExternalSparkleNear(pos)
+                    for i = 1, #extSparklePts do
+                        if (extSparklePts[i] - pos).Magnitude <= 8.5 then
+                            return true
+                        end
+                    end
+                    return false
                 end
                 local function inspectCandidate(desc)
                     local targetObj = resolveCandidateOwner(desc)
@@ -33079,10 +33127,16 @@ end)()
                     if isChestNameOrContainer(string.lower(bp.Name)) then return end
                     local inNorthPole = (npModel ~= nil and targetObj:IsDescendantOf(npModel))
                         or (npPos ~= nil and (bp.Position - npPos).Magnitude <= 1100)
-                    local sparkleHint = hasRealSparkle(targetObj)
+                    local extSpark = hasExternalSparkleNear(bp.Position)
+                    local sparkleHint = hasRealSparkle(targetObj) or extSpark
                     local nameOk = isBoxNameMatch(lowName, parentLow)
                     if not nameOk then
-                        if not sparkleHint then return end
+                        if not sparkleHint then
+                            if lowName:find("box", 1, true) or lowName:find("crate", 1, true) then
+                                noteRejected(targetObj, bp, "no_spark")
+                            end
+                            return
+                        end
                         local hasGiftContainer = parentLow:find("gift", 1, true) ~= nil
                             or parentLow:find("present", 1, true) ~= nil
                             or parentLow:find("christmas", 1, true) ~= nil
@@ -33120,28 +33174,35 @@ end)()
                             or lowName:find("yellow", 1, true) ~= nil
                             or lowName:find("orange", 1, true) ~= nil
                         if not (hasGiftContainer or hasBoxPart or hasEventWord or inNorthPole) then
+                            noteRejected(targetObj, bp, "spark_unmatched")
                             return
                         end
                     end
-                    if not nameOk and bp.Size.Y < 0.35 and not inNorthPole then return end
+                    if not nameOk and bp.Size.Y < 0.35 and not inNorthPole then
+                        noteRejected(targetObj, bp, "flat")
+                        return
+                    end
                     local hasHumMob = targetObj:FindFirstChildOfClass("Humanoid") ~= nil
                     if (not hasHumMob) and (not isGiftOrPresentWord(lowName)) then
                         for _, cPos in ipairs(chestPositions) do
                             if (cPos - bp.Position).Magnitude < 14 then
+                                noteRejected(targetObj, bp, "near_chest")
                                 return
                             end
                         end
                     end
-                    local score = classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
+                    local score = classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder, extSpark)
                     if score > 0 then
                         table.insert(rebuilt, { obj = targetObj, part = bp, score = score })
+                    else
+                        noteRejected(targetObj, bp, "score0")
                     end
                 end
                 local function shouldSkipContainer(nl)
                     if isChestNameOrContainer(nl) then return true end
                     return nl:find("tree", 1, true) ~= nil or nl:find("water", 1, true) ~= nil
                         or nl:find("terrain", 1, true) ~= nil or nl:find("lighting", 1, true) ~= nil
-                        or nl == "npcs"
+                        or nl == "npcs" or nl == "boats" or nl == "seabeasts" or nl == "camera"
                 end
                 local function scanDepth(root, depth)
                     if not root or depth <= 0 then return end
@@ -33166,13 +33227,19 @@ end)()
                 if npModel and npModel.Parent then
                     for _, d in ipairs(npModel:GetDescendants()) do inspectCandidate(d) end
                 end
-                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Holiday", "BloxMas", "Winter", "Event", "Drops", "Effects", "Interactables", "Collectibles", "Enemies", "_WorldOrigin" }) do
-                    local f = workspace:FindFirstChild(cname)
-                    if f then
-                        for _, d in ipairs(f:GetDescendants()) do inspectCandidate(d) end
+                for _, ch in ipairs(workspace:GetChildren()) do
+                    if ch ~= mapFolder and ch ~= chestFolder and ch ~= npcsFolder
+                        and ch ~= workspace.Terrain and ch ~= workspace.CurrentCamera
+                        and Players:GetPlayerFromCharacter(ch) == nil then
+                        local chLow = string.lower(ch.Name)
+                        if not shouldSkipContainer(chLow) then
+                            inspectCandidate(ch)
+                            if ch:IsA("Folder") or ch:IsA("Model") then
+                                for _, d in ipairs(ch:GetDescendants()) do inspectCandidate(d) end
+                            end
+                        end
                     end
                 end
-                for _, ch in ipairs(workspace:GetChildren()) do inspectCandidate(ch) end
                 if mapFolder then
                     for _, isl in ipairs(mapFolder:GetChildren()) do
                         if isl ~= npModel and not shouldSkipContainer(string.lower(isl.Name)) then
@@ -33180,14 +33247,16 @@ end)()
                             if isl:IsA("Model") or isl:IsA("BasePart") then
                                 local okP, piv = pcall(function() return isl:GetPivot() end)
                                 if okP and piv then
-                                    nearIsland = ((piv.Position - hrp.Position).Magnitude <= 2800)
+                                    nearIsland = ((piv.Position - hrp.Position).Magnitude <= 2400)
                                 end
                             end
-                            scanDepth(isl, nearIsland and 10 or 4)
+                            scanDepth(isl, nearIsland and 12 or 4)
                         end
                     end
                 end
                 xmas.boxScanCache = rebuilt
+                xmas.lastScanCount = #rebuilt
+                xmas.lastProbeNote = probeNote
             end
             local bestBox, bestPart, bestDist, bestScore = nil, nil, math.huge, -1
             for _, item in ipairs(xmas.boxScanCache) do
@@ -33573,7 +33642,7 @@ end)()
                 xmas.candyCampIdx = 1
             end
             local stopItem = route[xmas.candyCampIdx]
-            local targetPos = stopItem.pos + Vector3.new(0, 68, 0)
+            local targetPos = stopItem.pos + Vector3.new(0, 52, 0)
             local dist = (hrp.Position - stopItem.pos).Magnitude
             if dist > 260 then
                 xmas.candyPatrolWaitUntil = 0
@@ -33584,7 +33653,7 @@ end)()
                     if not curR then return true end
                     if (os.clock() - xmas.candyPatrolQuickAt) >= 0.45 then
                         xmas.candyPatrolQuickAt = os.clock()
-                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 1100) then
+                        if hasAnyLiveBoxOrMobNear(npModel, npPos, curR, 1200) then
                             xmas.boxScanAt = 0
                             return true
                         end
@@ -33595,18 +33664,21 @@ end)()
                 return true
             end
             if xmas.candyPatrolWaitUntil == 0 then
-                xmas.candyPatrolWaitUntil = now + 2.6
+                xmas.candyPatrolWaitUntil = now + 3.0
                 xmas.boxScanAt = 0
                 holdWaitHover(targetPos)
-                setXmasStatus(string.format("🔍 Đang quét Hộp Quà tại %s (%d/%d)...", stopItem.name, xmas.candyCampIdx, #route))
+                local probeTail = (xmas.lastProbeNote and xmas.lastProbeNote ~= "") and (" • Gần: " .. xmas.lastProbeNote) or ""
+                setXmasStatus(string.format("🔍 Đang quét Hộp Quà tại %s (%d/%d · Thấy: %d)%s", stopItem.name, xmas.candyCampIdx, #route, xmas.lastScanCount or 0, probeTail))
                 return true
             elseif now < xmas.candyPatrolWaitUntil then
                 if (now - xmas.boxScanAt) >= 0.55 then
                     xmas.boxScanAt = 0
-                    if hasAnyLiveBoxOrMobNear(npModel, npPos, hrp, 2200) then
+                    if hasAnyLiveBoxOrMobNear(npModel, npPos, hrp, 2400) then
                         xmas.candyPatrolWaitUntil = 0
                         return true
                     end
+                    local probeTail = (xmas.lastProbeNote and xmas.lastProbeNote ~= "") and (" • Gần: " .. xmas.lastProbeNote) or ""
+                    setXmasStatus(string.format("🔍 Đang quét Hộp Quà tại %s (%d/%d · Thấy: %d)%s", stopItem.name, xmas.candyCampIdx, #route, xmas.lastScanCount or 0, probeTail))
                 end
                 holdWaitHover(targetPos)
                 return true
