@@ -1426,11 +1426,12 @@ function toTarget(targetCFrame, earlyStopCheck)
 
     if farmState == "moving" then farmState = "idle" end
     setNoclip(false)
-    if bv and bv.Parent then bv:Destroy() end
-    currentTweenTargetPos = nil
-
     if arrived and not earlyStopped and horizDist >= LONG_TRAVEL_DISTANCE then
-        task.wait(0.25)
+        task.wait(0.15)
+    end
+    if requestId == movementSerial then
+        if bv and bv.Parent then bv:Destroy() end
+        currentTweenTargetPos = nil
     end
 
     if earlyStopped then return true end

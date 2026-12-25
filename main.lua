@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.8.1"
+local RequestedScriptVersion = "5.8.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.8.1 — CHRISTMAS 2026 & UPDATE 31 (NOEL + GIFT PROBE)
+    HAOTOOL | BLOX FRUITS v5.8.2 — FIX NORTH POLE UNDERWATER DIVE LOOP & SAFE HOVER
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -999,7 +999,7 @@ setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
 setDefault("AutoChristmasEvent", false)
 setDefault("AutoFarmCandy", false)
-setDefault("CandyIncludeNorthPole", true)
+setDefault("CandyIncludeNorthPole", false)
 setDefault("ChristmasHourlyPresents", true)
 setDefault("ChristmasDeliveries", true)
 setDefault("ChristmasFarmGiftBoxes", true)
@@ -3443,10 +3443,12 @@ function toTarget(targetCFrame, earlyStopCheck)
     end
     if farmState == "moving" then farmState = "idle" end
     setNoclip(false)
-    if bv and bv.Parent then bv:Destroy() end
-    currentTweenTargetPos = nil
     if arrived and not earlyStopped and horizDist >= LONG_TRAVEL_DISTANCE then
-        task.wait(0.25)
+        task.wait(0.15)
+    end
+    if requestId == movementSerial then
+        if bv and bv.Parent then bv:Destroy() end
+        currentTweenTargetPos = nil
     end
     if earlyStopped then return true end
     return arrived and rootPart.Parent ~= nil and (rootPart.Position - targetPos).Magnitude <= 25
@@ -31879,6 +31881,8 @@ end)()
             krampusPortalScanAt = 0,
             krampusPortalObj = nil,
             krampusPortalPart = nil,
+            northPoleMissingUntil = 0,
+            northPoleWaitStartAt = 0,
         }
         local function setXmasStatus(msg)
             xmas.status = msg
@@ -31905,6 +31909,52 @@ end)()
             local phase = elapsed < 300 and "recent" or "waiting"
             return phase, now + nextIn < PRESENT_END and nextIn or nil
         end
+        local function safeAboveWaterPos(pos, minY)
+            local floorY = minY or 35
+            if not pos then return NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3] end
+            if type(pos.Y) == "number" and pos.Y < floorY then
+                return Vector3.new(pos.X, floorY, pos.Z)
+            end
+            return pos
+        end
+        local function pickIslandSurfacePos(obj)
+            if obj:IsA("BasePart") then
+                local p = obj.Position
+                if p and (type(p.Y) ~= "number" or p.Y >= 5) then
+                    return p
+                end
+                return nil
+            end
+            if obj:IsA("Model") or obj:IsA("Folder") then
+                local pp = obj:IsA("Model") and obj.PrimaryPart or nil
+                if pp and pp.Position and (type(pp.Position.Y) ~= "number" or pp.Position.Y >= 5) then
+                    return pp.Position
+                end
+                local bestPos, bestScore = nil, -1
+                local scanned = 0
+                for _, d in ipairs(obj:GetDescendants()) do
+                    if d:IsA("BasePart") then
+                        scanned = scanned + 1
+                        local p = d.Position
+                        if p and type(p.Y) == "number" and p.Y >= 5 and p.Y <= 350 then
+                            local sz = d.Size and d.Size.Magnitude or 0
+                            local sc = sz + (d.CanCollide and 15 or 0) + (d.Transparency < 0.9 and 10 or 0)
+                            if sc > bestScore then
+                                bestScore = sc
+                                bestPos = p
+                            end
+                        end
+                        if scanned >= 80 and bestPos then break end
+                    end
+                end
+                if bestPos then return bestPos end
+                local anyP = obj:FindFirstChildWhichIsA("BasePart", true)
+                if anyP and anyP.Position then
+                    return safeAboveWaterPos(anyP.Position, 35)
+                end
+            end
+            return nil
+        end
         local function findNorthPoleIsland()
             local map = workspace:FindFirstChild("Map")
             local wo = workspace:FindFirstChild("_WorldOrigin")
@@ -31916,16 +31966,9 @@ end)()
                         local ln = string.lower(obj.Name)
                         for _, kw in ipairs(kws) do
                             if ln:find(kw, 1, true) then
-                                local pos = nil
-                                if obj:IsA("BasePart") then
-                                    pos = obj.Position
-                                elseif obj:IsA("Model") or obj:IsA("Folder") then
-                                    local pp = obj:IsA("Model") and obj.PrimaryPart or nil
-                                    local p = pp or obj:FindFirstChildWhichIsA("BasePart", true)
-                                    if p then pos = p.Position end
-                                end
+                                local pos = pickIslandSurfacePos(obj)
                                 if pos then
-                                    return (cont == map or cont == workspace) and obj or nil, pos
+                                    return (cont == map or cont == workspace) and obj or nil, safeAboveWaterPos(pos, 20)
                                 end
                             end
                         end
@@ -31953,7 +31996,7 @@ end)()
                                     end
                                 end
                             end
-                            return matchedIsland, p.Position
+                            return matchedIsland, safeAboveWaterPos(p.Position, 20)
                         end
                     end
                 end
@@ -32103,19 +32146,17 @@ end)()
                 local pg = Player:FindFirstChildOfClass("PlayerGui")
                 local mainGui = pg and pg:FindFirstChild("Main")
                 if not mainGui then return end
-                local targets = {}
                 local comp = mainGui:FindFirstChild("Compass")
-                if comp then table.insert(targets, comp) end
-                table.insert(targets, mainGui)
+                if not comp then return end
+                local targets = { comp }
                 local gc = getconnections or (getgenv and getgenv().getconnections)
                 for _, root in ipairs(targets) do
                     for _, desc in ipairs(root:GetDescendants()) do
                         if desc:IsA("GuiButton") and desc.Visible then
                             local ln = string.lower(desc.Name)
-                            local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
                             if ln:find("gift", 1, true) or ln:find("present", 1, true)
                                 or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true)
-                                or ln:find("north", 1, true) or pn:find("compass", 1, true) and ln:find("event", 1, true) then
+                                or ln:find("north", 1, true) or ln:find("event", 1, true) then
                                 if type(gc) == "function" then
                                     for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
                                         local sig = desc[sigName]
@@ -32138,30 +32179,64 @@ end)()
             end)
         end
         local function travelToNorthPole(reasonMsg)
-            local npModel, npPos = findNorthPoleIsland()
+            local npModel, rawPos = findNorthPoleIsland()
+            local npPos = safeAboveWaterPos(rawPos, 25)
+            local flyDest = Vector3.new(npPos.X, math.max((type(npPos.Y) == "number" and npPos.Y or 35) + 38, 68), npPos.Z)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and npPos and (hrp.Position - npPos).Magnitude <= 500 and (npModel ~= nil or findLiveNpcByKeywords({ "santa", "santa claus", "tree elf" }, npPos) ~= nil) then
+            local hasLiveNP = (npModel ~= nil) or (findLiveNpcByKeywords({ "santa", "santa claus", "tree elf" }, npPos) ~= nil)
+            local horizD = hrp and Vector3.new(hrp.Position.X - npPos.X, 0, hrp.Position.Z - npPos.Z).Magnitude or math.huge
+            if hrp and horizD <= 500 and hasLiveNP then
+                xmas.northPoleWaitStartAt = 0
+                xmas.northPoleMissingUntil = 0
                 return true, npModel, npPos
             end
-            setXmasStatus(reasonMsg or ("🎄 Đang đi xe trượt tuyết / bay tới Đảo North Pole (Biển " .. WorldSea .. ")..."))
             local now = os.clock()
             if (now - xmas.lastSleighAt) >= 8.0 then
                 xmas.lastSleighAt = now
                 clickCompassSleighButton()
                 task.wait(0.45)
                 local npAfter, posAfter = findNorthPoleIsland()
+                posAfter = safeAboveWaterPos(posAfter, 25)
                 hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and posAfter and (hrp.Position - posAfter).Magnitude <= 500 and npAfter then
+                local horizAfter = hrp and Vector3.new(hrp.Position.X - posAfter.X, 0, hrp.Position.Z - posAfter.Z).Magnitude or math.huge
+                if hrp and horizAfter <= 500 and npAfter then
+                    xmas.northPoleWaitStartAt = 0
+                    xmas.northPoleMissingUntil = 0
                     return true, npAfter, posAfter
                 end
+                npModel, npPos = npAfter, posAfter
+                flyDest = Vector3.new(npPos.X, math.max((type(npPos.Y) == "number" and npPos.Y or 35) + 38, 68), npPos.Z)
+                horizD = horizAfter
             end
-            toTarget(CFrame.new(npPos + Vector3.new(0, 38, 0)), function()
+            if hrp and horizD <= 500 and not hasLiveNP then
+                holdWaitHover(flyDest)
+                if xmas.northPoleWaitStartAt == 0 then
+                    xmas.northPoleWaitStartAt = now
+                elseif (now - xmas.northPoleWaitStartAt) >= 4.0 then
+                    xmas.northPoleMissingUntil = now + 180
+                    xmas.northPoleWaitStartAt = 0
+                    setXmasStatus("⚠️ Chưa thấy đảo North Pole ở Biển " .. tostring(WorldSea) .. " — tạm giữ trên cao tránh rơi biển.")
+                    return false, nil, npPos
+                end
+                setXmasStatus("⏳ Đang giữ độ cao an toàn chờ đảo North Pole tải...")
+                return false, nil, npPos
+            end
+            xmas.northPoleWaitStartAt = 0
+            setXmasStatus(reasonMsg or ("🎄 Đang đi xe trượt tuyết / bay tới Đảo North Pole (Biển " .. WorldSea .. ")..."))
+            toTarget(CFrame.new(flyDest), function()
                 if not (_G.AutoChristmasEvent or _G.AutoFarmCandy) then return true end
                 local m, mp = findNorthPoleIsland()
                 local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                return m ~= nil and mp ~= nil and r ~= nil and (r.Position - mp).Magnitude <= 350
+                if m ~= nil and mp ~= nil and r ~= nil then
+                    return Vector3.new(r.Position.X - mp.X, 0, r.Position.Z - mp.Z).Magnitude <= 350
+                end
+                return false
             end)
-            return false, npModel, npPos
+            local mCheck, _ = findNorthPoleIsland()
+            if not mCheck then
+                holdWaitHover(flyDest)
+            end
+            return false, mCheck, npPos
         end
         local function collectHourlyPresentAndFruits(npModel, npPos)
             local char = Player.Character
@@ -32585,12 +32660,13 @@ end)()
                         toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 3.5, 0)))
                         interactWithDeliverySpot(pendingSpot.obj, pendingSpot.part)
                         if hrp and hrp.Parent then
-                            toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, -14, 0)))
+                            local dropY = math.max(pendingSpot.part.Position.Y - 10, 12)
+                            toTarget(CFrame.new(pendingSpot.part.Position.X, dropY, pendingSpot.part.Position.Z))
                         end
                         task.wait(0.35)
                         interactWithDeliverySpot(nil, nil)
                         if hrp and hrp.Parent then
-                            toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 12, 0)))
+                            toTarget(CFrame.new(pendingSpot.part.Position.X, math.max(pendingSpot.part.Position.Y + 12, 24), pendingSpot.part.Position.Z))
                         end
                     end
                     xmas.visitedChimneys[pendingSpot.key] = os.clock()
@@ -33507,7 +33583,8 @@ end)()
                     local boxPos = bestPart.Position
                     setXmasStatus(string.format("📦 Đang đập Hộp Quà (%s · %dm)...", tostring(bestBox.Name), math.floor(bestDist)))
                     if (hrp.Position - boxPos).Magnitude > 14 then
-                        toTarget(CFrame.new(boxPos + Vector3.new(0, 2.0, 3.2)), function()
+                        local safeBoxY = math.max((type(boxPos.Y) == "number" and boxPos.Y or 6) + 2.0, 6.0)
+                        toTarget(CFrame.new(boxPos.X, safeBoxY, boxPos.Z + 3.2), function()
                             return (not _G.AutoChristmasEvent and not _G.AutoFarmCandy) or (not bestBox.Parent)
                         end)
                     end
@@ -33668,7 +33745,7 @@ end)()
             local pool = {}
             local seen = {}
             local function pushSpot(name, pos)
-                if not pos or pos.Y < -100 or pos.Magnitude > 22000 then return end
+                if not pos or (type(pos.Y) == "number" and pos.Y < 5) or pos.Magnitude > 22000 then return end
                 for _, item in ipairs(pool) do
                     if (item.pos - pos).Magnitude < 320 then return end
                 end
@@ -33767,7 +33844,7 @@ end)()
                 xmas.candyPatrolWaitUntil = 0
                 return true
             end
-            if _G.CandyIncludeNorthPole ~= false and _G.ChristmasDeliveries ~= false then
+            if _G.CandyIncludeNorthPole ~= false and _G.ChristmasDeliveries ~= false and now >= (xmas.northPoleMissingUntil or 0) then
                 local deliveryReady = xmas.carryingGift
                     or ((now - xmas.lastDeliverDoneAt) >= 1800 and now >= xmas.santaMissingUntil and now >= xmas.lastSantaRetryAt)
                 if deliveryReady then
@@ -33794,7 +33871,7 @@ end)()
                 xmas.candyCampIdx = 1
             end
             local stopItem = route[xmas.candyCampIdx]
-            local targetPos = stopItem.pos + Vector3.new(0, 52, 0)
+            local targetPos = Vector3.new(stopItem.pos.X, math.max((type(stopItem.pos.Y) == "number" and stopItem.pos.Y or 16) + 52, 68), stopItem.pos.Z)
             local dist = (hrp.Position - stopItem.pos).Magnitude
             if dist > 260 then
                 xmas.candyPatrolWaitUntil = 0
@@ -33852,7 +33929,8 @@ end)()
                 xmas.carryingGift
                 or ((nowClock - xmas.lastDeliverDoneAt) >= 1800 and nowClock >= xmas.santaMissingUntil and nowClock >= xmas.lastSantaRetryAt)
             )
-            local stayAtNorthPole = (not _G.AutoFarmCandy) or hourlyNow or krampusLive or deliveryPending
+            local npAllowed = (nowClock >= (xmas.northPoleMissingUntil or 0)) or (npModel ~= nil) or hourlyNow or krampusLive
+            local stayAtNorthPole = npAllowed and ((not _G.AutoFarmCandy) or hourlyNow or krampusLive or deliveryPending)
             if stayAtNorthPole then
                 local arrivedNP, npM, npP = travelToNorthPole()
                 if not arrivedNP then return end
@@ -33895,7 +33973,7 @@ end)()
                 return
             end
             clearFarmTarget()
-            local waitSpot = npPos + Vector3.new(0, 28, 0)
+            local waitSpot = Vector3.new(npPos.X, math.max((type(npPos.Y) == "number" and npPos.Y or 35) + 28, 60), npPos.Z)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - waitSpot).Magnitude > 55 then
                 toTarget(CFrame.new(waitSpot))
@@ -33963,9 +34041,14 @@ end)()
         end
         function EventModule.TeleportToNorthPole()
             task.spawn(function()
-                local _, npPos = findNorthPoleIsland()
+                local npModel, rawPos = findNorthPoleIsland()
+                local npPos = safeAboveWaterPos(rawPos, 25)
+                local dest = Vector3.new(npPos.X, math.max((type(npPos.Y) == "number" and npPos.Y or 35) + 38, 68), npPos.Z)
                 notify("🎄 North Pole (Christmas 2026)", "Đang đưa bạn tới Đảo North Pole...", 4)
-                manualTeleportTo(CFrame.new(npPos + Vector3.new(0, 35, 0)))
+                manualTeleportTo(CFrame.new(dest))
+                if not npModel then
+                    holdWaitHover(dest)
+                end
             end)
         end
         function EventModule.RollWinterGachaNow()
