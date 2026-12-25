@@ -81,7 +81,12 @@ function dismissFruitPromptDialog()
                     or string.find(low, "stock", 1, true)
                     or string.find(low, "shop", 1, true)
                     or string.find(low, "ngẫu nhiên", 1, true)
-                    or string.find(low, "random", 1, true) then
+                    or string.find(low, "random", 1, true)
+                    or string.find(low, "tặng quà", 1, true)
+                    or string.find(low, "tang qua", 1, true)
+                    or string.find(low, "lưu trữ", 1, true)
+                    or string.find(low, "present", 1, true)
+                    or string.find(low, "gift", 1, true) then
                     isNpcShopDialogue = true
                     break
                 end

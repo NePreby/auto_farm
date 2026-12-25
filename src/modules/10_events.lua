@@ -161,23 +161,76 @@
         end
     end
 
-    -- Lắng nghe thông báo Pirate Raid từ mọi đảo tại Sea 3 (CHỈ gắn ở Biển 3 để tiết kiệm CPU Biển 1/2!)
+    local function checkHourlyPresentAnnouncementText(rawText)
+        if type(rawText) ~= "string" or #rawText < 6 then return end
+        local low = string.lower(rawText)
+        -- Bắt thông báo mẻ quà Santa mới: "Ông Già Noel có mẻ quà mới! Bạn có thể giao thêm 8 món nữa."
+        if low:find("mẻ quà mới", 1, true) or low:find("giao thêm 8", 1, true)
+            or low:find("new batch", 1, true) or low:find("deliver 8", 1, true) then
+            RuntimeEnv.HAOTOOL_SANTA_BATCH_READY = true
+            return
+        end
+        local isGiftEvent = (
+            (low:find("sự kiện quà tặng", 1, true) ~= nil)
+            or (low:find("su kien qua tang", 1, true) ~= nil)
+            or (low:find("present event", 1, true) ~= nil)
+            or (low:find("gift event", 1, true) ~= nil)
+            or (low:find("presents have", 1, true) ~= nil)
+            or (low:find("gifts have", 1, true) ~= nil)
+            or ((low:find("quà noel", 1, true) ~= nil or low:find("hộp quà", 1, true) ~= nil)
+                and (low:find("bắt đầu", 1, true) ~= nil or low:find("phút", 1, true) ~= nil or low:find("đã rơi", 1, true) ~= nil))
+        )
+        if not isGiftEvent then return end
+        local mins = tonumber(low:match("(%d+)%s*phút")) or tonumber(low:match("(%d+)%s*phut"))
+            or tonumber(low:match("(%d+)%s*minute")) or tonumber(low:match("(%d+)%s*min"))
+        if not mins then
+            if low:find("đã bắt đầu", 1, true) or low:find("has started", 1, true)
+                or low:find("dropped", 1, true) or low:find("đã rơi", 1, true)
+                or low:find("bắt đầu ngay", 1, true) or low:find("starting now", 1, true) then
+                mins = 0
+            else
+                mins = 5
+            end
+        end
+        mins = math.clamp(mins, 0, 15)
+        local nowA = os.clock()
+        local prevWindow = tonumber(RuntimeEnv.HAOTOOL_HOURLY_EVENT_UNTIL) or 0
+        RuntimeEnv.HAOTOOL_HOURLY_EVENT_DROP_AT = nowA + (mins * 60)
+        RuntimeEnv.HAOTOOL_HOURLY_EVENT_UNTIL = nowA + (mins * 60) + 420
+        RuntimeEnv.HAOTOOL_HOURLY_EVENT_MINS = mins
+        -- Chỉ reset cờ nhận quà & bấm xe trượt nếu đây là đợt sự kiện MỚI (cách nhau > 90s sau đợt cũ)
+        if nowA > prevWindow - 30 then
+            RuntimeEnv.HAOTOOL_HOURLY_NEW_WAVE_SEQ = (tonumber(RuntimeEnv.HAOTOOL_HOURLY_NEW_WAVE_SEQ) or 0) + 1
+        end
+        if _G.EventNotifier or _G.AutoChristmasEvent or _G.AutoFarmCandy then
+            local msg = (mins > 1)
+                and string.format("Sự kiện quà tặng sau %d phút — sẽ tự bấm hộp quà đi tuần lộc lên Cực Bắc lúc h:59.", mins)
+                or "Sắp/đã đến giờ quà (:00)! Đang đi tuần lộc lên Cực Bắc nhận 1 Tặng Quà & Lưu Trữ."
+            notify("🎁 Sự kiện Quà Noel mỗi giờ", msg, 7)
+        end
+    end
+
+    -- Lắng nghe thông báo Pirate Raid (Sea 3) & Sự kiện Quà tặng mỗi giờ (cả 3 Sea)
     task.spawn(function()
-        if WorldSea ~= 3 then return end
         task.wait(1.8)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        local function handleAnnouncement(txt)
+            if WorldSea == 3 and (_G.AutoPirateRaid or _G.EventNotifier) then
+                checkPirateRaidAnnouncementText(txt)
+            end
+            if (_G.ChristmasHourlyPresents ~= false) and (_G.AutoChristmasEvent or _G.AutoFarmCandy or _G.EventNotifier) then
+                checkHourlyPresentAnnouncementText(txt)
+            end
+        end
         pcall(function()
             local pg = Player:FindFirstChildOfClass("PlayerGui")
             local notifGui = pg and pg:FindFirstChild("Notifications")
             if notifGui then
                 trackConnection(notifGui.DescendantAdded:Connect(function(desc)
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-                    if not (_G.AutoPirateRaid or _G.EventNotifier) then return end
                     if desc:IsA("TextLabel") then
                         task.defer(function()
-                            if desc and desc.Parent then
-                                checkPirateRaidAnnouncementText(desc.Text)
-                            end
+                            if desc and desc.Parent then handleAnnouncement(desc.Text) end
                         end)
                     end
                 end))
@@ -188,10 +241,7 @@
             if tcs and tcs.MessageReceived then
                 trackConnection(tcs.MessageReceived:Connect(function(msg)
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
-                    if not (_G.AutoPirateRaid or _G.EventNotifier) then return end
-                    if msg and msg.Text then
-                        checkPirateRaidAnnouncementText(msg.Text)
-                    end
+                    if msg and msg.Text then handleAnnouncement(msg.Text) end
                 end))
             end
         end)
@@ -1672,6 +1722,12 @@
             activeBoxMobWindowUntil = 0,
             boxHadMobKilledGrace = false,
             lastAliveBoxMobCount = 0,
+            hourlyWaveSeqSeen = 0,
+            hourlyClaimedThisWindow = false,
+            hourlySleighClickedAt = 0,
+            sleighRideActiveUntil = 0,
+            hourlyLastStoreTryAt = 0,
+            hourlyDoneHoldUntil = 0,
         }
 
         local function setXmasStatus(msg)
@@ -1955,42 +2011,108 @@
         end
 
         local function clickCompassSleighButton()
+            local clicked, btnName = false, nil
             pcall(function()
                 local pg = Player:FindFirstChildOfClass("PlayerGui")
                 local mainGui = pg and pg:FindFirstChild("Main")
                 if not mainGui then return end
-                -- Chỉ quét bên trong Compass (tránh bấm nhầm nút shop/giao diện khác trong toàn bộ mainGui!)
                 local comp = mainGui:FindFirstChild("Compass")
                 if not comp then return end
-                local targets = { comp }
-                local gc = getconnections or (getgenv and getgenv().getconnections)
-                for _, root in ipairs(targets) do
+                local scanRoots = { comp }
+                if comp.Parent and comp.Parent ~= mainGui and comp.Parent.Name:lower():find("compass", 1, true) then
+                    table.insert(scanRoots, comp.Parent)
+                end
+
+                local targetBtn = nil
+                local fallbackRimBtn = nil
+                local compPos = comp:IsA("GuiObject") and comp.AbsolutePosition or nil
+                local compSize = comp:IsA("GuiObject") and comp.AbsoluteSize or nil
+                local compCx = compPos and compSize and (compPos.X + compSize.X * 0.5) or nil
+                local compCy = compPos and compSize and (compPos.Y + compSize.Y * 0.5) or nil
+                local compSpan = compSize and math.max(compSize.X, compSize.Y) or 0
+
+                for _, root in ipairs(scanRoots) do
                     for _, desc in ipairs(root:GetDescendants()) do
                         if desc:IsA("GuiButton") and desc.Visible then
                             local ln = string.lower(desc.Name)
-                            if ln:find("gift", 1, true) or ln:find("present", 1, true)
-                                or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true)
-                                or ln:find("north", 1, true) or ln:find("event", 1, true) then
-                                if type(gc) == "function" then
-                                    for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
-                                        local sig = desc[sigName]
-                                        if sig then
-                                            for _, c in ipairs(gc(sig)) do
-                                                if c and type(c.Fire) == "function" then pcall(function() c:Fire() end) end
-                                            end
+                            local excluded = ln:find("setting", 1, true) or ln:find("crew", 1, true)
+                                or ln:find("friend", 1, true) or ln:find("home", 1, true)
+                                or ln:find("avatar", 1, true) or ln:find("close", 1, true)
+                                or ln:find("shop", 1, true) or ln:find("menu", 1, true)
+                            if not excluded then
+                                if ln:find("gift", 1, true) or ln:find("present", 1, true)
+                                    or ln:find("christmas", 1, true) or ln:find("xmas", 1, true)
+                                    or ln:find("sleigh", 1, true) or ln:find("north", 1, true)
+                                    or ln:find("holiday", 1, true) or ln:find("santa", 1, true)
+                                    or ln:find("event", 1, true) then
+                                    targetBtn = desc
+                                    break
+                                end
+                                -- Dự phòng hình học: icon tròn nhỏ nằm ở góc dưới-phải viền la bàn xanh (đúng vị trí nút hộp quà trên map!)
+                                if not fallbackRimBtn and compCx and compCy and compSpan >= 40 then
+                                    local bs = desc.AbsoluteSize
+                                    local bp = desc.AbsolutePosition
+                                    if bs.X >= 14 and bs.X <= 82 and bs.Y >= 14 and bs.Y <= 82 then
+                                        local bx, by = bp.X + bs.X * 0.5, bp.Y + bs.Y * 0.5
+                                        local dRim = math.sqrt((bx - compCx) ^ 2 + (by - compCy) ^ 2)
+                                        if bx >= compCx - 6 and by >= compCy - 6 and dRim >= compSpan * 0.22 and dRim <= compSpan * 0.95 then
+                                            fallbackRimBtn = desc
                                         end
                                     end
                                 end
-                                if type(firesignal) == "function" then
-                                    pcall(firesignal, desc.MouseButton1Click)
-                                    pcall(firesignal, desc.Activated)
+                            end
+                        end
+                    end
+                    if targetBtn then break end
+                end
+
+                local pick = targetBtn or fallbackRimBtn
+                if not pick then return end
+                btnName = pick:GetFullName()
+
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                if type(gc) == "function" then
+                    for _, sigName in ipairs({ "Activated", "MouseButton1Click", "TouchTap" }) do
+                        local okS, sig = pcall(function() return pick[sigName] end)
+                        if okS and sig then
+                            for _, c in ipairs(gc(sig)) do
+                                if c and type(c.Fire) == "function" then
+                                    pcall(function() c:Fire() end)
+                                    clicked = true
                                 end
-                                return
                             end
                         end
                     end
                 end
+                if type(firesignal) == "function" then
+                    pcall(firesignal, pick.MouseButton1Click)
+                    pcall(firesignal, pick.Activated)
+                    clicked = true
+                end
+
+                -- Nếu menu script đang đóng -> bấm/chạm thật đúng tâm nút hộp quà trên la bàn để game gọi tuần lộc!
+                local win = RuntimeEnv.HAOTOOL_WINDOW
+                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
+                    local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+                    local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
+                    local tx = math.floor(pick.AbsolutePosition.X + pick.AbsoluteSize.X * 0.5 + ix)
+                    local ty = math.floor(pick.AbsolutePosition.Y + pick.AbsoluteSize.Y * 0.5 + iy)
+                    pcall(function()
+                        if UserInputService.TouchEnabled then
+                            VirtualInputManager:SendTouchEvent(2, 0, tx, ty)
+                            task.wait(0.05)
+                            VirtualInputManager:SendTouchEvent(2, 2, tx, ty)
+                        else
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                            task.wait(0.05)
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                        end
+                        clicked = true
+                    end)
+                end
             end)
+            return clicked, btnName
         end
 
         local function travelToNorthPole(reasonMsg)
@@ -2008,10 +2130,32 @@
             end
 
             local now = os.clock()
-            if (now - xmas.lastSleighAt) >= 8.0 then
+            -- Nếu vừa bấm nút hộp quà gọi tuần lộc -> CHỜ hệ thống tự đưa tuần lộc tới Cực Bắc (tối đa 14s), KHÔNG gọi toTarget ngắt ngang!
+            if now < (xmas.sleighRideActiveUntil or 0) then
+                setXmasStatus("🦌 Đang đợi tuần lộc đón đến Cực Bắc (North Pole)...")
+                task.wait(0.3)
+                return false, npModel, npPos
+            end
+            if (now - xmas.lastSleighAt) >= 12.0 then
                 xmas.lastSleighAt = now
-                clickCompassSleighButton()
-                task.wait(0.45)
+                local didClick = clickCompassSleighButton()
+                if didClick then
+                    xmas.sleighRideActiveUntil = now + 14.0
+                    setXmasStatus("🦌 Đã bấm nút hộp quà trên la bàn — chờ tuần lộc đón đến Cực Bắc...")
+                    task.wait(0.6)
+                    local npAfter, posAfter = findNorthPoleIsland()
+                    posAfter = safeAboveWaterPos(posAfter, 25)
+                    hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    local horizAfter = hrp and Vector3.new(hrp.Position.X - posAfter.X, 0, hrp.Position.Z - posAfter.Z).Magnitude or math.huge
+                    if hrp and horizAfter <= 500 and npAfter then
+                        xmas.sleighRideActiveUntil = 0
+                        xmas.northPoleWaitStartAt = 0
+                        xmas.northPoleMissingUntil = 0
+                        return true, npAfter, posAfter
+                    end
+                    return false, npAfter, posAfter
+                end
+                task.wait(0.35)
                 local npAfter, posAfter = findNorthPoleIsland()
                 posAfter = safeAboveWaterPos(posAfter, 25)
                 hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -2060,10 +2204,148 @@
             return false, mCheck, npPos
         end
 
+        local function findHeldGiftBoxTool()
+            local char = Player.Character
+            local bp = Player:FindFirstChildOfClass("Backpack")
+            for _, cont in ipairs({ char, bp }) do
+                if cont then
+                    for _, item in ipairs(cont:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local ln = string.lower(item.Name)
+                            if (ln:find("tặng quà", 1, true) or ln:find("tang qua", 1, true)
+                                or ln:find("present", 1, true) or ln:find("gift", 1, true))
+                                and not ln:find("delivery", 1, true) and not ln:find("giao", 1, true)
+                                and not ln:find("bag", 1, true) and not ln:find("sack", 1, true) then
+                                return item
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+
+        local function clickStoreGiftDialog()
+            local clicked = false
+            pcall(function()
+                local pg = Player:FindFirstChildOfClass("PlayerGui")
+                local mainGui = pg and pg:FindFirstChild("Main")
+                local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+                if not dlg or not dlg.Visible then return end
+                local isGiftDlg = false
+                local storeBtn = nil
+                for _, d in ipairs(dlg:GetDescendants()) do
+                    if d:IsA("TextLabel") or d:IsA("TextButton") then
+                        local lt = string.lower(tostring(d.Text or ""))
+                        if lt:find("tặng quà", 1, true) or lt:find("tang qua", 1, true)
+                            or lt:find("hộp quà", 1, true) or lt:find("present", 1, true)
+                            or lt:find("gift", 1, true) or lt:find("lưu trữ", 1, true) then
+                            isGiftDlg = true
+                        end
+                    end
+                end
+                if not isGiftDlg then return end
+                for _, d in ipairs(dlg:GetDescendants()) do
+                    if d:IsA("GuiButton") and d.Visible then
+                        local parts = {}
+                        if d:IsA("TextButton") and d.Text ~= "" then table.insert(parts, d.Text) end
+                        for _, ch in ipairs(d:GetDescendants()) do
+                            if ch:IsA("TextLabel") and ch.Text ~= "" then table.insert(parts, ch.Text) end
+                        end
+                        local txt = string.lower(table.concat(parts, " "))
+                        if (txt:find("lưu trữ", 1, true) or txt:find("luu tru", 1, true) or txt:find("store", 1, true))
+                            and not txt:find("bỏ qua", 1, true) and not txt:find("mở", 1, true) and not txt:find("thả", 1, true) then
+                            storeBtn = d
+                            break
+                        end
+                    end
+                end
+                if not storeBtn then return end
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                if type(gc) == "function" then
+                    for _, sigName in ipairs({ "Activated", "MouseButton1Click", "TouchTap" }) do
+                        local okS, sig = pcall(function() return storeBtn[sigName] end)
+                        if okS and sig then
+                            for _, c in ipairs(gc(sig)) do
+                                if c and type(c.Fire) == "function" then
+                                    pcall(function() c:Fire() end)
+                                    clicked = true
+                                end
+                            end
+                        end
+                    end
+                end
+                if type(firesignal) == "function" then
+                    pcall(firesignal, storeBtn.MouseButton1Click)
+                    pcall(firesignal, storeBtn.Activated)
+                    clicked = true
+                end
+                local win = RuntimeEnv.HAOTOOL_WINDOW
+                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
+                    local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+                    local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
+                    local tx = math.floor(storeBtn.AbsolutePosition.X + storeBtn.AbsoluteSize.X * 0.5 + ix)
+                    local ty = math.floor(storeBtn.AbsolutePosition.Y + storeBtn.AbsoluteSize.Y * 0.5 + iy)
+                    pcall(function()
+                        if UserInputService.TouchEnabled then
+                            VirtualInputManager:SendTouchEvent(3, 0, tx, ty)
+                            task.wait(0.05)
+                            VirtualInputManager:SendTouchEvent(3, 2, tx, ty)
+                        else
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                            task.wait(0.05)
+                            VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                        end
+                        clicked = true
+                    end)
+                end
+            end)
+            return clicked
+        end
+
+        local function storeHeldGiftBoxIfPresent()
+            local giftTool = findHeldGiftBoxTool()
+            if not giftTool then
+                return clickStoreGiftDialog()
+            end
+            local char = Player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 3.0
+            for _ = 1, 3 do
+                giftTool = findHeldGiftBoxTool()
+                if not giftTool then break end
+                if char and giftTool.Parent ~= char and hum then
+                    pcall(function() hum:EquipTool(giftTool) end)
+                    task.wait(0.25)
+                end
+                if not clickStoreGiftDialog() then
+                    pcall(function() giftTool:Activate() end)
+                    task.wait(0.35)
+                    clickStoreGiftDialog()
+                end
+                task.wait(0.35)
+            end
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+            if not findHeldGiftBoxTool() then
+                xmas.hourlyClaimedThisWindow = true
+                xmas.hourlyDoneHoldUntil = os.clock() + 10
+                setXmasStatus("✅ Đã nhận Tặng Quà & nhấn Lưu Trữ vào rương!")
+                notify("🎁 Quà Noel mỗi giờ", "Đã nhận Tặng Quà & Lưu Trữ vào rương!", 7)
+                return true
+            end
+            return true
+        end
+
         local function collectHourlyPresentAndFruits(npModel, npPos)
             local char = Player.Character
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             if not hrp then return false end
+
+            -- 0. Nếu đã nhặt sẵn hộp "Tặng Quà" trên tay/balo -> mở bảng và bấm "Lưu Trữ" ngay!
+            if findHeldGiftBoxTool() or clickStoreGiftDialog() then
+                return storeHeldGiftBoxIfPresent()
+            end
 
             -- 1. Kiểm tra Trái Ác Quỷ rơi / spawn từ Hộp Quà mỗi giờ
             if type(getSpawnedFruits) == "function" and type(getFruitHandle) == "function" then
@@ -2080,20 +2362,30 @@
                         task.wait(0.45)
                         if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                         if FruitStorage and FruitStorage.StoreNow then
-                            pcall(function() FruitStorage.StoreNow(false) end)
+                            RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+                            local okSt, st, dup = pcall(function() return FruitStorage.StoreNow(true) end)
+                            if okSt and ((tonumber(st) or 0) > 0 or (tonumber(dup) or 0) > 0) then
+                                xmas.hourlyClaimedThisWindow = true
+                                xmas.hourlyDoneHoldUntil = os.clock() + 12
+                                notify("🎁 Quà Noel mỗi giờ", ((tonumber(st) or 0) > 0) and "Đã nhận quà và cất Trái Ác Quỷ vào rương!" or "Đã nhận quà (Trái đã có sẵn trong rương).", 6)
+                            end
                         end
                         return true
                     end
                 end
             end
 
-            -- 2. Quét Hộp Quà rơi (:00 Present / Holiday Gift) — ưu tiên hộp cá nhân có Highlight cầu vồng, loại trừ rương/trái/NPC
+            -- 2. Quét Hộp Quà rơi (:00 Present / Holiday Gift) — ưu tiên hộp cá nhân có Highlight cầu vồng, loại trừ hộp đập kẹo ChristmasGiftBoxes/rương/trái/NPC
+            local giftBreakFolder = workspace:FindFirstChild("ChristmasGiftBoxes")
             local bestPart, bestObj, bestDist, bestTier = nil, nil, math.huge, -1
             local function scanGiftContainer(cont)
-                if not cont then return end
+                if not cont or cont == giftBreakFolder then return end
                 for _, obj in ipairs(cont:GetChildren()) do
                     local ln = string.lower(obj.Name)
-                    if (ln:find("present", 1, true) or ln:find("gift", 1, true))
+                    if obj ~= giftBreakFolder
+                        and (ln:find("present", 1, true) or ln:find("gift", 1, true)
+                            or ln:find("tặng quà", 1, true) or ln:find("tang qua", 1, true))
+                        and not ln:find("christmasgiftbox", 1, true)
                         and not ln:find("fruit", 1, true) and not ln:find("chest", 1, true)
                         and not ln:find("npc", 1, true) and not ln:find("gacha", 1, true)
                         and not ln:find("shop", 1, true) and not ln:find("santa", 1, true)
@@ -2102,7 +2394,8 @@
                             or obj:FindFirstChild("Health") ~= nil
                             or obj:FindFirstChild("HP") ~= nil
                             or (obj.GetAttribute and (obj:GetAttribute("Health") ~= nil or obj:GetAttribute("HP") ~= nil or obj:GetAttribute("MaxHealth") ~= nil))
-                        local hasInteract = obj:FindFirstChildOfClass("TouchTransmitter")
+                        local hasInteract = obj:IsA("Tool")
+                            or obj:FindFirstChildOfClass("TouchTransmitter")
                             or obj:FindFirstChildWhichIsA("TouchTransmitter", true)
                             or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                             or obj:FindFirstChildWhichIsA("ClickDetector", true)
@@ -2132,18 +2425,58 @@
             end
 
             if bestObj and bestPart then
-                setXmasStatus(string.format("🎁 Phát hiện Hộp Quà :00 (%s · %dm) — đang bay mở nhận Trái!", tostring(bestObj.Name), math.floor(bestDist)))
-                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4.0
+                setXmasStatus(string.format("🎁 Phát hiện Hộp Quà :00 (%s · %dm) — đang bay mở nhận quà & cất rương!", tostring(bestObj.Name), math.floor(bestDist)))
+                local beforeCnt = (FruitStorage and FruitStorage.CountHeldFruits) and FruitStorage.CountHeldFruits() or 0
+                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 2.0
                 toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 2.5, 0)), function()
-                    return (not _G.AutoChristmasEvent) or (not bestObj.Parent)
+                    return (not _G.AutoChristmasEvent and not _G.AutoFarmCandy) or (not bestObj.Parent)
                 end)
                 triggerPromptOrTouch(bestObj, true)
-                task.wait(0.45)
-                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
-                if FruitStorage and FruitStorage.StoreNow then
-                    pcall(function() FruitStorage.StoreNow(false) end)
+                -- Chờ tối đa 2.2s để Trái Ác Quỷ rơi vào tay/balo rồi mới cất vào rương (tránh xung đột grip Mobile!)
+                local waitFruitEnd = os.clock() + 2.6
+                while os.clock() < waitFruitEnd do
+                    task.wait(0.25)
+                    if findHeldGiftBoxTool() then
+                        return storeHeldGiftBoxIfPresent()
+                    end
+                    if clickStoreGiftDialog() then
+                        xmas.hourlyClaimedThisWindow = true
+                        xmas.hourlyDoneHoldUntil = os.clock() + 10
+                        setXmasStatus("✅ Đã nhận Tặng Quà & nhấn Lưu Trữ vào rương!")
+                        notify("🎁 Quà Noel mỗi giờ", "Đã nhận Tặng Quà & Lưu Trữ vào rương!", 7)
+                        return true
+                    end
+                    if (FruitStorage and FruitStorage.CountHeldFruits) and FruitStorage.CountHeldFruits() > beforeCnt then
+                        task.wait(0.45)
+                        break
+                    end
                 end
+                if findHeldGiftBoxTool() then
+                    return storeHeldGiftBoxIfPresent()
+                end
+                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
                 RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+                local didStore, didDup = 0, 0
+                if FruitStorage and FruitStorage.StoreNow then
+                    for _ = 1, 3 do
+                        local okSt, st, dup = pcall(function() return FruitStorage.StoreNow(true) end)
+                        if okSt then
+                            didStore = didStore + (tonumber(st) or 0)
+                            didDup = didDup + (tonumber(dup) or 0)
+                        end
+                        if didStore > 0 or didDup > 0 or ((FruitStorage.CountHeldFruits and FruitStorage.CountHeldFruits() or 0) == 0) then
+                            break
+                        end
+                        task.wait(0.55)
+                    end
+                end
+                if didStore > 0 or didDup > 0 then
+                    xmas.hourlyClaimedThisWindow = true
+                    xmas.hourlyDoneHoldUntil = os.clock() + 12
+                    local note = (didStore > 0) and "✅ Đã nhận quà mỗi giờ & cất Trái vào rương!" or "✅ Đã nhận quà mỗi giờ (Trái trùng trong kho)."
+                    setXmasStatus(note)
+                    notify("🎁 Quà Noel mỗi giờ", note, 7)
+                end
                 if bestObj.Parent then xmas.ignoredHourlyDrops[bestObj] = true end
                 return true
             end
@@ -3881,7 +4214,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.0.2 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.2.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -4283,9 +4616,97 @@
             return b ~= nil and (xmas.exactGiftMode == true or bd <= limit)
         end
 
+        local function isHourlyPresentWindowActive()
+            if _G.ChristmasHourlyPresents == false then return false, nil end
+            local now = os.clock()
+            -- Reset hẹn giờ Santa ngay khi thấy banner "Ông Già Noel có mẻ quà mới! Bạn có thể giao thêm 8 món nữa."
+            if RuntimeEnv.HAOTOOL_SANTA_BATCH_READY == true then
+                RuntimeEnv.HAOTOOL_SANTA_BATCH_READY = false
+                xmas.lastDeliverDoneAt = 0
+                xmas.lastSantaRetryAt = 0
+                xmas.santaMissingUntil = 0
+            end
+            -- Nếu đang cầm sẵn hộp "Tặng Quà" trên tay/balo -> xử lý Lưu Trữ ngay bất kể phút nào!
+            if findHeldGiftBoxTool() then
+                return true, 0
+            end
+            local seq = tonumber(RuntimeEnv.HAOTOOL_HOURLY_NEW_WAVE_SEQ) or 0
+            if seq ~= (xmas.hourlyWaveSeqSeen or 0) then
+                xmas.hourlyWaveSeqSeen = seq
+                xmas.hourlyClaimedThisWindow = false
+                xmas.hourlyDoneHoldUntil = 0
+                xmas.lastSleighAt = 0
+                xmas.sleighRideActiveUntil = 0
+                table.clear(xmas.ignoredHourlyDrops)
+            end
+
+            -- 1) Theo giờ thực ngoài đời: đúng h:59 (giây >= 3540) bay lên Cực Bắc, trực tới h:05 (giây <= 300) để nhận ĐÚNG 1 hộp Tặng Quà!
+            local unixNow = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+            if unixNow and unixNow < EVENT_END then
+                local secInHour = unixNow % 3600
+                if secInHour >= 3540 or secInHour <= 300 then
+                    if xmas.hourlyClaimedThisWindow and now >= (xmas.hourlyDoneHoldUntil or 0) then
+                        return false, nil
+                    end
+                    local waitLeft = (secInHour >= 3540) and (3600 - secInHour) or 0
+                    return true, waitLeft
+                end
+            end
+
+            -- 2) Theo thông báo chat "10 phút" / "5 phút": CHỈ đi lúc còn <= 65 giây (tức đúng h:59), không đứng chờ phí 10 phút!
+            local annUntil = tonumber(RuntimeEnv.HAOTOOL_HOURLY_EVENT_UNTIL) or 0
+            local annDrop = tonumber(RuntimeEnv.HAOTOOL_HOURLY_EVENT_DROP_AT) or 0
+            if now < annUntil and (annDrop - now) <= 65 then
+                if xmas.hourlyClaimedThisWindow and now >= (xmas.hourlyDoneHoldUntil or 0) then
+                    return false, nil
+                end
+                return true, math.max(0, annDrop - now)
+            end
+
+            -- Ngoài khung h:59–h:05 -> tự mở khóa cho giờ tiếp theo & tiếp tục farm Kẹo/Hộp Quà bình thường!
+            if xmas.hourlyClaimedThisWindow and now >= (xmas.hourlyDoneHoldUntil or 0) then
+                xmas.hourlyClaimedThisWindow = false
+            end
+            return false, nil
+        end
+
+        local function runHourlyPresentEventStep()
+            local active, waitLeft = isHourlyPresentWindowActive()
+            if not active then return false end
+            local arrivedNP, npM, npP = travelToNorthPole("🦌 Sự kiện quà tặng sắp bắt đầu — bấm hộp quà gọi tuần lộc lên Cực Bắc...")
+            if not arrivedNP then return true end
+            -- Khi đã tới Cực Bắc: ưu tiên nhận hộp quà / Trái rơi và cất thẳng vào rương!
+            if collectHourlyPresentAndFruits(npM, npP) then
+                return true
+            end
+            -- Chưa tới giờ rơi hoặc đang chờ quà xuất hiện -> đứng yên an toàn tại khu cây thông Cực Bắc chờ quà!
+            clearFarmTarget()
+            local waitSpot = Vector3.new(npP.X, math.max((type(npP.Y) == "number" and npP.Y or 35) + 18, 52), npP.Z)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - waitSpot).Magnitude > 65 then
+                toTarget(CFrame.new(waitSpot))
+            else
+                holdWaitHover(waitSpot)
+            end
+            if xmas.hourlyClaimedThisWindow then
+                setXmasStatus("✅ Đã nhận quà mỗi giờ & cất vào rương! Chờ ít giây trước khi tiếp tục...")
+            elseif waitLeft and waitLeft > 0 then
+                setXmasStatus("🎅 Đang đợi Hộp Quà mỗi giờ tại Cực Bắc (còn " .. formatClockShort(waitLeft) .. ")...")
+            else
+                setXmasStatus("🎁 Đang trực quanh cây thông Cực Bắc chờ Hộp Quà rơi để nhận & cất rương...")
+            end
+            return true
+        end
+
         stepCandyMobFarm = function()
             local now = os.clock()
             readChristmasInventory(false)
+
+            -- 0. Ưu tiên cao nhất: Sự kiện quà tặng mỗi giờ (nghe thông báo chat 10p/5p -> bấm hộp quà đi tuần lộc lên Cực Bắc -> chờ nhận & cất rương!)
+            if runHourlyPresentEventStep() then
+                xmas.candyPatrolWaitUntil = 0
+                return true
+            end
 
             -- 1. Hạ quái sự kiện / quái vừa nhảy ra từ Hộp Quà (Elf / Thief / Goon / Mimic...)
             local enemies = workspace:FindFirstChild("Enemies")
@@ -4391,6 +4812,9 @@
             readChristmasInventory(false)
 
             -- Khi bật kèm Tự động farm Kẹo -> chỉ quay về North Pole lúc có sự kiện nóng (Quà :00 / Krampus / Santa), còn lại tuần tra Hộp Quà vòng quanh các đảo!
+            if runHourlyPresentEventStep() then
+                return
+            end
             local hourlyNow = (_G.ChristmasHourlyPresents ~= false and getHourlyPresentClock() == "recent")
             local krampusLive = (findNamedSpawnBoss({ "Krampus" }) ~= nil)
                 or (_G.ChristmasAutoKrampus == true and xmas.stockings >= 10 and xmas.ornaments >= 30)
