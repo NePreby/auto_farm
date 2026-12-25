@@ -1667,6 +1667,11 @@
             krampusCrystalScanAt = 0,
             krampusCrystals = {},
             krampusLootUntil = 0,
+            preBreakEnemies = setmetatable({}, { __mode = "k" }),
+            activeBoxMobs = setmetatable({}, { __mode = "k" }),
+            activeBoxMobWindowUntil = 0,
+            boxHadMobKilledGrace = false,
+            lastAliveBoxMobCount = 0,
         }
 
         local function setXmasStatus(msg)
@@ -2953,40 +2958,80 @@
             return 1, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0), colorSig
         end
 
-        local function findGiftOrHolidayMob(enemies, hrp)
-            if not enemies or not hrp then return nil, false end
-            local now = os.clock()
-            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 30.0) and xmas.lastBoxAttackPos or nil
-            local bestMob, bestDist, bestNearBox = nil, 1500, false
+        local function snapshotEnemiesBeforeBoxBreak(enemies)
+            table.clear(xmas.preBreakEnemies)
+            if not enemies then return end
             for _, mob in ipairs(enemies:GetChildren()) do
-                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not isRegularQuestMobName(mob.Name) then
-                    local lm = string.lower(mob.Name)
-                    local isHoliday = false
-                    for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
-                        if lm:find(kw, 1, true) then isHoliday = true; break end
-                    end
-                    local root = mob:FindFirstChild("HumanoidRootPart")
-                    local spawnedFromBox = false
-                    if recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 150 then
-                        local hum = mob:FindFirstChildOfClass("Humanoid")
-                        if not hum or hum.MaxHealth < 600000 or isHoliday then
-                            spawnedFromBox = true
-                        end
-                    end
-                    if isHoliday or spawnedFromBox then
-                        local d = root and (root.Position - hrp.Position).Magnitude or math.huge
-                        if spawnedFromBox and not bestNearBox then
-                            bestDist = d
-                            bestMob = mob
-                            bestNearBox = true
-                        elseif (spawnedFromBox == bestNearBox) and d < bestDist then
-                            bestDist = d
-                            bestMob = mob
+                xmas.preBreakEnemies[mob] = true
+            end
+        end
+
+        local function registerNewlySpawnedBoxMobs(enemies, boxPos)
+            if not enemies or not boxPos then return 0 end
+            local added = 0
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not xmas.activeBoxMobs[mob] then
+                    if not xmas.preBreakEnemies[mob] then
+                        local root = mob:FindFirstChild("HumanoidRootPart")
+                        if root and (root.Position - boxPos).Magnitude <= 95 then
+                            xmas.activeBoxMobs[mob] = true
+                            added = added + 1
                         end
                     end
                 end
             end
-            return bestMob, bestNearBox
+            return added
+        end
+
+        local function findGiftOrHolidayMob(enemies, hrp)
+            if not enemies or not hrp then return nil, false end
+            local now = os.clock()
+            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 45.0) and xmas.lastBoxAttackPos or nil
+            -- Trong cửa sổ 4.5s sau khi đập vỡ hộp quà -> tự ghi nhận mọi quái MỚI xuất hiện gần hộp (kể cả trùng tên quái thường / spawn lệch nhịp!)
+            if recentBoxPos and now <= (xmas.activeBoxMobWindowUntil or 0) then
+                registerNewlySpawnedBoxMobs(enemies, recentBoxPos)
+            end
+
+            local aliveTrackedCount = 0
+            local bestMob, bestDist, bestTier = nil, math.huge, 0
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local d = root and (root.Position - hrp.Position).Magnitude or math.huge
+                    local isTracked = (xmas.activeBoxMobs[mob] == true)
+                    if isTracked then
+                        aliveTrackedCount = aliveTrackedCount + 1
+                    end
+                    local lm = string.lower(mob.Name)
+                    local isHoliday = false
+                    if not isRegularQuestMobName(mob.Name) then
+                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                            if lm:find(kw, 1, true) then isHoliday = true; break end
+                        end
+                    end
+                    local spawnedNear = false
+                    if (not isTracked) and recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 165
+                        and not isRegularQuestMobName(mob.Name) then
+                        local hum = mob:FindFirstChildOfClass("Humanoid")
+                        if not hum or hum.MaxHealth < 600000 or isHoliday then
+                            spawnedNear = true
+                        end
+                    end
+                    -- Tầng 3: quái thực sự vừa nhảy ra từ hộp (activeBoxMobs — KHÔNG lọc tên, KHÔNG bỏ sót con thứ 2/3!)
+                    -- Tầng 2: quái sự kiện quanh hộp vừa vỡ
+                    -- Tầng 1: quái Holiday chung trong tầm 1500m
+                    local tier = isTracked and 3 or (spawnedNear and 2 or ((isHoliday and d <= 1500) and 1 or 0))
+                    if tier > 0 and (tier > bestTier or (tier == bestTier and d < bestDist)) then
+                        bestTier = tier
+                        bestDist = d
+                        bestMob = mob
+                    end
+                else
+                    xmas.activeBoxMobs[mob] = nil
+                end
+            end
+            xmas.lastAliveBoxMobCount = aliveTrackedCount
+            return bestMob, (bestTier >= 2)
         end
 
         local function classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder, externalSparkle)
@@ -3836,7 +3881,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.0.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.0.2 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -3902,17 +3947,22 @@
         end
 
         local function handlePostBrokenBoxSpawn(spawnPos)
+            local nowB = os.clock()
             xmas.lastBoxAttackPos = spawnPos
-            xmas.lastBoxAttackAt = os.clock()
-            xmas.waitSpawnAfterBreakUntil = os.clock() + 1.35
+            xmas.lastBoxAttackAt = nowB
+            xmas.activeBoxMobWindowUntil = nowB + 4.5
+            xmas.waitSpawnAfterBreakUntil = nowB + 1.8
+            xmas.boxHadMobKilledGrace = false
             xmas.pendingDropCollectPos = spawnPos
-            setXmasStatus("🍬 Hộp Quà đã vỡ! Đang chờ quái (1-3 con) & thu Kẹo rơi...")
-            for _ = 1, 5 do
-                task.wait(0.18)
+            setXmasStatus("🍬 Hộp Quà đã vỡ! Đang chờ đủ quái (1-3 con) & thu Kẹo rơi...")
+            for _ = 1, 7 do
+                task.wait(0.16)
                 if not (_G.AutoChristmasEvent or _G.AutoFarmCandy) then break end
-                collectNearbyBrokenBoxDrops(spawnPos, 60)
+                local enNow = workspace:FindFirstChild("Enemies")
+                registerNewlySpawnedBoxMobs(enNow, spawnPos)
+                collectNearbyBrokenBoxDrops(spawnPos, 70)
                 local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                local mobNow = findGiftOrHolidayMob(workspace:FindFirstChild("Enemies"), hrpNow)
+                local mobNow = findGiftOrHolidayMob(enNow, hrpNow)
                 if mobNow then
                     xmas.lastBoxAttackAt = os.clock()
                     engageTarget(mobNow, mobNow.Name, _G.SelectWeapon, true)
@@ -3926,29 +3976,39 @@
 
         local function runGiftBoxesAndElvesStep(npModel, npPos)
             local now = os.clock()
-            -- 1. Hạ trọn bộ 1-3 con quái sinh ra từ Hộp Quà (gia hạn thời gian giữ vị trí khi còn quái quanh hộp!)
+            -- 1. Hạ trọn bộ 1-3 con quái sinh ra từ Hộp Quà (không bỏ con thứ 2/3 dù tên trùng quái thường hay spawn lệch nhịp!)
             local enemies = workspace:FindFirstChild("Enemies")
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             local bestMob, nearBox = findGiftOrHolidayMob(enemies, hrp)
             if bestMob then
                 if nearBox then
                     xmas.lastBoxAttackAt = now
+                    xmas.activeBoxMobWindowUntil = math.max(xmas.activeBoxMobWindowUntil or 0, now + 3.0)
+                    xmas.boxHadMobKilledGrace = true
                 end
-                setXmasStatus((nearBox and "🎁⚔️ Đang hạ quái từ Hộp Quà: " or "🧝 Đang hạ quái sự kiện: ") .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
+                local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
+                local prefix = nearBox and string.format("🎁⚔️ Quái Hộp Quà (còn %d con): ", cntLeft) or "🧝 Đang hạ quái sự kiện: "
+                setXmasStatus(prefix .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
                 engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
                 if xmas.pendingDropCollectPos then
-                    collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                    collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
                 end
                 return true
             end
 
-            -- Giữ nhịp chờ tối đa 1.35s ngay tại hộp vừa vỡ để bắt đủ kẹo rơi / quái spawm trễ rồi mới bay đi!
+            -- Sau khi hạ xong quái vừa nhảy ra, nán thêm 0.9s phòng con thứ 2/3 vừa spawn trễ hoặc còn kẹo rơi!
+            if xmas.boxHadMobKilledGrace and xmas.pendingDropCollectPos then
+                xmas.boxHadMobKilledGrace = false
+                xmas.waitSpawnAfterBreakUntil = math.max(xmas.waitSpawnAfterBreakUntil or 0, now + 0.9)
+            end
+
             if now < (xmas.waitSpawnAfterBreakUntil or 0) and xmas.pendingDropCollectPos then
-                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                registerNewlySpawnedBoxMobs(enemies, xmas.pendingDropCollectPos)
+                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
                 task.wait(0.12)
                 return true
             elseif xmas.pendingDropCollectPos and now >= (xmas.waitSpawnAfterBreakUntil or 0) then
-                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 65)
+                collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
                 xmas.pendingDropCollectPos = nil
             end
 
@@ -3976,6 +4036,7 @@
                         local hpNow, descCnt, transNow, colorSig = readGiftBoxHealthMetric(bestBox, bestPart)
                         local st = xmas.boxState[bestBox]
                         if not st then
+                            snapshotEnemiesBeforeBoxBreak(enemies)
                             st = {
                                 firstAt = hitNow, lastProgressAt = hitNow,
                                 lastHp = hpNow, lastCnt = descCnt, lastTrans = transNow, lastColorSig = colorSig,
