@@ -1660,6 +1660,13 @@
             krampusPortalPart = nil,
             northPoleMissingUntil = 0,
             northPoleWaitStartAt = 0,
+            krampusWasAlive = false,
+            krampusLastPos = nil,
+            krampusCoverUntil = 0,
+            krampusCoverCooldownAt = 0,
+            krampusCrystalScanAt = 0,
+            krampusCrystals = {},
+            krampusLootUntil = 0,
         }
 
         local function setXmasStatus(msg)
@@ -1672,8 +1679,10 @@
         end
 
         -- Lịch quà theo giờ ngắn hơn sự kiện Noel. Mốc kết thúc không phải một lượt quà.
-        local PRESENT_START = 1798174800 -- 25/12/2026 05:00 UTC
-        local PRESENT_END   = 1798340400 -- 27/12/2026 03:00 UTC
+        local PRESENT_START = 1798174800 -- 25/12/2026 05:00 UTC (Quà theo giờ)
+        local PRESENT_END   = 1798340400 -- 27/12/2026 03:00 UTC (Kết thúc Quà theo giờ)
+        local EVENT_END     = 1799038800 -- 04/01/2027 05:00 UTC (Kết thúc Sự kiện Noel 2026)
+        local GACHA_END     = 1799989200 -- ~15/01/2027 05:00 UTC (Winter Gacha)
 
         local function readUnixTime(getTime)
             local ok, now = pcall(getTime)
@@ -2566,11 +2575,120 @@
             return true
         end
 
+        local collectNearbyBrokenBoxDrops
+
+        local function findKrampusCoverPoint(bossPos, hrp)
+            local nowC = os.clock()
+            if (nowC - (xmas.krampusCrystalScanAt or 0)) >= 2.0 then
+                xmas.krampusCrystalScanAt = nowC
+                xmas.krampusCrystals = {}
+                local mapF = workspace:FindFirstChild("Map")
+                for _, src in ipairs({ mapF, workspace }) do
+                    if src then
+                        for _, d in ipairs(src:GetDescendants()) do
+                            if d:IsA("BasePart") and d.Transparency < 0.85 and d.Size.Y >= 8 then
+                                local dl = string.lower(d.Name)
+                                local pl = d.Parent and string.lower(d.Parent.Name) or ""
+                                if (dl:find("crystal", 1, true) or dl:find("icicle", 1, true)
+                                    or dl:find("icepillar", 1, true) or dl:find("ice_pillar", 1, true)
+                                    or dl:find("glacial", 1, true) or pl:find("crystal", 1, true))
+                                    and (d.Position - bossPos).Magnitude <= 220 then
+                                    table.insert(xmas.krampusCrystals, d)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            local bestPos, bestD = nil, math.huge
+            for _, cr in ipairs(xmas.krampusCrystals) do
+                if cr and cr.Parent then
+                    local d = (cr.Position - hrp.Position).Magnitude
+                    if d < bestD then
+                        bestD = d
+                        local flatAway = Vector3.new(cr.Position.X - bossPos.X, 0, cr.Position.Z - bossPos.Z)
+                        if flatAway.Magnitude < 0.5 then flatAway = Vector3.new(1, 0, 0) end
+                        local halfW = math.max(cr.Size.X, cr.Size.Z) * 0.5
+                        local targetY = math.max(cr.Position.Y - (cr.Size.Y * 0.25), 12)
+                        bestPos = Vector3.new(
+                            cr.Position.X + flatAway.Unit.X * (halfW + 4.5),
+                            targetY,
+                            cr.Position.Z + flatAway.Unit.Z * (halfW + 4.5)
+                        )
+                    end
+                end
+            end
+            return bestPos
+        end
+
+        local function isKrampusNukeActive(krampus, bossPos)
+            local eff = workspace:FindFirstChild("Effects")
+            for _, src in ipairs({ krampus, eff, workspace:FindFirstChild("_WorldOrigin") }) do
+                if src then
+                    for _, ch in ipairs(src:GetChildren()) do
+                        local cl = string.lower(ch.Name)
+                        if cl:find("blizzard", 1, true) or cl:find("snowstorm", 1, true)
+                            or cl:find("nuke", 1, true) or cl:find("nova", 1, true)
+                            or cl:find("eruption", 1, true) or cl:find("storm", 1, true) then
+                            local bp = ch:IsA("BasePart") and ch or ch:FindFirstChildWhichIsA("BasePart", true)
+                            if (not bp) or (bp.Position - bossPos).Magnitude <= 260 then
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+            return false
+        end
+
         local function runKrampusStep(npModel, npPos)
+            local nowK0 = os.clock()
             local krampus = findNamedSpawnBoss({ "Krampus" })
             if krampus then
-                setXmasStatus("👹 Đang tiêu diệt Boss Krampus (thưởng Candy & Christmas Stockings)!")
+                local char = Player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local kRoot = krampus:FindFirstChild("HumanoidRootPart") or krampus.PrimaryPart or krampus:FindFirstChildWhichIsA("BasePart", true)
+                if kRoot then
+                    xmas.krampusWasAlive = true
+                    xmas.krampusLastPos = kRoot.Position
+                end
+                if hrp and kRoot then
+                    local lowHp = hum and hum.MaxHealth > 0 and (hum.Health / hum.MaxHealth) <= 0.45
+                    local nukeNow = isKrampusNukeActive(krampus, kRoot.Position)
+                    if (nukeNow or (lowHp and nowK0 >= (xmas.krampusCoverCooldownAt or 0))) and nowK0 >= (xmas.krampusCoverUntil or 0) then
+                        local coverPos = findKrampusCoverPoint(kRoot.Position, hrp)
+                        if coverPos then
+                            xmas.krampusCoverUntil = nowK0 + 2.2
+                            xmas.krampusCoverCooldownAt = nowK0 + 9.0
+                        end
+                    end
+                    if nowK0 < (xmas.krampusCoverUntil or 0) then
+                        local coverPos = findKrampusCoverPoint(kRoot.Position, hrp)
+                        if coverPos then
+                            setXmasStatus("🧊 Boss Krampus tung chiêu bão tuyết — đang nấp sau cột băng!")
+                            toTarget(CFrame.new(coverPos))
+                            holdWaitHover(coverPos)
+                            return true
+                        end
+                    end
+                end
+                setXmasStatus("👹 Đang tiêu diệt Boss Krampus (2 phase · Kẹo, Stockings & Vương miện)!")
                 engageSpawnedBoss(krampus, false, npPos)
+                return true
+            end
+
+            -- Thu gom Candy / Stockings / Krampus Antlers Crown rơi trên mặt đất ngay sau khi hạ Krampus!
+            if xmas.krampusWasAlive then
+                xmas.krampusWasAlive = false
+                xmas.krampusLootUntil = nowK0 + 3.0
+            end
+            if xmas.krampusLastPos and nowK0 < (xmas.krampusLootUntil or 0) then
+                setXmasStatus("🎁 Đang nhặt phần thưởng sau khi hạ Boss Krampus (Kẹo / Stockings / Crown)...")
+                if collectNearbyBrokenBoxDrops then
+                    collectNearbyBrokenBoxDrops(xmas.krampusLastPos, 180)
+                end
+                task.wait(0.2)
                 return true
             end
 
@@ -3625,7 +3743,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v5.9.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.0.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -3648,7 +3766,7 @@
             return payload, top
         end
 
-        local function collectNearbyBrokenBoxDrops(centerPos, radius)
+        collectNearbyBrokenBoxDrops = function(centerPos, radius)
             if not centerPos then return false end
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if not hrp then return false end
@@ -3664,7 +3782,9 @@
                         if not isChestNameOrContainer(ln) and not ln:find("fruit", 1, true)
                             and (ln:find("candy", 1, true) or ln:find("stocking", 1, true)
                             or ln:find("ornament", 1, true) or ln:find("present", 1, true)
-                            or ln:find("gift", 1, true) or ln:find("orb", 1, true) or ln:find("drop", 1, true)) then
+                            or ln:find("gift", 1, true) or ln:find("orb", 1, true) or ln:find("drop", 1, true)
+                            or ln:find("antler", 1, true) or ln:find("crown", 1, true)
+                            or ln:find("shard", 1, true) or ln:find("relic", 1, true) or ln:find("dust", 1, true)) then
                             local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
                             if p and p.Parent and (p.Position - centerPos).Magnitude <= maxR then
                                 if (hrp.Position - p.Position).Magnitude > 6 then
@@ -4237,9 +4357,25 @@
             if _G.AutoChristmasEvent or _G.AutoFarmCandy then
                 activeDesc = xmas.status or (_G.AutoChristmasEvent and "Đã bật Auto Noel." or "Đã bật Farm Kẹo.")
             end
+            local unixNow = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+            local eventLine = "Sự kiện Noel 2026: đến 04/01/2027 (Winter Gacha ~15/01)"
+            if unixNow then
+                if unixNow < EVENT_END then
+                    local rem = EVENT_END - unixNow
+                    local days = math.floor(rem / 86400)
+                    local hrs = math.floor((rem % 86400) / 3600)
+                    eventLine = string.format("Sự kiện Noel 2026: còn %dd %dh (hết 04/01/2027)", days, hrs)
+                elseif unixNow < GACHA_END then
+                    local remG = GACHA_END - unixNow
+                    eventLine = string.format("Sự kiện Noel đã hết · Winter Gacha còn ~%dd", math.floor(remG / 86400))
+                else
+                    eventLine = "Sự kiện Noel 2026 & Winter Gacha đã kết thúc."
+                end
+            end
             return string.format(
-                "%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nFestive Gacha: %s\nTrạng thái: %s",
+                "%s\n%s\nNorth Pole: %s | Boss Krampus: %s\nKẹo (Candy): %s · Stockings: %d/10 · Ornaments: %d/30\nFestive Gacha: %s\nTrạng thái: %s",
                 hourText,
+                eventLine,
                 poleVisible and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
                 xmas.candyKnown and tostring(xmas.candy) or "—", xmas.stockings, xmas.ornaments,

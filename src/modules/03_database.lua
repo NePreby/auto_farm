@@ -298,7 +298,7 @@ local BossesSea3 = {
     {Name="Ancient Beast (Sea Dungeon U31)", Level=3200, Position=Vector3.new(-42000,80,500)},
     {Name="Kitsune Lord (Sea Dungeon U31)", Level=3500, Position=Vector3.new(-42000,80,500)},
     {Name="Gas Knight (Sea Dungeon U31)", Level=4000, Position=Vector3.new(-42000,80,500)},
-    {Name="Lucien (Sea Dungeon U31)", Level=4500, Position=Vector3.new(-42000,80,500)},
+    {Name="Lucien (Dungeon Hub cũ / Lair U31)", Level=4500, Position=Vector3.new(-42000,80,500)},
     {Name="Zero (Sea Dungeon U31)", Level=5000, Position=Vector3.new(-42000,80,500)},
 }
 
@@ -328,6 +328,9 @@ if WorldSea == 1 then
         {Name="Sword Dealer (Middle Town / Starter)",          Island="Middle Town", Position=Vector3.new(-655, 24, 1550), SearchNames={"Sword Dealer", "Sword Dealer of the West"}},
         {Name="Boat Dealer (Starter Island)",                  Island="Starter Island", Position=Vector3.new(1071, 20, 1518), SearchNames={"Boat Dealer"}},
         {Name="Luxury Boat Dealer (Jungle)",                   Island="Jungle",      Position=Vector3.new(-1542, 32, 144), SearchNames={"Luxury Boat Dealer"}},
+        {Name="Santa Claws (Shop: Elf 250 · Santa 500 · Sleigh 1000)", Island="North Pole", Position=Vector3.new(1080, 45, -1620), SearchNames={"Santa Claws"}},
+        {Name="Magic Elf (Shop: 2xEXP 50 · Refund 75 · Race 100)",     Island="North Pole", Position=Vector3.new(1080, 45, -1620), SearchNames={"Magic Elf"}},
+        {Name="Greedy Elf (Shop: 200 Frags 50 · 500 Frags 100)",       Island="North Pole", Position=Vector3.new(1080, 45, -1620), SearchNames={"Greedy Elf"}},
     }
 elseif WorldSea == 2 then
     ImportantNPCs = {
@@ -345,12 +348,19 @@ elseif WorldSea == 2 then
         {Name="Sword Dealer (Kingdom of Rose)",                Island="Kingdom of Rose", Position=Vector3.new(-400, 75, 300), SearchNames={"Sword Dealer"}},
         {Name="Ability Teacher (Kingdom of Rose)",             Island="Kingdom of Rose", Position=Vector3.new(-380, 75, 310), SearchNames={"Ability Teacher"}},
         {Name="Mad Scientist (Electric V1 — Hot & Cold)",      Island="Hot and Cold", Position=Vector3.new(-5700, 28, -4900), SearchNames={"Mad Scientist"}},
+        {Name="Santa Claws (Shop: Elf 250 · Santa 500 · Sleigh 1000)", Island="North Pole", Position=Vector3.new(-4950, 45, -1650), SearchNames={"Santa Claws"}},
+        {Name="Magic Elf (Shop: 2xEXP 50 · Refund 75 · Race 100)",     Island="North Pole", Position=Vector3.new(-4950, 45, -1650), SearchNames={"Magic Elf"}},
+        {Name="Greedy Elf (Shop: 200 Frags 50 · 500 Frags 100)",       Island="North Pole", Position=Vector3.new(-4950, 45, -1650), SearchNames={"Greedy Elf"}},
     }
 elseif WorldSea == 3 then
     ImportantNPCs = {
         {Name="Blox Fruit Gacha / Festive Gacha (Zioles — Mansion)", Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
         {Name="Mysterious Scientist (Skill Tree · Fruit Shards U31)", Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Mysterious Scientist", "Awakenings Expert", "Scientist"}},
         {Name="Santa Claus / Tree Elf (North Pole · Candy Land)",   Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Santa Claus", "Santa", "Tree Elf"}},
+        {Name="Santa Claws (Shop: Elf 250 · Santa 500 · Sleigh 1000)", Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Santa Claws"}},
+        {Name="Magic Elf (Shop: 2xEXP 50 · Refund 75 · Race 100)",     Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Magic Elf"}},
+        {Name="Greedy Elf (Shop: 200 Frags 50 · 500 Frags 100)",       Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Greedy Elf"}},
+        {Name="Chef Trainer (Subclass U31 — Shipwright+10SB+3kF)",     Island="Tiki Outpost", Position=Vector3.new(-16269, 65, 1373), SearchNames={"Chef Trainer", "Chef"}},
         {Name="Blox Fruit Dealer (Port Town / Mansion)",       Island="Port Town",   Position=Vector3.new(-290, 46, 5370), SearchNames={"Blox Fruit Dealer"}},
         {Name="Elite Hunter (Castle on the Sea)",              Island="Castle on the Sea", Position=Vector3.new(-5418, 316, -2822), SearchNames={"Elite Hunter"}},
         {Name="Remove Blox Fruit (Castle on the Sea)",         Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
