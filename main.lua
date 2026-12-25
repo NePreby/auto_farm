@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.6.4"
+local RequestedScriptVersion = "5.6.5"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -4685,6 +4685,153 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
         useSkills(forceSkills)
     end
     return true
+end
+do
+    local lastPropHitAt = 0
+    local lastPropSkillAt = 0
+    local propComboStep = 1
+    RuntimeEnv.HAOTOOL_ATTACK_PROP = function(ownerInst, aimPart, preferredWeapon, allowSkills)
+        if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
+            return false
+        end
+        local now = os.clock()
+        if now < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+            or now < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
+            or now < (RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL or 0) then
+            return false
+        end
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or hum.Health <= 0 or not hrp then return false end
+        if hum.Sit or hum.SeatPart ~= nil then
+            pcall(function()
+                local sp = hum.SeatPart
+                local sw = sp and sp:FindFirstChild("SeatWeld")
+                if sw then sw:Destroy() end
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end)
+        end
+        local part = (aimPart and aimPart:IsA("BasePart") and aimPart.Parent) and aimPart or getMobRootPart(ownerInst)
+        if not part or not part.Parent then return false end
+        clearFarmTarget()
+        farmState = "idle"
+        setNoclip(true)
+        local wbv = hrp:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
+        local bv = hrp:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = hrp
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
+        local aimPos = part.Position + Vector3.new(0, math.min(2.2, math.max(0.5, part.Size.Y * 0.25)), 0)
+        local reach = math.clamp(math.min(part.Size.X, part.Size.Z) * 0.5 + 3.2, 3.6, 7.2)
+        local offset = Vector3.new(hrp.Position.X - part.Position.X, 0, hrp.Position.Z - part.Position.Z)
+        local horizDir = offset.Magnitude > 0.25 and offset.Unit or Vector3.new(0, 0, 1)
+        local standPos = Vector3.new(
+            part.Position.X + horizDir.X * reach,
+            math.max(aimPos.Y, part.Position.Y + 1.5),
+            part.Position.Z + horizDir.Z * reach
+        )
+        hrp.CFrame = CFrame.lookAt(standPos, aimPos)
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        checkHaki()
+        local desiredWep = preferredWeapon or _G.SelectWeapon or "Melee"
+        if desiredWep == "Blox Fruit" then
+            local fTool = findBloxFruitPowerTool and findBloxFruitPowerTool() or nil
+            local fLow = fTool and string.lower(tostring(fTool.Name or "")) or ""
+            if fLow:find("portal", 1, true) or fLow:find("cổng", 1, true) then
+                desiredWep = "Melee"
+            end
+        end
+        equipWeapon(desiredWep)
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+            equipWeapon("Melee")
+            tool = char:FindFirstChildOfClass("Tool")
+        end
+        if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+            return false
+        end
+        armSilentAttack(hum)
+        pcall(function() tool:Activate() end)
+        local lcr = tool:FindFirstChild("LeftClickRemote")
+        if lcr and lcr:IsA("RemoteEvent") then
+            local dv = part.Position - hrp.Position
+            local unit = dv.Magnitude > 0.01 and dv.Unit or Vector3.new(0, 0, -1)
+            pcall(function() lcr:FireServer(unit, propComboStep) end)
+            propComboStep = (propComboStep % 4) + 1
+        end
+        local netCooldown = _G.SafetyMode and 0.08 or 0.05
+        if (now - lastPropHitAt) >= netCooldown then
+            lastPropHitAt = now
+            local registerAttack, registerHit = resolveNetAttackRemotes()
+            local sendHitsFn = resolveSendHitsFunction()
+            if registerAttack and (sendHitsFn or registerHit) then
+                local hitList = { { ownerInst or part, part } }
+                if ownerInst and ownerInst ~= part then
+                    for _, desc in ipairs(ownerInst:GetDescendants()) do
+                        if desc:IsA("BasePart") and desc ~= part and #hitList < 8 then
+                            table.insert(hitList, { ownerInst, desc })
+                        end
+                    end
+                end
+                pcall(function()
+                    registerAttack:FireServer(0)
+                    if sendHitsFn then
+                        sendHitsFn(part, hitList)
+                    elseif registerHit then
+                        registerHit:FireServer(part, hitList)
+                    end
+                end)
+            end
+        end
+        local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
+            or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        if type(tFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+            local limb = tool:FindFirstChild("Handle") or char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or hrp
+            pcall(function()
+                tFn(limb, part, 0)
+                if limb ~= hrp then tFn(hrp, part, 0) end
+                tFn(limb, part, 1)
+                if limb ~= hrp then tFn(hrp, part, 1) end
+            end)
+        end
+        local win = RuntimeEnv.HAOTOOL_WINDOW
+        local rootVisible = win and win.Root and win.Root.Visible == true
+        local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+        if (not menuIsOpen) and ((now - (tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0)) >= 0.45)
+            and (not virtualTapBusy) and ((now - lastVirtualTapAt) >= 0.14)
+            and not userPointerActive and now >= manualPointerPauseUntil
+            and not UserInputService:GetFocusedTextBox() then
+            virtualTapBusy = true
+            lastVirtualTapAt = now
+            task.spawn(function()
+                sendingVirtualAttack = true
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
+                pcall(function()
+                    local cam = workspace.CurrentCamera
+                    local cf = cam and cam.CFrame or CFrame.new()
+                    VirtualUser:Button1Down(Vector2.new(0, 0), cf)
+                    task.wait(0.01)
+                    VirtualUser:Button1Up(Vector2.new(0, 0), cf)
+                end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
+                sendingVirtualAttack = false
+                virtualTapBusy = false
+            end)
+        end
+        if allowSkills and _G.AutoSkill and (now - lastPropSkillAt) >= 1.1 then
+            lastPropSkillAt = now
+            pcall(useSkills, true)
+        end
+        return true
+    end
 end
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
@@ -30257,7 +30404,10 @@ end)()
         "gift", "present", "christmas", "holiday", "candy", "stocking", "ornament", "easter", "egg", "pumpkin"
     }
     local HOLIDAY_MOB_KEYWORDS = {
-        "elf", "thief", "thieves", "intrud", "festive", "snowman", "santa", "grinch", "pumpkin", "reindeer", "krampus", "holiday"
+        "elf", "thief", "thieves", "intrud", "festive", "snowman", "santa",
+        "grinch", "pumpkin", "reindeer", "krampus", "holiday",
+        "mimic", "greedy", "naughty", "toy", "nutcracker", "gingerbread", "goblin",
+        "gift", "present",
     }
     local lastEventScanAt = 0
     local cachedEventSummary = "Đang quét sự kiện trong máy chủ..."
@@ -31667,8 +31817,13 @@ end)()
             candyCampEmptySince = 0,
             candyCampSwitchAt = 0,
             visitedChimneys = setmetatable({}, { __mode = "k" }),
+            ignoredHourlyDrops = setmetatable({}, { __mode = "k" }),
             ignoredBoxes = setmetatable({}, { __mode = "k" }),
-            boxHits = setmetatable({}, { __mode = "k" }),
+            boxState = setmetatable({}, { __mode = "k" }),
+            boxScanCache = {},
+            boxScanAt = 0,
+            lastBoxAttackAt = 0,
+            lastBoxAttackPos = nil,
         }
         local function setXmasStatus(msg)
             xmas.status = msg
@@ -31911,12 +32066,16 @@ end)()
                 if not cont then return end
                 for _, obj in ipairs(cont:GetChildren()) do
                     local ln = string.lower(obj.Name)
-                    if (ln:find("present", 1, true) or ln:find("gift", 1, true)) and not xmas.ignoredBoxes[obj] then
+                    if (ln:find("present", 1, true) or ln:find("gift", 1, true)) and not xmas.ignoredHourlyDrops[obj] then
+                        local isBreakableBox = obj:FindFirstChildOfClass("Humanoid") ~= nil
+                            or obj:FindFirstChild("Health") ~= nil
+                            or obj:FindFirstChild("HP") ~= nil
+                            or (obj.GetAttribute and (obj:GetAttribute("Health") ~= nil or obj:GetAttribute("HP") ~= nil or obj:GetAttribute("MaxHealth") ~= nil))
                         local hasInteract = obj:FindFirstChildOfClass("TouchTransmitter")
                             or obj:FindFirstChildWhichIsA("TouchTransmitter", true)
                             or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                             or obj:FindFirstChildWhichIsA("ClickDetector", true)
-                        if hasInteract and not obj:FindFirstChildOfClass("Humanoid") then
+                        if hasInteract and not isBreakableBox then
                             local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
                             if p and p.Transparency < 0.95 then
                                 local d = (p.Position - hrp.Position).Magnitude
@@ -31948,7 +32107,7 @@ end)()
                     pcall(function() FruitStorage.StoreNow(false) end)
                 end
                 RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
-                if bestObj.Parent then xmas.ignoredBoxes[bestObj] = true end
+                if bestObj.Parent then xmas.ignoredHourlyDrops[bestObj] = true end
                 return true
             end
             return false
@@ -32063,72 +32222,217 @@ end)()
             readChristmasInventory(true)
             return true
         end
-        local function runGiftBoxesAndElvesStep(npModel)
-            local enemies = workspace:FindFirstChild("Enemies")
-            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if enemies and hrp then
-                local bestMob, bestDist = nil, 1500
-                for _, mob in ipairs(enemies:GetChildren()) do
-                    if isAliveMob(mob) then
-                        local lm = string.lower(mob.Name)
-                        local isFestive = false
-                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
-                            if lm:find(kw, 1, true) then isFestive = true; break end
-                        end
-                        if isFestive then
-                            local root = mob:FindFirstChild("HumanoidRootPart")
-                            local d = (root.Position - hrp.Position).Magnitude
-                            if d < bestDist then
-                                bestDist = d
-                                bestMob = mob
-                            end
-                        end
-                    end
-                end
-                if bestMob then
-                    setXmasStatus("🧝 Đang hạ quái sự kiện: " .. tostring(bestMob.Name) .. " (kiếm Candy, Stockings & Ornaments)...")
-                    engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
-                    return true
+        local function isBoxNameMatch(lowName)
+            if lowName == "" then return false end
+            if lowName:find("fruit", 1, true) or lowName:find("npc", 1, true)
+                or lowName:find("santa", 1, true) or lowName:find("dealer", 1, true)
+                or lowName:find("gacha", 1, true) or lowName:find("shop", 1, true)
+                or lowName:find("ui", 1, true) or lowName:find("gui", 1, true) then
+                return false
+            end
+            return lowName:find("gift", 1, true) ~= nil
+                or lowName:find("present", 1, true) ~= nil
+                or lowName:find("christmasbox", 1, true) ~= nil
+                or lowName:find("holidaybox", 1, true) ~= nil
+                or lowName:find("surprisebox", 1, true) ~= nil
+        end
+        local function readGiftBoxHealthMetric(boxObj, boxPart)
+            if not boxObj or not boxObj.Parent then return 0, 0, 1 end
+            local hum = boxObj:FindFirstChildOfClass("Humanoid")
+            if hum then
+                return tonumber(hum.Health) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+            end
+            local valObj = boxObj:FindFirstChild("Health", true) or boxObj:FindFirstChild("HP", true)
+            if valObj and (valObj:IsA("IntValue") or valObj:IsA("NumberValue")) then
+                return tonumber(valObj.Value) or 0, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+            end
+            if boxObj.GetAttribute then
+                local attrHp = tonumber(boxObj:GetAttribute("Health") or boxObj:GetAttribute("HP"))
+                if attrHp then
+                    return attrHp, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
                 end
             end
-            if hrp then
-                local bestBox, bestPart, bestDist = nil, nil, math.huge
-                for _, cont in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
-                    if cont then
-                        for _, desc in ipairs(cont:GetDescendants()) do
-                            if (desc:IsA("Model") or desc:IsA("BasePart")) and not xmas.ignoredBoxes[desc] then
-                                local ld = string.lower(desc.Name)
-                                if ld:find("gift", 1, true) and not ld:find("fruit", 1, true) and not ld:find("npc", 1, true) then
-                                    local hp = desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChild("Health")
-                                    local cd = desc:FindFirstChildWhichIsA("ClickDetector", true)
-                                    local pp = desc:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                    if hp or cd or pp then
-                                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
-                                        if bp and bp.Transparency < 0.95 then
-                                            local d = (bp.Position - hrp.Position).Magnitude
-                                            if d <= 1600 and d < bestDist then
-                                                bestDist = d
-                                                bestBox = desc
-                                                bestPart = bp
-                                            end
-                                        end
-                                    end
-                                end
-                            end
+            return 1, #boxObj:GetDescendants(), (boxPart and boxPart.Transparency or 0)
+        end
+        local function findGiftOrHolidayMob(enemies, hrp)
+            if not enemies or not hrp then return nil, false end
+            local now = os.clock()
+            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 12.0) and xmas.lastBoxAttackPos or nil
+            local bestMob, bestDist, bestNearBox = nil, 1500, false
+            for _, mob in ipairs(enemies:GetChildren()) do
+                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
+                    local lm = string.lower(mob.Name)
+                    local isHoliday = false
+                    for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                        if lm:find(kw, 1, true) then isHoliday = true; break end
+                    end
+                    local root = mob:FindFirstChild("HumanoidRootPart")
+                    local spawnedFromBox = false
+                    if recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 115 then
+                        local hum = mob:FindFirstChildOfClass("Humanoid")
+                        if not hum or hum.MaxHealth < 120000 or isHoliday then
+                            spawnedFromBox = true
+                        end
+                    end
+                    if isHoliday or spawnedFromBox then
+                        local d = root and (root.Position - hrp.Position).Magnitude or math.huge
+                        if spawnedFromBox and not bestNearBox then
+                            bestDist = d
+                            bestMob = mob
+                            bestNearBox = true
+                        elseif (spawnedFromBox == bestNearBox) and d < bestDist then
+                            bestDist = d
+                            bestMob = mob
                         end
                     end
                 end
-                if bestBox and bestPart then
-                    setXmasStatus("📦 Đang mở Gift Box kiếm Stockings & Ornaments (" .. tostring(math.floor(bestDist)) .. "m)...")
-                    toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 4, 0)))
-                    triggerPromptOrTouch(bestBox, true)
-                    if bestBox:FindFirstChildOfClass("Humanoid") or bestBox:FindFirstChild("Health") then
-                        engageTarget(bestBox, bestBox.Name, _G.SelectWeapon, false)
+            end
+            return bestMob, bestNearBox
+        end
+        local function findBestBreakableGiftBox(npModel, npPos, hrp)
+            if not hrp then return nil, nil, math.huge end
+            local now = os.clock()
+            local myChar = Player.Character
+            if (now - xmas.boxScanAt) >= 2.2 then
+                xmas.boxScanAt = now
+                local rebuilt = {}
+                local seen = {}
+                local roots = {}
+                if npModel then
+                    table.insert(roots, { inst = npModel, deep = true })
+                end
+                for _, cname in ipairs({ "Gifts", "Presents", "GiftBoxes", "Christmas", "Event", "Drops" }) do
+                    local f = workspace:FindFirstChild(cname)
+                    if f then table.insert(roots, { inst = f, deep = true }) end
+                end
+                table.insert(roots, { inst = workspace, deep = false })
+                local mapFolder = workspace:FindFirstChild("Map")
+                if mapFolder then
+                    for _, mChild in ipairs(mapFolder:GetChildren()) do
+                        local ml = string.lower(mChild.Name)
+                        if mChild == npModel or ml:find("north", 1, true) or ml:find("christmas", 1, true)
+                            or ml:find("gift", 1, true) or ml:find("present", 1, true) or ml:find("candy", 1, true) then
+                            table.insert(roots, { inst = mChild, deep = true })
+                        end
                     end
-                    local hits = (xmas.boxHits[bestBox] or 0) + 1
-                    xmas.boxHits[bestBox] = hits
-                    if hits >= 8 or (not bestBox.Parent) then
-                        xmas.ignoredBoxes[bestBox] = true
+                    if not npModel then
+                        table.insert(roots, { inst = mapFolder, deep = false })
+                    end
+                end
+                local function inspectCandidate(desc)
+                    if not (desc:IsA("Model") or desc:IsA("BasePart")) then return end
+                    if myChar and desc:IsDescendantOf(myChar) then return end
+                    local targetObj = desc
+                    if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Model")
+                        and isBoxNameMatch(string.lower(desc.Parent.Name)) then
+                        targetObj = desc.Parent
+                    end
+                    if seen[targetObj] or Players:GetPlayerFromCharacter(targetObj) ~= nil then return end
+                    seen[targetObj] = true
+                    if not isBoxNameMatch(string.lower(targetObj.Name)) then return end
+                    local bp = targetObj:IsA("BasePart") and targetObj
+                        or targetObj.PrimaryPart
+                        or targetObj:FindFirstChildWhichIsA("BasePart", true)
+                    if not bp or bp.Transparency >= 0.92 then return end
+                    local hpChild = targetObj:FindFirstChild("Health", true) or targetObj:FindFirstChild("HP", true)
+                    local hasHealth = (targetObj:FindFirstChildOfClass("Humanoid") ~= nil)
+                        or (hpChild ~= nil and (hpChild:IsA("IntValue") or hpChild:IsA("NumberValue")))
+                        or (targetObj.GetAttribute and (targetObj:GetAttribute("Health") ~= nil or targetObj:GetAttribute("HP") ~= nil or targetObj:GetAttribute("MaxHealth") ~= nil))
+                    local hasInteractive = (targetObj:FindFirstChildWhichIsA("ClickDetector", true) ~= nil)
+                        or (targetObj:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil)
+                        or (targetObj:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil)
+                    local hasGlowOnNP = (npModel ~= nil and targetObj:IsDescendantOf(npModel))
+                        or (npPos ~= nil and (bp.Position - npPos).Magnitude <= 520)
+                    local hasParticleOrGlow = hasGlowOnNP and (
+                        targetObj:FindFirstChildWhichIsA("ParticleEmitter", true) ~= nil
+                        or targetObj:FindFirstChildWhichIsA("Sparkles", true) ~= nil
+                        or targetObj:FindFirstChildWhichIsA("PointLight", true) ~= nil
+                        or targetObj:FindFirstChildWhichIsA("Highlight", true) ~= nil
+                    )
+                    if hasHealth or hasInteractive or hasParticleOrGlow then
+                        table.insert(rebuilt, { obj = targetObj, part = bp })
+                    end
+                end
+                for _, entry in ipairs(roots) do
+                    if entry.inst and entry.inst.Parent then
+                        local items = entry.deep and entry.inst:GetDescendants() or entry.inst:GetChildren()
+                        for _, d in ipairs(items) do
+                            inspectCandidate(d)
+                        end
+                    end
+                end
+                xmas.boxScanCache = rebuilt
+            end
+            local bestBox, bestPart, bestDist = nil, nil, math.huge
+            for _, item in ipairs(xmas.boxScanCache) do
+                local targetObj, bp = item.obj, item.part
+                local exp = xmas.ignoredBoxes[targetObj]
+                if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
+                    and (not exp or now >= exp) then
+                    local d = (bp.Position - hrp.Position).Magnitude
+                    if d <= 1600 and d < bestDist then
+                        bestDist = d
+                        bestBox = targetObj
+                        bestPart = bp
+                    end
+                end
+            end
+            return bestBox, bestPart, bestDist
+        end
+        local function runGiftBoxesAndElvesStep(npModel, npPos)
+            local now = os.clock()
+            local enemies = workspace:FindFirstChild("Enemies")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            local bestMob, nearBox = findGiftOrHolidayMob(enemies, hrp)
+            if bestMob then
+                setXmasStatus((nearBox and "🎁⚔️ Đang hạ quái từ Hộp Quà: " or "🧝 Đang hạ quái sự kiện: ") .. tostring(bestMob.Name) .. " (Candy/Stockings/Ornaments)...")
+                engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
+                return true
+            end
+            if hrp then
+                local bestBox, bestPart, bestDist = findBestBreakableGiftBox(npModel, npPos, hrp)
+                if bestBox and bestPart then
+                    xmas.lastBoxAttackPos = bestPart.Position
+                    xmas.lastBoxAttackAt = now
+                    local hpNow, descCnt, transNow = readGiftBoxHealthMetric(bestBox, bestPart)
+                    local st = xmas.boxState[bestBox]
+                    if not st then
+                        st = { firstAt = now, lastProgressAt = now, lastHp = hpNow, lastCnt = descCnt, lastTrans = transNow }
+                        xmas.boxState[bestBox] = st
+                    elseif hpNow < st.lastHp or descCnt < st.lastCnt or (transNow - st.lastTrans) >= 0.05 then
+                        st.lastProgressAt = now
+                        st.lastHp = hpNow
+                        st.lastCnt = descCnt
+                        st.lastTrans = transNow
+                    end
+                    setXmasStatus(string.format("📦 Đang đập Hộp Quà (%s · %dm)...", tostring(bestBox.Name), math.floor(bestDist)))
+                    if (hrp.Position - bestPart.Position).Magnitude > 14 then
+                        toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 2.5, 4)), function()
+                            return (not _G.AutoChristmasEvent and not _G.AutoFarmCandy) or (not bestBox.Parent)
+                        end)
+                    end
+                    if bestBox.Parent then
+                        triggerPromptOrTouch(bestBox, true)
+                        local hum = bestBox:FindFirstChildOfClass("Humanoid")
+                        if hum and hum.Health > 0 then
+                            engageTarget(bestBox, bestBox.Name, _G.SelectWeapon, false)
+                        elseif type(RuntimeEnv.HAOTOOL_ATTACK_PROP) == "function" then
+                            RuntimeEnv.HAOTOOL_ATTACK_PROP(bestBox, bestPart, _G.SelectWeapon, true)
+                        end
+                    end
+                    local hpAfter, _, transAfter = readGiftBoxHealthMetric(bestBox, bestPart)
+                    if (not bestBox.Parent) or hpAfter <= 0 or transAfter >= 0.92 then
+                        xmas.ignoredBoxes[bestBox] = now + 180
+                        xmas.boxState[bestBox] = nil
+                        xmas.boxScanAt = 0
+                        xmas.lastBoxAttackAt = os.clock()
+                        if clearFarmTarget then clearFarmTarget() end
+                        pcall(setNoclip, false)
+                    elseif (now - st.lastProgressAt) >= 6.0 then
+                        xmas.ignoredBoxes[bestBox] = now + 180
+                        xmas.boxState[bestBox] = nil
+                        if clearFarmTarget then clearFarmTarget() end
+                        pcall(setNoclip, false)
                     end
                     return true
                 end
@@ -32202,30 +32506,11 @@ end)()
             readChristmasInventory(false)
             local enemies = workspace:FindFirstChild("Enemies")
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if enemies and hrp then
-                local bestHoliday, bestDist = nil, 1400
-                for _, mob in ipairs(enemies:GetChildren()) do
-                    if isAliveMob(mob) then
-                        local lm = string.lower(mob.Name)
-                        local isHoliday = false
-                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
-                            if lm:find(kw, 1, true) then isHoliday = true; break end
-                        end
-                        if isHoliday then
-                            local mr = mob:FindFirstChild("HumanoidRootPart")
-                            local d = mr and (mr.Position - hrp.Position).Magnitude or math.huge
-                            if d < bestDist then
-                                bestDist = d
-                                bestHoliday = mob
-                            end
-                        end
-                    end
-                end
-                if bestHoliday then
-                    setXmasStatus(string.format("🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
-                    engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
-                    return true
-                end
+            local bestHoliday, nearBox = findGiftOrHolidayMob(enemies, hrp)
+            if bestHoliday then
+                setXmasStatus(string.format(nearBox and "🎁⚔️ Farm Kẹo: hạ quái Hộp Quà %s (Kẹo: %d)" or "🍬 Farm Kẹo: đang hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
+                engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
+                return true
             end
             if _G.CandyIncludeNorthPole ~= false then
                 local deliveryReady = xmas.carryingGift
@@ -32246,7 +32531,7 @@ end)()
                 end
                 local npModel, npPos = findNorthPoleIsland()
                 if hrp and npPos and (hrp.Position - npPos).Magnitude <= 650 then
-                    if runGiftBoxesAndElvesStep(npModel) then
+                    if _G.ChristmasFarmGiftBoxes ~= false and runGiftBoxesAndElvesStep(npModel, npPos) then
                         setXmasStatus(string.format("📦 Đang mở Gift Box & Yêu tinh North Pole (Kẹo: %d)...", xmas.candy))
                         return true
                     end
@@ -32326,7 +32611,7 @@ end)()
                 end
             end
             if _G.ChristmasFarmGiftBoxes ~= false then
-                if runGiftBoxesAndElvesStep(npModel) then
+                if runGiftBoxesAndElvesStep(npModel, npPos) then
                     return
                 end
             end

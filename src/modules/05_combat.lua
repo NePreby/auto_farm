@@ -1375,6 +1375,168 @@ function engageTarget(target, targetName, weaponType, forceSkills, skipFruitFini
     return true
 end
 
+-- Tấn công vật thể / đạo cụ không có Humanoid (Hộp Quà Noel, Shrine, Gas Conduit, Khối băng...)
+do
+    local lastPropHitAt = 0
+    local lastPropSkillAt = 0
+    local propComboStep = 1
+
+    RuntimeEnv.HAOTOOL_ATTACK_PROP = function(ownerInst, aimPart, preferredWeapon, allowSkills)
+        if type(RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME) == "function" and not RuntimeEnv.HAOTOOL_IS_PLAYER_IN_GAME() then
+            return false
+        end
+        local now = os.clock()
+        if now < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
+            or now < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0)
+            or now < (RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL or 0) then
+            return false
+        end
+
+        local char = Player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or hum.Health <= 0 or not hrp then return false end
+
+        if hum.Sit or hum.SeatPart ~= nil then
+            pcall(function()
+                local sp = hum.SeatPart
+                local sw = sp and sp:FindFirstChild("SeatWeld")
+                if sw then sw:Destroy() end
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end)
+        end
+
+        local part = (aimPart and aimPart:IsA("BasePart") and aimPart.Parent) and aimPart or getMobRootPart(ownerInst)
+        if not part or not part.Parent then return false end
+
+        clearFarmTarget()
+        farmState = "idle"
+        setNoclip(true)
+
+        local wbv = hrp:FindFirstChild("HAOTOOL_WaitHoverBV")
+        if wbv then pcall(function() wbv:Destroy() end) end
+        local bv = hrp:FindFirstChild("HAOTOOL_FlightBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "HAOTOOL_FlightBV"
+            bv.Parent = hrp
+        end
+        bv.MaxForce = Vector3.new(9e8, 9e8, 9e8)
+        bv.Velocity = Vector3.zero
+
+        local aimPos = part.Position + Vector3.new(0, math.min(2.2, math.max(0.5, part.Size.Y * 0.25)), 0)
+        local reach = math.clamp(math.min(part.Size.X, part.Size.Z) * 0.5 + 3.2, 3.6, 7.2)
+        local offset = Vector3.new(hrp.Position.X - part.Position.X, 0, hrp.Position.Z - part.Position.Z)
+        local horizDir = offset.Magnitude > 0.25 and offset.Unit or Vector3.new(0, 0, 1)
+        local standPos = Vector3.new(
+            part.Position.X + horizDir.X * reach,
+            math.max(aimPos.Y, part.Position.Y + 1.5),
+            part.Position.Z + horizDir.Z * reach
+        )
+        hrp.CFrame = CFrame.lookAt(standPos, aimPos)
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+
+        checkHaki()
+        local desiredWep = preferredWeapon or _G.SelectWeapon or "Melee"
+        if desiredWep == "Blox Fruit" then
+            local fTool = findBloxFruitPowerTool and findBloxFruitPowerTool() or nil
+            local fLow = fTool and string.lower(tostring(fTool.Name or "")) or ""
+            if fLow:find("portal", 1, true) or fLow:find("cổng", 1, true) then
+                desiredWep = "Melee"
+            end
+        end
+        equipWeapon(desiredWep)
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+            equipWeapon("Melee")
+            tool = char:FindFirstChildOfClass("Tool")
+        end
+        if not tool or isPhysicalFruitTool(tool) or isNonCombatUtilityTool(tool) then
+            return false
+        end
+
+        armSilentAttack(hum)
+        pcall(function() tool:Activate() end)
+        local lcr = tool:FindFirstChild("LeftClickRemote")
+        if lcr and lcr:IsA("RemoteEvent") then
+            local dv = part.Position - hrp.Position
+            local unit = dv.Magnitude > 0.01 and dv.Unit or Vector3.new(0, 0, -1)
+            pcall(function() lcr:FireServer(unit, propComboStep) end)
+            propComboStep = (propComboStep % 4) + 1
+        end
+
+        local netCooldown = _G.SafetyMode and 0.08 or 0.05
+        if (now - lastPropHitAt) >= netCooldown then
+            lastPropHitAt = now
+            local registerAttack, registerHit = resolveNetAttackRemotes()
+            local sendHitsFn = resolveSendHitsFunction()
+            if registerAttack and (sendHitsFn or registerHit) then
+                local hitList = { { ownerInst or part, part } }
+                if ownerInst and ownerInst ~= part then
+                    for _, desc in ipairs(ownerInst:GetDescendants()) do
+                        if desc:IsA("BasePart") and desc ~= part and #hitList < 8 then
+                            table.insert(hitList, { ownerInst, desc })
+                        end
+                    end
+                end
+                pcall(function()
+                    registerAttack:FireServer(0)
+                    if sendHitsFn then
+                        sendHitsFn(part, hitList)
+                    elseif registerHit then
+                        registerHit:FireServer(part, hitList)
+                    end
+                end)
+            end
+        end
+
+        local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
+            or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+        if type(tFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+            local limb = tool:FindFirstChild("Handle") or char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or hrp
+            pcall(function()
+                tFn(limb, part, 0)
+                if limb ~= hrp then tFn(hrp, part, 0) end
+                tFn(limb, part, 1)
+                if limb ~= hrp then tFn(hrp, part, 1) end
+            end)
+        end
+
+        local win = RuntimeEnv.HAOTOOL_WINDOW
+        local rootVisible = win and win.Root and win.Root.Visible == true
+        local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+        if (not menuIsOpen) and ((now - (tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0)) >= 0.45)
+            and (not virtualTapBusy) and ((now - lastVirtualTapAt) >= 0.14)
+            and not userPointerActive and now >= manualPointerPauseUntil
+            and not UserInputService:GetFocusedTextBox() then
+            virtualTapBusy = true
+            lastVirtualTapAt = now
+            task.spawn(function()
+                sendingVirtualAttack = true
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = true
+                pcall(function()
+                    local cam = workspace.CurrentCamera
+                    local cf = cam and cam.CFrame or CFrame.new()
+                    VirtualUser:Button1Down(Vector2.new(0, 0), cf)
+                    task.wait(0.01)
+                    VirtualUser:Button1Up(Vector2.new(0, 0), cf)
+                end)
+                RuntimeEnv.HAOTOOL_SENDING_VIRTUAL_INPUT = false
+                sendingVirtualAttack = false
+                virtualTapBusy = false
+            end)
+        end
+
+        if allowSkills and _G.AutoSkill and (now - lastPropSkillAt) >= 1.1 then
+            lastPropSkillAt = now
+            pcall(useSkills, true)
+        end
+        return true
+    end
+end
+
 -- Vòng Fast Attack + Gom Quái tối ưu FPS (nhẹ CPU, không spam GC/vật lý)
 task.spawn(function()
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
