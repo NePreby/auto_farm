@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.7.1"
+local RequestedScriptVersion = "5.7.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -32643,41 +32643,135 @@ end)()
             readChristmasInventory(true)
             return true
         end
-        local function isBoxNameMatch(lowName, parentLowName)
-            if lowName == "" then return false end
-            if lowName:find("fruit", 1, true) or lowName:find("npc", 1, true)
-                or lowName:find("santa", 1, true) or lowName:find("dealer", 1, true)
-                or lowName:find("gacha", 1, true) or lowName:find("shop", 1, true)
-                or lowName:find("ui", 1, true) or lowName:find("gui", 1, true)
-                or lowName:find("tree", 1, true) or lowName:find("house", 1, true)
-                or lowName:find("roof", 1, true) or lowName:find("wall", 1, true)
-                or lowName:find("door", 1, true) or lowName:find("chimney", 1, true)
-                or lowName:find("sleigh", 1, true) or lowName:find("sign", 1, true)
-                or lowName:find("lamp", 1, true) or lowName:find("fence", 1, true)
-                or lowName:find("bench", 1, true) or lowName:find("table", 1, true)
-                or lowName:find("chair", 1, true) or lowName:find("bridge", 1, true) then
-                return false
+        local function isExcludedPropName(lowName)
+            if type(lowName) ~= "string" or lowName == "" then return false end
+            if lowName:find("gift", 1, true) or lowName:find("present", 1, true) then
+                return lowName:find("npc", 1, true) ~= nil
+                    or lowName:find("santa", 1, true) ~= nil
+                    or lowName:find("gacha", 1, true) ~= nil
+                    or lowName:find("shop", 1, true) ~= nil
+                    or lowName:find("ui", 1, true) ~= nil
+                    or lowName:find("gui", 1, true) ~= nil
             end
+            return lowName:find("fruit", 1, true) ~= nil
+                or lowName:find("npc", 1, true) ~= nil
+                or lowName:find("santa", 1, true) ~= nil
+                or lowName:find("dealer", 1, true) ~= nil
+                or lowName:find("gacha", 1, true) ~= nil
+                or lowName:find("shop", 1, true) ~= nil
+                or lowName:find("ui", 1, true) ~= nil
+                or lowName:find("gui", 1, true) ~= nil
+                or lowName:find("tree", 1, true) ~= nil
+                or lowName:find("house", 1, true) ~= nil
+                or lowName:find("roof", 1, true) ~= nil
+                or lowName:find("wall", 1, true) ~= nil
+                or lowName:find("door", 1, true) ~= nil
+                or lowName:find("chimney", 1, true) ~= nil
+                or lowName:find("sleigh", 1, true) ~= nil
+                or lowName:find("sign", 1, true) ~= nil
+                or lowName:find("lamp", 1, true) ~= nil
+                or lowName:find("lantern", 1, true) ~= nil
+                or lowName:find("torch", 1, true) ~= nil
+                or lowName:find("candle", 1, true) ~= nil
+                or lowName:find("fire", 1, true) ~= nil
+                or lowName:find("portal", 1, true) ~= nil
+                or lowName:find("boat", 1, true) ~= nil
+                or lowName:find("ship", 1, true) ~= nil
+                or lowName:find("snowfall", 1, true) ~= nil
+                or lowName:find("snowflake", 1, true) ~= nil
+                or lowName:find("weather", 1, true) ~= nil
+                or lowName:find("fog", 1, true) ~= nil
+                or lowName:find("cloud", 1, true) ~= nil
+                or lowName:find("rain", 1, true) ~= nil
+                or lowName:find("wind", 1, true) ~= nil
+                or lowName:find("aura", 1, true) ~= nil
+                or lowName:find("vfx", 1, true) ~= nil
+                or lowName:find("fountain", 1, true) ~= nil
+                or lowName:find("ring", 1, true) ~= nil
+                or lowName:find("circle", 1, true) ~= nil
+                or lowName:find("pad", 1, true) ~= nil
+                or lowName:find("zone", 1, true) ~= nil
+                or lowName:find("delivery", 1, true) ~= nil
+                or lowName:find("indicator", 1, true) ~= nil
+                or lowName:find("fence", 1, true) ~= nil
+                or lowName:find("bench", 1, true) ~= nil
+                or lowName:find("table", 1, true) ~= nil
+                or lowName:find("chair", 1, true) ~= nil
+                or lowName:find("bridge", 1, true) ~= nil
+        end
+        local function isBoxNameMatch(lowName, parentLowName)
+            if lowName == "" or isExcludedPropName(lowName) then return false end
             if lowName:find("gift", 1, true) ~= nil
                 or lowName:find("present", 1, true) ~= nil
                 or lowName:find("christmasbox", 1, true) ~= nil
                 or lowName:find("holidaybox", 1, true) ~= nil
+                or lowName:find("winterbox", 1, true) ~= nil
+                or lowName:find("xmasbox", 1, true) ~= nil
+                or lowName:find("noelbox", 1, true) ~= nil
                 or lowName:find("surprise", 1, true) ~= nil
                 or lowName:find("mysterybox", 1, true) ~= nil
+                or lowName:find("rewardbox", 1, true) ~= nil
+                or lowName:find("lootbox", 1, true) ~= nil
                 or lowName:find("parcel", 1, true) ~= nil then
                 return true
             end
             if type(parentLowName) == "string" and (
                 parentLowName:find("gifts", 1, true) or parentLowName:find("presents", 1, true)
                 or parentLowName:find("giftbox", 1, true) or parentLowName:find("giftspawn", 1, true)
-                or parentLowName:find("presentspawn", 1, true) or parentLowName == "enemies"
-                or parentLowName == "drops"
+                or parentLowName:find("presentspawn", 1, true) or parentLowName:find("xmas", 1, true)
+                or parentLowName:find("christmas", 1, true) or parentLowName:find("holiday", 1, true)
+                or parentLowName == "enemies" or parentLowName == "drops"
             ) then
                 return lowName:find("box", 1, true) ~= nil
+                    or lowName:find("crate", 1, true) ~= nil
+                    or lowName:find("chest", 1, true) ~= nil
+                    or lowName:find("reward", 1, true) ~= nil
+                    or lowName:find("drop", 1, true) ~= nil
                     or lowName:find("small", 1, true) ~= nil
                     or lowName:find("large", 1, true) ~= nil
                     or lowName:find("model", 1, true) ~= nil
                     or lowName:match("^%d+$") ~= nil
+            end
+            return false
+        end
+        local function pickBestVisibleBoxPart(targetObj)
+            if not targetObj then return nil end
+            if targetObj:IsA("BasePart") then
+                local m = targetObj.Size.Magnitude
+                if targetObj.Transparency < 0.92 and m >= 0.8 and m <= 18 then
+                    return targetObj
+                end
+                return nil
+            end
+            if not targetObj:IsA("Model") then return nil end
+            local pp = targetObj.PrimaryPart
+            if pp and pp:IsA("BasePart") and pp.Transparency < 0.92 then
+                local m = pp.Size.Magnitude
+                if m >= 0.8 and m <= 18 then
+                    return pp
+                end
+            end
+            local bestP, bestVol = nil, -1
+            for _, d in ipairs(targetObj:GetDescendants()) do
+                if d:IsA("BasePart") and d.Transparency < 0.92 then
+                    local m = d.Size.Magnitude
+                    if m >= 0.8 and m <= 18 then
+                        local vol = d.Size.X * d.Size.Y * d.Size.Z
+                        if vol > bestVol then
+                            bestVol = vol
+                            bestP = d
+                        end
+                    end
+                end
+            end
+            return bestP
+        end
+        local function hasRealSparkle(obj)
+            if not obj then return false end
+            for _, d in ipairs(obj:GetDescendants()) do
+                if (d:IsA("ParticleEmitter") or d:IsA("Sparkles") or d:IsA("Highlight")) and d.Enabled ~= false then
+                    return true
+                end
             end
             return false
         end
@@ -32814,8 +32908,8 @@ end)()
                 return 0
             end
             local score = 0
-            if hasDamageable then score = score + 100 end
-            if hasSparkle then score = score + 80 end
+            if hasDamageable then score = score + 120 end
+            if hasSparkle then score = score + 120 end
             if hasInteractive then score = score + 40 end
             if inDynamic then score = score + 30 end
             return score
@@ -32831,22 +32925,70 @@ end)()
                 xmas.boxScanAt = now
                 local rebuilt = {}
                 local seen = {}
-                local function inspectCandidate(desc)
-                    if not (desc:IsA("Model") or desc:IsA("BasePart")) then return end
-                    if myChar and desc:IsDescendantOf(myChar) then return end
-                    local targetObj = desc
-                    if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Model")
-                        and isBoxNameMatch(string.lower(desc.Parent.Name), desc.Parent.Parent and string.lower(desc.Parent.Parent.Name) or "") then
-                        targetObj = desc.Parent
+                local function resolveCandidateOwner(desc)
+                    if desc:IsA("ParticleEmitter") or desc:IsA("Sparkles") or desc:IsA("Highlight") then
+                        if desc.Enabled == false then return nil end
+                        local p = desc.Parent
+                        while p and p:IsA("Attachment") do p = p.Parent end
+                        if not p then return nil end
+                        if p:IsA("BasePart") and p.Parent and p.Parent:IsA("Model") and p.Parent ~= workspace and p.Parent ~= mapFolder then
+                            if not isExcludedPropName(string.lower(p.Parent.Name)) then
+                                return p.Parent
+                            end
+                        end
+                        if p:IsA("Model") or p:IsA("BasePart") then return p end
+                        return nil
                     end
+                    if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Model")
+                        and desc.Parent ~= workspace and desc.Parent ~= mapFolder then
+                        local pLow = string.lower(desc.Parent.Name)
+                        local gpLow = desc.Parent.Parent and string.lower(desc.Parent.Parent.Name) or ""
+                        if isBoxNameMatch(pLow, gpLow) or pLow:find("box", 1, true) or pLow:find("crate", 1, true) or pLow:find("reward", 1, true) then
+                            return desc.Parent
+                        end
+                    end
+                    if desc:IsA("Model") or desc:IsA("BasePart") then
+                        return desc
+                    end
+                    return nil
+                end
+                local function inspectCandidate(desc)
+                    local targetObj = resolveCandidateOwner(desc)
+                    if not targetObj then return end
+                    if myChar and targetObj:IsDescendantOf(myChar) then return end
+                    if targetObj:FindFirstAncestorOfClass("Tool") then return end
                     if seen[targetObj] or Players:GetPlayerFromCharacter(targetObj) ~= nil then return end
+                    local curA = targetObj.Parent
+                    for _ = 1, 3 do
+                        if not curA or curA == workspace then break end
+                        if Players:GetPlayerFromCharacter(curA) ~= nil then return end
+                        curA = curA.Parent
+                    end
                     seen[targetObj] = true
+                    if isRegularQuestMobName(targetObj.Name) then return end
+                    local lowName = string.lower(targetObj.Name)
+                    if isExcludedPropName(lowName) then return end
                     local parentLow = targetObj.Parent and string.lower(targetObj.Parent.Name) or ""
-                    if not isBoxNameMatch(string.lower(targetObj.Name), parentLow) then return end
-                    local bp = targetObj:IsA("BasePart") and targetObj
-                        or targetObj.PrimaryPart
-                        or targetObj:FindFirstChildWhichIsA("BasePart", true)
-                    if not bp or bp.Transparency >= 0.92 or bp.Size.Magnitude > 18 or bp.Size.Magnitude < 0.8 then return end
+                    local sparkleHint = hasRealSparkle(targetObj)
+                    local nameOk = isBoxNameMatch(lowName, parentLow)
+                    if not nameOk then
+                        if not sparkleHint then return end
+                        if not (lowName:find("box", 1, true) or lowName:find("crate", 1, true)
+                            or lowName:find("chest", 1, true) or lowName:find("xmas", 1, true)
+                            or lowName:find("christmas", 1, true) or lowName:find("holiday", 1, true)
+                            or lowName:find("winter", 1, true) or lowName:find("noel", 1, true)
+                            or lowName:find("reward", 1, true) or lowName:find("drop", 1, true)
+                            or lowName:find("loot", 1, true) or lowName:find("model", 1, true)
+                            or parentLow:find("gift", 1, true) or parentLow:find("present", 1, true)
+                            or parentLow:find("xmas", 1, true) or parentLow:find("christmas", 1, true)
+                            or parentLow:find("holiday", 1, true) or parentLow:find("winter", 1, true)
+                            or (targetObj:IsA("Model") and not targetObj:FindFirstChildOfClass("Humanoid"))) then
+                            return
+                        end
+                    end
+                    local bp = pickBestVisibleBoxPart(targetObj)
+                    if not bp then return end
+                    if not nameOk and bp.Size.Y < 0.75 then return end
                     local score = classifyGiftBoxCandidate(targetObj, bp, enemiesFolder, mapFolder, npcsFolder)
                     if score > 0 then
                         table.insert(rebuilt, { obj = targetObj, part = bp, score = score })
@@ -32859,7 +33001,8 @@ end)()
                         if ch:IsA("Folder") or ch:IsA("Model") then
                             local nl = string.lower(ch.Name)
                             if nl:find("gift", 1, true) or nl:find("present", 1, true)
-                                or nl:find("christmas", 1, true) or nl:find("event", 1, true)
+                                or nl:find("christmas", 1, true) or nl:find("xmas", 1, true)
+                                or nl:find("holiday", 1, true) or nl:find("event", 1, true)
                                 or nl:find("drop", 1, true) or nl:find("chest", 1, true)
                                 or ch == npModel then
                                 for _, d in ipairs(ch:GetDescendants()) do inspectCandidate(d) end
@@ -32876,7 +33019,7 @@ end)()
                     local f = workspace:FindFirstChild(cname)
                     if f then
                         if cname == "_WorldOrigin" then
-                            scanDepth(f, 2)
+                            scanDepth(f, 3)
                         else
                             for _, d in ipairs(f:GetDescendants()) do inspectCandidate(d) end
                         end
@@ -32884,7 +33027,22 @@ end)()
                 end
                 for _, ch in ipairs(workspace:GetChildren()) do inspectCandidate(ch) end
                 if mapFolder then
-                    scanDepth(mapFolder, 3)
+                    for _, isl in ipairs(mapFolder:GetChildren()) do
+                        if isl ~= npModel then
+                            local nearIsland = true
+                            if isl:IsA("Model") or isl:IsA("BasePart") then
+                                local okP, piv = pcall(function() return isl:GetPivot() end)
+                                if okP and piv then
+                                    nearIsland = ((piv.Position - hrp.Position).Magnitude <= 2600)
+                                end
+                            end
+                            if nearIsland then
+                                for _, d in ipairs(isl:GetDescendants()) do inspectCandidate(d) end
+                            else
+                                scanDepth(isl, 4)
+                            end
+                        end
+                    end
                 end
                 xmas.boxScanCache = rebuilt
             end
