@@ -1874,6 +1874,68 @@
             local key = string.lower(tostring(name)):gsub("[%s_%-]", "")
             return key == "candy" or key == "candies" or key == "christmascandy"
                 or key == "christmascandies" or key == "candycount"
+                or key == "eventcandy" or key == "holidaycandy"
+                or key == "festivecandy" or key == "noelcandy"
+                or key == "wintercandy" or key == "kẹo" or key == "keo"
+        end
+
+        local function dumpCandyProbe()
+            local lines = { "HAOTOOL v6.3.2 CANDY PROBE @ Sea" .. tostring(WorldSea) }
+            pcall(function()
+                for idx, host in ipairs({ Player, getPlayerData and getPlayerData() or nil, Player.Character }) do
+                    if host then
+                        if host.GetAttributes then
+                            for k, v in pairs(host:GetAttributes()) do
+                                local lk = string.lower(tostring(k))
+                                if lk:find("cand", 1, true) or lk:find("keo", 1, true) or lk:find("kẹo", 1, true)
+                                    or lk:find("stock", 1, true) or lk:find("ornam", 1, true) or lk:find("xmas", 1, true)
+                                    or lk:find("fest", 1, true) or lk:find("winter", 1, true) or lk:find("holiday", 1, true) then
+                                    table.insert(lines, string.format("ATTR[%d] %s = %s", idx, tostring(k), tostring(v)))
+                                end
+                            end
+                        end
+                        for _, d in ipairs(host:GetDescendants()) do
+                            if d:IsA("IntValue") or d:IsA("NumberValue") or d:IsA("StringValue") then
+                                local ln = string.lower(d.Name)
+                                if ln:find("cand", 1, true) or ln:find("keo", 1, true) or ln:find("kẹo", 1, true)
+                                    or ln:find("stock", 1, true) or ln:find("ornam", 1, true) or ln:find("xmas", 1, true)
+                                    or ln:find("fest", 1, true) or ln:find("winter", 1, true) or ln:find("holiday", 1, true) then
+                                    table.insert(lines, string.format("VAL %s (%s) = %s", d:GetFullName(), d.ClassName, tostring(d.Value)))
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+            pcall(function()
+                local okInv, inv = safeCommF("getInventory")
+                if okInv and type(inv) == "table" then
+                    for key, entry in pairs(inv) do
+                        local nm = (type(entry) == "table") and tostring(entry.Name or entry.name or key) or tostring(key)
+                        local ln = string.lower(nm)
+                        if ln:find("cand", 1, true) or ln:find("keo", 1, true) or ln:find("kẹo", 1, true)
+                            or ln:find("stock", 1, true) or ln:find("ornam", 1, true) or ln:find("present", 1, true)
+                            or ln:find("gift", 1, true) or ln:find("xmas", 1, true) or ln:find("fest", 1, true)
+                            or ln:find("winter", 1, true) or ln:find("holiday", 1, true) then
+                            local cnt = (type(entry) == "table") and (entry.Count or entry.count or entry.Amount or entry.amount or entry.Value) or entry
+                            table.insert(lines, string.format("INV key=%s name=%s val=%s", tostring(key), nm, tostring(cnt)))
+                        end
+                    end
+                end
+            end)
+            local payload = table.concat(lines, "\n")
+            if type(writefile) == "function" then
+                pcall(function()
+                    if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                        makefolder("HaoToolHub")
+                    end
+                    writefile("HaoToolHub/candy_probe.txt", payload)
+                end)
+            end
+            local cp = (type(setclipboard) == "function" and setclipboard) or (type(toclipboard) == "function" and toclipboard)
+            if cp then pcall(cp, payload) end
+            warn("[HAOTOOL CANDY PROBE]\n" .. payload)
+            return payload, #lines - 1
         end
 
         local function readChristmasInventory(forceRefresh)
@@ -1917,7 +1979,7 @@
             local candy, candySource
             local stocks, orns = xmas.stockings, xmas.ornaments
             pcall(function()
-                for index, attrHost in ipairs({ Player, getPlayerData() }) do
+                for index, attrHost in ipairs({ Player, getPlayerData(), Player:FindFirstChild("leaderstats"), Player.Character }) do
                     if attrHost and attrHost.GetAttributes then
                         for k, v in pairs(attrHost:GetAttributes()) do
                             local lk = string.lower(tostring(k))
@@ -1927,17 +1989,18 @@
                         end
                     end
                 end
-                local data = getPlayerData()
-                if data then
-                    for _, d in ipairs(data:GetDescendants()) do
-                        if d:IsA("IntValue") or d:IsA("NumberValue") then
-                            local ln = string.lower(d.Name)
-                            if isCandyBalance(ln) and d.Value >= 0 then
-                                candy, candySource = math.floor(d.Value), d
-                            elseif ln:find("stocking", 1, true) then
-                                stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
-                            elseif ln:find("ornament", 1, true) then
-                                orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                for _, host in ipairs({ getPlayerData(), Player:FindFirstChild("leaderstats") }) do
+                    if host then
+                        for _, d in ipairs(host:GetDescendants()) do
+                            if d:IsA("IntValue") or d:IsA("NumberValue") then
+                                local ln = string.lower(d.Name)
+                                if isCandyBalance(ln) and d.Value >= 0 then
+                                    candy, candySource = math.floor(d.Value), d
+                                elseif ln:find("stocking", 1, true) then
+                                    stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
+                                elseif ln:find("ornament", 1, true) then
+                                    orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                                end
                             end
                         end
                     end
@@ -1956,6 +2019,11 @@
                             stocks = math.floor(cnt or 1)
                         elseif nm:find("ornament", 1, true) then
                             orns = math.floor(cnt or 1)
+                        end
+                    elseif type(entry) == "number" and entry >= 0 then
+                        local nm = string.lower(tostring(key or ""))
+                        if isCandyBalance(nm) then
+                            candy, candySource = math.floor(entry), "inventory_num:" .. nm
                         end
                     end
                 end
@@ -2096,8 +2164,8 @@
                 end
 
                 -- Nếu menu script đang đóng -> bấm/chạm thật đúng tâm nút hộp quà trên la bàn để game gọi tuần lộc!
-                local win = RuntimeEnv.HAOTOOL_WINDOW
-                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                local menuOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+                    or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
                 if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
                     local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
                     local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
@@ -2285,8 +2353,8 @@
                     pcall(firesignal, storeBtn.Activated)
                     clicked = true
                 end
-                local win = RuntimeEnv.HAOTOOL_WINDOW
-                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                local menuOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+                    or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
                 if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
                     local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
                     local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
@@ -4253,7 +4321,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.3.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.3.2 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -4523,13 +4591,17 @@
             if not isManual and (not _G.ChristmasAutoGacha or remCd > 0) then return false end
             readChristmasInventory(true)
             local beforeCandy, source = xmas.candy, xmas.candySource
-            if not source or beforeCandy < 250 then
+            if (not isManual) and (not source or beforeCandy < 250) then
                 xmas.nextAutoGachaAt = now + 20
-                if isManual then
-                    notify("Festive Gacha", source and string.format("Chưa đủ Kẹo (%d/250).", beforeCandy)
-                        or "Chưa đọc được số dư Kẹo. Đã bỏ qua lượt quay.", 5)
-                end
                 return false
+            end
+            if isManual and source and beforeCandy < 250 then
+                notify("Festive Gacha", string.format("Chưa đủ Kẹo (%d/250).", beforeCandy), 5)
+                return false
+            end
+            if isManual and not source then
+                local _, foundCnt = dumpCandyProbe()
+                notify("Festive Gacha", string.format("Chưa đọc được key Kẹo (%d dòng probe đã copy/lưu HaoToolHub/candy_probe.txt). Đang thử mở Zioles trực tiếp!", foundCnt), 7)
             end
 
             xmas.festiveStatus = "Đang kiểm tra lượt 250 Kẹo…"
@@ -4573,7 +4645,7 @@
             readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
 
-            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
+            if clicked and modalOpened and source and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
                 setFestiveCooldown(FESTIVE_GACHA_COOLDOWN_SECONDS, true)
                 xmas.festiveStatus = string.format("Đã quay 1 lượt (-250 Kẹo, còn %d Kẹo). Lượt sau sau 60:00.", xmas.candy)
                 notify("Festive Gacha", xmas.festiveStatus, 6)

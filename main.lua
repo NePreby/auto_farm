@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "6.3.1"
+local RequestedScriptVersion = "6.3.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v6.3.1 — CLEAR ALL 3 GIFT MOBS (VN/EN KEYWORDS + PACK PULL)
+    HAOTOOL | BLOX FRUITS v6.3.2 — FIX PLUGIN CAPABILITY CRASH + CANDY READER & PROBE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -614,6 +614,16 @@ do
     RuntimeEnv.HAOTOOL_STARTUP_TEAM_STATUS = "Đã vào phe (" .. tostring(Player.Team and Player.Team.Name or "OK") .. ")"
 end
 local featureErrors = {}
+RuntimeEnv.HAOTOOL_IS_MENU_OPEN = function()
+    if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then return true end
+    local win = RuntimeEnv.HAOTOOL_WINDOW
+    if not win then return false end
+    local ok, vis = pcall(function()
+        local r = win.Root
+        return r ~= nil and r.Visible == true
+    end)
+    return ok and vis == true
+end
 local function runFeature(featureName, callback)
     local ok, result = pcall(callback)
     if ok then
@@ -3839,8 +3849,12 @@ local function getSafeScreenTapPoint(size)
         {18, math.floor(size.Y * 0.30)},
     }
     local win = RuntimeEnv.HAOTOOL_WINDOW
-    local root = win and win.Root
-    local menuVisible = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true
+    local root = nil
+    local menuVisible = false
+    pcall(function()
+        root = win and win.Root
+        menuVisible = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) and root ~= nil and root.Visible == true
+    end)
     if not menuVisible then
         return candidates[1][1], candidates[1][2]
     end
@@ -4221,9 +4235,8 @@ function attack()
         end)
         if leftClickOk then table.insert(methods, "ToolRemote") end
     end
-    local win = RuntimeEnv.HAOTOOL_WINDOW
-    local rootVisible = win and win.Root and win.Root.Visible == true
-    local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+    local menuIsOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+        or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
     local menuClosedAt = tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0
     local menuSafelyHidden = (not menuIsOpen) and ((now - menuClosedAt) >= 0.45)
     local alreadyDamaging = lastConfirmedDamageAt > 0 and (now - lastConfirmedDamageAt) < 0.85
@@ -4824,9 +4837,8 @@ do
                 if limb ~= hrp then tFn(hrp, part, 1) end
             end)
         end
-        local win = RuntimeEnv.HAOTOOL_WINDOW
-        local rootVisible = win and win.Root and win.Root.Visible == true
-        local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+        local menuIsOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+            or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
         if (not menuIsOpen) and ((now - (tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0)) >= 0.45)
             and (not virtualTapBusy) and ((now - lastVirtualTapAt) >= 0.14)
             and not userPointerActive and now >= manualPointerPauseUntil
@@ -9534,13 +9546,15 @@ local function interactTarget(obj)
                 task.wait(0.08)
                 local vp, onScreen = cam:WorldToViewportPoint(head.Position)
                 if onScreen then
-                    local win = RuntimeEnv.HAOTOOL_WINDOW
-                    local root = win and win.Root
                     local blocked = false
-                    if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
-                        local p, s = root.AbsolutePosition, root.AbsoluteSize
-                        blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
-                    end
+                    pcall(function()
+                        local win = RuntimeEnv.HAOTOOL_WINDOW
+                        local root = win and win.Root
+                        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
+                            local p, s = root.AbsolutePosition, root.AbsoluteSize
+                            blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
+                        end
+                    end)
                     if not blocked
                         and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
                         and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
@@ -12847,14 +12861,18 @@ local function tapWorldPartOnScreen(part)
         if not cam then return false end
         local vp, onScreen = cam:WorldToViewportPoint(part.Position)
         if not onScreen then return false end
-        local win = RuntimeEnv.HAOTOOL_WINDOW
-        local root = win and win.Root
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
-            local p, s = root.AbsolutePosition, root.AbsoluteSize
-            if vp.X >= p.X and vp.X <= (p.X + s.X) and vp.Y >= p.Y and vp.Y <= (p.Y + s.Y) then
-                return false
+        local blockedByMenu = false
+        pcall(function()
+            local win = RuntimeEnv.HAOTOOL_WINDOW
+            local root = win and win.Root
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
+                local p, s = root.AbsolutePosition, root.AbsoluteSize
+                if vp.X >= p.X and vp.X <= (p.X + s.X) and vp.Y >= p.Y and vp.Y <= (p.Y + s.Y) then
+                    blockedByMenu = true
+                end
             end
-        end
+        end)
+        if blockedByMenu then return false end
         if os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
             or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
             return false
@@ -32122,6 +32140,67 @@ end)()
             local key = string.lower(tostring(name)):gsub("[%s_%-]", "")
             return key == "candy" or key == "candies" or key == "christmascandy"
                 or key == "christmascandies" or key == "candycount"
+                or key == "eventcandy" or key == "holidaycandy"
+                or key == "festivecandy" or key == "noelcandy"
+                or key == "wintercandy" or key == "kẹo" or key == "keo"
+        end
+        local function dumpCandyProbe()
+            local lines = { "HAOTOOL v6.3.2 CANDY PROBE @ Sea" .. tostring(WorldSea) }
+            pcall(function()
+                for idx, host in ipairs({ Player, getPlayerData and getPlayerData() or nil, Player.Character }) do
+                    if host then
+                        if host.GetAttributes then
+                            for k, v in pairs(host:GetAttributes()) do
+                                local lk = string.lower(tostring(k))
+                                if lk:find("cand", 1, true) or lk:find("keo", 1, true) or lk:find("kẹo", 1, true)
+                                    or lk:find("stock", 1, true) or lk:find("ornam", 1, true) or lk:find("xmas", 1, true)
+                                    or lk:find("fest", 1, true) or lk:find("winter", 1, true) or lk:find("holiday", 1, true) then
+                                    table.insert(lines, string.format("ATTR[%d] %s = %s", idx, tostring(k), tostring(v)))
+                                end
+                            end
+                        end
+                        for _, d in ipairs(host:GetDescendants()) do
+                            if d:IsA("IntValue") or d:IsA("NumberValue") or d:IsA("StringValue") then
+                                local ln = string.lower(d.Name)
+                                if ln:find("cand", 1, true) or ln:find("keo", 1, true) or ln:find("kẹo", 1, true)
+                                    or ln:find("stock", 1, true) or ln:find("ornam", 1, true) or ln:find("xmas", 1, true)
+                                    or ln:find("fest", 1, true) or ln:find("winter", 1, true) or ln:find("holiday", 1, true) then
+                                    table.insert(lines, string.format("VAL %s (%s) = %s", d:GetFullName(), d.ClassName, tostring(d.Value)))
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+            pcall(function()
+                local okInv, inv = safeCommF("getInventory")
+                if okInv and type(inv) == "table" then
+                    for key, entry in pairs(inv) do
+                        local nm = (type(entry) == "table") and tostring(entry.Name or entry.name or key) or tostring(key)
+                        local ln = string.lower(nm)
+                        if ln:find("cand", 1, true) or ln:find("keo", 1, true) or ln:find("kẹo", 1, true)
+                            or ln:find("stock", 1, true) or ln:find("ornam", 1, true) or ln:find("present", 1, true)
+                            or ln:find("gift", 1, true) or ln:find("xmas", 1, true) or ln:find("fest", 1, true)
+                            or ln:find("winter", 1, true) or ln:find("holiday", 1, true) then
+                            local cnt = (type(entry) == "table") and (entry.Count or entry.count or entry.Amount or entry.amount or entry.Value) or entry
+                            table.insert(lines, string.format("INV key=%s name=%s val=%s", tostring(key), nm, tostring(cnt)))
+                        end
+                    end
+                end
+            end)
+            local payload = table.concat(lines, "\n")
+            if type(writefile) == "function" then
+                pcall(function()
+                    if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                        makefolder("HaoToolHub")
+                    end
+                    writefile("HaoToolHub/candy_probe.txt", payload)
+                end)
+            end
+            local cp = (type(setclipboard) == "function" and setclipboard) or (type(toclipboard) == "function" and toclipboard)
+            if cp then pcall(cp, payload) end
+            warn("[HAOTOOL CANDY PROBE]\n" .. payload)
+            return payload, #lines - 1
         end
         local function readChristmasInventory(forceRefresh)
             local now = os.clock()
@@ -32162,7 +32241,7 @@ end)()
             local candy, candySource
             local stocks, orns = xmas.stockings, xmas.ornaments
             pcall(function()
-                for index, attrHost in ipairs({ Player, getPlayerData() }) do
+                for index, attrHost in ipairs({ Player, getPlayerData(), Player:FindFirstChild("leaderstats"), Player.Character }) do
                     if attrHost and attrHost.GetAttributes then
                         for k, v in pairs(attrHost:GetAttributes()) do
                             local lk = string.lower(tostring(k))
@@ -32172,17 +32251,18 @@ end)()
                         end
                     end
                 end
-                local data = getPlayerData()
-                if data then
-                    for _, d in ipairs(data:GetDescendants()) do
-                        if d:IsA("IntValue") or d:IsA("NumberValue") then
-                            local ln = string.lower(d.Name)
-                            if isCandyBalance(ln) and d.Value >= 0 then
-                                candy, candySource = math.floor(d.Value), d
-                            elseif ln:find("stocking", 1, true) then
-                                stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
-                            elseif ln:find("ornament", 1, true) then
-                                orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                for _, host in ipairs({ getPlayerData(), Player:FindFirstChild("leaderstats") }) do
+                    if host then
+                        for _, d in ipairs(host:GetDescendants()) do
+                            if d:IsA("IntValue") or d:IsA("NumberValue") then
+                                local ln = string.lower(d.Name)
+                                if isCandyBalance(ln) and d.Value >= 0 then
+                                    candy, candySource = math.floor(d.Value), d
+                                elseif ln:find("stocking", 1, true) then
+                                    stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
+                                elseif ln:find("ornament", 1, true) then
+                                    orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                                end
                             end
                         end
                     end
@@ -32200,6 +32280,11 @@ end)()
                             stocks = math.floor(cnt or 1)
                         elseif nm:find("ornament", 1, true) then
                             orns = math.floor(cnt or 1)
+                        end
+                    elseif type(entry) == "number" and entry >= 0 then
+                        local nm = string.lower(tostring(key or ""))
+                        if isCandyBalance(nm) then
+                            candy, candySource = math.floor(entry), "inventory_num:" .. nm
                         end
                     end
                 end
@@ -32330,8 +32415,8 @@ end)()
                     pcall(firesignal, pick.Activated)
                     clicked = true
                 end
-                local win = RuntimeEnv.HAOTOOL_WINDOW
-                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                local menuOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+                    or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
                 if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
                     local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
                     local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
@@ -32509,8 +32594,8 @@ end)()
                     pcall(firesignal, storeBtn.Activated)
                     clicked = true
                 end
-                local win = RuntimeEnv.HAOTOOL_WINDOW
-                local menuOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (win and win.Root and win.Root.Visible == true)
+                local menuOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+                    or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
                 if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
                     local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
                     local ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
@@ -34356,7 +34441,7 @@ end)()
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.3.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.3.2 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -34610,13 +34695,17 @@ end)()
             if not isManual and (not _G.ChristmasAutoGacha or remCd > 0) then return false end
             readChristmasInventory(true)
             local beforeCandy, source = xmas.candy, xmas.candySource
-            if not source or beforeCandy < 250 then
+            if (not isManual) and (not source or beforeCandy < 250) then
                 xmas.nextAutoGachaAt = now + 20
-                if isManual then
-                    notify("Festive Gacha", source and string.format("Chưa đủ Kẹo (%d/250).", beforeCandy)
-                        or "Chưa đọc được số dư Kẹo. Đã bỏ qua lượt quay.", 5)
-                end
                 return false
+            end
+            if isManual and source and beforeCandy < 250 then
+                notify("Festive Gacha", string.format("Chưa đủ Kẹo (%d/250).", beforeCandy), 5)
+                return false
+            end
+            if isManual and not source then
+                local _, foundCnt = dumpCandyProbe()
+                notify("Festive Gacha", string.format("Chưa đọc được key Kẹo (%d dòng probe đã copy/lưu HaoToolHub/candy_probe.txt). Đang thử mở Zioles trực tiếp!", foundCnt), 7)
             end
             xmas.festiveStatus = "Đang kiểm tra lượt 250 Kẹo…"
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = now + 15
@@ -34653,7 +34742,7 @@ end)()
             task.wait(0.3)
             readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
-            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
+            if clicked and modalOpened and source and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
                 setFestiveCooldown(FESTIVE_GACHA_COOLDOWN_SECONDS, true)
                 xmas.festiveStatus = string.format("Đã quay 1 lượt (-250 Kẹo, còn %d Kẹo). Lượt sau sau 60:00.", xmas.candy)
                 notify("Festive Gacha", xmas.festiveStatus, 6)

@@ -403,8 +403,12 @@ local function getSafeScreenTapPoint(size)
         {18, math.floor(size.Y * 0.30)},
     }
     local win = RuntimeEnv.HAOTOOL_WINDOW
-    local root = win and win.Root
-    local menuVisible = RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true
+    local root = nil
+    local menuVisible = false
+    pcall(function()
+        root = win and win.Root
+        menuVisible = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) and root ~= nil and root.Visible == true
+    end)
     if not menuVisible then
         return candidates[1][1], candidates[1][2]
     end
@@ -825,9 +829,8 @@ function attack()
     end
 
     -- 4. VirtualUser + VIM Touch/Click: TUYỆT ĐỐI KHÔNG BẮN KHI MENU ĐANG MỞ (kiểm tra cả cờ lẫn Window.Root.Visible!)
-    local win = RuntimeEnv.HAOTOOL_WINDOW
-    local rootVisible = win and win.Root and win.Root.Visible == true
-    local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+    local menuIsOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+        or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
     local menuClosedAt = tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0
     local menuSafelyHidden = (not menuIsOpen) and ((now - menuClosedAt) >= 0.45)
     local alreadyDamaging = lastConfirmedDamageAt > 0 and (now - lastConfirmedDamageAt) < 0.85
@@ -1509,9 +1512,8 @@ do
             end)
         end
 
-        local win = RuntimeEnv.HAOTOOL_WINDOW
-        local rootVisible = win and win.Root and win.Root.Visible == true
-        local menuIsOpen = (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true) or (rootVisible == true)
+        local menuIsOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+            or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
         if (not menuIsOpen) and ((now - (tonumber(RuntimeEnv.HAOTOOL_MENU_CLOSED_AT) or 0)) >= 0.45)
             and (not virtualTapBusy) and ((now - lastVirtualTapAt) >= 0.14)
             and not userPointerActive and now >= manualPointerPauseUntil

@@ -2377,13 +2377,15 @@ local function interactTarget(obj)
                 task.wait(0.08)
                 local vp, onScreen = cam:WorldToViewportPoint(head.Position)
                 if onScreen then
-                    local win = RuntimeEnv.HAOTOOL_WINDOW
-                    local root = win and win.Root
                     local blocked = false
-                    if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
-                        local p, s = root.AbsolutePosition, root.AbsoluteSize
-                        blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
-                    end
+                    pcall(function()
+                        local win = RuntimeEnv.HAOTOOL_WINDOW
+                        local root = win and win.Root
+                        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
+                            local p, s = root.AbsolutePosition, root.AbsoluteSize
+                            blocked = (vp.X >= p.X and vp.X <= p.X + s.X and vp.Y >= p.Y and vp.Y <= p.Y + s.Y)
+                        end
+                    end)
                     if not blocked
                         and os.clock() >= (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
                         and os.clock() >= (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
@@ -6038,14 +6040,18 @@ local function tapWorldPartOnScreen(part)
         if not cam then return false end
         local vp, onScreen = cam:WorldToViewportPoint(part.Position)
         if not onScreen then return false end
-        local win = RuntimeEnv.HAOTOOL_WINDOW
-        local root = win and win.Root
-        if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
-            local p, s = root.AbsolutePosition, root.AbsoluteSize
-            if vp.X >= p.X and vp.X <= (p.X + s.X) and vp.Y >= p.Y and vp.Y <= (p.Y + s.Y) then
-                return false
+        local blockedByMenu = false
+        pcall(function()
+            local win = RuntimeEnv.HAOTOOL_WINDOW
+            local root = win and win.Root
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and root and root.Visible == true then
+                local p, s = root.AbsolutePosition, root.AbsoluteSize
+                if vp.X >= p.X and vp.X <= (p.X + s.X) and vp.Y >= p.Y and vp.Y <= (p.Y + s.Y) then
+                    blockedByMenu = true
+                end
             end
-        end
+        end)
+        if blockedByMenu then return false end
         if os.clock() < (RuntimeEnv.HAOTOOL_STOP_BTN_PRESSED_UNTIL or 0)
             or os.clock() < (RuntimeEnv.HAOTOOL_EMERGENCY_STOP_UNTIL or 0) then
             return false

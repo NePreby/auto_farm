@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "6.3.1"
+local RequestedScriptVersion = "6.3.2"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v6.3.1 — CLEAR ALL 3 GIFT MOBS (VN/EN KEYWORDS + PACK PULL)
+    HAOTOOL | BLOX FRUITS v6.3.2 — FIX PLUGIN CAPABILITY CRASH + CANDY READER & PROBE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -688,6 +688,17 @@ do
 end
 
 local featureErrors = {}
+RuntimeEnv.HAOTOOL_IS_MENU_OPEN = function()
+    if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true then return true end
+    local win = RuntimeEnv.HAOTOOL_WINDOW
+    if not win then return false end
+    local ok, vis = pcall(function()
+        local r = win.Root
+        return r ~= nil and r.Visible == true
+    end)
+    return ok and vis == true
+end
+
 local function runFeature(featureName, callback)
     local ok, result = pcall(callback)
     if ok then
