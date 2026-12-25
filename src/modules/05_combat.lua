@@ -29,8 +29,8 @@ local NON_COMBAT_UTILITY_KEYWORDS = {
     "tinh chất", "tinh chat", "essence",
     "nắm đấm", "nam dam", "fist of darkness",
     "lõi não", "loi nao", "core brain",
-    "microchip", "thánh tích", "thanh tich", "relic",
-    "flower", "cup", "orb",
+    "microchip", "thánh tích", "thanh tich", "relic", "shard",
+    "flower", "cup", "orb", "present", "gift", "stocking", "ornament", "hộp quà", "hop qua", "tất giáng sinh",
 }
 
 local function matchesAnyToolKw(str, list)

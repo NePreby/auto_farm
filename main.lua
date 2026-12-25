@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.5.5"
+local RequestedScriptVersion = "5.6.0"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -997,6 +997,14 @@ setDefault("AutoCursedCaptain", false)
 setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
+setDefault("AutoChristmasEvent", false)
+setDefault("ChristmasHourlyPresents", true)
+setDefault("ChristmasDeliveries", true)
+setDefault("ChristmasFarmGiftBoxes", true)
+setDefault("ChristmasAutoKrampus", false)
+setDefault("ChristmasAutoGacha", false)
+setDefault("AutoSeaDungeon", false)
+setDefault("DungeonUnequipForMirror", true)
 setDefault("EventNotifier", true)
 setDefault("AutoFarmObs", false)
 setDefault("AutoFarmBone", false)
@@ -1138,9 +1146,10 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "FruitFinisherUniversal", "AutoFarmBoss",
         "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoRaceV4", "AutoRaceV4Train", "AutoMirageGear", "AutoRaceTrial",
         "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
-        "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
+        "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "AutoFactory", "AutoPirateRaid",
         "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
         "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
+        "AutoChristmasEvent", "ChristmasAutoKrampus", "ChristmasAutoGacha",
         "AutoFarmObs", "AutoFarmBone", "AutoRandomBone",
         "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid",
@@ -1220,8 +1229,8 @@ local TELEPORT_STATE_KEYS = {
     "SeaUseFruit", "SeaFruitZ", "SeaFruitX", "SeaFruitC", "SeaFruitV", "SeaFruitF",
     "SeaUseSword", "SeaSwordZ", "SeaSwordX",
     "SeaUseGun", "SeaGunZ", "SeaGunX",
-    "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "DungeonUnequipForMirror", "AutoFactory",
+    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "AutoChristmasEvent", "ChristmasHourlyPresents", "ChristmasDeliveries", "ChristmasFarmGiftBoxes", "ChristmasAutoKrampus", "ChristmasAutoGacha", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "PreferFistForCyborg", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",
@@ -1890,6 +1899,7 @@ local IslandsSea3 = {
     ["Cake Land"]          = Vector3.new(-2021, 42, -12028),
     ["Chocolate Land"]     = Vector3.new(233, 35, -12201),
     ["Candy Land"]         = Vector3.new(-1150, 28, -14446),
+    ["North Pole (Christmas)"] = Vector3.new(-1150, 28, -14446),
     ["Sea of Treats"]      = Vector3.new(-2364, 75, -10925),
     ["Tiki Outpost"]       = Vector3.new(-16547, 65, -173),
     ["Submerged Island"]   = Vector3.new(10778, -2087, 9265),
@@ -2092,6 +2102,10 @@ local BossesSea3 = {
     {Name="Cake Prince",      Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="Dough King",       Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="rip_indra True Form", Level=5000, Position=Vector3.new(-5359,424,-2735)},
+    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2600, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Kitsune Lord (Sea Dungeon U31)", Level=3500, Position=Vector3.new(-42000,80,500)},
+    {Name="Gas Knight (Sea Dungeon U31)", Level=4000, Position=Vector3.new(-42000,80,500)},
+    {Name="Zero (Sea Dungeon U31)", Level=5000, Position=Vector3.new(-42000,80,500)},
 }
 local RaidChips = {
     "Flame", "Ice", "Sand", "Dark", "Light", "Magma",
@@ -2136,7 +2150,9 @@ elseif WorldSea == 2 then
     }
 elseif WorldSea == 3 then
     ImportantNPCs = {
-        {Name="Blox Fruit Gacha (Zioles — Mansion)",           Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Blox Fruit Gacha / Festive Gacha (Zioles — Mansion)", Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Mysterious Scientist (Skill Tree · Fruit Shards U31)", Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Mysterious Scientist", "Awakenings Expert", "Scientist"}},
+        {Name="Santa Claus / Tree Elf (North Pole · Candy Land)",   Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Santa Claus", "Santa", "Tree Elf"}},
         {Name="Blox Fruit Dealer (Port Town / Mansion)",       Island="Port Town",   Position=Vector3.new(-290, 46, 5370), SearchNames={"Blox Fruit Dealer"}},
         {Name="Elite Hunter (Castle on the Sea)",              Island="Castle on the Sea", Position=Vector3.new(-5418, 316, -2822), SearchNames={"Elite Hunter"}},
         {Name="Remove Blox Fruit (Castle on the Sea)",         Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
@@ -3468,8 +3484,8 @@ local NON_COMBAT_UTILITY_KEYWORDS = {
     "tinh chất", "tinh chat", "essence",
     "nắm đấm", "nam dam", "fist of darkness",
     "lõi não", "loi nao", "core brain",
-    "microchip", "thánh tích", "thanh tich", "relic",
-    "flower", "cup", "orb",
+    "microchip", "thánh tích", "thanh tich", "relic", "shard",
+    "flower", "cup", "orb", "present", "gift", "stocking", "ornament", "hộp quà", "hop qua", "tất giáng sinh",
 }
 local function matchesAnyToolKw(str, list)
     for i = 1, #list do
@@ -30040,13 +30056,13 @@ end)()
     local EVENT_BOSS_NAMES = {
         "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince",
         "Darkbeard", "Greybeard", "Cursed Captain", "Order", "Soul Reaper",
-        "Tyrant of the Skies", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
+        "Tyrant of the Skies", "Krampus", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
     }
     local HOLIDAY_ITEM_KEYWORDS = {
-        "gift", "present", "christmas", "holiday", "candy", "easter", "egg", "pumpkin"
+        "gift", "present", "christmas", "holiday", "candy", "stocking", "ornament", "easter", "egg", "pumpkin"
     }
     local HOLIDAY_MOB_KEYWORDS = {
-        "elf", "snowman", "santa", "grinch", "pumpkin", "reindeer", "krampus", "holiday"
+        "elf", "thief", "thieves", "intrud", "festive", "snowman", "santa", "grinch", "pumpkin", "reindeer", "krampus", "holiday"
     }
     local lastEventScanAt = 0
     local cachedEventSummary = "Đang quét sự kiện trong máy chủ..."
@@ -30059,6 +30075,7 @@ end)()
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
+    local activeKrampusBoss = nil
     local pirateRaidActiveUntil = 0
     local pirateCastleArrivedAt = 0
     local lastPirateMobSeenAt = 0
@@ -31428,6 +31445,615 @@ end)()
             tostring(dkState.status)
         )
     end
+    local stepChristmasEvent
+    do
+        local NORTH_POLE_FALLBACK = {
+            [1] = Vector3.new(1080, 45, -1620),    -- Biển 1: Cạnh Frozen Village
+            [2] = Vector3.new(-4950, 45, -1650),   -- Biển 2: Cạnh Cursed Ship / Graveyard
+            [3] = Vector3.new(-1150, 35, -14446),  -- Biển 3: Candy Land / North Pole (Sea of Treats)
+        }
+        local SCIENTIST_SEA3_POS = Vector3.new(-5044, 316, -2812)
+        local xmas = {
+            status = "Chờ bật Auto Sự Kiện Giáng Sinh 2026 (Update 31).",
+            invAt = 0,
+            candy = 0,
+            stockings = 0,
+            ornaments = 0,
+            carryingGift = false,
+            lastSleighAt = 0,
+            lastSantaAt = 0,
+            lastTreeElfAt = 0,
+            lastGachaAt = 0,
+            lastDeliverDoneAt = 0,
+            visitedChimneys = setmetatable({}, { __mode = "k" }),
+            ignoredBoxes = setmetatable({}, { __mode = "k" }),
+            boxHits = setmetatable({}, { __mode = "k" }),
+        }
+        local function setXmasStatus(msg)
+            xmas.status = tostring(msg or "")
+            RuntimeEnv.HAOTOOL_CHRISTMAS_STATUS = xmas.status
+        end
+        local function isChristmasHourlyWindow(t)
+            if type(t) ~= "table" then return false end
+            if tonumber(t.year) == 2026 and tonumber(t.month) == 12 then
+                local d = tonumber(t.day) or 0
+                local h = tonumber(t.hour) or 0
+                return (d == 25 and h >= 5) or (d == 26) or (d == 27 and h < 3)
+            end
+            return true
+        end
+        local function getHourlyPresentClock()
+            local ok, t = pcall(os.date, "!*t")
+            if not ok or type(t) ~= "table" then
+                return false, 0, false
+            end
+            local min = tonumber(t.min) or 0
+            local sec = tonumber(t.sec) or 0
+            local inSpecialWindow = isChristmasHourlyWindow(t)
+            if min < 5 then
+                return true, (5 - min) * 60 - sec, inSpecialWindow
+            end
+            return false, (60 - min) * 60 - sec, inSpecialWindow
+        end
+        local function findNorthPoleIsland()
+            local map = workspace:FindFirstChild("Map")
+            local wo = workspace:FindFirstChild("_WorldOrigin")
+            local locs = wo and wo:FindFirstChild("Locations")
+            local kws = { "north pole", "northpole", "christmas", "candy cane", "candycane", "candy land" }
+            for _, cont in ipairs({ map, locs, workspace }) do
+                if cont then
+                    for _, obj in ipairs(cont:GetChildren()) do
+                        local ln = string.lower(obj.Name)
+                        for _, kw in ipairs(kws) do
+                            if ln:find(kw, 1, true) then
+                                local pos = nil
+                                if obj:IsA("BasePart") then
+                                    pos = obj.Position
+                                elseif obj:IsA("Model") then
+                                    local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                                    if p then pos = p.Position end
+                                end
+                                if pos then
+                                    return (cont == map or cont == workspace) and obj or nil, pos
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return nil, NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3]
+        end
+        local function readChristmasInventory(forceRefresh)
+            local now = os.clock()
+            local carriedGift = false
+            local char = Player.Character
+            local bp = Player:FindFirstChildOfClass("Backpack")
+            for _, cont in ipairs({ char, bp }) do
+                if cont then
+                    for _, item in ipairs(cont:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local ln = string.lower(item.Name)
+                            if (ln:find("present", 1, true) or ln:find("gift", 1, true) or ln:find("delivery", 1, true))
+                                and not ln:find("fruit", 1, true) then
+                                carriedGift = true
+                            end
+                        end
+                    end
+                end
+            end
+            xmas.carryingGift = carriedGift
+            if (not forceRefresh) and xmas.invAt > 0 and (now - xmas.invAt) < 5.0 then
+                return xmas
+            end
+            xmas.invAt = now
+            local candy, stocks, orns = xmas.candy, xmas.stockings, xmas.ornaments
+            pcall(function()
+                local data = getPlayerData()
+                if data then
+                    for _, d in ipairs(data:GetDescendants()) do
+                        if d:IsA("IntValue") or d:IsA("NumberValue") then
+                            local ln = string.lower(d.Name)
+                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
+                                candy = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            elseif ln:find("stocking", 1, true) then
+                                stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            elseif ln:find("ornament", 1, true) then
+                                orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            end
+                        end
+                    end
+                end
+                local pg = Player:FindFirstChildOfClass("PlayerGui")
+                local mainGui = pg and pg:FindFirstChild("Main")
+                if mainGui then
+                    for _, lbl in ipairs(mainGui:GetDescendants()) do
+                        if lbl:IsA("TextLabel") and type(lbl.Text) == "string" then
+                            local ln = string.lower(lbl.Name)
+                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
+                                local n = tonumber((lbl.Text:gsub(",", ""):match("(%d+)")))
+                                if n then candy = math.max(candy, n) end
+                            end
+                        end
+                    end
+                end
+            end)
+            local okInv, inv = safeCommF("getInventory")
+            if okInv and type(inv) == "table" then
+                for key, entry in pairs(inv) do
+                    if type(entry) == "table" then
+                        local nm = string.lower(tostring(entry.Name or entry.name or key or ""))
+                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value or 1) or 0
+                        if nm:find("candy", 1, true) or nm:find("candies", 1, true) then
+                            candy = math.max(candy, math.floor(cnt))
+                        elseif nm:find("stocking", 1, true) then
+                            stocks = math.floor(cnt)
+                        elseif nm:find("ornament", 1, true) then
+                            orns = math.floor(cnt)
+                        end
+                    end
+                end
+            end
+            xmas.candy, xmas.stockings, xmas.ornaments = candy, stocks, orns
+            return xmas
+        end
+        local function triggerPromptOrTouch(targetObj, doTouch)
+            if not targetObj or not targetObj.Parent then return false end
+            local part = targetObj:IsA("BasePart") and targetObj or targetObj:FindFirstChildWhichIsA("BasePart", true)
+            local pp = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+            local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
+            local pFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+                or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+            local cFn = (type(fireclickdetector) == "function" and fireclickdetector)
+                or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+            local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
+                or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+            if pp and type(pFn) == "function" then
+                pcall(function()
+                    local h = pp.HoldDuration
+                    pp.HoldDuration = 0
+                    pFn(pp)
+                    pp.HoldDuration = h
+                end)
+                return true
+            end
+            if cd and type(cFn) == "function" then
+                pcall(function() cFn(cd) end)
+                return true
+            end
+            if doTouch and part and part.Parent then
+                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and type(tFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    pcall(function()
+                        tFn(hrp, part, 0)
+                        task.wait(0.05)
+                        if hrp.Parent and part.Parent then tFn(hrp, part, 1) end
+                    end)
+                    return true
+                end
+            end
+            return false
+        end
+        local function travelToNorthPole(reasonMsg)
+            local npModel, npPos = findNorthPoleIsland()
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - npPos).Magnitude <= 350 and npModel then
+                return true, npModel, npPos
+            end
+            setXmasStatus(reasonMsg or ("🎄 Đang đi xe trượt tuyết / bay tới Đảo North Pole (Biển " .. WorldSea .. ")..."))
+            local now = os.clock()
+            if (now - xmas.lastSleighAt) >= 8.0 then
+                xmas.lastSleighAt = now
+                pcall(function()
+                    local pg = Player:FindFirstChildOfClass("PlayerGui")
+                    local mainGui = pg and pg:FindFirstChild("Main")
+                    local comp = mainGui and mainGui:FindFirstChild("Compass")
+                    if comp then
+                        for _, desc in ipairs(comp:GetDescendants()) do
+                            if desc:IsA("GuiButton") and desc.Visible then
+                                local ln = string.lower(desc.Name)
+                                if ln:find("gift", 1, true) or ln:find("present", 1, true)
+                                    or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true) then
+                                    if type(firesignal) == "function" then
+                                        pcall(firesignal, desc.MouseButton1Click)
+                                        pcall(firesignal, desc.Activated)
+                                    end
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end)
+                task.wait(0.35)
+                local npAfter, posAfter = findNorthPoleIsland()
+                hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - posAfter).Magnitude <= 380 and npAfter then
+                    return true, npAfter, posAfter
+                end
+            end
+            toTarget(CFrame.new(npPos + Vector3.new(0, 38, 0)), function()
+                if not _G.AutoChristmasEvent then return true end
+                local m = findNorthPoleIsland()
+                local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                return m ~= nil and r ~= nil and (r.Position - npPos).Magnitude <= 300
+            end)
+            return false, npModel, npPos
+        end
+        local function collectHourlyPresentAndFruits(npModel, npPos)
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return false end
+            if type(getSpawnedFruits) == "function" and type(getFruitHandle) == "function" then
+                for _, fruit in ipairs(getSpawnedFruits(false)) do
+                    local handle = getFruitHandle(fruit)
+                    if handle and handle.Parent then
+                        setXmasStatus("🎁 Đang bay nhặt Trái Ác Quỷ rơi từ Hộp Quà Giáng Sinh: " .. tostring(fruit.Name) .. "...")
+                        toTarget(CFrame.new(handle.Position + Vector3.new(0, 2, 0)), function()
+                            return (not _G.AutoChristmasEvent) or (not fruit.Parent)
+                        end)
+                        if type(touchFruit) == "function" and fruit.Parent then
+                            pcall(touchFruit, fruit)
+                        end
+                        task.wait(0.45)
+                        if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                        if FruitStorage and FruitStorage.StoreNow then
+                            pcall(function() FruitStorage.StoreNow(false) end)
+                        end
+                        return true
+                    end
+                end
+            end
+            local bestPart, bestObj, bestDist = nil, nil, math.huge
+            local function scanGiftContainer(cont)
+                if not cont then return end
+                for _, obj in ipairs(cont:GetChildren()) do
+                    local ln = string.lower(obj.Name)
+                    if (ln:find("present", 1, true) or ln:find("gift", 1, true)) and not xmas.ignoredBoxes[obj] then
+                        local hasInteract = obj:FindFirstChildOfClass("TouchTransmitter")
+                            or obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+                            or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            or obj:FindFirstChildWhichIsA("ClickDetector", true)
+                        if hasInteract and not obj:FindFirstChildOfClass("Humanoid") then
+                            local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                            if p and p.Transparency < 0.95 then
+                                local d = (p.Position - hrp.Position).Magnitude
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestPart = p
+                                    bestObj = obj
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            scanGiftContainer(workspace)
+            if npModel then
+                scanGiftContainer(npModel)
+                scanGiftContainer(npModel:FindFirstChild("Presents") or npModel:FindFirstChild("Gifts"))
+            end
+            if bestObj and bestPart then
+                setXmasStatus(string.format("🎁 Phát hiện Hộp Quà :00 (%s · %dm) — đang bay mở nhận Trái!", tostring(bestObj.Name), math.floor(bestDist)))
+                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4.0
+                toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 2.5, 0)), function()
+                    return (not _G.AutoChristmasEvent) or (not bestObj.Parent)
+                end)
+                triggerPromptOrTouch(bestObj, true)
+                task.wait(0.45)
+                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                if FruitStorage and FruitStorage.StoreNow then
+                    pcall(function() FruitStorage.StoreNow(false) end)
+                end
+                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+                if bestObj.Parent then xmas.ignoredBoxes[bestObj] = true end
+                return true
+            end
+            return false
+        end
+        local function collectChimneysOnIsland(npModel, npPos)
+            local list = {}
+            local seen = {}
+            local sources = npModel and { npModel } or { workspace:FindFirstChild("Map") or workspace }
+            for _, src in ipairs(sources) do
+                for _, desc in ipairs(src:GetDescendants()) do
+                    local ln = string.lower(desc.Name)
+                    if ln:find("chimney", 1, true) then
+                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                        if bp and not seen[bp] then
+                            seen[bp] = true
+                            table.insert(list, { obj = desc, part = bp })
+                        end
+                    end
+                end
+            end
+            return list
+        end
+        local function runChimneyDeliveryStep(npModel, npPos)
+            local now = os.clock()
+            local chimneys = collectChimneysOnIsland(npModel, npPos)
+            if xmas.carryingGift and #chimneys > 0 then
+                for _, ch in ipairs(chimneys) do
+                    local lastVis = xmas.visitedChimneys[ch.part] or 0
+                    if (now - lastVis) >= 1500 then
+                        setXmasStatus("🎅 Giao Quà Ống Khói kiếm Candy — đang bay tới ống khói kế tiếp...")
+                        toTarget(CFrame.new(ch.part.Position + Vector3.new(0, 3, 0)))
+                        triggerPromptOrTouch(ch.obj, true)
+                        xmas.visitedChimneys[ch.part] = os.clock()
+                        task.wait(0.35)
+                        readChristmasInventory(true)
+                        if not xmas.carryingGift then
+                            xmas.lastDeliverDoneAt = os.clock()
+                            setXmasStatus("✅ Đã hoàn thành đợt Giao Quà Ống Khói (+Candy)!")
+                        end
+                        return true
+                    end
+                end
+            end
+            if (now - xmas.lastDeliverDoneAt) < 1800 and not xmas.carryingGift then
+                return false
+            end
+            if (now - xmas.lastSantaAt) < 8.0 then
+                return false
+            end
+            local santaNpc, santaPos = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
+            if not santaNpc then return false end
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - santaPos).Magnitude > 16 then
+                setXmasStatus("🎅 Đang bay gặp Santa Claus nhận quà giao 8 Ống Khói...")
+                toTarget(CFrame.new(santaPos + Vector3.new(0, 2.5, 4)))
+                return true
+            end
+            xmas.lastSantaAt = now
+            stopFarmMovement()
+            triggerPromptOrTouch(santaNpc, false)
+            task.wait(0.3)
+            clickDialogueConfirmOnce(santaNpc)
+            task.wait(0.45)
+            readChristmasInventory(true)
+            if xmas.carryingGift then
+                table.clear(xmas.visitedChimneys)
+            else
+                xmas.lastDeliverDoneAt = os.clock()
+            end
+            return true
+        end
+        local function runKrampusStep(npModel, npPos)
+            local krampus = findNamedSpawnBoss({ "Krampus" })
+            if krampus then
+                setXmasStatus("👹 Đang tiêu diệt Boss Krampus (thưởng Candy & Christmas Stockings)!")
+                engageSpawnedBoss(krampus, false, npPos)
+                return true
+            end
+            for _, src in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
+                if src then
+                    for _, desc in ipairs(src:GetDescendants()) do
+                        local ln = string.lower(desc.Name)
+                        if ln:find("krampus", 1, true) and (ln:find("portal", 1, true) or desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChildOfClass("ProximityPrompt")) then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp and bp.Transparency < 0.95 then
+                                setXmasStatus("🌀 Cổng Boss Krampus đang mở! Đang bay vào chiến đấu...")
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)))
+                                triggerPromptOrTouch(desc, true)
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+            if _G.ChristmasAutoKrampus ~= true then return false end
+            if xmas.stockings < 10 or xmas.ornaments < 30 then return false end
+            if (os.clock() - xmas.lastTreeElfAt) < 10.0 then return false end
+            local elfNpc, elfPos = findLiveNpcByKeywords({ "tree elf", "christmas tree" }, npPos)
+            if not elfNpc then return false end
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - elfPos).Magnitude > 16 then
+                setXmasStatus(string.format("🎄 Đủ %d/10 Stockings & %d/30 Ornaments — đang tới Tree Elf mở cổng Krampus!", xmas.stockings, xmas.ornaments))
+                toTarget(CFrame.new(elfPos + Vector3.new(0, 2.5, 4)))
+                return true
+            end
+            xmas.lastTreeElfAt = os.clock()
+            stopFarmMovement()
+            triggerPromptOrTouch(elfNpc, false)
+            task.wait(0.3)
+            clickDialogueConfirmOnce(elfNpc)
+            task.wait(0.45)
+            readChristmasInventory(true)
+            return true
+        end
+        local function runGiftBoxesAndElvesStep(npModel)
+            local enemies = workspace:FindFirstChild("Enemies")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if enemies and hrp then
+                local bestMob, bestDist = nil, 1500
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if isAliveMob(mob) then
+                        local lm = string.lower(mob.Name)
+                        local isFestive = false
+                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                            if lm:find(kw, 1, true) then isFestive = true; break end
+                        end
+                        if isFestive then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            local d = (root.Position - hrp.Position).Magnitude
+                            if d < bestDist then
+                                bestDist = d
+                                bestMob = mob
+                            end
+                        end
+                    end
+                end
+                if bestMob then
+                    setXmasStatus("🧝 Đang hạ quái sự kiện: " .. tostring(bestMob.Name) .. " (kiếm Candy, Stockings & Ornaments)...")
+                    engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
+                    return true
+                end
+            end
+            if hrp then
+                local bestBox, bestPart, bestDist = nil, nil, math.huge
+                for _, cont in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
+                    if cont then
+                        for _, desc in ipairs(cont:GetDescendants()) do
+                            if (desc:IsA("Model") or desc:IsA("BasePart")) and not xmas.ignoredBoxes[desc] then
+                                local ld = string.lower(desc.Name)
+                                if ld:find("gift", 1, true) and not ld:find("fruit", 1, true) and not ld:find("npc", 1, true) then
+                                    local hp = desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChild("Health")
+                                    local cd = desc:FindFirstChildWhichIsA("ClickDetector", true)
+                                    local pp = desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                    if hp or cd or pp then
+                                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                                        if bp and bp.Transparency < 0.95 then
+                                            local d = (bp.Position - hrp.Position).Magnitude
+                                            if d <= 1600 and d < bestDist then
+                                                bestDist = d
+                                                bestBox = desc
+                                                bestPart = bp
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if bestBox and bestPart then
+                    setXmasStatus("📦 Đang mở Gift Box kiếm Stockings & Ornaments (" .. tostring(math.floor(bestDist)) .. "m)...")
+                    toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 4, 0)))
+                    triggerPromptOrTouch(bestBox, true)
+                    if bestBox:FindFirstChildOfClass("Humanoid") or bestBox:FindFirstChild("Health") then
+                        engageTarget(bestBox, bestBox.Name, _G.SelectWeapon, false)
+                    end
+                    local hits = (xmas.boxHits[bestBox] or 0) + 1
+                    xmas.boxHits[bestBox] = hits
+                    if hits >= 8 or (not bestBox.Parent) then
+                        xmas.ignoredBoxes[bestBox] = true
+                    end
+                    return true
+                end
+            end
+            return false
+        end
+        local function tryRollWinterGacha(isManual)
+            local now = os.clock()
+            if (not isManual) and (now - xmas.lastGachaAt) < 12.0 then return false end
+            readChristmasInventory(true)
+            if xmas.candy < 250 then
+                if isManual then
+                    notify("🎰 Festive Winter Gacha", string.format("Cần 250 Candy để quay (hiện có %d Candy).", xmas.candy), 6)
+                end
+                return false
+            end
+            xmas.lastGachaAt = now
+            local zioles, zPos = findLiveNpcByKeywords({ "shady zioles", "zioles", "blox fruit gacha" }, Vector3.new(-655, 24, 1550))
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - zPos).Magnitude > 14 then
+                setXmasStatus("🎰 Đang bay tới Zioles quay Festive Winter Gacha (250 Candy)...")
+                if isManual then
+                    manualTeleportTo(CFrame.new(zPos + Vector3.new(0, 3, 4)))
+                else
+                    toTarget(CFrame.new(zPos + Vector3.new(0, 3, 4)))
+                    return true
+                end
+            end
+            safeCommF("Cousin", "Christmas")
+            safeCommF("Cousin", "Winter")
+            if zioles then triggerPromptOrTouch(zioles, false) end
+            task.wait(0.45)
+            readChristmasInventory(true)
+            if isManual then
+                notify("🎄 Festive Winter Gacha", "Đã tương tác Zioles (nếu bảng thoại mở hãy chọn Festive Gacha — 250 Candy).", 7)
+            end
+            return true
+        end
+        stepChristmasEvent = function()
+            if not _G.AutoChristmasEvent or getActiveMovementMode() ~= "event_christmas" then return end
+            readChristmasInventory(false)
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            local arrivedNP, npModel, npPos = travelToNorthPole()
+            if not arrivedNP then return end
+            if _G.ChristmasHourlyPresents ~= false and (isHourActive or inSpecialWindow) then
+                if collectHourlyPresentAndFruits(npModel, npPos) then
+                    return
+                end
+            end
+            if runKrampusStep(npModel, npPos) then
+                return
+            end
+            if _G.ChristmasDeliveries ~= false then
+                if runChimneyDeliveryStep(npModel, npPos) then
+                    return
+                end
+            end
+            if _G.ChristmasFarmGiftBoxes ~= false then
+                if runGiftBoxesAndElvesStep(npModel) then
+                    return
+                end
+            end
+            if _G.ChristmasAutoGacha == true and xmas.candy >= 250 then
+                if tryRollWinterGacha(false) then
+                    return
+                end
+            end
+            clearFarmTarget()
+            local waitSpot = npPos + Vector3.new(0, 28, 0)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - waitSpot).Magnitude > 55 then
+                toTarget(CFrame.new(waitSpot))
+            else
+                holdWaitHover(waitSpot)
+            end
+            setXmasStatus(string.format(
+                "🎄 Đang trực North Pole • Candy: %d · Stockings: %d/10 · Ornaments: %d/30 • Quà :00 sau %s",
+                xmas.candy, xmas.stockings, xmas.ornaments, formatClockShort(secToWait)
+            ))
+        end
+        function EventModule.GetChristmasScanLine()
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            if isHourActive then
+                return "🎁 Quà Giáng Sinh :00 đang rơi tại North Pole (còn " .. formatClockShort(secToWait) .. ")!"
+            elseif inSpecialWindow then
+                return "🎄 Christmas 2026 (North Pole) • Quà :00 tiếp theo sau " .. formatClockShort(secToWait)
+            end
+            return nil
+        end
+        function EventModule.GetChristmasStatus(forceRefresh)
+            readChristmasInventory(forceRefresh == true)
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            local npModel = findNorthPoleIsland()
+            local hourText = isHourActive
+                and ("🎁 ĐANG RƠI QUÀ :00 (còn " .. formatClockShort(secToWait) .. ")")
+                or ((inSpecialWindow and "🎄 Trong kỳ Giáng Sinh • Quà :00 sau " or "⏳ Quà :00 kế tiếp sau ") .. formatClockShort(secToWait))
+            return string.format(
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nCandy: %d · Stockings: %d/10 · Ornaments: %d/30\nTrạng thái: %s",
+                hourText,
+                npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
+                activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
+                xmas.candy, xmas.stockings, xmas.ornaments,
+                xmas.status
+            )
+        end
+        function EventModule.TeleportToNorthPole()
+            task.spawn(function()
+                local _, npPos = findNorthPoleIsland()
+                notify("🎄 North Pole (Christmas 2026)", "Đang đưa bạn tới Đảo North Pole...", 4)
+                manualTeleportTo(CFrame.new(npPos + Vector3.new(0, 35, 0)))
+            end)
+        end
+        function EventModule.RollWinterGachaNow()
+            task.spawn(function()
+                tryRollWinterGacha(true)
+            end)
+        end
+        function EventModule.TeleportToScientistU31()
+            task.spawn(function()
+                if WorldSea ~= 3 then
+                    notify("🔬 Mysterious Scientist (U31)", "Mysterious Scientist nâng Skill Tree / Fruit Shards nằm ở Castle on the Sea (Biển 3).", 6)
+                    return
+                end
+                local _, sciPos = findLiveNpcByKeywords({ "mysterious scientist", "awakenings expert" }, SCIENTIST_SEA3_POS)
+                notify("🔬 Mysterious Scientist", "Đang bay tới Mysterious Scientist (Castle on the Sea)...", 4)
+                manualTeleportTo(CFrame.new(sciPos + Vector3.new(0, 3, 4)))
+            end)
+        end
+    end
     local function notifyOnce(key, title, content)
         if not _G.EventNotifier then return end
         local now = os.clock()
@@ -31515,6 +32141,17 @@ end)()
             table.insert(activeList, "⚔️ Elite Hunter: " .. tostring(activeEliteBoss.Name))
             notifyOnce("Elite_" .. tostring(activeEliteBoss.Name), "Sự kiện: Elite Boss", activeEliteBoss.Name .. " đang có mặt tại Sea 3!")
         end
+        activeKrampusBoss = findNamedSpawnBoss({"Krampus"})
+        if activeKrampusBoss then
+            table.insert(activeList, "👹 Boss Giáng Sinh (U31): Krampus")
+            notifyOnce("Krampus", "👹 Boss Krampus (U31)", "Boss Krampus đã mở cổng tại North Pole!")
+        end
+        if EventModule.GetChristmasScanLine then
+            local xLine = EventModule.GetChristmasScanLine()
+            if xLine and xLine ~= "" then
+                table.insert(activeList, xLine)
+            end
+        end
         if #activeList == 0 then
             cachedEventSummary = "Hiện chưa có sự kiện hiếm nào đang mở tại Biển " .. WorldSea .. "."
         else
@@ -31547,6 +32184,9 @@ end)()
         if _G.AutoEventBoss and activeEventBoss and activeEventBoss.Parent then
             return "event_boss"
         end
+        if _G.AutoChristmasEvent then
+            return "event_christmas"
+        end
         if _G.AutoPirateRaid and WorldSea == 3
             and ((activePirateMob and activePirateMob.Parent) or os.clock() < pirateRaidActiveUntil) then
             return "pirate_raid"
@@ -31570,6 +32210,7 @@ end)()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local anyEventNeeded = _G.EventNotifier or _G.AutoDarkbeard or _G.AutoCursedCaptain
                 or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoChristmasEvent
                 or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince or _G.AutoDoughKing
             if anyEventNeeded then
                 runFeature("Quét sự kiện", function()
@@ -31585,14 +32226,18 @@ end)()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local anyEventToggle = _G.AutoDarkbeard or _G.AutoCursedCaptain
                 or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoChristmasEvent
                 or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince or _G.AutoDoughKing
             local mode = anyEventToggle and getActiveMovementMode() or nil
             local isEventMode = mode == "event_darkbeard" or mode == "event_cursed_captain"
                 or mode == "event_awakened_boss" or mode == "event_magnet" or mode == "event_holiday"
+                or mode == "event_christmas"
                 or mode == "event_boss" or mode == "pirate_raid" or mode == "elite_hunter"
                 or mode == "cake_prince" or mode == "dough_king"
             task.wait(isEventMode and 0.08 or 0.65)
             if not isEventMode then
+            elseif mode == "event_christmas" then
+                runFeature("Auto Giáng Sinh 2026 (Update 31)", stepChristmasEvent)
             elseif mode == "event_darkbeard" then
                 runFeature("Auto Râu Đen (Darkbeard)", function()
                     local boss = findDarkbeardBoss()
@@ -34307,7 +34952,10 @@ end)()
         kitsune = nil, kitsunePos = nil,
         prehistoric = nil, prehistoricPos = nil,
         frozen = nil, frozenPos = nil,
+        dungeon = nil, dungeonPos = nil,
     }
+    local ignoredDungeonDrops = setmetatable({}, { __mode = "k" })
+    local lastDungeonGateTryAt = 0
     local function setSeaStatus(msg)
         seaStatusText = tostring(msg or "")
         RuntimeEnv.HAOTOOL_SEA_HUNT_STATUS = seaStatusText
@@ -34383,6 +35031,7 @@ end)()
             cachedIslands.kitsune, cachedIslands.kitsunePos = nil, nil
             cachedIslands.prehistoric, cachedIslands.prehistoricPos = nil, nil
             cachedIslands.frozen, cachedIslands.frozenPos = nil, nil
+            cachedIslands.dungeon, cachedIslands.dungeonPos = nil, nil
             return cachedIslands
         end
         cachedIslands.mirage, cachedIslands.miragePos = findMapIslandByNames(
@@ -34401,6 +35050,10 @@ end)()
             { "FrozenDimension", "Frozen Dimension" },
             { "frozen dimension", "leviathan" }
         )
+        cachedIslands.dungeon, cachedIslands.dungeonPos = findMapIslandByNames(
+            { "SeaDungeon", "Sea Dungeon", "SeaLair", "Sea Lair", "DungeonLair", "DungeonIsland" },
+            { "sea dungeon", "sea lair", "dungeon", "lair" }
+        )
         if _G.EventNotifier ~= false then
             if cachedIslands.mirage or cachedIslands.miragePos then
                 notifyIslandOnce("mirage", "🏝️ ĐẢO BÍ ẨN (MIRAGE ISLAND)!", "Phát hiện Đảo Bí Ẩn (Mirage Island) trên Biển 3! Có thể tìm Advanced Dealer, Rương & Blue Gear V4.")
@@ -34413,6 +35066,9 @@ end)()
             end
             if cachedIslands.frozen or cachedIslands.frozenPos then
                 notifyIslandOnce("frozen", "❄️ ĐẢO BĂNG LEVIATHAN (FROZEN DIMENSION)!", "Phát hiện Frozen Dimension tại Danger 6 Biển 3!")
+            end
+            if cachedIslands.dungeon or cachedIslands.dungeonPos then
+                notifyIslandOnce("dungeon", "🏰 HẦM NGỤC BIỂN — SEA DUNGEON (U31)!", "Phát hiện Sea Dungeon / Lair! Cày Fruit Shards Xanh Lá / Xanh Dương & Relics.")
             end
         end
         return cachedIslands
@@ -35182,6 +35838,169 @@ end)()
             end
         end
     end
+    local DUNGEON_BOSS_NAMES = { "ancient beast", "kitsune lord", "gas knight", "zero", "lucien", "mirror" }
+    local function findAliveDungeonMob(refPos, maxDist)
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies or not refPos then return nil, false end
+        local pNameLow = string.lower(Player.Name)
+        local bestMob, bestDist, bestIsBoss = nil, maxDist or 1200, false
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local mRoot = mob:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and mRoot then
+                local d = (mRoot.Position - refPos).Magnitude
+                if d <= (maxDist or 1200) then
+                    local ln = string.lower(mob.Name)
+                    local isBoss = ln:find(pNameLow, 1, true) ~= nil
+                    if not isBoss then
+                        for _, bkw in ipairs(DUNGEON_BOSS_NAMES) do
+                            if ln:find(bkw, 1, true) then isBoss = true; break end
+                        end
+                    end
+                    if isBoss or (not bestIsBoss and d < bestDist) then
+                        if isBoss and not bestIsBoss then
+                            bestDist = d
+                            bestMob = mob
+                            bestIsBoss = true
+                        elseif (isBoss == bestIsBoss) and d < bestDist then
+                            bestDist = d
+                            bestMob = mob
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob, bestIsBoss
+    end
+    local function findLiveDungeonBossAnywhere(hrp)
+        if not hrp then return nil end
+        local mob, isBoss = findAliveDungeonMob(hrp.Position, 1600)
+        return isBoss and mob or nil
+    end
+    local function stepSeaDungeon(dungeonModel, dungeonPos)
+        unseatFromBoatIfNeeded()
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local activeMob = findLiveDungeonBossAnywhere(hrp)
+        if (not dungeonModel) and dungeonPos and not activeMob then
+            setSeaStatus("🏰 Phát hiện Sea Dungeon / Lair (U31)! Đang bay tới tải hầm ngục...")
+            toTarget(CFrame.new(dungeonPos + Vector3.new(0, 120, 0)), function()
+                local isl = scanSpecialSeaIslands(true)
+                return (not _G.AutoSeaDungeon) or (isl.dungeon ~= nil) or (findLiveDungeonBossAnywhere(hrp) ~= nil)
+            end)
+            return
+        end
+        local arenaRef = dungeonModel
+        local centerPos = dungeonPos or (activeMob and activeMob:FindFirstChild("HumanoidRootPart") and activeMob.HumanoidRootPart.Position) or hrp.Position
+        if arenaRef then
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if (desc:IsA("BasePart") or desc:IsA("Model")) and not ignoredDungeonDrops[desc] then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("shard", 1, true) or ln:find("relic", 1, true) or ln:find("chest", 1, true) then
+                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                        if bp and bp.Transparency < 0.95 and (bp.Position - hrp.Position).Magnitude <= 1400 then
+                            local hasPickup = desc:FindFirstChildOfClass("TouchTransmitter")
+                                or desc:FindFirstChildWhichIsA("TouchTransmitter", true)
+                                or desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                or desc:FindFirstChildWhichIsA("ClickDetector", true)
+                            if hasPickup then
+                                setSeaStatus("💎 Sea Dungeon • Đang nhặt Fruit Shard / Relic (" .. tostring(desc.Name) .. ")...")
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)))
+                                firePromptOrClickOn(desc)
+                                if firetouchinterest and bp.Parent and bp:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    pcall(function()
+                                        firetouchinterest(hrp, bp, 0)
+                                        task.wait(0.06)
+                                        if bp.Parent and hrp.Parent then firetouchinterest(hrp, bp, 1) end
+                                    end)
+                                end
+                                task.wait(0.25)
+                                if desc.Parent then ignoredDungeonDrops[desc] = true end
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if desc:IsA("Model") or desc:IsA("BasePart") then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("shrine", 1, true) or ln:find("conduit", 1, true) or ln:find("pipe", 1, true) then
+                        local dHum = desc:FindFirstChildOfClass("Humanoid")
+                        local dHp = desc:FindFirstChild("Health") or desc:FindFirstChild("HP")
+                        local isDestroyable = (dHum and dHum.Health > 0) or (dHp and tonumber(dHp.Value) and tonumber(dHp.Value) > 0)
+                        if isDestroyable then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp then
+                                setSeaStatus("⛩️ Sea Dungeon • Đang phá " .. tostring(desc.Name) .. " (chặn hồi máu Boss)...")
+                                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+                                engageTarget(desc, desc.Name, _G.SelectWeapon, false)
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local mob, isBoss = findAliveDungeonMob(centerPos, 1500)
+        if not mob then
+            mob, isBoss = findAliveDungeonMob(hrp.Position, 1500)
+        end
+        if mob then
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+            setSeaStatus((isBoss and "👑 Sea Dungeon Boss: " or "⚔️ Sea Dungeon: ") .. "Đang hạ " .. tostring(mob.Name) .. "...")
+            engageTarget(mob, mob.Name, _G.SelectWeapon, isBoss)
+            return
+        end
+        if arenaRef then
+            local now = os.clock()
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if desc:IsA("BasePart") or desc:IsA("Model") then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("gate", 1, true) or ln:find("door", 1, true) or ln:find("portal", 1, true) or ln:find("mirror", 1, true) or ln:find("entrance", 1, true) then
+                        local hasTrig = desc:FindFirstChildOfClass("TouchTransmitter")
+                            or desc:FindFirstChildWhichIsA("TouchTransmitter", true)
+                            or desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if hasTrig then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp and bp.Transparency < 0.98 and (now - lastDungeonGateTryAt) >= 4.0 then
+                                if _G.DungeonUnequipForMirror ~= false then
+                                    setSeaStatus("🪞 Sea Dungeon • Đang tháo Kiếm/Súng trước cổng Mirror & kích hoạt ải...")
+                                    RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 3.5
+                                    local h = char:FindFirstChildOfClass("Humanoid")
+                                    if h then pcall(function() h:UnequipTools() end) end
+                                else
+                                    setSeaStatus("🏰 Sea Dungeon • Đang vào cổng hầm ngục...")
+                                end
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 2.5, 0)))
+                                lastDungeonGateTryAt = os.clock()
+                                firePromptOrClickOn(desc)
+                                if firetouchinterest and bp.Parent and bp:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    pcall(function()
+                                        firetouchinterest(hrp, bp, 0)
+                                        task.wait(0.08)
+                                        if bp.Parent and hrp.Parent then firetouchinterest(hrp, bp, 1) end
+                                    end)
+                                end
+                                task.wait(0.6)
+                                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+        if (hrp.Position - centerPos).Magnitude > 35 then
+            setSeaStatus("🏰 Sea Dungeon • Đang tiến vào khu vực chính hầm ngục...")
+            toTarget(CFrame.new(centerPos + Vector3.new(0, 20, 0)))
+        else
+            holdWaitHover(centerPos + Vector3.new(0, 20, 0))
+            setSeaStatus("🏰 Sea Dungeon • Đang chờ đợt quái / phần thưởng kế tiếp...")
+        end
+    end
     local function stepSeaCombat(kind, target, targetRoot)
         reboardAttempts = 0
         unseatFromBoatIfNeeded()
@@ -35290,10 +36109,20 @@ end)()
             or _G.AutoKitsuneIsland == true
             or _G.AutoPrehistoricIsland == true
             or _G.AutoFrozenDimension == true
+            or _G.AutoSeaDungeon == true
     end
     SeaHunt.GetPriorityMode = function()
         if WorldSea == 1 then return nil end
         local isl = scanSpecialSeaIslands(false)
+        if _G.AutoSeaDungeon then
+            if isl.dungeon or isl.dungeonPos then
+                return "sea_dungeon"
+            end
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if findLiveDungeonBossAnywhere(hrp) ~= nil then
+                return "sea_dungeon"
+            end
+        end
         if _G.AutoPrehistoricIsland and (isl.prehistoric or isl.prehistoricPos) then
             return "sea_prehistoric"
         end
@@ -35315,11 +36144,18 @@ end)()
         if WorldSea == 1 then
             if os.clock() - lastPortalAlertAt >= 15 then
                 lastPortalAlertAt = os.clock()
-                notify("🌊 Săn Biển", "Săn Biển, Sea Beast, Đảo Bí Ẩn / Kitsune / Tiền Sử chỉ hoạt động tại Biển 2 và Biển 3.", 5)
+                notify("🌊 Săn Biển", "Săn Biển, Sea Beast, Đảo Bí Ẩn / Kitsune / Tiền Sử / Sea Dungeon chỉ hoạt động tại Biển 2 và Biển 3.", 5)
             end
             return
         end
         local isl = scanSpecialSeaIslands(false)
+        if _G.AutoSeaDungeon then
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if isl.dungeon or isl.dungeonPos or findLiveDungeonBossAnywhere(hrp) ~= nil then
+                stepSeaDungeon(isl.dungeon, isl.dungeonPos)
+                return
+            end
+        end
         if _G.AutoPrehistoricIsland and (isl.prehistoric or isl.prehistoricPos) then
             stepPrehistoricIsland(isl.prehistoric, isl.prehistoricPos)
             return
@@ -35451,10 +36287,11 @@ end)()
     end
     SeaHunt.GetLiveRadarSummary = function()
         if WorldSea == 1 then
-            return "Biển 1 không có Sự kiện Biển — hãy sang Biển 2 hoặc Biển 3 để Săn Biển / Đảo Bí Ẩn / Sea Beast."
+            return "Biển 1 không có Sự kiện Biển — hãy sang Biển 2 hoặc Biển 3 để Săn Biển / Sea Dungeon / Fruit Shards."
         end
         local isl = scanSpecialSeaIslands(false)
         local tags = {}
+        if isl.dungeon or isl.dungeonPos then table.insert(tags, "🏰 Sea Dungeon (U31)") end
         if isl.mirage or isl.miragePos then table.insert(tags, "🏝️ Đảo Bí Ẩn (Mirage)") end
         if isl.kitsune or isl.kitsunePos then table.insert(tags, "🦊 Đảo Kitsune") end
         if isl.prehistoric or isl.prehistoricPos then table.insert(tags, "🌋 Đảo Tiền Sử") end
@@ -35463,20 +36300,25 @@ end)()
         if kind and tObj then
             table.insert(tags, "⚔️ " .. tostring(tObj.Name))
         end
+        local eqFruit = (type(RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL) == "function") and RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL() or nil
+        local shardHint = "U31 Fruit Shards (" .. tostring(eqFruit and eqFruit.Name or "chưa có Trái") .. "): Sea Beast=Orange · Ship=Yellow · Dungeon=Green/Blue"
         local radarLine = #tags > 0
             and ("Đang xuất hiện: " .. table.concat(tags, " • "))
-            or "Chưa phát hiện Đảo đặc biệt / Quái biển quanh khu vực."
-        return radarLine .. "\nTrạng thái: " .. seaStatusText
+            or "Chưa phát hiện Đảo / Dungeon đặc biệt quanh khu vực."
+        return radarLine .. "\n" .. shardHint .. "\nTrạng thái: " .. seaStatusText
     end
     SeaHunt.TeleportToSpecialIsland = function(which)
         if WorldSea ~= 3 then
-            notify("🌊 Đảo Biển Đặc Biệt", "Mirage / Kitsune / Đảo Tiền Sử / Frozen Dimension chỉ xuất hiện tại Biển 3.", 5)
+            notify("🌊 Đảo & Dungeon (U31)", "Mirage / Kitsune / Đảo Tiền Sử / Frozen / Sea Dungeon chỉ xuất hiện tại Biển 3.", 5)
             return
         end
         local isl = scanSpecialSeaIslands(true)
         local pos = nil
         local title = ""
-        if which == "mirage" then
+        if which == "dungeon" then
+            pos = isl.dungeonPos or (isl.dungeon and getModelCenterPos(isl.dungeon))
+            title = "🏰 Sea Dungeon / Lair (U31)"
+        elseif which == "mirage" then
             pos = isl.miragePos or (isl.mirage and getModelCenterPos(isl.mirage))
             title = "🏝️ Đảo Bí Ẩn (Mirage Island)"
         elseif which == "kitsune" then
@@ -35493,8 +36335,8 @@ end)()
             notify(title, "Hiện chưa xuất hiện trong máy chủ này! Hãy bật 'Tự lái thuyền Săn Biển (Danger 6)' để triệu hồi.", 6)
             return
         end
-        notify(title, "Đang bay thẳng tới đảo...", 4)
-        manualTeleportTo(CFrame.new(pos + Vector3.new(0, 140, 0)))
+        notify(title, "Đang bay thẳng tới địa điểm...", 4)
+        manualTeleportTo(CFrame.new(pos + Vector3.new(0, 120, 0)))
     end
     SeaHunt.SpawnBoatNow = function()
         if WorldSea == 1 then
@@ -35657,10 +36499,10 @@ end)()
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local active = isAnySeaHuntActive()
             local mode = active and getActiveMovementMode() or nil
-            local isSeaMode = mode == "sea_hunt" or mode == "sea_mirage" or mode == "sea_kitsune" or mode == "sea_prehistoric" or mode == "sea_frozen"
+            local isSeaMode = mode == "sea_hunt" or mode == "sea_dungeon" or mode == "sea_mirage" or mode == "sea_kitsune" or mode == "sea_prehistoric" or mode == "sea_frozen"
             task.wait(isSeaMode and 0.08 or (active and 0.8 or 2.5))
             if isSeaMode then
-                runFeature("Săn Biển Update 30", SeaHunt.Step)
+                runFeature("Săn Biển Update 31", SeaHunt.Step)
             else
                 if cachedBoatModel ~= nil then
                     pcall(restoreBoatPhysics)
@@ -37726,13 +38568,13 @@ runFeature("Giao diện Boss & Sự kiện", function()
     })
     FarmEventSection:AddToggle("EventNotifierToggle", {
         Title = "Thông báo khi có sự kiện",
-        Description = "Báo khi xuất hiện Magnet, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Boss hiếm.",
+        Description = "Báo Magnet, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Sea Dungeon U31, Quà :00 / Krampus, Boss hiếm.",
         Default = _G.EventNotifier,
         Callback = function(v) _G.EventNotifier = v end,
     })
     FarmEventSection:AddToggle("AutoEventBossToggle", {
         Title = "Tự săn tất cả Boss sự kiện hiếm",
-        Description = "Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant.",
+        Description = "Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant, Krampus, Sea Boss U31.",
         Default = _G.AutoEventBoss,
         Callback = function(v)
             _G.AutoEventBoss = v
@@ -37919,6 +38761,105 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Callback = function(v)
             _G.AutoHolidayEvent = v
             if not v then stopFarmMovement() end
+        end,
+    })
+    local Christmas2026Section = BossEventTab:AddSection("Sự kiện Giáng Sinh 2026 (Update 31 · North Pole · Krampus)")
+    local christmasStatusParagraph = Christmas2026Section:AddParagraph({
+        Title = "Trạng thái Giáng Sinh 2026 & Update 31",
+        Content = (EventModule and EventModule.GetChristmasStatus and EventModule.GetChristmasStatus(false))
+            or "Đang quét North Pole, Quà mỗi giờ (:00), Krampus & Candy...",
+    })
+    local lastXmasRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 8.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and christmasStatusParagraph and christmasStatusParagraph.SetDesc
+                and EventModule and EventModule.GetChristmasStatus then
+                local txt = EventModule.GetChristmasStatus(false)
+                if txt ~= lastXmasRendered then
+                    lastXmasRendered = txt
+                    pcall(function() christmasStatusParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+    Christmas2026Section:AddToggle("AutoChristmasEventToggle", {
+        Title = "Bật Auto Sự Kiện Giáng Sinh 2026 (Update 31)",
+        Description = "Tự đi North Pole (cả 3 Sea), gom Quà :00, giao quà Santa -> 8 ống khói, farm Box/Elf & Krampus.",
+        Default = _G.AutoChristmasEvent,
+        Callback = function(v)
+            _G.AutoChristmasEvent = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("Giáng Sinh 2026", "Đã bật Auto North Pole & Sự Kiện Update 31.", 5)
+            end
+        end,
+    })
+    Christmas2026Section:AddToggle("ChristmasHourlyPresentsToggle", {
+        Title = "Ưu tiên nhặt Quà Trái Ác Quỷ mỗi giờ (:00)",
+        Description = "Tự bay về North Pole quanh mốc :00 (25–27/12/2026), nhặt Quà / Trái rơi và cất rương an toàn.",
+        Default = _G.ChristmasHourlyPresents,
+        Callback = function(v) _G.ChristmasHourlyPresents = v end,
+    })
+    Christmas2026Section:AddToggle("ChristmasDeliveriesToggle", {
+        Title = "Tự nhận Santa & giao Kẹo tới 8 Ống Khói",
+        Description = "Nhận Candy Bag từ Santa Claus và tự bay giao đủ 8 ống khói tại North Pole.",
+        Default = _G.ChristmasDeliveries,
+        Callback = function(v) _G.ChristmasDeliveries = v end,
+    })
+    Christmas2026Section:AddToggle("ChristmasFarmGiftBoxesToggle", {
+        Title = "Tự đập Gift Box & farm Elf kiếm Stockings / Ornaments",
+        Description = "Phá hộp quà sự kiện và hạ Yêu tinh / Cướp quà tại North Pole.",
+        Default = _G.ChristmasFarmGiftBoxes,
+        Callback = function(v) _G.ChristmasFarmGiftBoxes = v end,
+    })
+    Christmas2026Section:AddToggle("ChristmasAutoKrampusToggle", {
+        Title = "Tự triệu hồi & săn Boss Krampus (10 Stockings + 30 Ornaments)",
+        Description = "Nộp đủ nguyên liệu cho Tree Elf / vào cổng Krampus Lair và hạ Krampus.",
+        Default = _G.ChristmasAutoKrampus,
+        Callback = function(v)
+            _G.ChristmasAutoKrampus = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+    Christmas2026Section:AddToggle("ChristmasAutoGachaToggle", {
+        Title = "Tự quay Festive Winter Gacha ở Zioles (250 Candy)",
+        Description = "Tự bay sang Zioles đổi Candy lấy quà / Trái mùa đông khi đủ 250 Kẹo.",
+        Default = _G.ChristmasAutoGacha,
+        Callback = function(v) _G.ChristmasAutoGacha = v end,
+    })
+    Christmas2026Section:AddButton({
+        Title = "🎄 Bay tới Đảo North Pole (Cả 3 Sea)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToNorthPole then
+                    EventModule.TeleportToNorthPole()
+                end
+            end)
+        end,
+    })
+    Christmas2026Section:AddButton({
+        Title = "🎰 Quay Festive Winter Gacha ngay (250 Candy)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.RollWinterGachaNow then
+                    EventModule.RollWinterGachaNow()
+                end
+            end)
+        end,
+    })
+    Christmas2026Section:AddButton({
+        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToScientistU31 then
+                    EventModule.TeleportToScientistU31()
+                end
+            end)
         end,
     })
 end)
@@ -38111,7 +39052,7 @@ runFeature("Giao diện Săn biển", function()
         Default = _G.SeaGunX,
         Callback = function(v) _G.SeaGunX = v end,
     })
-    local SeaIslandSection = SeaHuntTab:AddSection("Đảo đặc biệt (Mirage · Kitsune · Tiền Sử · Băng)")
+    local SeaIslandSection = SeaHuntTab:AddSection("Đảo đặc biệt & Hầm ngục (Mirage · Kitsune · Tiền Sử · Băng · Dungeon U31)")
     SeaIslandSection:AddToggle("AutoMirageIslandToggle", {
         Title = "Tự săn Đảo Bí Ẩn (Mirage Island)",
         Description = "Tự bay tới đảo, dọn Rương và tìm Advanced Fruit Dealer.",
@@ -38155,6 +39096,26 @@ runFeature("Giao diện Săn biển", function()
             if not v then stopFarmMovement() end
         end,
     })
+    SeaIslandSection:AddToggle("AutoSeaDungeonToggle", {
+        Title = "Tự săn Sea Dungeon / Lair & Fruit Shards (Update 31)",
+        Description = "Phát hiện Sea Dungeon Biển 3, phá Shrine/Gas Conduit, hạ Boss (Ancient Beast, Kitsune Lord, Gas Knight, Zero, Lucien) & nhặt Shard/Relic.",
+        Default = _G.AutoSeaDungeon,
+        Callback = function(v)
+            _G.AutoSeaDungeon = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("Sea Dungeon U31", "Đã bật Auto Sea Dungeon / Fruit Shards (Update 31).", 5)
+            end
+        end,
+    })
+    SeaIslandSection:AddToggle("DungeonUnequipForMirrorToggle", {
+        Title = "Tự cất Kiếm / Súng trước khi vào cổng Mirror (Update 31)",
+        Description = "Chống bản sao Mirror dùng Kiếm/Súng khi kích hoạt cổng Hầm ngục.",
+        Default = _G.DungeonUnequipForMirror,
+        Callback = function(v) _G.DungeonUnequipForMirror = v end,
+    })
     SeaIslandSection:AddButton({
         Title = "Bay tới Đảo Bí Ẩn (Mirage)",
         Callback = function()
@@ -38181,6 +39142,26 @@ runFeature("Giao diện Săn biển", function()
             task.spawn(function()
                 if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
                     RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("prehistoric")
+                end
+            end)
+        end,
+    })
+    SeaIslandSection:AddButton({
+        Title = "🏰 Bay tới Sea Dungeon / Lair (Update 31)",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("dungeon")
+                end
+            end)
+        end,
+    })
+    SeaIslandSection:AddButton({
+        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToScientistU31 then
+                    EventModule.TeleportToScientistU31()
                 end
             end)
         end,
@@ -40727,11 +41708,19 @@ local teleportOptionMap = {
         AutoKitsuneIslandToggle = "AutoKitsuneIsland",
         AutoPrehistoricIslandToggle = "AutoPrehistoricIsland",
         AutoFrozenDimensionToggle = "AutoFrozenDimension",
+        AutoSeaDungeonToggle = "AutoSeaDungeon",
+        DungeonUnequipForMirrorToggle = "DungeonUnequipForMirror",
         AutoFactory = "AutoFactory",
         EventNotifierToggle = "EventNotifier",
         AutoMagnetEventToggle = "AutoMagnetEvent",
         AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
+        AutoChristmasEventToggle = "AutoChristmasEvent",
+        ChristmasHourlyPresentsToggle = "ChristmasHourlyPresents",
+        ChristmasDeliveriesToggle = "ChristmasDeliveries",
+        ChristmasFarmGiftBoxesToggle = "ChristmasFarmGiftBoxes",
+        ChristmasAutoKrampusToggle = "ChristmasAutoKrampus",
+        ChristmasAutoGachaToggle = "ChristmasAutoGacha",
         AutoEventBossToggle = "AutoEventBoss",
         AutoDarkbeardToggle = "AutoDarkbeard",
         AutoFistOfDarknessToggle = "AutoFistOfDarkness",

@@ -64,7 +64,10 @@
         kitsune = nil, kitsunePos = nil,
         prehistoric = nil, prehistoricPos = nil,
         frozen = nil, frozenPos = nil,
+        dungeon = nil, dungeonPos = nil,
     }
+    local ignoredDungeonDrops = setmetatable({}, { __mode = "k" })
+    local lastDungeonGateTryAt = 0
 
     local function setSeaStatus(msg)
         seaStatusText = tostring(msg or "")
@@ -147,6 +150,7 @@
             cachedIslands.kitsune, cachedIslands.kitsunePos = nil, nil
             cachedIslands.prehistoric, cachedIslands.prehistoricPos = nil, nil
             cachedIslands.frozen, cachedIslands.frozenPos = nil, nil
+            cachedIslands.dungeon, cachedIslands.dungeonPos = nil, nil
             return cachedIslands
         end
 
@@ -166,6 +170,10 @@
             { "FrozenDimension", "Frozen Dimension" },
             { "frozen dimension", "leviathan" }
         )
+        cachedIslands.dungeon, cachedIslands.dungeonPos = findMapIslandByNames(
+            { "SeaDungeon", "Sea Dungeon", "SeaLair", "Sea Lair", "DungeonLair", "DungeonIsland" },
+            { "sea dungeon", "sea lair", "dungeon", "lair" }
+        )
 
         if _G.EventNotifier ~= false then
             if cachedIslands.mirage or cachedIslands.miragePos then
@@ -179,6 +187,9 @@
             end
             if cachedIslands.frozen or cachedIslands.frozenPos then
                 notifyIslandOnce("frozen", "❄️ ĐẢO BĂNG LEVIATHAN (FROZEN DIMENSION)!", "Phát hiện Frozen Dimension tại Danger 6 Biển 3!")
+            end
+            if cachedIslands.dungeon or cachedIslands.dungeonPos then
+                notifyIslandOnce("dungeon", "🏰 HẦM NGỤC BIỂN — SEA DUNGEON (U31)!", "Phát hiện Sea Dungeon / Lair! Cày Fruit Shards Xanh Lá / Xanh Dương & Relics.")
             end
         end
 
@@ -1027,6 +1038,185 @@
         end
     end
 
+    -- ====== SEA DUNGEON / LAIR (UPDATE 31 — FRUIT SHARDS XANH LÁ / XANH DƯƠNG / PRISMATIC & RELICS) ======
+    local DUNGEON_BOSS_NAMES = { "ancient beast", "kitsune lord", "gas knight", "zero", "lucien", "mirror" }
+
+    local function findAliveDungeonMob(refPos, maxDist)
+        local enemies = workspace:FindFirstChild("Enemies")
+        if not enemies or not refPos then return nil, false end
+        local pNameLow = string.lower(Player.Name)
+        local bestMob, bestDist, bestIsBoss = nil, maxDist or 1200, false
+        for _, mob in ipairs(enemies:GetChildren()) do
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local mRoot = mob:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and mRoot then
+                local d = (mRoot.Position - refPos).Magnitude
+                if d <= (maxDist or 1200) then
+                    local ln = string.lower(mob.Name)
+                    local isBoss = ln:find(pNameLow, 1, true) ~= nil
+                    if not isBoss then
+                        for _, bkw in ipairs(DUNGEON_BOSS_NAMES) do
+                            if ln:find(bkw, 1, true) then isBoss = true; break end
+                        end
+                    end
+                    if isBoss or (not bestIsBoss and d < bestDist) then
+                        if isBoss and not bestIsBoss then
+                            bestDist = d
+                            bestMob = mob
+                            bestIsBoss = true
+                        elseif (isBoss == bestIsBoss) and d < bestDist then
+                            bestDist = d
+                            bestMob = mob
+                        end
+                    end
+                end
+            end
+        end
+        return bestMob, bestIsBoss
+    end
+
+    local function findLiveDungeonBossAnywhere(hrp)
+        if not hrp then return nil end
+        local mob, isBoss = findAliveDungeonMob(hrp.Position, 1600)
+        return isBoss and mob or nil
+    end
+
+    local function stepSeaDungeon(dungeonModel, dungeonPos)
+        unseatFromBoatIfNeeded()
+        local char = Player.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+
+        local activeMob = findLiveDungeonBossAnywhere(hrp)
+        if (not dungeonModel) and dungeonPos and not activeMob then
+            setSeaStatus("🏰 Phát hiện Sea Dungeon / Lair (U31)! Đang bay tới tải hầm ngục...")
+            toTarget(CFrame.new(dungeonPos + Vector3.new(0, 120, 0)), function()
+                local isl = scanSpecialSeaIslands(true)
+                return (not _G.AutoSeaDungeon) or (isl.dungeon ~= nil) or (findLiveDungeonBossAnywhere(hrp) ~= nil)
+            end)
+            return
+        end
+
+        local arenaRef = dungeonModel
+        local centerPos = dungeonPos or (activeMob and activeMob:FindFirstChild("HumanoidRootPart") and activeMob.HumanoidRootPart.Position) or hrp.Position
+
+        -- 1. Nhặt Fruit Shards / Relics / Chest rơi sau khi dọn ải hoặc hạ Boss Dungeon
+        if arenaRef then
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if (desc:IsA("BasePart") or desc:IsA("Model")) and not ignoredDungeonDrops[desc] then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("shard", 1, true) or ln:find("relic", 1, true) or ln:find("chest", 1, true) then
+                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                        if bp and bp.Transparency < 0.95 and (bp.Position - hrp.Position).Magnitude <= 1400 then
+                            local hasPickup = desc:FindFirstChildOfClass("TouchTransmitter")
+                                or desc:FindFirstChildWhichIsA("TouchTransmitter", true)
+                                or desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                or desc:FindFirstChildWhichIsA("ClickDetector", true)
+                            if hasPickup then
+                                setSeaStatus("💎 Sea Dungeon • Đang nhặt Fruit Shard / Relic (" .. tostring(desc.Name) .. ")...")
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)))
+                                firePromptOrClickOn(desc)
+                                if firetouchinterest and bp.Parent and bp:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    pcall(function()
+                                        firetouchinterest(hrp, bp, 0)
+                                        task.wait(0.06)
+                                        if bp.Parent and hrp.Parent then firetouchinterest(hrp, bp, 1) end
+                                    end)
+                                end
+                                task.wait(0.25)
+                                if desc.Parent then ignoredDungeonDrops[desc] = true end
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+
+            -- 2. Phá Shrine (Kitsune Lord) hoặc Gas Conduit (Gas Knight) để ngăn Boss hồi máu / bất tử!
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if desc:IsA("Model") or desc:IsA("BasePart") then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("shrine", 1, true) or ln:find("conduit", 1, true) or ln:find("pipe", 1, true) then
+                        local dHum = desc:FindFirstChildOfClass("Humanoid")
+                        local dHp = desc:FindFirstChild("Health") or desc:FindFirstChild("HP")
+                        local isDestroyable = (dHum and dHum.Health > 0) or (dHp and tonumber(dHp.Value) and tonumber(dHp.Value) > 0)
+                        if isDestroyable then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp then
+                                setSeaStatus("⛩️ Sea Dungeon • Đang phá " .. tostring(desc.Name) .. " (chặn hồi máu Boss)...")
+                                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+                                engageTarget(desc, desc.Name, _G.SelectWeapon, false)
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 3. Chiến đấu với Quái / Boss Gương / Boss chính (Lucien · Kitsune Lord · Gas Knight · Zero · Ancient Beast)
+        local mob, isBoss = findAliveDungeonMob(centerPos, 1500)
+        if not mob then
+            mob, isBoss = findAliveDungeonMob(hrp.Position, 1500)
+        end
+        if mob then
+            RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+            setSeaStatus((isBoss and "👑 Sea Dungeon Boss: " or "⚔️ Sea Dungeon: ") .. "Đang hạ " .. tostring(mob.Name) .. "...")
+            engageTarget(mob, mob.Name, _G.SelectWeapon, isBoss)
+            return
+        end
+
+        -- 4. Tìm Cổng vào / Cửa Mirror Dungeon (bật mẹo tháo Kiếm & Súng trước khi chạm cổng gọi Bản Sao Gương!)
+        if arenaRef then
+            local now = os.clock()
+            for _, desc in ipairs(arenaRef:GetDescendants()) do
+                if desc:IsA("BasePart") or desc:IsA("Model") then
+                    local ln = string.lower(desc.Name)
+                    if ln:find("gate", 1, true) or ln:find("door", 1, true) or ln:find("portal", 1, true) or ln:find("mirror", 1, true) or ln:find("entrance", 1, true) then
+                        local hasTrig = desc:FindFirstChildOfClass("TouchTransmitter")
+                            or desc:FindFirstChildWhichIsA("TouchTransmitter", true)
+                            or desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if hasTrig then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp and bp.Transparency < 0.98 and (now - lastDungeonGateTryAt) >= 4.0 then
+                                if _G.DungeonUnequipForMirror ~= false then
+                                    setSeaStatus("🪞 Sea Dungeon • Đang tháo Kiếm/Súng trước cổng Mirror & kích hoạt ải...")
+                                    RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = os.clock() + 3.5
+                                    local h = char:FindFirstChildOfClass("Humanoid")
+                                    if h then pcall(function() h:UnequipTools() end) end
+                                else
+                                    setSeaStatus("🏰 Sea Dungeon • Đang vào cổng hầm ngục...")
+                                end
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 2.5, 0)))
+                                lastDungeonGateTryAt = os.clock()
+                                firePromptOrClickOn(desc)
+                                if firetouchinterest and bp.Parent and bp:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                                    pcall(function()
+                                        firetouchinterest(hrp, bp, 0)
+                                        task.wait(0.08)
+                                        if bp.Parent and hrp.Parent then firetouchinterest(hrp, bp, 1) end
+                                    end)
+                                end
+                                task.wait(0.6)
+                                RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
+        if (hrp.Position - centerPos).Magnitude > 35 then
+            setSeaStatus("🏰 Sea Dungeon • Đang tiến vào khu vực chính hầm ngục...")
+            toTarget(CFrame.new(centerPos + Vector3.new(0, 20, 0)))
+        else
+            holdWaitHover(centerPos + Vector3.new(0, 20, 0))
+            setSeaStatus("🏰 Sea Dungeon • Đang chờ đợt quái / phần thưởng kế tiếp...")
+        end
+    end
+
     -- ====== XỬ LÝ CHIẾN ĐẤU VỚI MỤC TIÊU BIỂN ======
     local function stepSeaCombat(kind, target, targetRoot)
         reboardAttempts = 0
@@ -1156,11 +1346,21 @@
             or _G.AutoKitsuneIsland == true
             or _G.AutoPrehistoricIsland == true
             or _G.AutoFrozenDimension == true
+            or _G.AutoSeaDungeon == true
     end
 
     SeaHunt.GetPriorityMode = function()
         if WorldSea == 1 then return nil end
         local isl = scanSpecialSeaIslands(false)
+        if _G.AutoSeaDungeon then
+            if isl.dungeon or isl.dungeonPos then
+                return "sea_dungeon"
+            end
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if findLiveDungeonBossAnywhere(hrp) ~= nil then
+                return "sea_dungeon"
+            end
+        end
         if _G.AutoPrehistoricIsland and (isl.prehistoric or isl.prehistoricPos) then
             return "sea_prehistoric"
         end
@@ -1183,14 +1383,21 @@
         if WorldSea == 1 then
             if os.clock() - lastPortalAlertAt >= 15 then
                 lastPortalAlertAt = os.clock()
-                notify("🌊 Săn Biển", "Săn Biển, Sea Beast, Đảo Bí Ẩn / Kitsune / Tiền Sử chỉ hoạt động tại Biển 2 và Biển 3.", 5)
+                notify("🌊 Săn Biển", "Săn Biển, Sea Beast, Đảo Bí Ẩn / Kitsune / Tiền Sử / Sea Dungeon chỉ hoạt động tại Biển 2 và Biển 3.", 5)
             end
             return
         end
 
         local isl = scanSpecialSeaIslands(false)
 
-        -- Ưu tiên 1: Các Đảo Biển đặc biệt (Tiền Sử -> Kitsune -> Bí Ẩn Mirage -> Băng Frozen)
+        -- Ưu tiên 1: Sea Dungeon (U31) & Các Đảo Biển đặc biệt (Tiền Sử -> Kitsune -> Bí Ẩn Mirage -> Băng Frozen)
+        if _G.AutoSeaDungeon then
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if isl.dungeon or isl.dungeonPos or findLiveDungeonBossAnywhere(hrp) ~= nil then
+                stepSeaDungeon(isl.dungeon, isl.dungeonPos)
+                return
+            end
+        end
         if _G.AutoPrehistoricIsland and (isl.prehistoric or isl.prehistoricPos) then
             stepPrehistoricIsland(isl.prehistoric, isl.prehistoricPos)
             return
@@ -1343,10 +1550,11 @@
 
     SeaHunt.GetLiveRadarSummary = function()
         if WorldSea == 1 then
-            return "Biển 1 không có Sự kiện Biển — hãy sang Biển 2 hoặc Biển 3 để Săn Biển / Đảo Bí Ẩn / Sea Beast."
+            return "Biển 1 không có Sự kiện Biển — hãy sang Biển 2 hoặc Biển 3 để Săn Biển / Sea Dungeon / Fruit Shards."
         end
         local isl = scanSpecialSeaIslands(false)
         local tags = {}
+        if isl.dungeon or isl.dungeonPos then table.insert(tags, "🏰 Sea Dungeon (U31)") end
         if isl.mirage or isl.miragePos then table.insert(tags, "🏝️ Đảo Bí Ẩn (Mirage)") end
         if isl.kitsune or isl.kitsunePos then table.insert(tags, "🦊 Đảo Kitsune") end
         if isl.prehistoric or isl.prehistoricPos then table.insert(tags, "🌋 Đảo Tiền Sử") end
@@ -1355,21 +1563,26 @@
         if kind and tObj then
             table.insert(tags, "⚔️ " .. tostring(tObj.Name))
         end
+        local eqFruit = (type(RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL) == "function") and RuntimeEnv.HAOTOOL_FIND_FRUIT_TOOL() or nil
+        local shardHint = "U31 Fruit Shards (" .. tostring(eqFruit and eqFruit.Name or "chưa có Trái") .. "): Sea Beast=Orange · Ship=Yellow · Dungeon=Green/Blue"
         local radarLine = #tags > 0
             and ("Đang xuất hiện: " .. table.concat(tags, " • "))
-            or "Chưa phát hiện Đảo đặc biệt / Quái biển quanh khu vực."
-        return radarLine .. "\nTrạng thái: " .. seaStatusText
+            or "Chưa phát hiện Đảo / Dungeon đặc biệt quanh khu vực."
+        return radarLine .. "\n" .. shardHint .. "\nTrạng thái: " .. seaStatusText
     end
 
     SeaHunt.TeleportToSpecialIsland = function(which)
         if WorldSea ~= 3 then
-            notify("🌊 Đảo Biển Đặc Biệt", "Mirage / Kitsune / Đảo Tiền Sử / Frozen Dimension chỉ xuất hiện tại Biển 3.", 5)
+            notify("🌊 Đảo & Dungeon (U31)", "Mirage / Kitsune / Đảo Tiền Sử / Frozen / Sea Dungeon chỉ xuất hiện tại Biển 3.", 5)
             return
         end
         local isl = scanSpecialSeaIslands(true)
         local pos = nil
         local title = ""
-        if which == "mirage" then
+        if which == "dungeon" then
+            pos = isl.dungeonPos or (isl.dungeon and getModelCenterPos(isl.dungeon))
+            title = "🏰 Sea Dungeon / Lair (U31)"
+        elseif which == "mirage" then
             pos = isl.miragePos or (isl.mirage and getModelCenterPos(isl.mirage))
             title = "🏝️ Đảo Bí Ẩn (Mirage Island)"
         elseif which == "kitsune" then
@@ -1386,8 +1599,8 @@
             notify(title, "Hiện chưa xuất hiện trong máy chủ này! Hãy bật 'Tự lái thuyền Săn Biển (Danger 6)' để triệu hồi.", 6)
             return
         end
-        notify(title, "Đang bay thẳng tới đảo...", 4)
-        manualTeleportTo(CFrame.new(pos + Vector3.new(0, 140, 0)))
+        notify(title, "Đang bay thẳng tới địa điểm...", 4)
+        manualTeleportTo(CFrame.new(pos + Vector3.new(0, 120, 0)))
     end
 
     SeaHunt.SpawnBoatNow = function()
@@ -1567,10 +1780,10 @@
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local active = isAnySeaHuntActive()
             local mode = active and getActiveMovementMode() or nil
-            local isSeaMode = mode == "sea_hunt" or mode == "sea_mirage" or mode == "sea_kitsune" or mode == "sea_prehistoric" or mode == "sea_frozen"
+            local isSeaMode = mode == "sea_hunt" or mode == "sea_dungeon" or mode == "sea_mirage" or mode == "sea_kitsune" or mode == "sea_prehistoric" or mode == "sea_frozen"
             task.wait(isSeaMode and 0.08 or (active and 0.8 or 2.5))
             if isSeaMode then
-                runFeature("Săn Biển Update 30", SeaHunt.Step)
+                runFeature("Săn Biển Update 31", SeaHunt.Step)
             else
                 if cachedBoatModel ~= nil then
                     pcall(restoreBoatPhysics)

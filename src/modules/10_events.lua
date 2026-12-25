@@ -75,13 +75,13 @@
     local EVENT_BOSS_NAMES = {
         "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince",
         "Darkbeard", "Greybeard", "Cursed Captain", "Order", "Soul Reaper",
-        "Tyrant of the Skies", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
+        "Tyrant of the Skies", "Krampus", "The Great Pumpkin", "Hellfire", "Unbound Werewolf"
     }
     local HOLIDAY_ITEM_KEYWORDS = {
-        "gift", "present", "christmas", "holiday", "candy", "easter", "egg", "pumpkin"
+        "gift", "present", "christmas", "holiday", "candy", "stocking", "ornament", "easter", "egg", "pumpkin"
     }
     local HOLIDAY_MOB_KEYWORDS = {
-        "elf", "snowman", "santa", "grinch", "pumpkin", "reindeer", "krampus", "holiday"
+        "elf", "thief", "thieves", "intrud", "festive", "snowman", "santa", "grinch", "pumpkin", "reindeer", "krampus", "holiday"
     }
 
     local lastEventScanAt = 0
@@ -95,6 +95,7 @@
     local activeEventBoss = nil
     local activePirateMob = nil
     local activeEliteBoss = nil
+    local activeKrampusBoss = nil
     local pirateRaidActiveUntil = 0
     local pirateCastleArrivedAt = 0
     local lastPirateMobSeenAt = 0
@@ -1575,6 +1576,675 @@
         )
     end
 
+    -- ====== HỆ THỐNG SỰ KIỆN GIÁNG SINH 2026 & UPDATE 31 (NORTH POLE · QUÀ :00 · 8 ỐNG KHÓI · GIFT BOX · KRAMPUS · WINTER GACHA) ======
+    local stepChristmasEvent
+    do
+        local NORTH_POLE_FALLBACK = {
+            [1] = Vector3.new(1080, 45, -1620),    -- Biển 1: Cạnh Frozen Village
+            [2] = Vector3.new(-4950, 45, -1650),   -- Biển 2: Cạnh Cursed Ship / Graveyard
+            [3] = Vector3.new(-1150, 35, -14446),  -- Biển 3: Candy Land / North Pole (Sea of Treats)
+        }
+        local SCIENTIST_SEA3_POS = Vector3.new(-5044, 316, -2812)
+
+        local xmas = {
+            status = "Chờ bật Auto Sự Kiện Giáng Sinh 2026 (Update 31).",
+            invAt = 0,
+            candy = 0,
+            stockings = 0,
+            ornaments = 0,
+            carryingGift = false,
+            lastSleighAt = 0,
+            lastSantaAt = 0,
+            lastTreeElfAt = 0,
+            lastGachaAt = 0,
+            lastDeliverDoneAt = 0,
+            visitedChimneys = setmetatable({}, { __mode = "k" }),
+            ignoredBoxes = setmetatable({}, { __mode = "k" }),
+            boxHits = setmetatable({}, { __mode = "k" }),
+        }
+
+        local function setXmasStatus(msg)
+            xmas.status = tostring(msg or "")
+            RuntimeEnv.HAOTOOL_CHRISTMAS_STATUS = xmas.status
+        end
+
+        local function isChristmasHourlyWindow(t)
+            if type(t) ~= "table" then return false end
+            if tonumber(t.year) == 2026 and tonumber(t.month) == 12 then
+                local d = tonumber(t.day) or 0
+                local h = tonumber(t.hour) or 0
+                return (d == 25 and h >= 5) or (d == 26) or (d == 27 and h < 3)
+            end
+            return true
+        end
+
+        local function getHourlyPresentClock()
+            local ok, t = pcall(os.date, "!*t")
+            if not ok or type(t) ~= "table" then
+                return false, 0, false
+            end
+            local min = tonumber(t.min) or 0
+            local sec = tonumber(t.sec) or 0
+            local inSpecialWindow = isChristmasHourlyWindow(t)
+            if min < 5 then
+                return true, (5 - min) * 60 - sec, inSpecialWindow
+            end
+            return false, (60 - min) * 60 - sec, inSpecialWindow
+        end
+
+        local function findNorthPoleIsland()
+            local map = workspace:FindFirstChild("Map")
+            local wo = workspace:FindFirstChild("_WorldOrigin")
+            local locs = wo and wo:FindFirstChild("Locations")
+            local kws = { "north pole", "northpole", "christmas", "candy cane", "candycane", "candy land" }
+            for _, cont in ipairs({ map, locs, workspace }) do
+                if cont then
+                    for _, obj in ipairs(cont:GetChildren()) do
+                        local ln = string.lower(obj.Name)
+                        for _, kw in ipairs(kws) do
+                            if ln:find(kw, 1, true) then
+                                local pos = nil
+                                if obj:IsA("BasePart") then
+                                    pos = obj.Position
+                                elseif obj:IsA("Model") then
+                                    local p = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                                    if p then pos = p.Position end
+                                end
+                                if pos then
+                                    return (cont == map or cont == workspace) and obj or nil, pos
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return nil, NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3]
+        end
+
+        local function readChristmasInventory(forceRefresh)
+            local now = os.clock()
+            local carriedGift = false
+            local char = Player.Character
+            local bp = Player:FindFirstChildOfClass("Backpack")
+            for _, cont in ipairs({ char, bp }) do
+                if cont then
+                    for _, item in ipairs(cont:GetChildren()) do
+                        if item:IsA("Tool") then
+                            local ln = string.lower(item.Name)
+                            if (ln:find("present", 1, true) or ln:find("gift", 1, true) or ln:find("delivery", 1, true))
+                                and not ln:find("fruit", 1, true) then
+                                carriedGift = true
+                            end
+                        end
+                    end
+                end
+            end
+            xmas.carryingGift = carriedGift
+
+            if (not forceRefresh) and xmas.invAt > 0 and (now - xmas.invAt) < 5.0 then
+                return xmas
+            end
+            xmas.invAt = now
+
+            local candy, stocks, orns = xmas.candy, xmas.stockings, xmas.ornaments
+            pcall(function()
+                local data = getPlayerData()
+                if data then
+                    for _, d in ipairs(data:GetDescendants()) do
+                        if d:IsA("IntValue") or d:IsA("NumberValue") then
+                            local ln = string.lower(d.Name)
+                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
+                                candy = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            elseif ln:find("stocking", 1, true) then
+                                stocks = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            elseif ln:find("ornament", 1, true) then
+                                orns = math.max(0, math.floor(tonumber(d.Value) or 0))
+                            end
+                        end
+                    end
+                end
+                local pg = Player:FindFirstChildOfClass("PlayerGui")
+                local mainGui = pg and pg:FindFirstChild("Main")
+                if mainGui then
+                    for _, lbl in ipairs(mainGui:GetDescendants()) do
+                        if lbl:IsA("TextLabel") and type(lbl.Text) == "string" then
+                            local ln = string.lower(lbl.Name)
+                            if ln:find("candy", 1, true) or ln:find("candies", 1, true) then
+                                local n = tonumber((lbl.Text:gsub(",", ""):match("(%d+)")))
+                                if n then candy = math.max(candy, n) end
+                            end
+                        end
+                    end
+                end
+            end)
+
+            local okInv, inv = safeCommF("getInventory")
+            if okInv and type(inv) == "table" then
+                for key, entry in pairs(inv) do
+                    if type(entry) == "table" then
+                        local nm = string.lower(tostring(entry.Name or entry.name or key or ""))
+                        local cnt = tonumber(entry.Count or entry.count or entry.Amount or entry.amount or entry.Value or 1) or 0
+                        if nm:find("candy", 1, true) or nm:find("candies", 1, true) then
+                            candy = math.max(candy, math.floor(cnt))
+                        elseif nm:find("stocking", 1, true) then
+                            stocks = math.floor(cnt)
+                        elseif nm:find("ornament", 1, true) then
+                            orns = math.floor(cnt)
+                        end
+                    end
+                end
+            end
+            xmas.candy, xmas.stockings, xmas.ornaments = candy, stocks, orns
+            return xmas
+        end
+
+        local function triggerPromptOrTouch(targetObj, doTouch)
+            if not targetObj or not targetObj.Parent then return false end
+            local part = targetObj:IsA("BasePart") and targetObj or targetObj:FindFirstChildWhichIsA("BasePart", true)
+            local pp = targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+            local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
+            local pFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+                or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+            local cFn = (type(fireclickdetector) == "function" and fireclickdetector)
+                or (getgenv and type(getgenv().fireclickdetector) == "function" and getgenv().fireclickdetector)
+            local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
+                or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+
+            if pp and type(pFn) == "function" then
+                pcall(function()
+                    local h = pp.HoldDuration
+                    pp.HoldDuration = 0
+                    pFn(pp)
+                    pp.HoldDuration = h
+                end)
+                return true
+            end
+            if cd and type(cFn) == "function" then
+                pcall(function() cFn(cd) end)
+                return true
+            end
+            if doTouch and part and part.Parent then
+                local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and type(tFn) == "function" and part:FindFirstChildOfClass("TouchTransmitter") ~= nil then
+                    pcall(function()
+                        tFn(hrp, part, 0)
+                        task.wait(0.05)
+                        if hrp.Parent and part.Parent then tFn(hrp, part, 1) end
+                    end)
+                    return true
+                end
+            end
+            return false
+        end
+
+        local function travelToNorthPole(reasonMsg)
+            local npModel, npPos = findNorthPoleIsland()
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - npPos).Magnitude <= 350 and npModel then
+                return true, npModel, npPos
+            end
+
+            setXmasStatus(reasonMsg or ("🎄 Đang đi xe trượt tuyết / bay tới Đảo North Pole (Biển " .. WorldSea .. ")..."))
+            local now = os.clock()
+            if (now - xmas.lastSleighAt) >= 8.0 then
+                xmas.lastSleighAt = now
+                -- Thử kích hoạt dịch chuyển Sleigh qua nút Hộp Quà cạnh La Bàn hoặc Remote Christmas nếu hỗ trợ
+                pcall(function()
+                    local pg = Player:FindFirstChildOfClass("PlayerGui")
+                    local mainGui = pg and pg:FindFirstChild("Main")
+                    local comp = mainGui and mainGui:FindFirstChild("Compass")
+                    if comp then
+                        for _, desc in ipairs(comp:GetDescendants()) do
+                            if desc:IsA("GuiButton") and desc.Visible then
+                                local ln = string.lower(desc.Name)
+                                if ln:find("gift", 1, true) or ln:find("present", 1, true)
+                                    or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true) then
+                                    if type(firesignal) == "function" then
+                                        pcall(firesignal, desc.MouseButton1Click)
+                                        pcall(firesignal, desc.Activated)
+                                    end
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end)
+                task.wait(0.35)
+                local npAfter, posAfter = findNorthPoleIsland()
+                hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and (hrp.Position - posAfter).Magnitude <= 380 and npAfter then
+                    return true, npAfter, posAfter
+                end
+            end
+
+            toTarget(CFrame.new(npPos + Vector3.new(0, 38, 0)), function()
+                if not _G.AutoChristmasEvent then return true end
+                local m = findNorthPoleIsland()
+                local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                return m ~= nil and r ~= nil and (r.Position - npPos).Magnitude <= 300
+            end)
+            return false, npModel, npPos
+        end
+
+        local function collectHourlyPresentAndFruits(npModel, npPos)
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then return false end
+
+            -- 1. Kiểm tra Trái Ác Quỷ rơi / spawn từ Hộp Quà mỗi giờ
+            if type(getSpawnedFruits) == "function" and type(getFruitHandle) == "function" then
+                for _, fruit in ipairs(getSpawnedFruits(false)) do
+                    local handle = getFruitHandle(fruit)
+                    if handle and handle.Parent then
+                        setXmasStatus("🎁 Đang bay nhặt Trái Ác Quỷ rơi từ Hộp Quà Giáng Sinh: " .. tostring(fruit.Name) .. "...")
+                        toTarget(CFrame.new(handle.Position + Vector3.new(0, 2, 0)), function()
+                            return (not _G.AutoChristmasEvent) or (not fruit.Parent)
+                        end)
+                        if type(touchFruit) == "function" and fruit.Parent then
+                            pcall(touchFruit, fruit)
+                        end
+                        task.wait(0.45)
+                        if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                        if FruitStorage and FruitStorage.StoreNow then
+                            pcall(function() FruitStorage.StoreNow(false) end)
+                        end
+                        return true
+                    end
+                end
+            end
+
+            -- 2. Quét Hộp Quà rơi (:00 Present / Holiday Gift) quanh North Pole hoặc workspace
+            local bestPart, bestObj, bestDist = nil, nil, math.huge
+            local function scanGiftContainer(cont)
+                if not cont then return end
+                for _, obj in ipairs(cont:GetChildren()) do
+                    local ln = string.lower(obj.Name)
+                    if (ln:find("present", 1, true) or ln:find("gift", 1, true)) and not xmas.ignoredBoxes[obj] then
+                        local hasInteract = obj:FindFirstChildOfClass("TouchTransmitter")
+                            or obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+                            or obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            or obj:FindFirstChildWhichIsA("ClickDetector", true)
+                        if hasInteract and not obj:FindFirstChildOfClass("Humanoid") then
+                            local p = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+                            if p and p.Transparency < 0.95 then
+                                local d = (p.Position - hrp.Position).Magnitude
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestPart = p
+                                    bestObj = obj
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            scanGiftContainer(workspace)
+            if npModel then
+                scanGiftContainer(npModel)
+                scanGiftContainer(npModel:FindFirstChild("Presents") or npModel:FindFirstChild("Gifts"))
+            end
+
+            if bestObj and bestPart then
+                setXmasStatus(string.format("🎁 Phát hiện Hộp Quà :00 (%s · %dm) — đang bay mở nhận Trái!", tostring(bestObj.Name), math.floor(bestDist)))
+                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = os.clock() + 4.0
+                toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 2.5, 0)), function()
+                    return (not _G.AutoChristmasEvent) or (not bestObj.Parent)
+                end)
+                triggerPromptOrTouch(bestObj, true)
+                task.wait(0.45)
+                if dismissFruitPromptDialog then dismissFruitPromptDialog() end
+                if FruitStorage and FruitStorage.StoreNow then
+                    pcall(function() FruitStorage.StoreNow(false) end)
+                end
+                RuntimeEnv.HAOTOOL_PAUSE_FRUIT_STORE_UNTIL = 0
+                if bestObj.Parent then xmas.ignoredBoxes[bestObj] = true end
+                return true
+            end
+            return false
+        end
+
+        local function collectChimneysOnIsland(npModel, npPos)
+            local list = {}
+            local seen = {}
+            local sources = npModel and { npModel } or { workspace:FindFirstChild("Map") or workspace }
+            for _, src in ipairs(sources) do
+                for _, desc in ipairs(src:GetDescendants()) do
+                    local ln = string.lower(desc.Name)
+                    if ln:find("chimney", 1, true) then
+                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                        if bp and not seen[bp] then
+                            seen[bp] = true
+                            table.insert(list, { obj = desc, part = bp })
+                        end
+                    end
+                end
+            end
+            return list
+        end
+
+        local function runChimneyDeliveryStep(npModel, npPos)
+            local now = os.clock()
+            local chimneys = collectChimneysOnIsland(npModel, npPos)
+
+            -- Nếu đang mang Hộp Quà giao cho 8 Ống Khói -> đi lần lượt các ống khói chưa ghé!
+            if xmas.carryingGift and #chimneys > 0 then
+                for _, ch in ipairs(chimneys) do
+                    local lastVis = xmas.visitedChimneys[ch.part] or 0
+                    if (now - lastVis) >= 1500 then
+                        setXmasStatus("🎅 Giao Quà Ống Khói kiếm Candy — đang bay tới ống khói kế tiếp...")
+                        toTarget(CFrame.new(ch.part.Position + Vector3.new(0, 3, 0)))
+                        triggerPromptOrTouch(ch.obj, true)
+                        xmas.visitedChimneys[ch.part] = os.clock()
+                        task.wait(0.35)
+                        readChristmasInventory(true)
+                        if not xmas.carryingGift then
+                            xmas.lastDeliverDoneAt = os.clock()
+                            setXmasStatus("✅ Đã hoàn thành đợt Giao Quà Ống Khói (+Candy)!")
+                        end
+                        return true
+                    end
+                end
+            end
+
+            if (now - xmas.lastDeliverDoneAt) < 1800 and not xmas.carryingGift then
+                return false
+            end
+            if (now - xmas.lastSantaAt) < 8.0 then
+                return false
+            end
+
+            local santaNpc, santaPos = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
+            if not santaNpc then return false end
+
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - santaPos).Magnitude > 16 then
+                setXmasStatus("🎅 Đang bay gặp Santa Claus nhận quà giao 8 Ống Khói...")
+                toTarget(CFrame.new(santaPos + Vector3.new(0, 2.5, 4)))
+                return true
+            end
+            xmas.lastSantaAt = now
+            stopFarmMovement()
+            triggerPromptOrTouch(santaNpc, false)
+            task.wait(0.3)
+            clickDialogueConfirmOnce(santaNpc)
+            task.wait(0.45)
+            readChristmasInventory(true)
+            if xmas.carryingGift then
+                table.clear(xmas.visitedChimneys)
+            else
+                xmas.lastDeliverDoneAt = os.clock()
+            end
+            return true
+        end
+
+        local function runKrampusStep(npModel, npPos)
+            local krampus = findNamedSpawnBoss({ "Krampus" })
+            if krampus then
+                setXmasStatus("👹 Đang tiêu diệt Boss Krampus (thưởng Candy & Christmas Stockings)!")
+                engageSpawnedBoss(krampus, false, npPos)
+                return true
+            end
+
+            -- Kiểm tra xem cổng Krampus Portal đã mở trên North Pole chưa
+            for _, src in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
+                if src then
+                    for _, desc in ipairs(src:GetDescendants()) do
+                        local ln = string.lower(desc.Name)
+                        if ln:find("krampus", 1, true) and (ln:find("portal", 1, true) or desc:FindFirstChildOfClass("TouchTransmitter") or desc:FindFirstChildOfClass("ProximityPrompt")) then
+                            local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                            if bp and bp.Transparency < 0.95 then
+                                setXmasStatus("🌀 Cổng Boss Krampus đang mở! Đang bay vào chiến đấu...")
+                                toTarget(CFrame.new(bp.Position + Vector3.new(0, 3, 0)))
+                                triggerPromptOrTouch(desc, true)
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+
+            if _G.ChristmasAutoKrampus ~= true then return false end
+            if xmas.stockings < 10 or xmas.ornaments < 30 then return false end
+            if (os.clock() - xmas.lastTreeElfAt) < 10.0 then return false end
+
+            local elfNpc, elfPos = findLiveNpcByKeywords({ "tree elf", "christmas tree" }, npPos)
+            if not elfNpc then return false end
+
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - elfPos).Magnitude > 16 then
+                setXmasStatus(string.format("🎄 Đủ %d/10 Stockings & %d/30 Ornaments — đang tới Tree Elf mở cổng Krampus!", xmas.stockings, xmas.ornaments))
+                toTarget(CFrame.new(elfPos + Vector3.new(0, 2.5, 4)))
+                return true
+            end
+            xmas.lastTreeElfAt = os.clock()
+            stopFarmMovement()
+            triggerPromptOrTouch(elfNpc, false)
+            task.wait(0.3)
+            clickDialogueConfirmOnce(elfNpc)
+            task.wait(0.45)
+            readChristmasInventory(true)
+            return true
+        end
+
+        local function runGiftBoxesAndElvesStep(npModel)
+            -- 1. Hạ quái sự kiện / Festive Elves đang sống gần nhân vật
+            local enemies = workspace:FindFirstChild("Enemies")
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if enemies and hrp then
+                local bestMob, bestDist = nil, 1500
+                for _, mob in ipairs(enemies:GetChildren()) do
+                    if isAliveMob(mob) then
+                        local lm = string.lower(mob.Name)
+                        local isFestive = false
+                        for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
+                            if lm:find(kw, 1, true) then isFestive = true; break end
+                        end
+                        if isFestive then
+                            local root = mob:FindFirstChild("HumanoidRootPart")
+                            local d = (root.Position - hrp.Position).Magnitude
+                            if d < bestDist then
+                                bestDist = d
+                                bestMob = mob
+                            end
+                        end
+                    end
+                end
+                if bestMob then
+                    setXmasStatus("🧝 Đang hạ quái sự kiện: " .. tostring(bestMob.Name) .. " (kiếm Candy, Stockings & Ornaments)...")
+                    engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
+                    return true
+                end
+            end
+
+            -- 2. Đập Hộp Quà (Gift Boxes) rải quanh đảo để gọi Elf & nhặt Ornaments / Stockings
+            if hrp then
+                local bestBox, bestPart, bestDist = nil, nil, math.huge
+                for _, cont in ipairs({ npModel, workspace:FindFirstChild("Map"), workspace }) do
+                    if cont then
+                        for _, desc in ipairs(cont:GetDescendants()) do
+                            if (desc:IsA("Model") or desc:IsA("BasePart")) and not xmas.ignoredBoxes[desc] then
+                                local ld = string.lower(desc.Name)
+                                if ld:find("gift", 1, true) and not ld:find("fruit", 1, true) and not ld:find("npc", 1, true) then
+                                    local hp = desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChild("Health")
+                                    local cd = desc:FindFirstChildWhichIsA("ClickDetector", true)
+                                    local pp = desc:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                    if hp or cd or pp then
+                                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                                        if bp and bp.Transparency < 0.95 then
+                                            local d = (bp.Position - hrp.Position).Magnitude
+                                            if d <= 1600 and d < bestDist then
+                                                bestDist = d
+                                                bestBox = desc
+                                                bestPart = bp
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if bestBox and bestPart then
+                    setXmasStatus("📦 Đang mở Gift Box kiếm Stockings & Ornaments (" .. tostring(math.floor(bestDist)) .. "m)...")
+                    toTarget(CFrame.new(bestPart.Position + Vector3.new(0, 4, 0)))
+                    triggerPromptOrTouch(bestBox, true)
+                    if bestBox:FindFirstChildOfClass("Humanoid") or bestBox:FindFirstChild("Health") then
+                        engageTarget(bestBox, bestBox.Name, _G.SelectWeapon, false)
+                    end
+                    local hits = (xmas.boxHits[bestBox] or 0) + 1
+                    xmas.boxHits[bestBox] = hits
+                    if hits >= 8 or (not bestBox.Parent) then
+                        xmas.ignoredBoxes[bestBox] = true
+                    end
+                    return true
+                end
+            end
+            return false
+        end
+
+        local function tryRollWinterGacha(isManual)
+            local now = os.clock()
+            if (not isManual) and (now - xmas.lastGachaAt) < 12.0 then return false end
+            readChristmasInventory(true)
+            if xmas.candy < 250 then
+                if isManual then
+                    notify("🎰 Festive Winter Gacha", string.format("Cần 250 Candy để quay (hiện có %d Candy).", xmas.candy), 6)
+                end
+                return false
+            end
+            xmas.lastGachaAt = now
+            local zioles, zPos = findLiveNpcByKeywords({ "shady zioles", "zioles", "blox fruit gacha" }, Vector3.new(-655, 24, 1550))
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - zPos).Magnitude > 14 then
+                setXmasStatus("🎰 Đang bay tới Zioles quay Festive Winter Gacha (250 Candy)...")
+                if isManual then
+                    manualTeleportTo(CFrame.new(zPos + Vector3.new(0, 3, 4)))
+                else
+                    toTarget(CFrame.new(zPos + Vector3.new(0, 3, 4)))
+                    return true
+                end
+            end
+            safeCommF("Cousin", "Christmas")
+            safeCommF("Cousin", "Winter")
+            if zioles then triggerPromptOrTouch(zioles, false) end
+            task.wait(0.45)
+            readChristmasInventory(true)
+            if isManual then
+                notify("🎄 Festive Winter Gacha", "Đã tương tác Zioles (nếu bảng thoại mở hãy chọn Festive Gacha — 250 Candy).", 7)
+            end
+            return true
+        end
+
+        stepChristmasEvent = function()
+            if not _G.AutoChristmasEvent or getActiveMovementMode() ~= "event_christmas" then return end
+            readChristmasInventory(false)
+
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            local arrivedNP, npModel, npPos = travelToNorthPole()
+            if not arrivedNP then return end
+
+            -- 1. Hộp Quà `:00` / Trái Ác Quỷ miễn phí tại North Pole
+            if _G.ChristmasHourlyPresents ~= false and (isHourActive or inSpecialWindow) then
+                if collectHourlyPresentAndFruits(npModel, npPos) then
+                    return
+                end
+            end
+
+            -- 2. Boss Krampus / Nộp 10 Stockings + 30 Ornaments tại Tree Elf
+            if runKrampusStep(npModel, npPos) then
+                return
+            end
+
+            -- 3. Giao quà qua 8 Ống Khói tại Santa Claus kiếm Candy
+            if _G.ChristmasDeliveries ~= false then
+                if runChimneyDeliveryStep(npModel, npPos) then
+                    return
+                end
+            end
+
+            -- 4. Đập Gift Boxes & đánh Festive Elves kiếm Stockings / Ornaments / Candy
+            if _G.ChristmasFarmGiftBoxes ~= false then
+                if runGiftBoxesAndElvesStep(npModel) then
+                    return
+                end
+            end
+
+            -- 5. Tự quay Festive Winter Gacha tại Zioles (250 Candy)
+            if _G.ChristmasAutoGacha == true and xmas.candy >= 250 then
+                if tryRollWinterGacha(false) then
+                    return
+                end
+            end
+
+            -- 6. Đứng chờ gọn cạnh Cây Thông Lớn ở North Pole đón đợt Quà `:00` tiếp theo
+            clearFarmTarget()
+            local waitSpot = npPos + Vector3.new(0, 28, 0)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and (hrp.Position - waitSpot).Magnitude > 55 then
+                toTarget(CFrame.new(waitSpot))
+            else
+                holdWaitHover(waitSpot)
+            end
+            setXmasStatus(string.format(
+                "🎄 Đang trực North Pole • Candy: %d · Stockings: %d/10 · Ornaments: %d/30 • Quà :00 sau %s",
+                xmas.candy, xmas.stockings, xmas.ornaments, formatClockShort(secToWait)
+            ))
+        end
+
+        function EventModule.GetChristmasScanLine()
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            if isHourActive then
+                return "🎁 Quà Giáng Sinh :00 đang rơi tại North Pole (còn " .. formatClockShort(secToWait) .. ")!"
+            elseif inSpecialWindow then
+                return "🎄 Christmas 2026 (North Pole) • Quà :00 tiếp theo sau " .. formatClockShort(secToWait)
+            end
+            return nil
+        end
+
+        function EventModule.GetChristmasStatus(forceRefresh)
+            readChristmasInventory(forceRefresh == true)
+            local isHourActive, secToWait, inSpecialWindow = getHourlyPresentClock()
+            local npModel = findNorthPoleIsland()
+            local hourText = isHourActive
+                and ("🎁 ĐANG RƠI QUÀ :00 (còn " .. formatClockShort(secToWait) .. ")")
+                or ((inSpecialWindow and "🎄 Trong kỳ Giáng Sinh • Quà :00 sau " or "⏳ Quà :00 kế tiếp sau ") .. formatClockShort(secToWait))
+            return string.format(
+                "%s\nNorth Pole: %s | Boss Krampus: %s\nCandy: %d · Stockings: %d/10 · Ornaments: %d/30\nTrạng thái: %s",
+                hourText,
+                npModel and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
+                activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
+                xmas.candy, xmas.stockings, xmas.ornaments,
+                xmas.status
+            )
+        end
+
+        function EventModule.TeleportToNorthPole()
+            task.spawn(function()
+                local _, npPos = findNorthPoleIsland()
+                notify("🎄 North Pole (Christmas 2026)", "Đang đưa bạn tới Đảo North Pole...", 4)
+                manualTeleportTo(CFrame.new(npPos + Vector3.new(0, 35, 0)))
+            end)
+        end
+
+        function EventModule.RollWinterGachaNow()
+            task.spawn(function()
+                tryRollWinterGacha(true)
+            end)
+        end
+
+        function EventModule.TeleportToScientistU31()
+            task.spawn(function()
+                if WorldSea ~= 3 then
+                    notify("🔬 Mysterious Scientist (U31)", "Mysterious Scientist nâng Skill Tree / Fruit Shards nằm ở Castle on the Sea (Biển 3).", 6)
+                    return
+                end
+                local _, sciPos = findLiveNpcByKeywords({ "mysterious scientist", "awakenings expert" }, SCIENTIST_SEA3_POS)
+                notify("🔬 Mysterious Scientist", "Đang bay tới Mysterious Scientist (Castle on the Sea)...", 4)
+                manualTeleportTo(CFrame.new(sciPos + Vector3.new(0, 3, 4)))
+            end)
+        end
+    end
+
     local function notifyOnce(key, title, content)
         if not _G.EventNotifier then return end
         local now = os.clock()
@@ -1676,6 +2346,19 @@
             notifyOnce("Elite_" .. tostring(activeEliteBoss.Name), "Sự kiện: Elite Boss", activeEliteBoss.Name .. " đang có mặt tại Sea 3!")
         end
 
+        activeKrampusBoss = findNamedSpawnBoss({"Krampus"})
+        if activeKrampusBoss then
+            table.insert(activeList, "👹 Boss Giáng Sinh (U31): Krampus")
+            notifyOnce("Krampus", "👹 Boss Krampus (U31)", "Boss Krampus đã mở cổng tại North Pole!")
+        end
+
+        if EventModule.GetChristmasScanLine then
+            local xLine = EventModule.GetChristmasScanLine()
+            if xLine and xLine ~= "" then
+                table.insert(activeList, xLine)
+            end
+        end
+
         if #activeList == 0 then
             cachedEventSummary = "Hiện chưa có sự kiện hiếm nào đang mở tại Biển " .. WorldSea .. "."
         else
@@ -1710,6 +2393,9 @@
         if _G.AutoEventBoss and activeEventBoss and activeEventBoss.Parent then
             return "event_boss"
         end
+        if _G.AutoChristmasEvent then
+            return "event_christmas"
+        end
         if _G.AutoPirateRaid and WorldSea == 3
             and ((activePirateMob and activePirateMob.Parent) or os.clock() < pirateRaidActiveUntil) then
             return "pirate_raid"
@@ -1735,6 +2421,7 @@
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local anyEventNeeded = _G.EventNotifier or _G.AutoDarkbeard or _G.AutoCursedCaptain
                 or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoChristmasEvent
                 or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince or _G.AutoDoughKing
             if anyEventNeeded then
                 runFeature("Quét sự kiện", function()
@@ -1752,15 +2439,19 @@
         while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
             local anyEventToggle = _G.AutoDarkbeard or _G.AutoCursedCaptain
                 or _G.AutoAwakenedBoss or _G.AutoMagnetEvent or _G.AutoHolidayEvent
+                or _G.AutoChristmasEvent
                 or _G.AutoEventBoss or _G.AutoPirateRaid or _G.AutoEliteHunter or _G.AutoCakePrince or _G.AutoDoughKing
             local mode = anyEventToggle and getActiveMovementMode() or nil
             local isEventMode = mode == "event_darkbeard" or mode == "event_cursed_captain"
                 or mode == "event_awakened_boss" or mode == "event_magnet" or mode == "event_holiday"
+                or mode == "event_christmas"
                 or mode == "event_boss" or mode == "pirate_raid" or mode == "elite_hunter"
                 or mode == "cake_prince" or mode == "dough_king"
             task.wait(isEventMode and 0.08 or 0.65)
             if not isEventMode then
                 -- Tiết kiệm CPU khi không ở chế độ sự kiện
+            elseif mode == "event_christmas" then
+                runFeature("Auto Giáng Sinh 2026 (Update 31)", stepChristmasEvent)
             elseif mode == "event_darkbeard" then
                 runFeature("Auto Râu Đen (Darkbeard)", function()
                     local boss = findDarkbeardBoss()

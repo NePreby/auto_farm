@@ -73,6 +73,14 @@ setDefault("AutoCursedCaptain", false)
 setDefault("AutoMagnetEvent", false)
 setDefault("AutoAwakenedBoss", false)
 setDefault("AutoHolidayEvent", false)
+setDefault("AutoChristmasEvent", false)
+setDefault("ChristmasHourlyPresents", true)
+setDefault("ChristmasDeliveries", true)
+setDefault("ChristmasFarmGiftBoxes", true)
+setDefault("ChristmasAutoKrampus", false)
+setDefault("ChristmasAutoGacha", false)
+setDefault("AutoSeaDungeon", false)
+setDefault("DungeonUnequipForMirror", true)
 setDefault("EventNotifier", true)
 setDefault("AutoFarmObs", false)
 setDefault("AutoFarmBone", false)
@@ -230,9 +238,10 @@ RuntimeEnv.HAOTOOL_TELEPORT_STATE = nil
         "AutoFarmLevel", "AutoFarmMastery", "AutoFarmFruitMastery", "FruitFinisherUniversal", "AutoFarmBoss",
         "AutoCyborgRace", "AutoFistOfDarkness", "AutoRaceV2", "AutoRaceV3", "AutoRaceV4", "AutoRaceV4Train", "AutoMirageGear", "AutoRaceTrial",
         "AutoSailSeaEvent", "AutoFarmSeaBeast", "AutoMirageIsland", "AutoKitsuneIsland",
-        "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory", "AutoPirateRaid",
+        "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "AutoFactory", "AutoPirateRaid",
         "AutoCakePrince", "AutoDoughKing", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoCursedCaptain",
         "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent",
+        "AutoChristmasEvent", "ChristmasAutoKrampus", "ChristmasAutoGacha",
         "AutoFarmObs", "AutoFarmBone", "AutoRandomBone",
         "AutoFarmFragment", "AutoFarmChest",
         "AutoRaid", "AutoRaidFarm", "AutoAwakening", "AutoLawRaid",
@@ -318,8 +327,8 @@ local TELEPORT_STATE_KEYS = {
     "SeaUseFruit", "SeaFruitZ", "SeaFruitX", "SeaFruitC", "SeaFruitV", "SeaFruitF",
     "SeaUseSword", "SeaSwordZ", "SeaSwordX",
     "SeaUseGun", "SeaGunZ", "SeaGunX",
-    "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoFactory",
-    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "EventNotifier",
+    "AutoMirageIsland", "AutoMirageChest", "AutoKitsuneIsland", "AutoPrehistoricIsland", "AutoFrozenDimension", "AutoSeaDungeon", "DungeonUnequipForMirror", "AutoFactory",
+    "AutoPirateRaid", "AutoCakePrince", "AutoDoughKing", "DoughKingMode", "DoughKingSafeBuffer", "AutoEliteHunter", "AutoEventBoss", "AutoDarkbeard", "AutoFistOfDarkness", "FistHuntMethod", "AutoSummonDarkbeardWithFist", "AutoCursedCaptain", "AutoMagnetEvent", "AutoAwakenedBoss", "AutoHolidayEvent", "AutoChristmasEvent", "ChristmasHourlyPresents", "ChristmasDeliveries", "ChristmasFarmGiftBoxes", "ChristmasAutoKrampus", "ChristmasAutoGacha", "EventNotifier",
     "AutoFarmObs", "AutoFarmBone", "AutoRandomBone", "AutoSummonBossItems", "PreferFistForCyborg", "AutoUnlockMeleeItems", "AutoFarmFragment", "AutoFarmChest",
     "SelectWeapon", "FarmMethod", "SelectedMob",
     "BringMob", "BringRadius", "FarmHeight", "FarmDistance",

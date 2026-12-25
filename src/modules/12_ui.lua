@@ -1774,14 +1774,14 @@ runFeature("Giao diện Boss & Sự kiện", function()
 
     FarmEventSection:AddToggle("EventNotifierToggle", {
         Title = "Thông báo khi có sự kiện",
-        Description = "Báo khi xuất hiện Magnet, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Boss hiếm.",
+        Description = "Báo Magnet, Boss Thức Tỉnh, Full Moon, Mirage, Kitsune, Sea Dungeon U31, Quà :00 / Krampus, Boss hiếm.",
         Default = _G.EventNotifier,
         Callback = function(v) _G.EventNotifier = v end,
     })
 
     FarmEventSection:AddToggle("AutoEventBossToggle", {
         Title = "Tự săn tất cả Boss sự kiện hiếm",
-        Description = "Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant.",
+        Description = "Darkbeard, Cursed Captain, Order, rip_indra, Dough King, Cake Prince, Soul Reaper, Tyrant, Krampus, Sea Boss U31.",
         Default = _G.AutoEventBoss,
         Callback = function(v)
             _G.AutoEventBoss = v
@@ -1988,6 +1988,117 @@ runFeature("Giao diện Boss & Sự kiện", function()
         Callback = function(v)
             _G.AutoHolidayEvent = v
             if not v then stopFarmMovement() end
+        end,
+    })
+
+    local Christmas2026Section = BossEventTab:AddSection("Sự kiện Giáng Sinh 2026 (Update 31 · North Pole · Krampus)")
+
+    local christmasStatusParagraph = Christmas2026Section:AddParagraph({
+        Title = "Trạng thái Giáng Sinh 2026 & Update 31",
+        Content = (EventModule and EventModule.GetChristmasStatus and EventModule.GetChristmasStatus(false))
+            or "Đang quét North Pole, Quà mỗi giờ (:00), Krampus & Candy...",
+    })
+
+    local lastXmasRendered = nil
+    task.spawn(function()
+        while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+            task.wait(RuntimeEnv.HAOTOOL_MENU_VISIBLE == true and 2.0 or 8.0)
+            if RuntimeEnv.HAOTOOL_MENU_VISIBLE == true
+                and christmasStatusParagraph and christmasStatusParagraph.SetDesc
+                and EventModule and EventModule.GetChristmasStatus then
+                local txt = EventModule.GetChristmasStatus(false)
+                if txt ~= lastXmasRendered then
+                    lastXmasRendered = txt
+                    pcall(function() christmasStatusParagraph:SetDesc(txt) end)
+                end
+            end
+        end
+    end)
+
+    Christmas2026Section:AddToggle("AutoChristmasEventToggle", {
+        Title = "Bật Auto Sự Kiện Giáng Sinh 2026 (Update 31)",
+        Description = "Tự đi North Pole (cả 3 Sea), gom Quà :00, giao quà Santa -> 8 ống khói, farm Box/Elf & Krampus.",
+        Default = _G.AutoChristmasEvent,
+        Callback = function(v)
+            _G.AutoChristmasEvent = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("Giáng Sinh 2026", "Đã bật Auto North Pole & Sự Kiện Update 31.", 5)
+            end
+        end,
+    })
+
+    Christmas2026Section:AddToggle("ChristmasHourlyPresentsToggle", {
+        Title = "Ưu tiên nhặt Quà Trái Ác Quỷ mỗi giờ (:00)",
+        Description = "Tự bay về North Pole quanh mốc :00 (25–27/12/2026), nhặt Quà / Trái rơi và cất rương an toàn.",
+        Default = _G.ChristmasHourlyPresents,
+        Callback = function(v) _G.ChristmasHourlyPresents = v end,
+    })
+
+    Christmas2026Section:AddToggle("ChristmasDeliveriesToggle", {
+        Title = "Tự nhận Santa & giao Kẹo tới 8 Ống Khói",
+        Description = "Nhận Candy Bag từ Santa Claus và tự bay giao đủ 8 ống khói tại North Pole.",
+        Default = _G.ChristmasDeliveries,
+        Callback = function(v) _G.ChristmasDeliveries = v end,
+    })
+
+    Christmas2026Section:AddToggle("ChristmasFarmGiftBoxesToggle", {
+        Title = "Tự đập Gift Box & farm Elf kiếm Stockings / Ornaments",
+        Description = "Phá hộp quà sự kiện và hạ Yêu tinh / Cướp quà tại North Pole.",
+        Default = _G.ChristmasFarmGiftBoxes,
+        Callback = function(v) _G.ChristmasFarmGiftBoxes = v end,
+    })
+
+    Christmas2026Section:AddToggle("ChristmasAutoKrampusToggle", {
+        Title = "Tự triệu hồi & săn Boss Krampus (10 Stockings + 30 Ornaments)",
+        Description = "Nộp đủ nguyên liệu cho Tree Elf / vào cổng Krampus Lair và hạ Krampus.",
+        Default = _G.ChristmasAutoKrampus,
+        Callback = function(v)
+            _G.ChristmasAutoKrampus = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then stopFarmMovement() end
+        end,
+    })
+
+    Christmas2026Section:AddToggle("ChristmasAutoGachaToggle", {
+        Title = "Tự quay Festive Winter Gacha ở Zioles (250 Candy)",
+        Description = "Tự bay sang Zioles đổi Candy lấy quà / Trái mùa đông khi đủ 250 Kẹo.",
+        Default = _G.ChristmasAutoGacha,
+        Callback = function(v) _G.ChristmasAutoGacha = v end,
+    })
+
+    Christmas2026Section:AddButton({
+        Title = "🎄 Bay tới Đảo North Pole (Cả 3 Sea)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToNorthPole then
+                    EventModule.TeleportToNorthPole()
+                end
+            end)
+        end,
+    })
+
+    Christmas2026Section:AddButton({
+        Title = "🎰 Quay Festive Winter Gacha ngay (250 Candy)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.RollWinterGachaNow then
+                    EventModule.RollWinterGachaNow()
+                end
+            end)
+        end,
+    })
+
+    Christmas2026Section:AddButton({
+        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToScientistU31 then
+                    EventModule.TeleportToScientistU31()
+                end
+            end)
         end,
     })
 end)
@@ -2214,7 +2325,7 @@ runFeature("Giao diện Săn biển", function()
         Callback = function(v) _G.SeaGunX = v end,
     })
 
-    local SeaIslandSection = SeaHuntTab:AddSection("Đảo đặc biệt (Mirage · Kitsune · Tiền Sử · Băng)")
+    local SeaIslandSection = SeaHuntTab:AddSection("Đảo đặc biệt & Hầm ngục (Mirage · Kitsune · Tiền Sử · Băng · Dungeon U31)")
 
     SeaIslandSection:AddToggle("AutoMirageIslandToggle", {
         Title = "Tự săn Đảo Bí Ẩn (Mirage Island)",
@@ -2264,6 +2375,28 @@ runFeature("Giao diện Săn biển", function()
         end,
     })
 
+    SeaIslandSection:AddToggle("AutoSeaDungeonToggle", {
+        Title = "Tự săn Sea Dungeon / Lair & Fruit Shards (Update 31)",
+        Description = "Phát hiện Sea Dungeon Biển 3, phá Shrine/Gas Conduit, hạ Boss (Ancient Beast, Kitsune Lord, Gas Knight, Zero, Lucien) & nhặt Shard/Relic.",
+        Default = _G.AutoSeaDungeon,
+        Callback = function(v)
+            _G.AutoSeaDungeon = v
+            RuntimeEnv._modeCacheAt = 0
+            if not v then
+                stopFarmMovement()
+            else
+                notify("Sea Dungeon U31", "Đã bật Auto Sea Dungeon / Fruit Shards (Update 31).", 5)
+            end
+        end,
+    })
+
+    SeaIslandSection:AddToggle("DungeonUnequipForMirrorToggle", {
+        Title = "Tự cất Kiếm / Súng trước khi vào cổng Mirror (Update 31)",
+        Description = "Chống bản sao Mirror dùng Kiếm/Súng khi kích hoạt cổng Hầm ngục.",
+        Default = _G.DungeonUnequipForMirror,
+        Callback = function(v) _G.DungeonUnequipForMirror = v end,
+    })
+
     SeaIslandSection:AddButton({
         Title = "Bay tới Đảo Bí Ẩn (Mirage)",
         Callback = function()
@@ -2292,6 +2425,28 @@ runFeature("Giao diện Săn biển", function()
             task.spawn(function()
                 if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
                     RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("prehistoric")
+                end
+            end)
+        end,
+    })
+
+    SeaIslandSection:AddButton({
+        Title = "🏰 Bay tới Sea Dungeon / Lair (Update 31)",
+        Callback = function()
+            task.spawn(function()
+                if RuntimeEnv.HAOTOOL_SEA_HUNT and RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland then
+                    RuntimeEnv.HAOTOOL_SEA_HUNT.TeleportToSpecialIsland("dungeon")
+                end
+            end)
+        end,
+    })
+
+    SeaIslandSection:AddButton({
+        Title = "🔬 Bay tới Mysterious Scientist (Skill Tree · Biển 3)",
+        Callback = function()
+            task.spawn(function()
+                if EventModule and EventModule.TeleportToScientistU31 then
+                    EventModule.TeleportToScientistU31()
                 end
             end)
         end,
@@ -5112,11 +5267,19 @@ local teleportOptionMap = {
         AutoKitsuneIslandToggle = "AutoKitsuneIsland",
         AutoPrehistoricIslandToggle = "AutoPrehistoricIsland",
         AutoFrozenDimensionToggle = "AutoFrozenDimension",
+        AutoSeaDungeonToggle = "AutoSeaDungeon",
+        DungeonUnequipForMirrorToggle = "DungeonUnequipForMirror",
         AutoFactory = "AutoFactory",
         EventNotifierToggle = "EventNotifier",
         AutoMagnetEventToggle = "AutoMagnetEvent",
         AutoAwakenedBossToggle = "AutoAwakenedBoss",
         AutoHolidayEventToggle = "AutoHolidayEvent",
+        AutoChristmasEventToggle = "AutoChristmasEvent",
+        ChristmasHourlyPresentsToggle = "ChristmasHourlyPresents",
+        ChristmasDeliveriesToggle = "ChristmasDeliveries",
+        ChristmasFarmGiftBoxesToggle = "ChristmasFarmGiftBoxes",
+        ChristmasAutoKrampusToggle = "ChristmasAutoKrampus",
+        ChristmasAutoGachaToggle = "ChristmasAutoGacha",
         AutoEventBossToggle = "AutoEventBoss",
         AutoDarkbeardToggle = "AutoDarkbeard",
         AutoFistOfDarknessToggle = "AutoFistOfDarkness",

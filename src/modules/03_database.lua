@@ -2,7 +2,7 @@
 -- PHẦN 3: DATABASE — QUEST, ĐẢO, BOSS (3 SEA)
 ------------------------------------------------------------
 
--- ==================== VŨ KHÍ (CẬP NHẬT UPDATE 30) ====================
+-- ==================== VŨ KHÍ (CẬP NHẬT UPDATE 31) ====================
 local MeleeNames = {
     "Combat", "Advanced Combat", "Black Leg", "Dark Step", "Electro", "Electric",
     "Fishman Karate", "Water Kung Fu", "Dragon Claw", "Dragon Breath",
@@ -78,6 +78,7 @@ local IslandsSea3 = {
     ["Cake Land"]          = Vector3.new(-2021, 42, -12028),
     ["Chocolate Land"]     = Vector3.new(233, 35, -12201),
     ["Candy Land"]         = Vector3.new(-1150, 28, -14446),
+    ["North Pole (Christmas)"] = Vector3.new(-1150, 28, -14446),
     ["Sea of Treats"]      = Vector3.new(-2364, 75, -10925),
     ["Tiki Outpost"]       = Vector3.new(-16547, 65, -173),
     ["Submerged Island"]   = Vector3.new(10778, -2087, 9265),
@@ -293,6 +294,10 @@ local BossesSea3 = {
     {Name="Cake Prince",      Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="Dough King",       Level=2300, Position=Vector3.new(-2021,45,-12028)},
     {Name="rip_indra True Form", Level=5000, Position=Vector3.new(-5359,424,-2735)},
+    {Name="Krampus (Sự kiện Giáng Sinh 2026)", Level=2600, Position=Vector3.new(-1150,35,-14446)},
+    {Name="Kitsune Lord (Sea Dungeon U31)", Level=3500, Position=Vector3.new(-42000,80,500)},
+    {Name="Gas Knight (Sea Dungeon U31)", Level=4000, Position=Vector3.new(-42000,80,500)},
+    {Name="Zero (Sea Dungeon U31)", Level=5000, Position=Vector3.new(-42000,80,500)},
 }
 
 -- ==================== RAID CHIPS ====================
@@ -341,7 +346,9 @@ elseif WorldSea == 2 then
     }
 elseif WorldSea == 3 then
     ImportantNPCs = {
-        {Name="Blox Fruit Gacha (Zioles — Mansion)",           Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Blox Fruit Gacha / Festive Gacha (Zioles — Mansion)", Island="Floating Turtle", Position=Vector3.new(-12548, 338, -7486), SearchNames={"Blox Fruit Gacha", "Zioles", "Shady Zioles"}},
+        {Name="Mysterious Scientist (Skill Tree · Fruit Shards U31)", Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Mysterious Scientist", "Awakenings Expert", "Scientist"}},
+        {Name="Santa Claus / Tree Elf (North Pole · Candy Land)",   Island="Candy Land", Position=Vector3.new(-1150, 28, -14446), SearchNames={"Santa Claus", "Santa", "Tree Elf"}},
         {Name="Blox Fruit Dealer (Port Town / Mansion)",       Island="Port Town",   Position=Vector3.new(-290, 46, 5370), SearchNames={"Blox Fruit Dealer"}},
         {Name="Elite Hunter (Castle on the Sea)",              Island="Castle on the Sea", Position=Vector3.new(-5418, 316, -2822), SearchNames={"Elite Hunter"}},
         {Name="Remove Blox Fruit (Castle on the Sea)",         Island="Castle on the Sea", Position=Vector3.new(-5044, 316, -2812), SearchNames={"Remove Blox Fruit", "Blox Fruit Remover"}},
