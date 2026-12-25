@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.6.5"
+local RequestedScriptVersion = "5.6.6"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -31808,7 +31808,11 @@ end)()
             carryingGift = false,
             lastSleighAt = 0,
             lastSantaAt = 0,
+            lastSantaRetryAt = 0,
+            activeDeliverySessionUntil = 0,
+            hadCarryingGiftThisBatch = false,
             santaMissingUntil = 0,
+            santaLastVisitedBatch = false,
             lastTreeElfAt = 0,
             nextAutoGachaAt = 0,
             festiveStatus = nil,
@@ -31854,7 +31858,7 @@ end)()
             local map = workspace:FindFirstChild("Map")
             local wo = workspace:FindFirstChild("_WorldOrigin")
             local locs = wo and wo:FindFirstChild("Locations")
-            local kws = { "north pole", "northpole", "christmas", "candy cane", "candycane", "candy land" }
+            local kws = { "north pole", "northpole", "christmas", "santa", "winter" }
             for _, cont in ipairs({ map, locs, workspace }) do
                 if cont then
                     for _, obj in ipairs(cont:GetChildren()) do
@@ -31876,6 +31880,32 @@ end)()
                     end
                 end
             end
+            local npcsFolder = workspace:FindFirstChild("NPCs")
+            if npcsFolder then
+                for _, npc in ipairs(npcsFolder:GetChildren()) do
+                    local nl = string.lower(npc.Name)
+                    if nl:find("santa", 1, true) or nl:find("tree elf", 1, true) then
+                        local p = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart", true)
+                        if p then
+                            local matchedIsland = nil
+                            if map then
+                                local bestD = 750
+                                for _, m in ipairs(map:GetChildren()) do
+                                    local mp = m:IsA("BasePart") and m or m:FindFirstChildWhichIsA("BasePart", true)
+                                    if mp then
+                                        local d = (mp.Position - p.Position).Magnitude
+                                        if d < bestD then
+                                            bestD = d
+                                            matchedIsland = m
+                                        end
+                                    end
+                                end
+                            end
+                            return matchedIsland, p.Position
+                        end
+                    end
+                end
+            end
             return nil, NORTH_POLE_FALLBACK[WorldSea] or NORTH_POLE_FALLBACK[3]
         end
         local function isCandyBalance(name)
@@ -31893,11 +31923,24 @@ end)()
                     for _, item in ipairs(cont:GetChildren()) do
                         if item:IsA("Tool") then
                             local ln = string.lower(item.Name)
-                            if (ln:find("present", 1, true) or ln:find("gift", 1, true) or ln:find("delivery", 1, true))
+                            if (ln:find("present", 1, true) or ln:find("gift", 1, true)
+                                or ln:find("delivery", 1, true) or ln:find("santa", 1, true)
+                                or ln:find("bag", 1, true))
                                 and not ln:find("fruit", 1, true) then
                                 carriedGift = true
                             end
                         end
+                    end
+                end
+            end
+            if not carriedGift and type(getActiveQuestText) == "function" then
+                local okQ, qTxt = pcall(getActiveQuestText)
+                if okQ and type(qTxt) == "string" and qTxt ~= "" then
+                    local ql = string.lower(qTxt)
+                    if ql:find("chimney", 1, true) or ql:find("ống khói", 1, true) or ql:find("ong khoi", 1, true)
+                        or (ql:find("deliver", 1, true) and (ql:find("gift", 1, true) or ql:find("present", 1, true)))
+                        or (ql:find("giao", 1, true) and ql:find("quà", 1, true)) then
+                        carriedGift = true
                     end
                 end
             end
@@ -31992,48 +32035,68 @@ end)()
             end
             return false
         end
+        local function clickCompassSleighButton()
+            pcall(function()
+                local pg = Player:FindFirstChildOfClass("PlayerGui")
+                local mainGui = pg and pg:FindFirstChild("Main")
+                if not mainGui then return end
+                local targets = {}
+                local comp = mainGui:FindFirstChild("Compass")
+                if comp then table.insert(targets, comp) end
+                table.insert(targets, mainGui)
+                local gc = getconnections or (getgenv and getgenv().getconnections)
+                for _, root in ipairs(targets) do
+                    for _, desc in ipairs(root:GetDescendants()) do
+                        if desc:IsA("GuiButton") and desc.Visible then
+                            local ln = string.lower(desc.Name)
+                            local pn = desc.Parent and string.lower(desc.Parent.Name) or ""
+                            if ln:find("gift", 1, true) or ln:find("present", 1, true)
+                                or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true)
+                                or ln:find("north", 1, true) or pn:find("compass", 1, true) and ln:find("event", 1, true) then
+                                if type(gc) == "function" then
+                                    for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
+                                        local sig = desc[sigName]
+                                        if sig then
+                                            for _, c in ipairs(gc(sig)) do
+                                                if c and type(c.Fire) == "function" then pcall(function() c:Fire() end) end
+                                            end
+                                        end
+                                    end
+                                end
+                                if type(firesignal) == "function" then
+                                    pcall(firesignal, desc.MouseButton1Click)
+                                    pcall(firesignal, desc.Activated)
+                                end
+                                return
+                            end
+                        end
+                    end
+                end
+            end)
+        end
         local function travelToNorthPole(reasonMsg)
             local npModel, npPos = findNorthPoleIsland()
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - npPos).Magnitude <= 350 and npModel then
+            if hrp and npPos and (hrp.Position - npPos).Magnitude <= 500 and (npModel ~= nil or findLiveNpcByKeywords({ "santa", "santa claus", "tree elf" }, npPos) ~= nil) then
                 return true, npModel, npPos
             end
             setXmasStatus(reasonMsg or ("🎄 Đang đi xe trượt tuyết / bay tới Đảo North Pole (Biển " .. WorldSea .. ")..."))
             local now = os.clock()
             if (now - xmas.lastSleighAt) >= 8.0 then
                 xmas.lastSleighAt = now
-                pcall(function()
-                    local pg = Player:FindFirstChildOfClass("PlayerGui")
-                    local mainGui = pg and pg:FindFirstChild("Main")
-                    local comp = mainGui and mainGui:FindFirstChild("Compass")
-                    if comp then
-                        for _, desc in ipairs(comp:GetDescendants()) do
-                            if desc:IsA("GuiButton") and desc.Visible then
-                                local ln = string.lower(desc.Name)
-                                if ln:find("gift", 1, true) or ln:find("present", 1, true)
-                                    or ln:find("christmas", 1, true) or ln:find("sleigh", 1, true) then
-                                    if type(firesignal) == "function" then
-                                        pcall(firesignal, desc.MouseButton1Click)
-                                        pcall(firesignal, desc.Activated)
-                                    end
-                                    break
-                                end
-                            end
-                        end
-                    end
-                end)
-                task.wait(0.35)
+                clickCompassSleighButton()
+                task.wait(0.45)
                 local npAfter, posAfter = findNorthPoleIsland()
                 hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and (hrp.Position - posAfter).Magnitude <= 380 and npAfter then
+                if hrp and posAfter and (hrp.Position - posAfter).Magnitude <= 500 and npAfter then
                     return true, npAfter, posAfter
                 end
             end
             toTarget(CFrame.new(npPos + Vector3.new(0, 38, 0)), function()
-                if not _G.AutoChristmasEvent then return true end
-                local m = findNorthPoleIsland()
+                if not (_G.AutoChristmasEvent or _G.AutoFarmCandy) then return true end
+                local m, mp = findNorthPoleIsland()
                 local r = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                return m ~= nil and r ~= nil and (r.Position - npPos).Magnitude <= 300
+                return m ~= nil and mp ~= nil and r ~= nil and (r.Position - mp).Magnitude <= 350
             end)
             return false, npModel, npPos
         end
@@ -32112,70 +32175,390 @@ end)()
             end
             return false
         end
-        local function collectChimneysOnIsland(npModel, npPos)
-            local list = {}
-            local seen = {}
-            local sources = npModel and { npModel } or { workspace:FindFirstChild("Map") or workspace }
-            for _, src in ipairs(sources) do
-                for _, desc in ipairs(src:GetDescendants()) do
-                    local ln = string.lower(desc.Name)
-                    if ln:find("chimney", 1, true) then
-                        local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
-                        if bp and not seen[bp] then
-                            seen[bp] = true
-                            table.insert(list, { obj = desc, part = bp })
+        local function findSantaNpcStrict(npModel, npPos)
+            local sources = { workspace:FindFirstChild("NPCs"), npModel, workspace }
+            for _, cont in ipairs(sources) do
+                if cont then
+                    for _, obj in ipairs(cont:GetChildren()) do
+                        if obj:IsA("Model") then
+                            local nl = string.lower(obj.Name)
+                            if nl:find("santa", 1, true) then
+                                local p = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+                                if p then return obj, p.Position end
+                            end
                         end
                     end
                 end
             end
-            return list
+            if npModel then
+                for _, d in ipairs(npModel:GetDescendants()) do
+                    if d:IsA("Model") and string.lower(d.Name):find("santa", 1, true) then
+                        local p = d:FindFirstChild("HumanoidRootPart") or d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)
+                        if p then return d, p.Position end
+                    end
+                end
+            end
+            return nil, npPos
+        end
+        local function collectChimneysOnIsland(npModel, npPos)
+            local rings = {}
+            local chimneys = {}
+            local seenParts = {}
+            local sources = {}
+            if npModel then table.insert(sources, { inst = npModel, deep = true }) end
+            local mapFolder = workspace:FindFirstChild("Map")
+            if mapFolder then
+                for _, mChild in ipairs(mapFolder:GetChildren()) do
+                    local ml = string.lower(mChild.Name)
+                    if mChild == npModel or ml:find("north", 1, true) or ml:find("christmas", 1, true) or ml:find("winter", 1, true) then
+                        table.insert(sources, { inst = mChild, deep = true })
+                    end
+                end
+            end
+            table.insert(sources, { inst = workspace, deep = false })
+            local function readCtxName(inst)
+                local parts = {}
+                local cur = inst
+                for _ = 1, 4 do
+                    if not cur or cur == workspace or cur == mapFolder then break end
+                    table.insert(parts, string.lower(cur.Name))
+                    cur = cur.Parent
+                end
+                return table.concat(parts, " ")
+            end
+            local function nearNP(pos)
+                return (not npPos) or (pos - npPos).Magnitude <= 800
+            end
+            local function isDistinctSpot(existing, pos, minDist)
+                for _, item in ipairs(existing) do
+                    if (item.part.Position - pos).Magnitude < minDist then
+                        return false
+                    end
+                end
+                return true
+            end
+            for _, src in ipairs(sources) do
+                if src.inst and src.inst.Parent then
+                    local items = src.deep and src.inst:GetDescendants() or src.inst:GetChildren()
+                    for _, desc in ipairs(items) do
+                        local pp = desc:IsA("ProximityPrompt") and desc or nil
+                        local cd = desc:IsA("ClickDetector") and desc or nil
+                        local tt = desc:IsA("TouchTransmitter") and desc or nil
+                        if pp or cd or tt then
+                            local host = desc.Parent
+                            local bp = host and (host:IsA("BasePart") and host or host:FindFirstChildWhichIsA("BasePart", true))
+                            if bp and not seenParts[bp] and nearNP(bp.Position) then
+                                local ctx = readCtxName(desc)
+                                local pText = pp and string.lower(tostring(pp.ActionText or "") .. " " .. tostring(pp.ObjectText or "")) or ""
+                                local excluded = ctx:find("santa", 1, true) or ctx:find("tree elf", 1, true)
+                                    or ctx:find("zioles", 1, true) or ctx:find("dealer", 1, true)
+                                    or ctx:find("krampus", 1, true) or ctx:find("sleigh", 1, true)
+                                if not excluded then
+                                    local isRingHint = (not pp or pp.Enabled ~= false) and (
+                                        ctx:find("deliver", 1, true) or ctx:find("dropoff", 1, true) or ctx:find("drop_off", 1, true)
+                                        or ctx:find("ring", 1, true) or ctx:find("circle", 1, true) or ctx:find("fireplace", 1, true)
+                                        or ctx:find("hearth", 1, true)
+                                        or pText:find("deliver", 1, true) or pText:find("drop", 1, true)
+                                        or pText:find("place", 1, true) or pText:find("chimney", 1, true)
+                                        or pText:find("giao", 1, true) or pText:find("đặt", 1, true) or pText:find("quà", 1, true)
+                                    )
+                                    local isChimneyTrigger = ctx:find("chimney", 1, true) or ctx:find("ong khoi", 1, true) or ctx:find("ống khói", 1, true)
+                                    if isRingHint and isDistinctSpot(rings, bp.Position, 10) then
+                                        seenParts[bp] = true
+                                        table.insert(rings, { key = bp, obj = host, part = bp, kind = "ring", prompt = pp })
+                                    elseif isChimneyTrigger and isDistinctSpot(chimneys, bp.Position, 14) then
+                                        seenParts[bp] = true
+                                        table.insert(chimneys, { key = bp, obj = host, part = bp, kind = "chimney", prompt = pp })
+                                    end
+                                end
+                            end
+                        elseif desc:IsA("Model") or desc:IsA("BasePart") then
+                            local ln = string.lower(desc.Name)
+                            if ln:find("chimney", 1, true) or ln:find("ong khoi", 1, true) or ln:find("ống khói", 1, true) then
+                                local bp = desc:IsA("BasePart") and desc or desc.PrimaryPart or desc:FindFirstChildWhichIsA("BasePart", true)
+                                if bp and not seenParts[bp] and nearNP(bp.Position) and isDistinctSpot(chimneys, bp.Position, 14) then
+                                    seenParts[bp] = true
+                                    table.insert(chimneys, { key = bp, obj = desc, part = bp, kind = "chimney" })
+                                end
+                            elseif (ln:find("ring", 1, true) or ln:find("deliver", 1, true) or ln:find("dropoff", 1, true))
+                                and not ln:find("fruit", 1, true) then
+                                local bp = desc:IsA("BasePart") and desc or desc:FindFirstChildWhichIsA("BasePart", true)
+                                if bp and bp.Transparency < 0.9 and not seenParts[bp] and nearNP(bp.Position) and isDistinctSpot(rings, bp.Position, 10) then
+                                    local hasWhiteGlow = (bp.Material == Enum.Material.Neon)
+                                        or (bp.Color and bp.Color.R > 0.78 and bp.Color.G > 0.78 and bp.Color.B > 0.78)
+                                        or (desc:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil)
+                                        or (desc:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil)
+                                    if hasWhiteGlow then
+                                        seenParts[bp] = true
+                                        table.insert(rings, { key = bp, obj = desc, part = bp, kind = "ring" })
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            local combined = {}
+            for _, r in ipairs(rings) do table.insert(combined, r) end
+            for _, c in ipairs(chimneys) do
+                local hasInteriorBelow = false
+                for _, r in ipairs(rings) do
+                    local dxz = Vector3.new(r.part.Position.X - c.part.Position.X, 0, r.part.Position.Z - c.part.Position.Z).Magnitude
+                    if dxz <= 28 and math.abs(r.part.Position.Y - c.part.Position.Y) <= 48 then
+                        hasInteriorBelow = true
+                        break
+                    end
+                end
+                if not hasInteriorBelow then
+                    table.insert(combined, c)
+                end
+            end
+            return combined, #rings
+        end
+        local function interactWithDeliverySpot(spotObj, spotPart)
+            if spotObj then triggerPromptOrTouch(spotObj, true) end
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local pFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+                    or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+                local scanContainers = { spotObj, workspace }
+                local mapFolder = workspace:FindFirstChild("Map")
+                if mapFolder then
+                    for _, m in ipairs(mapFolder:GetChildren()) do
+                        local mp = m:IsA("BasePart") and m or m:FindFirstChildWhichIsA("BasePart", true)
+                        if not mp or (mp.Position - hrp.Position).Magnitude <= 900 then
+                            table.insert(scanContainers, m)
+                        end
+                    end
+                end
+                for _, container in ipairs(scanContainers) do
+                    if container and container.Parent then
+                        local items = (container == workspace) and container:GetChildren() or container:GetDescendants()
+                        for _, d in ipairs(items) do
+                            if d:IsA("ProximityPrompt") and d.Enabled ~= false then
+                                local bp = d.Parent and (d.Parent:IsA("BasePart") and d.Parent or d.Parent:FindFirstChildWhichIsA("BasePart", true))
+                                if bp and (bp.Position - hrp.Position).Magnitude <= 28 then
+                                    if type(pFn) == "function" then
+                                        pcall(function()
+                                            local oldH = d.HoldDuration
+                                            d.HoldDuration = 0
+                                            pFn(d)
+                                            d.HoldDuration = oldH
+                                        end)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if RuntimeEnv.HAOTOOL_MENU_VISIBLE ~= true and not UserInputService:GetFocusedTextBox() then
+                    pcall(function()
+                        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                        task.wait(0.08)
+                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                    end)
+                end
+            end
+            if spotPart and spotPart.Parent then
+                triggerPromptOrTouch(spotPart, true)
+            end
+        end
+        local function talkToSantaForDelivery(santaNpc)
+            stopFarmMovement()
+            local sawCooldown = false
+            local gc = getconnections or (getgenv and getgenv().getconnections)
+            local pFn = (type(fireproximityprompt) == "function" and fireproximityprompt)
+                or (getgenv and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
+            local pp = santaNpc and santaNpc:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if pp and type(pFn) == "function" then
+                pcall(function()
+                    local h = pp.HoldDuration
+                    pp.HoldDuration = 0
+                    pFn(pp)
+                    pp.HoldDuration = h
+                end)
+                task.wait(0.32)
+            else
+                triggerPromptOrTouch(santaNpc, false)
+                task.wait(0.32)
+            end
+            for _ = 1, 3 do
+                local pg = Player:FindFirstChildOfClass("PlayerGui")
+                local mainGui = pg and pg:FindFirstChild("Main")
+                local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+                if not (dlg and dlg.Visible) then break end
+                local dlgTexts = {}
+                local btns = {}
+                for _, d in ipairs(dlg:GetDescendants()) do
+                    if d:IsA("TextLabel") and type(d.Text) == "string" and d.Text ~= "" then
+                        table.insert(dlgTexts, string.lower(d.Text))
+                    elseif d:IsA("GuiButton") and d.Visible then
+                        local parts = {}
+                        if d:IsA("TextButton") and d.Text ~= "" then table.insert(parts, d.Text) end
+                        for _, child in ipairs(d:GetDescendants()) do
+                            if child:IsA("TextLabel") and child.Text ~= "" then table.insert(parts, child.Text) end
+                        end
+                        table.insert(btns, { btn = d, txt = string.lower(table.concat(parts, " ")), name = string.lower(d.Name) })
+                    end
+                end
+                local bodyLow = table.concat(dlgTexts, " ")
+                if bodyLow:find("wait", 1, true) or bodyLow:find("come back", 1, true)
+                    or bodyLow:find("cooldown", 1, true) or bodyLow:find("minute", 1, true)
+                    or bodyLow:find("chờ", 1, true) or bodyLow:find("quay lại", 1, true) or bodyLow:find("phút", 1, true) then
+                    sawCooldown = true
+                end
+                local pickBtn = nil
+                local function isRejectedOpt(t)
+                    return t:find("reset", 1, true) or t:find("stocking", 1, true)
+                        or t:find("bỏ qua", 1, true) or t:find("bo qua", 1, true)
+                        or t:find("cancel", 1, true) or t:find("close", 1, true) or t:find("đóng", 1, true)
+                        or t == "không" or t == "no" or t == "nevermind"
+                end
+                for _, info in ipairs(btns) do
+                    if not isRejectedOpt(info.txt) and (
+                        info.txt:find("deliver", 1, true) or info.txt:find("accept", 1, true)
+                        or info.txt:find("start", 1, true) or info.txt:find("help", 1, true)
+                        or info.txt:find("sure", 1, true) or info.txt:find("yes", 1, true)
+                        or info.txt:find("nhận", 1, true) or info.txt:find("giao", 1, true)
+                        or info.txt:find("có", 1, true) or info.txt:find("đồng ý", 1, true)
+                    ) then
+                        pickBtn = info.btn
+                        break
+                    end
+                end
+                if not pickBtn then
+                    local opt1 = dlg:FindFirstChild("Option1") or dlg:FindFirstChild("Option1", true)
+                    if opt1 and opt1:IsA("GuiButton") and opt1.Visible then
+                        local oParts = {}
+                        if opt1:IsA("TextButton") and opt1.Text ~= "" then table.insert(oParts, opt1.Text) end
+                        for _, child in ipairs(opt1:GetDescendants()) do
+                            if child:IsA("TextLabel") and child.Text ~= "" then table.insert(oParts, child.Text) end
+                        end
+                        if not isRejectedOpt(string.lower(table.concat(oParts, " "))) then
+                            pickBtn = opt1
+                        end
+                    end
+                end
+                if not pickBtn then break end
+                if type(gc) == "function" then
+                    for _, sigName in ipairs({ "Activated", "MouseButton1Click" }) do
+                        local sig = pickBtn[sigName]
+                        if sig then
+                            for _, conn in ipairs(gc(sig)) do
+                                if conn and type(conn.Fire) == "function" then pcall(function() conn:Fire() end) end
+                            end
+                        end
+                    end
+                end
+                local fireSig = RuntimeEnv.firesignal or _G.firesignal
+                if type(fireSig) == "function" then
+                    pcall(fireSig, pickBtn.Activated)
+                    pcall(fireSig, pickBtn.MouseButton1Click)
+                end
+                task.wait(0.35)
+            end
+            return sawCooldown
         end
         local function runChimneyDeliveryStep(npModel, npPos)
             local now = os.clock()
-            local chimneys = collectChimneysOnIsland(npModel, npPos)
-            if xmas.carryingGift and #chimneys > 0 then
-                for _, ch in ipairs(chimneys) do
-                    local lastVis = xmas.visitedChimneys[ch.part] or 0
-                    if (now - lastVis) >= 1500 then
-                        setXmasStatus("🎅 Giao Quà Ống Khói kiếm Candy — đang bay tới ống khói kế tiếp...")
-                        toTarget(CFrame.new(ch.part.Position + Vector3.new(0, 3, 0)))
-                        triggerPromptOrTouch(ch.obj, true)
-                        xmas.visitedChimneys[ch.part] = os.clock()
-                        task.wait(0.35)
-                        readChristmasInventory(true)
-                        if not xmas.carryingGift then
-                            xmas.lastDeliverDoneAt = os.clock()
-                            setXmasStatus("✅ Đã hoàn thành đợt Giao Quà Ống Khói (+Candy)!")
-                        end
-                        return true
+            local targets, activeRingCount = collectChimneysOnIsland(npModel, npPos)
+            if xmas.carryingGift then xmas.hadCarryingGiftThisBatch = true end
+            local deliveryActive = xmas.carryingGift
+                or (activeRingCount > 0 and (now - xmas.lastDeliverDoneAt) >= 120)
+                or (now < xmas.activeDeliverySessionUntil and #targets > 0)
+            if deliveryActive and #targets > 0 then
+                xmas.santaLastVisitedBatch = true
+                local pendingSpot = nil
+                local doneCount = 0
+                for _, ch in ipairs(targets) do
+                    local lastVis = xmas.visitedChimneys[ch.key] or 0
+                    if (now - lastVis) >= 1200 then
+                        if not pendingSpot then pendingSpot = ch end
+                    else
+                        doneCount = doneCount + 1
                     end
                 end
+                if pendingSpot then
+                    local totalCount = math.max(#targets, 8)
+                    setXmasStatus(string.format("🎅 Giao Quà Ống Khói (%d/%d) — đang tới %s...", doneCount + 1, totalCount, pendingSpot.kind == "ring" and "vòng trắng trong nhà" or "ống khói trên mái"))
+                    local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    if pendingSpot.kind == "ring" then
+                        toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 2.0, 0)))
+                        task.wait(0.18)
+                        interactWithDeliverySpot(pendingSpot.obj, pendingSpot.part)
+                    else
+                        toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 3.5, 0)))
+                        interactWithDeliverySpot(pendingSpot.obj, pendingSpot.part)
+                        if hrp and hrp.Parent then
+                            toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, -14, 0)))
+                        end
+                        task.wait(0.35)
+                        interactWithDeliverySpot(nil, nil)
+                        if hrp and hrp.Parent then
+                            toTarget(CFrame.new(pendingSpot.part.Position + Vector3.new(0, 12, 0)))
+                        end
+                    end
+                    xmas.visitedChimneys[pendingSpot.key] = os.clock()
+                    task.wait(0.3)
+                    readChristmasInventory(true)
+                    local _, remRings = collectChimneysOnIsland(npModel, npPos)
+                    if (xmas.hadCarryingGiftThisBatch and not xmas.carryingGift and remRings == 0) then
+                        xmas.lastDeliverDoneAt = os.clock()
+                        xmas.activeDeliverySessionUntil = 0
+                        xmas.hadCarryingGiftThisBatch = false
+                        xmas.santaLastVisitedBatch = false
+                        table.clear(xmas.visitedChimneys)
+                        setXmasStatus("✅ Đã hoàn thành đợt Giao Quà Ống Khói (+Candy)!")
+                    end
+                    return true
+                else
+                    xmas.lastDeliverDoneAt = os.clock()
+                    xmas.activeDeliverySessionUntil = 0
+                    xmas.hadCarryingGiftThisBatch = false
+                    xmas.santaLastVisitedBatch = false
+                    table.clear(xmas.visitedChimneys)
+                    setXmasStatus("✅ Đã ghé hết các Ống Khói (+Candy), chờ lượt sau!")
+                    return false
+                end
             end
-            if (now - xmas.lastDeliverDoneAt) < 1800 and not xmas.carryingGift then
+            if (now - xmas.lastDeliverDoneAt) < 1800 and not deliveryActive then
                 return false
             end
-            if (now - xmas.lastSantaAt) < 8.0 then
+            if now < xmas.lastSantaRetryAt or (now - xmas.lastSantaAt) < 8.0 then
                 return false
             end
-            local santaNpc, santaPos = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
+            local santaNpc, santaPos = findSantaNpcStrict(npModel, npPos)
             if not santaNpc then return false end
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and (hrp.Position - santaPos).Magnitude > 16 then
+            if hrp and (hrp.Position - santaPos).Magnitude > 14 then
                 setXmasStatus("🎅 Đang bay gặp Santa Claus nhận quà giao 8 Ống Khói...")
                 toTarget(CFrame.new(santaPos + Vector3.new(0, 2.5, 4)))
                 return true
             end
             xmas.lastSantaAt = now
-            stopFarmMovement()
-            triggerPromptOrTouch(santaNpc, false)
-            task.wait(0.3)
-            clickDialogueConfirmOnce(santaNpc)
+            local sawCooldown = talkToSantaForDelivery(santaNpc)
             task.wait(0.45)
             readChristmasInventory(true)
-            if xmas.carryingGift then
+            local allAfter, ringsAfter = collectChimneysOnIsland(npModel, npPos)
+            if xmas.carryingGift or ringsAfter > 0 then
                 table.clear(xmas.visitedChimneys)
-            else
+                xmas.hadCarryingGiftThisBatch = xmas.carryingGift
+                xmas.activeDeliverySessionUntil = os.clock() + 240
+                xmas.santaLastVisitedBatch = true
+                xmas.lastSantaRetryAt = 0
+                setXmasStatus("🎅 Đã nhận nhiệm vụ giao 8 Ống Khói từ Santa — bắt đầu đi giao!")
+            elseif sawCooldown then
                 xmas.lastDeliverDoneAt = os.clock()
+                xmas.activeDeliverySessionUntil = 0
+                setXmasStatus("⏳ Nhiệm vụ Ống Khói đang hồi 30 phút.")
+            elseif #allAfter > 0 then
+                table.clear(xmas.visitedChimneys)
+                xmas.hadCarryingGiftThisBatch = false
+                xmas.activeDeliverySessionUntil = os.clock() + 180
+                xmas.lastSantaRetryAt = 0
+                setXmasStatus("🎅 Bắt đầu bay kiểm tra & giao Quà qua các Ống Khói North Pole...")
+            else
+                xmas.lastSantaRetryAt = os.clock() + 15
             end
             return true
         end
@@ -32521,7 +32904,7 @@ end)()
                         setXmasStatus("🎅 Đang bay qua North Pole nhận quà Santa (+Kẹo)...")
                         return true
                     end
-                    local santaNpc = findLiveNpcByKeywords({ "santa", "santa claus" }, npPos)
+                    local santaNpc = findSantaNpcStrict(npModel, npPos)
                     if (not xmas.carryingGift) and not santaNpc then
                         xmas.santaMissingUntil = os.clock() + 300
                     elseif runChimneyDeliveryStep(npModel, npPos) then
