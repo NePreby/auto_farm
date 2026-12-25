@@ -11783,6 +11783,7 @@ end)()
         end
 
         local clickedSpin = false
+        local detectedCooldownSec = nil
         if wheelGui then
             local rollBtn, closeBtn = nil, nil
             for _, d in ipairs(wheelGui:GetDescendants()) do
@@ -11797,6 +11798,26 @@ end)()
                         and tLow:find("%f[%d]250%f[%D]") and not tLow:find("robux", 1, true)
                         and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)) then
                         rollBtn = d
+                    end
+                end
+            end
+            if not rollBtn then
+                for _, d in ipairs(wheelGui:GetDescendants()) do
+                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and type(d.Text) == "string" and #d.Text >= 4 then
+                        local tl = d.Text
+                        local hh, mm, ss = tl:match("(%d+):(%d+):(%d+)")
+                        if hh and mm and ss then
+                            detectedCooldownSec = tonumber(hh) * 3600 + tonumber(mm) * 60 + tonumber(ss)
+                        else
+                            local m2, s2 = tl:match("(%d+):(%d+)")
+                            if m2 and s2 then
+                                detectedCooldownSec = tonumber(m2) * 60 + tonumber(s2)
+                            elseif type(parseGachaCooldownSeconds) == "function" then
+                                local parsed = parseGachaCooldownSeconds(tl)
+                                if parsed and parsed > 0 then detectedCooldownSec = parsed end
+                            end
+                        end
+                        if detectedCooldownSec and detectedCooldownSec > 0 then break end
                     end
                 end
             end
@@ -11822,7 +11843,7 @@ end)()
         if _G.AutoStoreFruit ~= false and FruitStorage.StoreNow then
             task.delay(0.6, function() FruitStorage.StoreNow(false) end)
         end
-        return clickedSpin, wonFruit, (wheelGui ~= nil)
+        return clickedSpin, wonFruit, (wheelGui ~= nil), detectedCooldownSec
     end
 
     local function rollRegularGacha(isManual)

@@ -1687,6 +1687,8 @@
             santaLastVisitedBatch = false,
             lastTreeElfAt = 0,
             nextAutoGachaAt = 0,
+            nextAutoGachaUnix = 0,
+            gachaCdLoaded = false,
             festiveStatus = nil,
             lastDeliverDoneAt = 0,
             candyCampIdx = 1,
@@ -4214,7 +4216,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.2.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.3.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -4433,9 +4435,54 @@
             return false
         end
 
+        local FESTIVE_GACHA_COOLDOWN_SECONDS = 3600 -- 1 giờ / 1 lượt Festive Winter Gacha
+
+        local function getFestiveCooldownRemaining()
+            local nowClock = os.clock()
+            if not xmas.gachaCdLoaded then
+                xmas.gachaCdLoaded = true
+                if type(readfile) == "function" and type(isfile) == "function" then
+                    local okR, raw = pcall(function()
+                        if isfile("HaoToolHub/festive_gacha_cd.txt") then
+                            return tonumber(readfile("HaoToolHub/festive_gacha_cd.txt"))
+                        end
+                        return nil
+                    end)
+                    if okR and type(raw) == "number" and raw > 0 then
+                        xmas.nextAutoGachaUnix = raw
+                    end
+                end
+            end
+            local remClock = math.max(0, (xmas.nextAutoGachaAt or 0) - nowClock)
+            local remUnix = 0
+            local unixNow = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+            if unixNow and (xmas.nextAutoGachaUnix or 0) > unixNow then
+                remUnix = (xmas.nextAutoGachaUnix or 0) - unixNow
+            end
+            return math.max(remClock, remUnix)
+        end
+
+        local function setFestiveCooldown(seconds, persistToDisk)
+            local dur = math.max(1, math.floor(tonumber(seconds) or FESTIVE_GACHA_COOLDOWN_SECONDS))
+            xmas.nextAutoGachaAt = os.clock() + dur
+            local unixNow = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+            if unixNow and persistToDisk then
+                xmas.nextAutoGachaUnix = unixNow + dur
+                if type(writefile) == "function" then
+                    pcall(function()
+                        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                            makefolder("HaoToolHub")
+                        end
+                        writefile("HaoToolHub/festive_gacha_cd.txt", tostring(xmas.nextAutoGachaUnix))
+                    end)
+                end
+            end
+        end
+
         local function rollWinterGacha(isManual)
             local now = os.clock()
-            if not isManual and (not _G.ChristmasAutoGacha or now < xmas.nextAutoGachaAt) then return false end
+            local remCd = getFestiveCooldownRemaining()
+            if not isManual and (not _G.ChristmasAutoGacha or remCd > 0) then return false end
             readChristmasInventory(true)
             local beforeCandy, source = xmas.candy, xmas.candySource
             if not source or beforeCandy < 250 then
@@ -4465,7 +4512,7 @@
 
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp and (hrp.Position - targetCF.Position).Magnitude > 14 then
-                setXmasStatus("🎰 Đang bay tới Zioles mở Festive Gacha (Vòng Quay 250 Kẹo)...")
+                setXmasStatus("🎰 Đang bay tới Zioles quay Festive Gacha (1 giờ / 1 lượt · 250 Kẹo)...")
                 local arrived = manualTeleportTo(targetCF)
                 if arrived then
                     task.wait(0.4)
@@ -4481,37 +4528,31 @@
                 RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
                 return false
             end
-            -- Khi đang đứng cạnh Zioles, quay liền một mạch tới khi < 250 Kẹo (chế độ tự động) để khỏi bay đi bay lại!
-            local maxSpins = isManual and 1 or 10
-            local confirmedSpins = 0
-            for _ = 1, maxSpins do
-                if not isManual and not _G.ChristmasAutoGacha then break end
-                local preSpinCandy = xmas.candy
-                local preSpinSource = xmas.candySource
-                if not preSpinSource or preSpinCandy < 250 then break end
-                local clicked, _, modalOpened = FruitStorage.RollFestiveWinterGacha()
-                task.wait(0.35)
-                readChristmasInventory(true)
-                local spent = preSpinCandy - xmas.candy
-                if clicked and modalOpened and preSpinSource == xmas.candySource and spent >= 200 then
-                    confirmedSpins = confirmedSpins + 1
-                    xmas.festiveStatus = string.format("Đã quay %d lượt tại Zioles (còn %d Kẹo).", confirmedSpins, xmas.candy)
-                    if isManual or xmas.candy < 250 then break end
-                    task.wait(0.25)
-                else
-                    break
-                end
-            end
+
+            -- Festive Winter Gacha: đúng 1 lượt / 1 giờ (xác nhận trừ đúng 250 Kẹo)!
+            local clicked, _, modalOpened, cooldownSec = FruitStorage.RollFestiveWinterGacha()
+            task.wait(0.3)
+            readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
 
-            if confirmedSpins > 0 then
-                xmas.nextAutoGachaAt = os.clock() + 3
+            if clicked and modalOpened and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
+                setFestiveCooldown(FESTIVE_GACHA_COOLDOWN_SECONDS, true)
+                xmas.festiveStatus = string.format("Đã quay 1 lượt (-250 Kẹo, còn %d Kẹo). Lượt sau sau 60:00.", xmas.candy)
                 notify("Festive Gacha", xmas.festiveStatus, 6)
                 return true
             end
 
-            xmas.nextAutoGachaAt = os.clock() + 45
-            xmas.festiveStatus = "Chưa xác nhận trừ Kẹo (250). Không tính lượt."
+            if type(cooldownSec) == "number" and cooldownSec > 0 then
+                local waitCd = math.clamp(math.ceil(cooldownSec) + 5, 30, FESTIVE_GACHA_COOLDOWN_SECONDS)
+                setFestiveCooldown(waitCd, true)
+                xmas.festiveStatus = "Đang hồi Festive Gacha: còn " .. formatClockShort(waitCd)
+                if isManual then notify("Festive Gacha", xmas.festiveStatus, 5) end
+                return false
+            end
+
+            -- Chưa xác nhận được lượt quay (Zioles chưa mở/hồi) -> giãn 5 phút tránh bay lặp mỗi 45s!
+            setFestiveCooldown(300, false)
+            xmas.festiveStatus = "Chưa xác nhận trừ 250 Kẹo. Thử lại sau 05:00."
             if isManual then notify("Festive Gacha", xmas.festiveStatus, 5) end
             return false
         end
@@ -4928,8 +4969,13 @@
             local hourText = EventModule.GetChristmasScanLine(true)
             local festiveText = "Đang tắt"
             if _G.ChristmasAutoGacha then
-                festiveText = xmas.festiveStatus or (not xmas.candyKnown and "Chờ số dư Kẹo"
-                    or (xmas.candy < 250 and "Chưa đủ 250 Kẹo" or "Đủ 250 Kẹo"))
+                local cdRem = getFestiveCooldownRemaining()
+                if cdRem > 0 then
+                    festiveText = "Hồi lượt 1h: còn " .. formatClockShort(cdRem)
+                else
+                    festiveText = xmas.festiveStatus or (not xmas.candyKnown and "Chờ số dư Kẹo"
+                        or (xmas.candy < 250 and "Chưa đủ 250 Kẹo" or "Sẵn sàng (250 Kẹo · 1h/lượt)"))
+                end
             end
             local activeDesc = "Auto Noel và Farm Kẹo đang tắt."
             if _G.AutoChristmasEvent or _G.AutoFarmCandy then
@@ -4983,7 +5029,7 @@
 
         function EventModule.IsWinterGachaReady()
             if _G.ChristmasAutoGacha ~= true then return false end
-            if os.clock() < xmas.nextAutoGachaAt then return false end
+            if getFestiveCooldownRemaining() > 0 then return false end
             readChristmasInventory(false)
             return xmas.candyKnown and xmas.candy >= 250
         end
@@ -4994,6 +5040,8 @@
 
         function EventModule.ResetWinterGachaTimer()
             xmas.nextAutoGachaAt = 0
+            xmas.nextAutoGachaUnix = 0
+            xmas.gachaCdLoaded = true
             xmas.festiveStatus = nil
         end
 

@@ -2014,7 +2014,7 @@ runFeature("Giao diện Sự kiện Noel", function()
     local festive = tab:AddSection("Festive Gacha")
     festive:AddToggle("ChristmasAutoGachaToggle", {
         Title = "Chỉ quay Festive Gacha",
-        Description = "Mỗi lượt cần 250 Kẹo. Bật chế độ này sẽ tắt quay Trái Ngẫu Nhiên 2 giờ.",
+        Description = "Mỗi 1 giờ quay 1 lượt (cần 250 Kẹo). Bật chế độ này sẽ tắt quay Trái Ngẫu Nhiên 2 giờ.",
         Default = _G.ChristmasAutoGacha,
         Callback = function(v)
             _G.ChristmasAutoGacha = v
