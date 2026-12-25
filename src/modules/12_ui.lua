@@ -4339,11 +4339,46 @@ runFeature("Giao diện ESP", function()
         Callback = function(v) _G.ESPChest = v; if not v then clearESPKind("chest") end end,
     })
 
+    local giftEspStatus = ESPTargetSection:AddParagraph({
+        Title = "Trạng thái quét Hộp Quà",
+        Content = "Bật Đánh dấu Hộp Quà (Noel) để kiểm tra.",
+    })
+    bindStatus(ESPTab, giftEspStatus, 2, function()
+        if EventModule and type(EventModule.GetGiftBoxDebugInfo) == "function" then
+            local cnt, note = EventModule.GetGiftBoxDebugInfo()
+            local tail = (note ~= "") and ("\nGần nhất: " .. note) or "\n(Chưa có ghi chú vật gần.)"
+            return string.format("Khớp hiện tại: %d hộp%s", cnt, tail)
+        end
+        return "Chưa nạp bộ quét Noel."
+    end)
+
     ESPTargetSection:AddToggle("ESPGiftBoxToggle", {
         Title = "Đánh dấu Hộp Quà (Noel)",
         Description = "Tái dùng bộ quét Hộp Quà (loại rương & hộp trang trí, tối đa 20 hộp gần nhất).",
         Default = _G.ESPGiftBox,
         Callback = function(v) _G.ESPGiftBox = v; if not v then clearESPKind("giftbox") end end,
+    })
+
+    ESPTargetSection:AddToggle("ESPGiftBoxDebugToggle", {
+        Title = "ESP Chẩn đoán vật quanh đây (100m)",
+        Description = "Hiện tạm tên + cờ [PE/SP/HL/PP/TT/CD/HUM] của vật gần để xác định đúng tên hộp quà.",
+        Default = _G.ESPGiftBoxDebug,
+        Callback = function(v) _G.ESPGiftBoxDebug = v; if not v then clearESPKind("giftbox_dbg") end end,
+    })
+
+    ESPTargetSection:AddButton({
+        Title = "Quét & Copy vật quanh đây (90m)",
+        Callback = function()
+            task.spawn(function()
+                if not (EventModule and type(EventModule.ProbeNearbyGiftObjects) == "function") then return end
+                local payload, rows = EventModule.ProbeNearbyGiftObjects(90)
+                local copyFn = (type(setclipboard) == "function" and setclipboard)
+                    or (type(toclipboard) == "function" and toclipboard)
+                if copyFn then pcall(copyFn, payload) end
+                local head = (#rows > 0) and rows[1].line or "Không thấy vật ứng viên trong 90m."
+                notify("Probe Hộp Quà (" .. tostring(#rows) .. " vật)", head .. (copyFn and "\n(Đã copy clipboard + lưu gift_probe.txt)" or "\n(Đã lưu HaoToolHub/gift_probe.txt)"), 7)
+            end)
+        end,
     })
 
     ESPTargetSection:AddToggle("ESPFlowerToggle", {
@@ -4410,12 +4445,13 @@ runFeature("Giao diện ESP", function()
             _G.ESPBoss = false
             _G.ESPChest = false
             _G.ESPGiftBox = false
+            _G.ESPGiftBoxDebug = false
             _G.ESPFlower = false
             _G.ESPIsland = false
             _G.FruitESP = false
             for _, optionId in ipairs({
                 "ESPPlayerToggle", "ESPMobToggle", "ESPBossToggle",
-                "ESPChestToggle", "ESPGiftBoxToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
+                "ESPChestToggle", "ESPGiftBoxToggle", "ESPGiftBoxDebugToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
             }) do
                 local option = Fluent.Options and Fluent.Options[optionId]
                 if option and option.SetValue then pcall(function() option:SetValue(false) end) end
@@ -5226,6 +5262,7 @@ local teleportOptionMap = {
         ESPBossToggle = "ESPBoss",
         ESPChestToggle = "ESPChest",
         ESPGiftBoxToggle = "ESPGiftBox",
+        ESPGiftBoxDebugToggle = "ESPGiftBoxDebug",
         ESPFlowerToggle = "ESPFlower",
         ESPIslandToggle = "ESPIsland",
         ESPDistSlider = "ESPDistance",

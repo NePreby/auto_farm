@@ -189,7 +189,7 @@ task.spawn(function()
     local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local anyEsp = _G.ESPPlayer or _G.ESPMob or _G.ESPBoss or _G.FruitESP
-            or _G.ESPChest or _G.ESPGiftBox or _G.ESPFlower or _G.ESPIsland
+            or _G.ESPChest or _G.ESPGiftBox or _G.ESPGiftBoxDebug or _G.ESPFlower or _G.ESPIsland
         if not anyEsp then
             if espWasActive then
                 espWasActive = false
@@ -283,6 +283,19 @@ task.spawn(function()
                         seen[targetObj] = true
                         local label = entry.isSparkle and "🎁 Hộp Quà" or "📦 Quà (Prompt)"
                         createESP(targetObj, "giftbox", giftColor, label)
+                    end
+                end
+            end
+
+            if _G.ESPGiftBoxDebug and EventModule and type(EventModule.ProbeNearbyGiftObjects) == "function" then
+                local _, dbgEntries = EventModule.ProbeNearbyGiftObjects(100)
+                local dbgColor = Color3.fromRGB(255, 165, 0)
+                for _, row in ipairs(dbgEntries) do
+                    local obj = row.obj
+                    if obj and obj.Parent and not seen[obj] then
+                        seen[obj] = true
+                        local fl = (row.flagStr and row.flagStr ~= "") and (" [" .. row.flagStr .. "]") or ""
+                        createESP(obj, "giftbox_dbg", dbgColor, "? " .. obj.Name .. fl)
                     end
                 end
             end

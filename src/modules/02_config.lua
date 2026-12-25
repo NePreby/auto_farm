@@ -134,6 +134,7 @@ setDefault("ESPMob", false)
 setDefault("ESPBoss", false)
 setDefault("ESPChest", false)
 setDefault("ESPGiftBox", false)
+setDefault("ESPGiftBoxDebug", false)
 setDefault("ESPFlower", false)
 setDefault("ESPIsland", false)
 setDefault("ESPDistance", 2000)
@@ -347,7 +348,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSoulGuitar", "SoulGuitarAutoHopFullMoon", "SoulGuitarAutoMaterials", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoRaceV4", "AutoRaceV4SailMirage", "AutoRaceV4KillTrialPvP", "AutoRaceV4Train", "AutoRaceV4HopFullMoon", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "AutoBuyChipOnDupFruit", "AutoRaidOnDupFruit", "FruitESP", "AutoGachaFruit",
-    "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPGiftBox", "ESPFlower",
+    "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPGiftBox", "ESPGiftBoxDebug", "ESPFlower",
     "ESPIsland", "ESPDistance", "ESPTeamCheck",
     "WalkSpeedHack", "WalkSpeedVal", "JumpPowerHack", "JumpPowerVal",
     "InfiniteJump", "InfiniteEnergy", "AntiAFK",

@@ -2641,7 +2641,17 @@
                 or lowName:find("noelbox", 1, true) ~= nil
                 or lowName:find("surprise", 1, true) ~= nil
                 or lowName:find("mysterybox", 1, true) ~= nil
+                or lowName:find("mysterygift", 1, true) ~= nil
                 or lowName:find("parcel", 1, true) ~= nil
+                or lowName:find("bloxmas", 1, true) ~= nil
+                or lowName:find("candybox", 1, true) ~= nil
+                or lowName:find("candygift", 1, true) ~= nil
+                or lowName:find("eventbox", 1, true) ~= nil
+                or lowName:find("eventgift", 1, true) ~= nil
+                or lowName:find("rewardbox", 1, true) ~= nil
+                or lowName:find("lootbox", 1, true) ~= nil
+                or lowName:find("breakablebox", 1, true) ~= nil
+                or lowName:find("wrappedgift", 1, true) ~= nil
             )
         end
 
@@ -2943,31 +2953,44 @@
                     or cl == "giftspawns" or cl == "presentspawns" or cl == "drops") then
                     inDynamic = true
                 elseif cl:find("decor", 1, true) or cl:find("scenery", 1, true)
-                    or cl:find("furniture", 1, true) or cl:find("house", 1, true)
-                    or cl:find("building", 1, true) or cl:find("tree", 1, true) then
+                    or cl:find("furniture", 1, true) then
                     inDecor = true
                 end
                 cur = cur.Parent
+            end
+
+            -- Highlight trên hộp nhỏ (không phải NPC/rương) là tín hiệu mạnh (hộp quà lóe sáng / đánh trúng chớp đỏ).
+            if not hasSparkle and targetObj:FindFirstChildWhichIsA("Highlight", true) ~= nil then
+                hasSparkle = true
+            end
+            if not hasDamageable and targetObj.GetAttributes then
+                for ak, av in pairs(targetObj:GetAttributes()) do
+                    local akl = string.lower(tostring(ak))
+                    if (akl:find("health", 1, true) or akl == "hp" or akl:find("hit", 1, true)
+                        or akl:find("durab", 1, true) or akl:find("break", 1, true)
+                        or akl:find("gift", 1, true) or akl:find("present", 1, true)
+                        or akl:find("candy", 1, true)) and av ~= false and av ~= 0 then
+                        hasDamageable = true
+                        break
+                    end
+                end
             end
 
             -- Loại bỏ hộp quà xếp cạnh gian hàng NPC (Yêu tinh tham lam / Santa / Tree Elf) trừ khi có máu/hạt lấp lánh thật!
             if npcsFolder and not (hasDamageable or hasSparkle) then
                 for _, npc in ipairs(npcsFolder:GetChildren()) do
                     local nPart = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChildWhichIsA("BasePart", true)
-                    if nPart and (nPart.Position - bp.Position).Magnitude <= 26 then
+                    if nPart and (nPart.Position - bp.Position).Magnitude <= 18 then
                         return 0
                     end
                 end
             end
 
-            -- Hộp quà trang trí không có hạt lấp lánh thật, không có máu và không có Prompt tương tác -> luôn chấm 0 điểm!
-            if inDecor and not (hasDamageable or hasSparkle) then
+            -- Hộp quà trang trí không có hạt lấp lánh thật, không có máu và không có Prompt tương tác -> chấm 0 điểm!
+            if inDecor and not (hasDamageable or hasSparkle or hasInteractive) then
                 return 0
             end
             if not (hasDamageable or hasSparkle or hasInteractive) then
-                return 0
-            end
-            if inMap and not (hasDamageable or hasSparkle or hasInteractive) then
                 return 0
             end
 
@@ -3007,16 +3030,24 @@
                 end
 
                 local extSparklePts = {}
+                local function pushSparkPos(pos)
+                    if pos and (pos - hrp.Position).Magnitude <= 3200 then
+                        table.insert(extSparklePts, pos)
+                    end
+                end
                 local function recordExternalSparkle(container)
                     if not container then return end
                     for _, d in ipairs(container:GetDescendants()) do
-                        if (d:IsA("ParticleEmitter") or d:IsA("Sparkles")) then
-                            local host = d.Parent
-                            while host and host:IsA("Attachment") do host = host.Parent end
-                            if host and host:IsA("BasePart") then
-                                local hl = string.lower(host.Name)
-                                if not isExcludedPropName(hl) and (host.Position - hrp.Position).Magnitude <= 2800 then
-                                    table.insert(extSparklePts, host.Position)
+                        if d:IsA("ParticleEmitter") or d:IsA("Sparkles") then
+                            -- Không lọc host theo tên "vfx"/"indicator"/"effect" vì Blox Fruits gắn hạt rời đúng vào part VFX!
+                            local p = d.Parent
+                            if p and p:IsA("Attachment") then
+                                local okW, wp = pcall(function() return p.WorldPosition end)
+                                if okW and wp then pushSparkPos(wp) end
+                            else
+                                while p and p:IsA("Attachment") do p = p.Parent end
+                                if p and p:IsA("BasePart") then
+                                    pushSparkPos(p.Position)
                                 end
                             end
                         end
@@ -3024,13 +3055,17 @@
                 end
                 recordExternalSparkle(workspace:FindFirstChild("Effects"))
                 recordExternalSparkle(workspace:FindFirstChild("_WorldOrigin"))
+                recordExternalSparkle(workspace.Terrain)
+                recordExternalSparkle(workspace.CurrentCamera)
                 for _, wCh in ipairs(workspace:GetChildren()) do
-                    if (wCh:IsA("ParticleEmitter") or wCh:IsA("Sparkles")) then
-                        -- direct workspace emitter ignored
-                    elseif wCh:IsA("BasePart") and not isExcludedPropName(string.lower(wCh.Name))
-                        and (wCh.Position - hrp.Position).Magnitude <= 2800 then
+                    if wCh:IsA("BasePart") and (wCh.Position - hrp.Position).Magnitude <= 3200 then
                         if wCh:FindFirstChildWhichIsA("ParticleEmitter", true) or wCh:FindFirstChildWhichIsA("Sparkles", true) then
-                            table.insert(extSparklePts, wCh.Position)
+                            pushSparkPos(wCh.Position)
+                        end
+                    elseif wCh:IsA("Attachment") then
+                        if wCh:FindFirstChildWhichIsA("ParticleEmitter", true) or wCh:FindFirstChildWhichIsA("Sparkles", true) then
+                            local okW, wp = pcall(function() return wCh.WorldPosition end)
+                            if okW and wp then pushSparkPos(wp) end
                         end
                     end
                 end
@@ -3060,7 +3095,8 @@
                                 local mLow = string.lower(curM.Name)
                                 if isExcludedPropName(mLow) then break end
                                 local okE, ext = pcall(function() return curM:GetExtentsSize() end)
-                                if okE and ext and math.max(ext.X, ext.Y, ext.Z) > 28 then break end
+                                if okE and ext and math.max(ext.X, ext.Y, ext.Z) > 20 then break end
+                                if #curM:GetChildren() > 16 then break end
                                 bestM = curM
                                 curM = curM.Parent
                             end
@@ -3086,7 +3122,7 @@
 
                 local function hasExternalSparkleNear(pos)
                     for i = 1, #extSparklePts do
-                        if (extSparklePts[i] - pos).Magnitude <= 8.5 then
+                        if (extSparklePts[i] - pos).Magnitude <= 10.0 then
                             return true
                         end
                     end
@@ -3122,11 +3158,23 @@
                         or (npPos ~= nil and (bp.Position - npPos).Magnitude <= 1100)
 
                     local extSpark = hasExternalSparkleNear(bp.Position)
-                    local sparkleHint = hasRealSparkle(targetObj) or extSpark
+                    local hlHint = targetObj:FindFirstChildWhichIsA("Highlight", true) ~= nil
+                    local sparkleHint = hasRealSparkle(targetObj) or extSpark or hlHint
+                    local hasHpHint = targetObj:FindFirstChildOfClass("Humanoid") ~= nil
+                        or targetObj:FindFirstChild("Health", true) ~= nil
+                        or targetObj:FindFirstChild("HP", true) ~= nil
+                    if not hasHpHint and targetObj.GetAttribute then
+                        hasHpHint = (targetObj:GetAttribute("Health") ~= nil or targetObj:GetAttribute("HP") ~= nil
+                            or targetObj:GetAttribute("Hits") ~= nil or targetObj:GetAttribute("Durability") ~= nil
+                            or targetObj:GetAttribute("Gift") ~= nil or targetObj:GetAttribute("Present") ~= nil)
+                    end
+                    local maxDim = math.max(bp.Size.X, bp.Size.Y, bp.Size.Z)
+                    local minDim = math.max(0.05, math.min(bp.Size.X, bp.Size.Y, bp.Size.Z))
+                    local isCubeLike = (maxDim >= 1.2 and maxDim <= 9.5 and minDim >= 0.7 and (maxDim / minDim) <= 2.6)
                     local nameOk = isBoxNameMatch(lowName, parentLow)
                     if not nameOk then
-                        if not sparkleHint then
-                            if lowName:find("box", 1, true) or lowName:find("crate", 1, true) then
+                        if not (sparkleHint or hasHpHint) then
+                            if lowName:find("box", 1, true) or lowName:find("crate", 1, true) or lowName:find("cube", 1, true) then
                                 noteRejected(targetObj, bp, "no_spark")
                             end
                             return
@@ -3147,6 +3195,9 @@
                         )
                         local hasEventWord = lowName:find("box", 1, true) ~= nil
                             or lowName:find("crate", 1, true) ~= nil
+                            or lowName:find("cube", 1, true) ~= nil
+                            or lowName:find("pack", 1, true) ~= nil
+                            or lowName:find("bundle", 1, true) ~= nil
                             or lowName:find("xmas", 1, true) ~= nil
                             or lowName:find("christmas", 1, true) ~= nil
                             or lowName:find("holiday", 1, true) ~= nil
@@ -3167,21 +3218,22 @@
                             or lowName:find("gold", 1, true) ~= nil
                             or lowName:find("yellow", 1, true) ~= nil
                             or lowName:find("orange", 1, true) ~= nil
-                        if not (hasGiftContainer or hasBoxPart or hasEventWord or inNorthPole) then
+                        -- Nhận diện hộp khối lập phương có lấp lánh thật / có máu ở MỌI đảo (kể cả tên ngẫu nhiên)!
+                        if not (hasGiftContainer or hasBoxPart or hasEventWord or inNorthPole or hasHpHint or (sparkleHint and isCubeLike)) then
                             noteRejected(targetObj, bp, "spark_unmatched")
                             return
                         end
                     end
-                    if not nameOk and bp.Size.Y < 0.35 and not inNorthPole then
+                    if not nameOk and bp.Size.Y < 0.35 and not inNorthPole and not hasHpHint then
                         noteRejected(targetObj, bp, "flat")
                         return
                     end
 
-                    -- Chống chạm rương Beli: bỏ qua mọi ứng viên nằm sát Rương vàng/bạc/kim cương (< 14 studs) trừ khi chắc chắn có Humanoid hoặc tên Gift/Present
+                    -- Chống chạm rương Beli (< 10 studs) trừ khi chắc chắn có Humanoid hoặc tên Gift/Present
                     local hasHumMob = targetObj:FindFirstChildOfClass("Humanoid") ~= nil
                     if (not hasHumMob) and (not isGiftOrPresentWord(lowName)) then
                         for _, cPos in ipairs(chestPositions) do
-                            if (cPos - bp.Position).Magnitude < 14 then
+                            if (cPos - bp.Position).Magnitude < 10 then
                                 noteRejected(targetObj, bp, "near_chest")
                                 return
                             end
@@ -3269,10 +3321,10 @@
                             if isl:IsA("Model") or isl:IsA("BasePart") then
                                 local okP, piv = pcall(function() return isl:GetPivot() end)
                                 if okP and piv then
-                                    nearIsland = ((piv.Position - hrp.Position).Magnitude <= 2400)
+                                    nearIsland = ((piv.Position - hrp.Position).Magnitude <= 3500)
                                 end
                             end
-                            scanDepth(isl, nearIsland and 12 or 4)
+                            scanDepth(isl, nearIsland and 16 or 5)
                         end
                     end
                 end
@@ -3425,6 +3477,120 @@
                 end
             end
             return results
+        end
+
+        function EventModule.GetGiftBoxDebugInfo()
+            return tonumber(xmas.lastScanCount) or 0, tostring(xmas.lastProbeNote or "")
+        end
+
+        function EventModule.ProbeNearbyGiftObjects(maxDist)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then return "Chưa có nhân vật.", {} end
+            local radius = math.max(20, tonumber(maxDist) or 90)
+            local myChar = Player.Character
+            local chestFolder = workspace:FindFirstChild("ChestModels")
+            local npcsFolder = workspace:FindFirstChild("NPCs")
+            local cs = nil
+            pcall(function() cs = game:GetService("CollectionService") end)
+            local rows = {}
+            local seenP = {}
+            local function scanRoot(container)
+                if not container then return end
+                for _, d in ipairs(container:GetDescendants()) do
+                    if (d:IsA("Model") or d:IsA("BasePart")) and not seenP[d] then
+                        if not (myChar and d:IsDescendantOf(myChar))
+                            and not (chestFolder and d:IsDescendantOf(chestFolder))
+                            and not (npcsFolder and d:IsDescendantOf(npcsFolder)) then
+                            local p = d:IsA("BasePart") and d or (d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)))
+                            if p and p:IsA("BasePart") then
+                                local dist = (p.Position - hrp.Position).Magnitude
+                                if dist <= radius then
+                                    local dl = string.lower(d.Name)
+                                    local hasPE = d:FindFirstChildWhichIsA("ParticleEmitter", true) ~= nil
+                                    local hasSP = d:FindFirstChildWhichIsA("Sparkles", true) ~= nil
+                                    local hasHL = d:FindFirstChildWhichIsA("Highlight", true) ~= nil
+                                    local hasPL = d:FindFirstChildWhichIsA("PointLight", true) ~= nil
+                                    local hasPP = d:FindFirstChildWhichIsA("ProximityPrompt", true) ~= nil
+                                    local hasTT = d:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil
+                                    local hasCD = d:FindFirstChildWhichIsA("ClickDetector", true) ~= nil
+                                    local hasHUM = d:FindFirstChildOfClass("Humanoid") ~= nil
+                                    local hasSM = d:FindFirstChildWhichIsA("SpecialMesh", true) ~= nil
+                                    local maxDim = math.max(p.Size.X, p.Size.Y, p.Size.Z)
+                                    local minDim = math.max(0.05, math.min(p.Size.X, p.Size.Y, p.Size.Z))
+                                    local cubeLike = (maxDim >= 1.0 and maxDim <= 9.5 and minDim >= 0.7 and (maxDim / minDim) <= 2.8)
+                                    local nameHit = dl:find("gift", 1, true) or dl:find("present", 1, true)
+                                        or dl:find("box", 1, true) or dl:find("xmas", 1, true) or dl:find("christmas", 1, true)
+                                        or dl:find("holiday", 1, true) or dl:find("candy", 1, true) or dl:find("crate", 1, true)
+                                        or dl:find("reward", 1, true) or dl:find("drop", 1, true) or dl:find("cube", 1, true)
+                                        or dl:find("ribbon", 1, true) or dl:find("bow", 1, true) or dl:find("wrap", 1, true)
+                                    if (hasPE or hasSP or hasHL or hasPP or hasTT or hasCD or hasHUM or nameHit or cubeLike) and maxDim <= 14 then
+                                        seenP[d] = true
+                                        local flags = {}
+                                        if hasPE then table.insert(flags, "PE") end
+                                        if hasSP then table.insert(flags, "SP") end
+                                        if hasHL then table.insert(flags, "HL") end
+                                        if hasPL then table.insert(flags, "PL") end
+                                        if hasPP then table.insert(flags, "PP") end
+                                        if hasTT then table.insert(flags, "TT") end
+                                        if hasCD then table.insert(flags, "CD") end
+                                        if hasHUM then table.insert(flags, "HUM") end
+                                        if hasSM then table.insert(flags, "SM") end
+                                        local tags = {}
+                                        if cs and cs.GetTags then
+                                            local okT, tList = pcall(function() return cs:GetTags(d) end)
+                                            if okT and type(tList) == "table" then tags = tList end
+                                        end
+                                        local attrs = {}
+                                        if d.GetAttributes then
+                                            for ak in pairs(d:GetAttributes()) do table.insert(attrs, tostring(ak)) end
+                                        end
+                                        if #flags > 0 or #tags > 0 or #attrs > 0 or nameHit then
+                                            table.insert(rows, {
+                                                obj = d,
+                                                part = p,
+                                                dist = dist,
+                                                flagStr = table.concat(flags, ","),
+                                                priority = (nameHit and 3 or 0) + ((hasPE or hasSP or hasHL) and 3 or 0) + ((hasPP or hasTT or hasCD or hasHUM) and 2 or 0) + (#tags > 0 and 1 or 0),
+                                                line = string.format("[%.0fm] %s (%s) sz=%.1f,%.1f,%.1f tr=%.2f [%s] t=[%s] a=[%s]",
+                                                    dist, d:GetFullName(), d.ClassName,
+                                                    p.Size.X, p.Size.Y, p.Size.Z, p.Transparency,
+                                                    table.concat(flags, ","), table.concat(tags, ","), table.concat(attrs, ",")),
+                                            })
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            scanRoot(workspace)
+            table.sort(rows, function(a, b)
+                if a.priority ~= b.priority then return a.priority > b.priority end
+                return a.dist < b.dist
+            end)
+            local npModel = findNorthPoleIsland()
+            local out = { string.format("HAOTOOL v5.9.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+                tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
+            local top = {}
+            for i = 1, math.min(25, #rows) do
+                table.insert(out, rows[i].line)
+                if i <= 16 then table.insert(top, rows[i]) end
+            end
+            local payload = table.concat(out, "\n")
+            if type(writefile) == "function" then
+                pcall(function()
+                    if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                        makefolder("HaoToolHub")
+                    end
+                    writefile("HaoToolHub/gift_probe.txt", payload)
+                end)
+            end
+            if #rows > 0 then
+                xmas.lastProbeNote = rows[1].line:sub(1, 90)
+                warn("[HAOTOOL GIFT PROBE] " .. rows[1].line)
+            end
+            return payload, top
         end
 
         local function collectNearbyBrokenBoxDrops(centerPos, radius)
