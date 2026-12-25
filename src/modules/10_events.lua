@@ -3120,6 +3120,22 @@
             return score
         end
 
+        local GIFT_MESH_ID = "11916960988"
+        local GIFT_PE_TEX_IDS = { "6771603211", "4510290214", "1075864321" }
+
+        local function hasVerifiedGiftTexture(inst)
+            if not inst then return false end
+            for _, d in ipairs(inst:GetDescendants()) do
+                if d:IsA("ParticleEmitter") then
+                    local tx = tostring(d.Texture or "")
+                    for _, id in ipairs(GIFT_PE_TEX_IDS) do
+                        if tx:find(id, 1, true) then return true end
+                    end
+                end
+            end
+            return false
+        end
+
         local function findBestBreakableGiftBox(npModel, npPos, hrp)
             if not hrp then return nil, nil, math.huge end
             local now = os.clock()
@@ -3127,12 +3143,87 @@
             local enemiesFolder = workspace:FindFirstChild("Enemies")
             local mapFolder = workspace:FindFirstChild("Map")
             local npcsFolder = workspace:FindFirstChild("NPCs")
-            -- Quét toàn bộ workspace (trừ Terrain/Chests/NPCs/Boats) + bắt hạt lấp lánh gắn trong hay đặt rời gần hộp (cache mỗi 0.9s)
-            if (now - xmas.boxScanAt) >= 0.9 then
+            -- Quét nhanh trực tiếp workspace.ChristmasGiftBoxes & tag M1HitRegistry (v31.0.1 ground truth), fallback quét rộng chỉ khi trống (cache 0.55s)
+            if (now - xmas.boxScanAt) >= 0.55 then
                 xmas.boxScanAt = now
                 local rebuilt = {}
                 local seen = {}
-                local chestFolder = workspace:FindFirstChild("ChestModels")
+
+                local function pushVerifiedGift(rawInst, giftFolder)
+                    if not rawInst or not rawInst.Parent then return end
+                    local body = nil
+                    if rawInst:IsA("BasePart") then
+                        body = rawInst
+                    elseif rawInst:IsA("Model") or rawInst:IsA("Folder") then
+                        local bb = rawInst:FindFirstChild("BoxBody", true)
+                        if bb and bb:IsA("BasePart") then
+                            body = bb
+                        else
+                            body = pickBestVisibleBoxPart(rawInst)
+                        end
+                    end
+                    if not body or not body.Parent or body.Transparency >= 0.92 then return end
+                    local owner = (body.Parent and body.Parent:IsA("Model") and body.Parent ~= workspace and body.Parent ~= giftFolder)
+                        and body.Parent or rawInst
+                    if not owner or not owner.Parent or seen[owner] then return end
+                    if owner:IsA("Folder") then owner = body end
+                    seen[owner] = true
+                    seen[rawInst] = true
+                    seen[body] = true
+                    table.insert(rebuilt, { obj = owner, part = body, score = 300 })
+                end
+
+                -- 1) Đường dẫn chính thức: workspace.ChristmasGiftBoxes -> ChristmasGiftBox -> GiftBox -> BoxBody
+                local giftFolder = workspace:FindFirstChild("ChristmasGiftBoxes")
+                if giftFolder then
+                    local matchedInFolder = 0
+                    for _, d in ipairs(giftFolder:GetDescendants()) do
+                        if d:IsA("BasePart") and (string.lower(d.Name) == "boxbody"
+                            or (d:IsA("MeshPart") and tostring(d.MeshId or ""):find(GIFT_MESH_ID, 1, true) ~= nil)) then
+                            pushVerifiedGift(d, giftFolder)
+                            matchedInFolder = matchedInFolder + 1
+                        end
+                    end
+                    if matchedInFolder == 0 then
+                        for _, ch in ipairs(giftFolder:GetChildren()) do
+                            pushVerifiedGift(ch, giftFolder)
+                        end
+                    end
+                end
+
+                -- 2) Tag chính thức: CollectionService:GetTagged("M1HitRegistry") khớp MeshId 11916960988 / BoxBody / PE texture hộp quà
+                pcall(function()
+                    local cs = game:GetService("CollectionService")
+                    if cs and cs.GetTagged then
+                        for _, inst in ipairs(cs:GetTagged("M1HitRegistry")) do
+                            if inst and inst.Parent then
+                                local inGiftRoot = (giftFolder ~= nil and inst:IsDescendantOf(giftFolder))
+                                local isMeshMatch = inst:IsA("MeshPart") and tostring(inst.MeshId or ""):find(GIFT_MESH_ID, 1, true) ~= nil
+                                local isBoxBodyNamed = string.lower(inst.Name) == "boxbody"
+                                    and inst.Parent ~= nil
+                                    and (string.lower(inst.Parent.Name):find("gift", 1, true) ~= nil
+                                        or string.lower(inst.Parent.Name):find("present", 1, true) ~= nil)
+                                local isPeMatch = false
+                                if not (inGiftRoot or isMeshMatch or isBoxBodyNamed) then
+                                    local hostM = (inst.Parent and inst.Parent:IsA("Model") and inst.Parent ~= workspace) and inst.Parent or inst
+                                    isPeMatch = hasVerifiedGiftTexture(hostM)
+                                end
+                                if inGiftRoot or isMeshMatch or isBoxBodyNamed or isPeMatch then
+                                    pushVerifiedGift(inst, giftFolder)
+                                end
+                            end
+                        end
+                    end
+                end)
+
+                if #rebuilt > 0 then
+                    xmas.boxScanCache = rebuilt
+                    xmas.lastScanCount = #rebuilt
+                    xmas.lastProbeNote = string.format("ChristmasGiftBoxes: %d hộp thật (M1HitRegistry)", #rebuilt)
+                    xmas.exactGiftMode = true
+                else
+                    xmas.exactGiftMode = false
+                    local chestFolder = workspace:FindFirstChild("ChestModels")
                 local chestPositions = {}
                 if chestFolder then
                     for _, ch in ipairs(chestFolder:GetChildren()) do
@@ -3547,6 +3638,7 @@
                         end
                     end)
                 end
+                end
             end
 
             local bestBox, bestPart, bestDist, bestScore = nil, nil, math.huge, -1
@@ -3557,10 +3649,10 @@
                 if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
                     and (not exp or now >= exp) then
                     local d = (bp.Position - hrp.Position).Magnitude
-                    if d <= 3200 then
-                        -- Chỉ chia 2 tầng: (2) Hộp quà lấp lánh / có máu thật, (1) Dự phòng có Prompt; trong cùng tầng LUÔN chọn hộp GẦN NHẤT!
-                        local tierNew = (sc >= 120) and 2 or 1
-                        local tierBest = (bestScore >= 120) and 2 or (bestScore > 0 and 1 or -1)
+                    -- Hộp thật từ ChristmasGiftBoxes / M1HitRegistry (score >= 300): KHÔNG giới hạn 3200m, luôn lao tới hộp gần nhất toàn map!
+                    if sc >= 300 or d <= 3200 then
+                        local tierNew = (sc >= 300) and 3 or ((sc >= 120) and 2 or 1)
+                        local tierBest = (bestScore >= 300) and 3 or ((bestScore >= 120) and 2 or (bestScore > 0 and 1 or -1))
                         if tierNew > tierBest or (tierNew == tierBest and d < bestDist) then
                             bestScore = sc
                             bestDist = d
@@ -3596,6 +3688,7 @@
                             dist = d,
                             score = sc,
                             isSparkle = (sc >= 120),
+                            isExact = (sc >= 300),
                         })
                     end
                 end
@@ -3743,7 +3836,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.0.0 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.0.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -3886,7 +3979,7 @@
                             st = {
                                 firstAt = hitNow, lastProgressAt = hitNow,
                                 lastHp = hpNow, lastCnt = descCnt, lastTrans = transNow, lastColorSig = colorSig,
-                                touchedOnce = false, tookHit = hasRealSparkle(bestBox),
+                                touchedOnce = false, tookHit = (bestPart.Name == "BoxBody") or hasRealSparkle(bestBox),
                             }
                             xmas.boxState[bestBox] = st
                             if bestBox:FindFirstChildWhichIsA("TouchTransmitter", true) ~= nil then
@@ -3919,7 +4012,7 @@
                             st.lastProgressAt = os.clock()
                             st.lastColorSig = colorAfter
                         end
-                        if (not bestBox.Parent) or hpAfter <= 0 or transAfter >= 0.92 then
+                        if (not bestBox.Parent) or (not bestPart.Parent) or hpAfter <= 0 or transAfter >= 0.92 then
                             xmas.ignoredBoxes[bestBox] = os.clock() + 180
                             xmas.boxState[bestBox] = nil
                             xmas.boxScanAt = 0
@@ -4126,7 +4219,7 @@
                 end
             end
             local b, _, bd = findBestBreakableGiftBox(npModel, npPos, hrp)
-            return b ~= nil and bd <= limit
+            return b ~= nil and (xmas.exactGiftMode == true or bd <= limit)
         end
 
         stepCandyMobFarm = function()
