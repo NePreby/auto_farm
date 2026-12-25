@@ -189,7 +189,7 @@ task.spawn(function()
     local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local anyEsp = _G.ESPPlayer or _G.ESPMob or _G.ESPBoss or _G.FruitESP
-            or _G.ESPChest or _G.ESPFlower or _G.ESPIsland
+            or _G.ESPChest or _G.ESPGiftBox or _G.ESPFlower or _G.ESPIsland
         if not anyEsp then
             if espWasActive then
                 espWasActive = false
@@ -273,6 +273,18 @@ task.spawn(function()
                     for _, obj in ipairs(chestFolder:GetChildren()) do markChest(obj) end
                 end
                 for _, obj in ipairs(workspace:GetChildren()) do markChest(obj) end
+            end
+
+            if _G.ESPGiftBox and EventModule and type(EventModule.GetGiftBoxESPTargets) == "function" then
+                local giftColor = _G.ESPGiftBoxColor or Color3.fromRGB(0, 255, 220)
+                for _, entry in ipairs(EventModule.GetGiftBoxESPTargets(maxDistance)) do
+                    local targetObj = entry.obj
+                    if targetObj and targetObj.Parent then
+                        seen[targetObj] = true
+                        local label = entry.isSparkle and "🎁 Hộp Quà" or "📦 Quà (Prompt)"
+                        createESP(targetObj, "giftbox", giftColor, label)
+                    end
+                end
             end
 
             if _G.ESPFlower then

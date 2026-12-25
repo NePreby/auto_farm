@@ -3387,6 +3387,46 @@
             return bestBox, bestPart, bestDist
         end
 
+        function EventModule.GetGiftBoxESPTargets(maxDistance)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then return {} end
+            local limit = math.max(100, tonumber(maxDistance) or 2000)
+            local npModel, npPos = findNorthPoleIsland()
+            -- Tái dùng đúng bộ quét Hộp Quà (cache 0.9s, tự loại rương & hộp trang trí, tự ghi probe nếu 0 hộp).
+            findBestBreakableGiftBox(npModel, npPos, hrp)
+            local now = os.clock()
+            local results = {}
+            for _, item in ipairs(xmas.boxScanCache) do
+                local targetObj, bp = item.obj, item.part
+                local sc = item.score or 0
+                local exp = xmas.ignoredBoxes[targetObj]
+                if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
+                    and (not exp or now >= exp) then
+                    local d = (bp.Position - hrp.Position).Magnitude
+                    if d <= limit then
+                        table.insert(results, {
+                            obj = targetObj,
+                            part = bp,
+                            dist = d,
+                            score = sc,
+                            isSparkle = (sc >= 120),
+                        })
+                    end
+                end
+            end
+            table.sort(results, function(a, b)
+                if a.isSparkle ~= b.isSparkle then return a.isSparkle end
+                return a.dist < b.dist
+            end)
+            -- Giới hạn 20 hộp gần nhất để không chạm trần 31 Highlight của Roblox engine & mượt trên MuMu.
+            if #results > 20 then
+                for i = #results, 21, -1 do
+                    results[i] = nil
+                end
+            end
+            return results
+        end
+
         local function collectNearbyBrokenBoxDrops(centerPos, radius)
             if not centerPos then return false end
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")

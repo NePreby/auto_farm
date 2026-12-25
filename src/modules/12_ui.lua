@@ -4339,6 +4339,13 @@ runFeature("Giao diện ESP", function()
         Callback = function(v) _G.ESPChest = v; if not v then clearESPKind("chest") end end,
     })
 
+    ESPTargetSection:AddToggle("ESPGiftBoxToggle", {
+        Title = "Đánh dấu Hộp Quà (Noel)",
+        Description = "Tái dùng bộ quét Hộp Quà (loại rương & hộp trang trí, tối đa 20 hộp gần nhất).",
+        Default = _G.ESPGiftBox,
+        Callback = function(v) _G.ESPGiftBox = v; if not v then clearESPKind("giftbox") end end,
+    })
+
     ESPTargetSection:AddToggle("ESPFlowerToggle", {
         Title = "Đánh dấu Hoa (Tộc V2)",
         Default = _G.ESPFlower,
@@ -4389,6 +4396,12 @@ runFeature("Giao diện ESP", function()
         Callback = function(v) _G.ESPFruitColor = v end,
     })
 
+    ESPStyleSection:AddColorpicker("ESPGiftBoxColorPick", {
+        Title = "Màu Hộp Quà (Noel)",
+        Default = _G.ESPGiftBoxColor,
+        Callback = function(v) _G.ESPGiftBoxColor = v end,
+    })
+
     ESPStyleSection:AddButton({
         Title = "Tắt và xóa toàn bộ ESP",
         Callback = function()
@@ -4396,12 +4409,13 @@ runFeature("Giao diện ESP", function()
             _G.ESPMob = false
             _G.ESPBoss = false
             _G.ESPChest = false
+            _G.ESPGiftBox = false
             _G.ESPFlower = false
             _G.ESPIsland = false
             _G.FruitESP = false
             for _, optionId in ipairs({
                 "ESPPlayerToggle", "ESPMobToggle", "ESPBossToggle",
-                "ESPChestToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
+                "ESPChestToggle", "ESPGiftBoxToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
             }) do
                 local option = Fluent.Options and Fluent.Options[optionId]
                 if option and option.SetValue then pcall(function() option:SetValue(false) end) end
@@ -5211,6 +5225,7 @@ local teleportOptionMap = {
         ESPMobToggle = "ESPMob",
         ESPBossToggle = "ESPBoss",
         ESPChestToggle = "ESPChest",
+        ESPGiftBoxToggle = "ESPGiftBox",
         ESPFlowerToggle = "ESPFlower",
         ESPIslandToggle = "ESPIsland",
         ESPDistSlider = "ESPDistance",
@@ -5286,6 +5301,7 @@ local teleportOptionMap = {
         ESPMobColorPick = "ESPMobColor",
         ESPBossColorPick = "ESPBossColor",
         ESPFruitColorPick = "ESPFruitColor",
+        ESPGiftBoxColorPick = "ESPGiftBoxColor",
     }
 
 do

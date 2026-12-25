@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "5.8.2"
+local RequestedScriptVersion = "5.8.3"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v5.8.2 — FIX NORTH POLE UNDERWATER DIVE LOOP & SAFE HOVER
+    HAOTOOL | BLOX FRUITS v5.8.3 — GIFT BOX ESP (HIGHLIGHT + BILLBOARD, 20-CAP)
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -1051,6 +1051,7 @@ setDefault("ESPPlayer", false)
 setDefault("ESPMob", false)
 setDefault("ESPBoss", false)
 setDefault("ESPChest", false)
+setDefault("ESPGiftBox", false)
 setDefault("ESPFlower", false)
 setDefault("ESPIsland", false)
 setDefault("ESPDistance", 2000)
@@ -1059,6 +1060,7 @@ setDefault("ESPMobColor", Color3.fromRGB(255, 85, 85))
 setDefault("ESPBossColor", Color3.fromRGB(255, 170, 0))
 setDefault("ESPFruitColor", Color3.fromRGB(170, 0, 255))
 setDefault("ESPChestColor", Color3.fromRGB(255, 255, 0))
+setDefault("ESPGiftBoxColor", Color3.fromRGB(0, 255, 220))
 setDefault("ESPFlowerColor", Color3.fromRGB(255, 100, 200))
 setDefault("ESPTeamCheck", true)
 setDefault("AutoHaki", true)
@@ -1245,7 +1247,7 @@ local TELEPORT_STATE_KEYS = {
     "AutoHaki", "AutoKen", "AutoObsV2", "AutoDodgeBoss", "AutoDodge", "AutoSaberQuest", "AutoElectricV1Quest", "AutoFightingStyleQuest", "SelectedFightingStyleAuto", "AutoFSHopBoss", "AutoSwordQuest", "SelectedSwordAuto", "AutoSwordHopBoss", "AutoSoulGuitar", "SoulGuitarAutoHopFullMoon", "SoulGuitarAutoMaterials", "AutoSecret3000", "AutoSecret3000DoNow", "AutoSecret3000ByMap", "AutoSecret3000Patrol", "AutoSecret3000Hop", "Secret3000Strategy", "SelectedSecretIsland", "Secret3000ESP", "AutoSea2Quest", "AutoSea3Quest", "SelectedFightingStyleShop",
     "AutoRaceV2", "AutoRaceV3", "AutoRaceV4", "AutoRaceV4SailMirage", "AutoRaceV4KillTrialPvP", "AutoRaceV4Train", "AutoRaceV4HopFullMoon", "AutoCyborgRace", "CyborgFistInserted", "CyborgChestHop", "CyborgCollectFruit", "AutoMirageGear", "AutoRaceTrial", "AutoRaceV3Skill",
     "AutoFruitFinder", "AutoCollectFruit", "AutoStoreFruit", "AutoBuyChipOnDupFruit", "AutoRaidOnDupFruit", "FruitESP", "AutoGachaFruit",
-    "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPFlower",
+    "ESPPlayer", "ESPMob", "ESPBoss", "ESPChest", "ESPGiftBox", "ESPFlower",
     "ESPIsland", "ESPDistance", "ESPTeamCheck",
     "WalkSpeedHack", "WalkSpeedVal", "JumpPowerHack", "JumpPowerVal",
     "InfiniteJump", "InfiniteEnergy", "AntiAFK",
@@ -20444,6 +20446,7 @@ end
             ESPMob = false,
             ESPBoss = false,
             ESPChest = false,
+            ESPGiftBox = false,
             ESPFlower = false,
             ESPIsland = false,
             FruitESP = false,
@@ -20465,6 +20468,7 @@ end
             ESPMobToggle = false,
             ESPBossToggle = false,
             ESPChestToggle = false,
+            ESPGiftBoxToggle = false,
             ESPFlowerToggle = false,
             ESPIslandToggle = false,
             FruitESPToggle = false,
@@ -33492,6 +33496,43 @@ end)()
             end
             return bestBox, bestPart, bestDist
         end
+        function EventModule.GetGiftBoxESPTargets(maxDistance)
+            local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            if not hrp then return {} end
+            local limit = math.max(100, tonumber(maxDistance) or 2000)
+            local npModel, npPos = findNorthPoleIsland()
+            findBestBreakableGiftBox(npModel, npPos, hrp)
+            local now = os.clock()
+            local results = {}
+            for _, item in ipairs(xmas.boxScanCache) do
+                local targetObj, bp = item.obj, item.part
+                local sc = item.score or 0
+                local exp = xmas.ignoredBoxes[targetObj]
+                if targetObj and targetObj.Parent and bp and bp.Parent and bp.Transparency < 0.92
+                    and (not exp or now >= exp) then
+                    local d = (bp.Position - hrp.Position).Magnitude
+                    if d <= limit then
+                        table.insert(results, {
+                            obj = targetObj,
+                            part = bp,
+                            dist = d,
+                            score = sc,
+                            isSparkle = (sc >= 120),
+                        })
+                    end
+                end
+            end
+            table.sort(results, function(a, b)
+                if a.isSparkle ~= b.isSparkle then return a.isSparkle end
+                return a.dist < b.dist
+            end)
+            if #results > 20 then
+                for i = #results, 21, -1 do
+                    results[i] = nil
+                end
+            end
+            return results
+        end
         local function collectNearbyBrokenBoxDrops(centerPos, radius)
             if not centerPos then return false end
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
@@ -38712,7 +38753,7 @@ task.spawn(function()
     local espWasActive = false
     while RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
         local anyEsp = _G.ESPPlayer or _G.ESPMob or _G.ESPBoss or _G.FruitESP
-            or _G.ESPChest or _G.ESPFlower or _G.ESPIsland
+            or _G.ESPChest or _G.ESPGiftBox or _G.ESPFlower or _G.ESPIsland
         if not anyEsp then
             if espWasActive then
                 espWasActive = false
@@ -38791,6 +38832,17 @@ task.spawn(function()
                     for _, obj in ipairs(chestFolder:GetChildren()) do markChest(obj) end
                 end
                 for _, obj in ipairs(workspace:GetChildren()) do markChest(obj) end
+            end
+            if _G.ESPGiftBox and EventModule and type(EventModule.GetGiftBoxESPTargets) == "function" then
+                local giftColor = _G.ESPGiftBoxColor or Color3.fromRGB(0, 255, 220)
+                for _, entry in ipairs(EventModule.GetGiftBoxESPTargets(maxDistance)) do
+                    local targetObj = entry.obj
+                    if targetObj and targetObj.Parent then
+                        seen[targetObj] = true
+                        local label = entry.isSparkle and "🎁 Hộp Quà" or "📦 Quà (Prompt)"
+                        createESP(targetObj, "giftbox", giftColor, label)
+                    end
+                end
             end
             if _G.ESPFlower then
                 for _, obj in ipairs(workspace:GetChildren()) do
@@ -42961,6 +43013,12 @@ runFeature("Giao diện ESP", function()
         Default = _G.ESPChest,
         Callback = function(v) _G.ESPChest = v; if not v then clearESPKind("chest") end end,
     })
+    ESPTargetSection:AddToggle("ESPGiftBoxToggle", {
+        Title = "Đánh dấu Hộp Quà (Noel)",
+        Description = "Tái dùng bộ quét Hộp Quà (loại rương & hộp trang trí, tối đa 20 hộp gần nhất).",
+        Default = _G.ESPGiftBox,
+        Callback = function(v) _G.ESPGiftBox = v; if not v then clearESPKind("giftbox") end end,
+    })
     ESPTargetSection:AddToggle("ESPFlowerToggle", {
         Title = "Đánh dấu Hoa (Tộc V2)",
         Default = _G.ESPFlower,
@@ -43003,6 +43061,11 @@ runFeature("Giao diện ESP", function()
         Default = _G.ESPFruitColor,
         Callback = function(v) _G.ESPFruitColor = v end,
     })
+    ESPStyleSection:AddColorpicker("ESPGiftBoxColorPick", {
+        Title = "Màu Hộp Quà (Noel)",
+        Default = _G.ESPGiftBoxColor,
+        Callback = function(v) _G.ESPGiftBoxColor = v end,
+    })
     ESPStyleSection:AddButton({
         Title = "Tắt và xóa toàn bộ ESP",
         Callback = function()
@@ -43010,12 +43073,13 @@ runFeature("Giao diện ESP", function()
             _G.ESPMob = false
             _G.ESPBoss = false
             _G.ESPChest = false
+            _G.ESPGiftBox = false
             _G.ESPFlower = false
             _G.ESPIsland = false
             _G.FruitESP = false
             for _, optionId in ipairs({
                 "ESPPlayerToggle", "ESPMobToggle", "ESPBossToggle",
-                "ESPChestToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
+                "ESPChestToggle", "ESPGiftBoxToggle", "ESPFlowerToggle", "ESPIslandToggle", "FruitESPToggle",
             }) do
                 local option = Fluent.Options and Fluent.Options[optionId]
                 if option and option.SetValue then pcall(function() option:SetValue(false) end) end
@@ -43743,6 +43807,7 @@ local teleportOptionMap = {
         ESPMobToggle = "ESPMob",
         ESPBossToggle = "ESPBoss",
         ESPChestToggle = "ESPChest",
+        ESPGiftBoxToggle = "ESPGiftBox",
         ESPFlowerToggle = "ESPFlower",
         ESPIslandToggle = "ESPIsland",
         ESPDistSlider = "ESPDistance",
@@ -43818,6 +43883,7 @@ local teleportOptionMap = {
         ESPMobColorPick = "ESPMobColor",
         ESPBossColorPick = "ESPBossColor",
         ESPFruitColorPick = "ESPFruitColor",
+        ESPGiftBoxColorPick = "ESPGiftBoxColor",
     }
 do
     local actionSet = {}
