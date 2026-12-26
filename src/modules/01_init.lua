@@ -1,5 +1,5 @@
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "6.4.2"
+local RequestedScriptVersion = "6.4.3"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     -- Khi nạp chồng cùng phòng (autoexec chạy trễ sau queuedLoader hoặc bấm Execute lại): chụp nguyên Auto đang chạy nếu người dùng đã bật trong phiên
@@ -31,7 +31,7 @@ RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v6.4.2 — BLOXMAS WHITE PAD WAIT, RINGED PERSONAL GIFT PICKUP & STORE
+    HAOTOOL | BLOX FRUITS v6.4.3 — CHIMNEY INTERIOR (FIGHT MOB / CLAIM NPC / EXIT UP) & SLEIGH TP
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
