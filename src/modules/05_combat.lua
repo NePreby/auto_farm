@@ -1128,6 +1128,8 @@ function normalizeMobName(name)
     end
     local normalized = string.lower(key)
     normalized = normalized:gsub("%s*%[lv%.?%s*%d+%]%s*", "")
+    normalized = normalized:gsub("%s*%[cấp%.?%s*%d+%]%s*", "")
+    normalized = normalized:gsub("%s*%[cap%.?%s*%d+%]%s*", "")
     normalized = normalized:gsub("%s*%[raid boss%]%s*", "")
     normalized = normalized:gsub("%s*%[boss%]%s*", "")
     normalized = normalized:gsub("^the%s+", "")

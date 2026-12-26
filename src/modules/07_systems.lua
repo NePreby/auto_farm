@@ -11559,9 +11559,9 @@ end)()
         local fired = false
         local gc = getconnections or (getgenv and getgenv().getconnections)
         if type(gc) == "function" then
-            for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
-                local sig = btn[sigName]
-                if sig then
+            for _, sigName in ipairs({"Activated", "MouseButton1Click", "TouchTap"}) do
+                local okS, sig = pcall(function() return btn[sigName] end)
+                if okS and sig then
                     for _, conn in ipairs(gc(sig)) do
                         if conn and type(conn.Fire) == "function" then
                             pcall(function() conn:Fire() end)
@@ -11575,6 +11575,30 @@ end)()
             pcall(function() firesignal(btn.MouseButton1Click) end)
             pcall(function() firesignal(btn.Activated) end)
             fired = true
+        end
+        local menuOpen = (type(RuntimeEnv.HAOTOOL_IS_MENU_OPEN) == "function" and RuntimeEnv.HAOTOOL_IS_MENU_OPEN())
+            or (RuntimeEnv.HAOTOOL_MENU_VISIBLE == true)
+        if (not menuOpen) and not UserInputService:GetFocusedTextBox() then
+            pcall(function()
+                local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+                local ix, iy = 0, 0
+                if not (sg and sg.IgnoreGuiInset) then
+                    local okG, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+                    ix, iy = (okG and inset and inset.X or 0), (okG and inset and inset.Y or 0)
+                end
+                local tx = math.floor(btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5 + ix)
+                local ty = math.floor(btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + iy)
+                if UserInputService.TouchEnabled then
+                    VirtualInputManager:SendTouchEvent(4, 0, tx, ty)
+                    task.wait(0.05)
+                    VirtualInputManager:SendTouchEvent(4, 2, tx, ty)
+                else
+                    VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 0)
+                    task.wait(0.05)
+                    VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 0)
+                end
+                fired = true
+            end)
         end
         return fired
     end
@@ -11684,6 +11708,11 @@ end)()
     local function findWinterGachaGuiInPlayerGui()
         local pg = Player:FindFirstChild("PlayerGui")
         if not pg then return nil end
+        -- Đường dẫn chính thức v31.0.1: PlayerGui.Winter26Gacha_Window
+        local exactGui = pg:FindFirstChild("Winter26Gacha_Window")
+        if exactGui and exactGui:IsA("ScreenGui") and exactGui.Enabled ~= false then
+            return exactGui
+        end
         for _, gui in ipairs(pg:GetChildren()) do
             if gui:IsA("ScreenGui") and gui.Enabled ~= false then
                 local gLow = string.lower(gui.Name)
@@ -11792,14 +11821,22 @@ end)()
         local detectedCooldownSec = nil
         if wheelGui then
             local rollBtn, closeBtn = nil, nil
+            -- Đường dẫn chính thức v31.0.1: Winter26Gacha_Window.Frame.MainGachaUI.Main.Footer.PurchaseButton ("250 Kẹo")
+            local exactBuy = wheelGui:FindFirstChild("PurchaseButton", true)
+            if exactBuy and exactBuy:IsA("GuiButton") and exactBuy.Visible then
+                local buyTxt = readBtnCombinedText(exactBuy)
+                if buyTxt:find("250", 1, true) and not buyTxt:find("robux", 1, true) then
+                    rollBtn = exactBuy
+                end
+            end
             for _, d in ipairs(wheelGui:GetDescendants()) do
                 if d:IsA("GuiButton") and d.Visible then
                     local tLow = readBtnCombinedText(d)
                     local nLow = string.lower(d.Name)
                     local trimmedClose = tLow:gsub("^%s+", ""):gsub("%s+$", "")
-                    if trimmedClose == "đóng" or trimmedClose == "dong" or trimmedClose == "close" or nLow == "close" then
+                    if (not closeBtn) and (trimmedClose == "đóng" or trimmedClose == "dong" or trimmedClose == "close" or nLow == "close") then
                         closeBtn = d
-                    elseif not isSkipOrCancelText(tLow) and not tLow:find("vòng quay", 1, true)
+                    elseif (not rollBtn) and not isSkipOrCancelText(tLow) and not tLow:find("vòng quay", 1, true)
                         and not tLow:find("xem", 1, true)
                         and tLow:find("%f[%d]250%f[%D]") and not tLow:find("robux", 1, true)
                         and (tLow:find("kẹo", 1, true) or tLow:find("keo", 1, true) or tLow:find("candy", 1, true)) then

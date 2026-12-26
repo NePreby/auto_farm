@@ -807,6 +807,11 @@ farmHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
             clearFarmTarget()
             return
         end
+        local ghostTbl = RuntimeEnv.HAOTOOL_GHOST_MOBS
+        if type(ghostTbl) == "table" and ghostTbl[activeFarmTarget] and os.clock() < ghostTbl[activeFarmTarget] then
+            clearFarmTarget()
+            return
+        end
 
         local targetHumanoid = activeFarmTarget:FindFirstChildOfClass("Humanoid")
         local targetRoot = activeFarmTarget:FindFirstChild("HumanoidRootPart")

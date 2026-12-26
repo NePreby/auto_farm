@@ -86,7 +86,7 @@
         "grinch", "pumpkin", "reindeer", "krampus", "holiday",
         "mimic", "greedy", "naughty", "toy", "nutcracker", "gingerbread", "goblin",
         "goon", "boxed", "runaway", "sneaky", "mischief",
-        "shipment", "guard", "coal",
+        "shipment", "coal",
         "gift", "present", "evil elf", "wicked elf",
         "kẻ trộm quà", "ke trom qua", "trộm quà", "trom qua",
         "yêu tinh độc ác", "yeu tinh doc ac", "yêu tinh", "yeu tinh",
@@ -99,7 +99,14 @@
         local low = string.lower(tostring(rawName))
         if low:find("sweet thief", 1, true) or low:find("hải tặc kẹo ngọt", 1, true)
             or low:find("candy pirate", 1, true) or low:find("candy rebel", 1, true)
-            or low:find("snow demon", 1, true) then
+            or low:find("snow demon", 1, true) or low:find("cake guard", 1, true)
+            or low:find("lính gác bánh", 1, true) or low:find("linh gac banh", 1, true)
+            or low:find("cookie crafter", 1, true) or low:find("baking staff", 1, true)
+            or low:find("head baker", 1, true) or low:find("đầu bếp trưởng", 1, true)
+            or low:find("nhân viên làm bánh", 1, true) or low:find("thợ bánh", 1, true)
+            or low:find("cocoa warrior", 1, true) or low:find("chocolate bar", 1, true)
+            or low:find("chiến binh ca cao", 1, true) or low:find("hải tặc kẹo", 1, true)
+            or low:find("quân kẹo", 1, true) or low:find("quỷ tuyết", 1, true) then
             return true
         end
         if not regularQuestMobSet then
@@ -217,7 +224,26 @@
     task.spawn(function()
         task.wait(1.8)
         if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
+        local lastCandyNotifPlain, lastCandyNotifAt = "", 0
+        local function recordCandyNotification(txt)
+            if type(txt) ~= "string" then return end
+            local plain = txt:gsub("<[^>]+>", ""):gsub("&lt;", "<"):gsub("&gt;", ">")
+            local low = string.lower(plain)
+            if (low:find("đã nhận", 1, true) or low:find("received", 1, true) or low:find("got", 1, true))
+                and (low:find("kẹo", 1, true) or low:find("keo", 1, true) or low:find("candy", 1, true)) then
+                local nowC = os.clock()
+                if plain == lastCandyNotifPlain and (nowC - lastCandyNotifAt) < 0.5 then
+                    return
+                end
+                local amt = tonumber(low:match("%((%d+)x?%)")) or tonumber(low:match("(%d+)%s*x")) or tonumber(low:match("(%d+)%s*kẹo")) or tonumber(low:match("(%d+)%s*candy")) or 0
+                if amt > 0 and amt <= 1000 then
+                    lastCandyNotifPlain, lastCandyNotifAt = plain, nowC
+                    RuntimeEnv.HAOTOOL_SESSION_CANDY_GAINED = (tonumber(RuntimeEnv.HAOTOOL_SESSION_CANDY_GAINED) or 0) + amt
+                end
+            end
+        end
         local function handleAnnouncement(txt)
+            recordCandyNotification(txt)
             if WorldSea == 3 and (_G.AutoPirateRaid or _G.EventNotifier) then
                 checkPirateRaidAnnouncementText(txt)
             end
@@ -233,7 +259,7 @@
                     if RuntimeEnv.HAOTOOL_RUN_TOKEN ~= CurrentRunToken then return end
                     if desc:IsA("TextLabel") then
                         task.defer(function()
-                            if desc and desc.Parent then handleAnnouncement(desc.Text) end
+                            if desc and desc.Parent and desc.Visible ~= false then handleAnnouncement(desc.Text) end
                         end)
                     end
                 end))
@@ -252,6 +278,10 @@
 
     local function isAliveMob(mob)
         if not mob or not mob.Parent then return false end
+        local ghosts = RuntimeEnv.HAOTOOL_GHOST_MOBS
+        if type(ghosts) == "table" and ghosts[mob] and os.clock() < ghosts[mob] then
+            return false
+        end
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = mob:FindFirstChild("HumanoidRootPart")
         if not hum or hum.Health <= 0 or not root then return false end
@@ -1678,6 +1708,7 @@
             invAt = 0,
             candy = 0,
             candyKnown = false,
+            invNilV31 = false,
             stockings = 0,
             ornaments = 0,
             carryingGift = false,
@@ -2008,7 +2039,10 @@
             end)
 
             local okInv, inv = safeCommF("getInventory")
-            if okInv and type(inv) == "table" then
+            if okInv and inv == nil then
+                xmas.invNilV31 = true
+            elseif okInv and type(inv) == "table" then
+                xmas.invNilV31 = false
                 for key, entry in pairs(inv) do
                     if type(entry) == "table" then
                         local nm = string.lower(tostring(entry.Name or entry.name or key or ""))
@@ -3372,14 +3406,49 @@
             end
         end
 
-        local function isHolidayMobNameOrDisplay(mob)
+        local function isGhostOrCorpseMob(mob)
+            if not isAliveMob(mob) then return true end
+            local root = mob:FindFirstChild("HumanoidRootPart")
+            if not root then return true end
+            local head = mob:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
+                if head.Transparency >= 0.95 then return true end
+                if (head.Position - root.Position).Magnitude >= 16 then return true end
+            end
+            local torso = mob:FindFirstChild("UpperTorso") or mob:FindFirstChild("Torso")
+            if torso and torso:IsA("BasePart") and torso.Transparency >= 0.95 then return true end
+            return false
+        end
+
+        local function hasExplicitGiftMobKeyword(mob)
             if not mob then return false end
             local rawName = tostring(mob.Name or "")
             local hum = mob:FindFirstChildOfClass("Humanoid")
             local dispName = hum and tostring(hum.DisplayName or "") or ""
-            if isRegularQuestMobName(rawName) and (dispName == "" or isRegularQuestMobName(dispName)) then
-                return false
+            local ln = string.lower(rawName)
+            local ld = string.lower(dispName)
+            for _, kw in ipairs({ "kẻ trộm quà", "ke trom qua", "trộm quà", "trom qua", "yêu tinh độc ác", "yeu tinh doc ac", "người tuyết hộp quà", "nguoi tuyet hop qua", "elf thief", "gift thief", "present thief", "christmas thief", "holiday thief", "evil elf", "wicked elf", "boxed snowman", "evil snowman", "frosty snowman" }) do
+                if ln:find(kw, 1, true) or (ld ~= "" and ld:find(kw, 1, true)) then
+                    return true
+                end
             end
+            return false
+        end
+
+        local function isKnownRegularQuestMob(mob)
+            if not mob then return false end
+            if hasExplicitGiftMobKeyword(mob) then return false end
+            local rawName = tostring(mob.Name or "")
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local dispName = hum and tostring(hum.DisplayName or "") or ""
+            return isRegularQuestMobName(rawName) or (dispName ~= "" and isRegularQuestMobName(dispName))
+        end
+
+        local function isHolidayMobNameOrDisplay(mob)
+            if not mob or isKnownRegularQuestMob(mob) then return false end
+            local rawName = tostring(mob.Name or "")
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local dispName = hum and tostring(hum.DisplayName or "") or ""
             local ln = string.lower(rawName)
             local ld = string.lower(dispName)
             for _, kw in ipairs(HOLIDAY_MOB_KEYWORDS) do
@@ -3393,12 +3462,14 @@
         local function registerNewlySpawnedBoxMobs(enemies, boxPos)
             if not enemies or not boxPos then return 0 end
             local added = 0
+            local nowR = os.clock()
             for _, mob in ipairs(enemies:GetChildren()) do
-                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil and not xmas.activeBoxMobs[mob] then
+                if (not isGhostOrCorpseMob(mob)) and Players:GetPlayerFromCharacter(mob) == nil
+                    and (not isKnownRegularQuestMob(mob)) and not xmas.activeBoxMobs[mob] then
                     if (not xmas.preBreakEnemies[mob]) or isHolidayMobNameOrDisplay(mob) then
                         local root = mob:FindFirstChild("HumanoidRootPart")
                         if root and (root.Position - boxPos).Magnitude <= 145 then
-                            xmas.activeBoxMobs[mob] = true
+                            xmas.activeBoxMobs[mob] = nowR
                             added = added + 1
                         end
                     end
@@ -3410,8 +3481,17 @@
         local function findGiftOrHolidayMob(enemies, hrp)
             if not enemies or not hrp then return nil, false end
             local now = os.clock()
-            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 45.0) and xmas.lastBoxAttackPos or nil
-            -- Trong cửa sổ sau khi vỡ hộp quà -> tự ghi nhận mọi quái MỚI & mọi quái Noel Việt/Anh quanh hộp!
+            -- Dọn sạch quái đã chết, quái ảo (ghost/corpse), quái thường bị lọt vào cache, hoặc quá hạn 35s
+            for tracked, seenAt in pairs(xmas.activeBoxMobs) do
+                local age = (type(seenAt) == "number") and (now - seenAt) or 999
+                if (not tracked) or (not tracked.Parent) or age > 35.0
+                    or isGhostOrCorpseMob(tracked) or isKnownRegularQuestMob(tracked) then
+                    xmas.activeBoxMobs[tracked] = nil
+                end
+            end
+
+            local recentBoxPos = (xmas.lastBoxAttackPos and (now - xmas.lastBoxAttackAt) <= 18.0) and xmas.lastBoxAttackPos or nil
+            -- Trong cửa sổ ngay sau khi vỡ hộp quà -> chỉ ghi nhận quái MỚI không phải quái thường hoặc quái Noel rõ ràng!
             if recentBoxPos and now <= (xmas.activeBoxMobWindowUntil or 0) then
                 registerNewlySpawnedBoxMobs(enemies, recentBoxPos)
             end
@@ -3419,14 +3499,15 @@
             local alivePackCount = 0
             local bestMob, bestDist, bestTier = nil, math.huge, 0
             for _, mob in ipairs(enemies:GetChildren()) do
-                if isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
+                if (not isGhostOrCorpseMob(mob)) and Players:GetPlayerFromCharacter(mob) == nil and (not isKnownRegularQuestMob(mob)) then
                     local root = mob:FindFirstChild("HumanoidRootPart")
                     local d = root and (root.Position - hrp.Position).Magnitude or math.huge
-                    local isTracked = (xmas.activeBoxMobs[mob] == true)
+                    local isTracked = (xmas.activeBoxMobs[mob] ~= nil)
                     local isHoliday = isHolidayMobNameOrDisplay(mob)
                     local spawnedNear = false
-                    if (not isTracked) and recentBoxPos and root and (root.Position - recentBoxPos).Magnitude <= 185
-                        and (isHoliday or not isRegularQuestMobName(mob.Name)) then
+                    if (not isTracked) and recentBoxPos and (now <= (xmas.activeBoxMobWindowUntil or 0) + 12.0)
+                        and root and (root.Position - recentBoxPos).Magnitude <= 145
+                        and (isHoliday or not xmas.preBreakEnemies[mob]) then
                         local hum = mob:FindFirstChildOfClass("Humanoid")
                         if not hum or hum.MaxHealth < 600000 or isHoliday then
                             spawnedNear = true
@@ -3435,8 +3516,8 @@
                     if isTracked or spawnedNear or (isHoliday and d <= 220) then
                         alivePackCount = alivePackCount + 1
                     end
-                    -- Tầng 3: quái thực sự vừa nhảy ra từ hộp (activeBoxMobs)
-                    -- Tầng 2: quái Noel Việt/Anh hoặc quái mới quanh hộp vừa vỡ
+                    -- Tầng 3: quái thực sự vừa nhảy ra từ hộp (activeBoxMobs, đã lọc sạch quái thường & quái ảo)
+                    -- Tầng 2: quái Noel Việt/Anh hoặc quái mới ngay quanh hộp vừa vỡ
                     -- Tầng 1: quái Holiday chung trong tầm 1500m
                     local tier = isTracked and 3 or ((spawnedNear or (isHoliday and d <= 220)) and 2 or ((isHoliday and d <= 1500) and 1 or 0))
                     if tier > 0 and (tier > bestTier or (tier == bestTier and d < bestDist)) then
@@ -3453,13 +3534,14 @@
         end
 
         local function pullGiftPackTogether(enemies, anchorMob)
-            if not enemies or not anchorMob then return end
+            if not enemies or not anchorMob or isGhostOrCorpseMob(anchorMob) or isKnownRegularQuestMob(anchorMob) then return end
             local aRoot = anchorMob:FindFirstChild("HumanoidRootPart")
             if not aRoot then return end
             local anchorCF = aRoot.CFrame
             for _, mob in ipairs(enemies:GetChildren()) do
-                if mob ~= anchorMob and isAliveMob(mob) and Players:GetPlayerFromCharacter(mob) == nil then
-                    if xmas.activeBoxMobs[mob] == true or isHolidayMobNameOrDisplay(mob) then
+                if mob ~= anchorMob and (not isGhostOrCorpseMob(mob)) and Players:GetPlayerFromCharacter(mob) == nil
+                    and (not isKnownRegularQuestMob(mob)) then
+                    if xmas.activeBoxMobs[mob] ~= nil or isHolidayMobNameOrDisplay(mob) then
                         local r = mob:FindFirstChild("HumanoidRootPart")
                         if r and (r.Position - anchorCF.Position).Magnitude <= 145 and (r.Position - anchorCF.Position).Magnitude > 4 then
                             pcall(function()
@@ -4321,7 +4403,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.3.2 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.4.1 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -4404,9 +4486,13 @@
                 local hrpNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
                 local mobNow = findGiftOrHolidayMob(enNow, hrpNow)
                 if mobNow then
-                    xmas.lastBoxAttackAt = os.clock()
-                    engageTarget(mobNow, mobNow.Name, _G.SelectWeapon, true)
-                    return true
+                    if engageTarget(mobNow, mobNow.Name, _G.SelectWeapon, true) then
+                        xmas.lastBoxAttackAt = os.clock()
+                        if xmas.activeBoxMobs[mobNow] ~= nil then xmas.activeBoxMobs[mobNow] = os.clock() end
+                        return true
+                    else
+                        xmas.activeBoxMobs[mobNow] = nil
+                    end
                 end
             end
             if clearFarmTarget then clearFarmTarget() end
@@ -4421,20 +4507,23 @@
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             local bestMob, nearBox = findGiftOrHolidayMob(enemies, hrp)
             if bestMob then
-                if nearBox then
-                    xmas.lastBoxAttackAt = now
-                    xmas.activeBoxMobWindowUntil = math.max(xmas.activeBoxMobWindowUntil or 0, now + 3.0)
-                    xmas.boxHadMobKilledGrace = true
-                end
-                local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
-                local prefix = nearBox and string.format("🎁⚔️ Quái Hộp Quà (còn %d con): ", cntLeft) or "🧝 Đang hạ quái sự kiện: "
-                setXmasStatus(prefix .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
                 pullGiftPackTogether(enemies, bestMob)
-                engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true)
-                if xmas.pendingDropCollectPos then
-                    collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
+                if engageTarget(bestMob, bestMob.Name, _G.SelectWeapon, true) then
+                    if nearBox and (isHolidayMobNameOrDisplay(bestMob) or xmas.activeBoxMobs[bestMob] ~= nil) then
+                        xmas.activeBoxMobWindowUntil = math.max(xmas.activeBoxMobWindowUntil or 0, now + 2.0)
+                        xmas.boxHadMobKilledGrace = true
+                        if xmas.activeBoxMobs[bestMob] ~= nil then xmas.activeBoxMobs[bestMob] = now end
+                    end
+                    local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
+                    local prefix = nearBox and string.format("🎁⚔️ Quái Hộp Quà (còn %d con): ", cntLeft) or "🧝 Đang hạ quái sự kiện: "
+                    setXmasStatus(prefix .. tostring(bestMob.Name) .. " (nhận Kẹo)...")
+                    if xmas.pendingDropCollectPos then
+                        collectNearbyBrokenBoxDrops(xmas.pendingDropCollectPos, 70)
+                    end
+                    return true
                 end
-                return true
+                xmas.activeBoxMobs[bestMob] = nil
+                if clearFarmTarget then clearFarmTarget() end
             end
 
             -- Sau khi hạ xong quái vừa nhảy ra, nán thêm 0.9s phòng con thứ 2/3 vừa spawn trễ hoặc còn kẹo rơi!
@@ -4591,7 +4680,8 @@
             if not isManual and (not _G.ChristmasAutoGacha or remCd > 0) then return false end
             readChristmasInventory(true)
             local beforeCandy, source = xmas.candy, xmas.candySource
-            if (not isManual) and (not source or beforeCandy < 250) then
+            local v31NoInv = (xmas.invNilV31 == true) and (not source)
+            if (not isManual) and (not v31NoInv) and (not source or beforeCandy < 250) then
                 xmas.nextAutoGachaAt = now + 20
                 return false
             end
@@ -4601,7 +4691,7 @@
             end
             if isManual and not source then
                 local _, foundCnt = dumpCandyProbe()
-                notify("Festive Gacha", string.format("Chưa đọc được key Kẹo (%d dòng probe đã copy/lưu HaoToolHub/candy_probe.txt). Đang thử mở Zioles trực tiếp!", foundCnt), 7)
+                notify("Festive Gacha", string.format("getInventory trả nil trên v31.0.1 (%d dòng probe). Đang mở thẳng Winter26Gacha_Window!", foundCnt), 6)
             end
 
             xmas.festiveStatus = "Đang kiểm tra lượt 250 Kẹo…"
@@ -4640,7 +4730,7 @@
             end
 
             -- Festive Winter Gacha: đúng 1 lượt / 1 giờ (xác nhận trừ đúng 250 Kẹo)!
-            local clicked, _, modalOpened, cooldownSec = FruitStorage.RollFestiveWinterGacha()
+            local clicked, wonFruit, modalOpened, cooldownSec = FruitStorage.RollFestiveWinterGacha()
             task.wait(0.3)
             readChristmasInventory(true)
             RuntimeEnv.HAOTOOL_GACHA_HOLD_UNTIL = 0
@@ -4648,6 +4738,12 @@
             if clicked and modalOpened and source and source == xmas.candySource and beforeCandy - xmas.candy == 250 then
                 setFestiveCooldown(FESTIVE_GACHA_COOLDOWN_SECONDS, true)
                 xmas.festiveStatus = string.format("Đã quay 1 lượt (-250 Kẹo, còn %d Kẹo). Lượt sau sau 60:00.", xmas.candy)
+                notify("Festive Gacha", xmas.festiveStatus, 6)
+                return true
+            end
+            if v31NoInv and clicked and modalOpened and wonFruit ~= nil then
+                setFestiveCooldown(FESTIVE_GACHA_COOLDOWN_SECONDS, true)
+                xmas.festiveStatus = "Đã quay Festive Gacha (nhận " .. tostring(wonFruit) .. "). Lượt sau sau 60:00."
                 notify("Festive Gacha", xmas.festiveStatus, 6)
                 return true
             end
@@ -4864,14 +4960,18 @@
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             local bestHoliday, nearBox = findGiftOrHolidayMob(enemies, hrp)
             if bestHoliday then
-                xmas.candyPatrolWaitUntil = 0
-                local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
-                setXmasStatus(nearBox
-                    and string.format("🎁⚔️ Farm Kẹo: quái Hộp Quà (còn %d) %s • Kẹo: %d", cntLeft, tostring(bestHoliday.Name), xmas.candy)
-                    or string.format("🍬 Farm Kẹo: hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
                 pullGiftPackTogether(enemies, bestHoliday)
-                engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true)
-                return true
+                if engageTarget(bestHoliday, bestHoliday.Name, _G.SelectWeapon, true) then
+                    xmas.candyPatrolWaitUntil = 0
+                    if xmas.activeBoxMobs[bestHoliday] ~= nil then xmas.activeBoxMobs[bestHoliday] = now end
+                    local cntLeft = math.max(1, xmas.lastAliveBoxMobCount or 0)
+                    setXmasStatus(nearBox
+                        and string.format("🎁⚔️ Farm Kẹo: quái Hộp Quà (còn %d) %s • Kẹo: %d", cntLeft, tostring(bestHoliday.Name), xmas.candy)
+                        or string.format("🍬 Farm Kẹo: hạ %s (Kẹo: %d)", tostring(bestHoliday.Name), xmas.candy))
+                    return true
+                end
+                xmas.activeBoxMobs[bestHoliday] = nil
+                if clearFarmTarget then clearFarmTarget() end
             end
 
             -- 2. Quét & đập Hộp Quà đang thấy quanh nhân vật ở bất kỳ đảo nào!
@@ -5000,8 +5100,12 @@
                     local liveGiftMob = findGiftOrHolidayMob(enemiesNow, hrpNow)
                     if liveGiftMob then
                         pullGiftPackTogether(enemiesNow, liveGiftMob)
-                        engageTarget(liveGiftMob, liveGiftMob.Name, _G.SelectWeapon, true)
-                        return
+                        if engageTarget(liveGiftMob, liveGiftMob.Name, _G.SelectWeapon, true) then
+                            if xmas.activeBoxMobs[liveGiftMob] ~= nil then xmas.activeBoxMobs[liveGiftMob] = os.clock() end
+                            return
+                        end
+                        xmas.activeBoxMobs[liveGiftMob] = nil
+                        if clearFarmTarget then clearFarmTarget() end
                     end
                 end
                 if _G.ChristmasDeliveries ~= false and runChimneyDeliveryStep(npModel, npPos) then
@@ -5010,13 +5114,13 @@
                 if _G.ChristmasFarmGiftBoxes ~= false and runGiftBoxesAndElvesStep(npModel, npPos) then
                     return
                 end
-                if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
+                if _G.ChristmasAutoGacha == true and ((xmas.candyKnown and xmas.candy >= 250) or (xmas.invNilV31 == true and not xmas.candyKnown)) then
                     if tryRollWinterGacha(false) then
                         return
                     end
                 end
             else
-                if _G.ChristmasAutoGacha == true and xmas.candyKnown and xmas.candy >= 250 then
+                if _G.ChristmasAutoGacha == true and ((xmas.candyKnown and xmas.candy >= 250) or (xmas.invNilV31 == true and not xmas.candyKnown)) then
                     if tryRollWinterGacha(false) then
                         return
                     end
@@ -5088,7 +5192,7 @@
                 if cdRem > 0 then
                     festiveText = "Hồi lượt 1h: còn " .. formatClockShort(cdRem)
                 else
-                    festiveText = xmas.festiveStatus or (not xmas.candyKnown and "Chờ số dư Kẹo"
+                    festiveText = xmas.festiveStatus or (not xmas.candyKnown and (xmas.invNilV31 and "Sẵn sàng mở Winter26Gacha (v31 ẩn số Kẹo)" or "Chờ số dư Kẹo")
                         or (xmas.candy < 250 and "Chưa đủ 250 Kẹo" or "Sẵn sàng (250 Kẹo · 1h/lượt)"))
                 end
             end
@@ -5117,7 +5221,7 @@
                 eventLine,
                 poleVisible and "Có mặt ✓" or ("Biển " .. tostring(WorldSea)),
                 activeKrampusBoss and "👹 ĐANG MỞ!" or "Chưa mở",
-                xmas.candyKnown and tostring(xmas.candy) or "—", xmas.stockings, xmas.ornaments,
+                xmas.candyKnown and tostring(xmas.candy) or ((tonumber(RuntimeEnv.HAOTOOL_SESSION_CANDY_GAINED) or 0) > 0 and ("+" .. tostring(math.floor(RuntimeEnv.HAOTOOL_SESSION_CANDY_GAINED)) .. " (phiên)") or "—"), xmas.stockings, xmas.ornaments,
                 festiveText,
                 activeDesc
             )
@@ -5146,7 +5250,7 @@
             if _G.ChristmasAutoGacha ~= true then return false end
             if getFestiveCooldownRemaining() > 0 then return false end
             readChristmasInventory(false)
-            return xmas.candyKnown and xmas.candy >= 250
+            return (xmas.candyKnown and xmas.candy >= 250) or (xmas.invNilV31 == true and not xmas.candyKnown)
         end
 
         function EventModule.RollWinterGachaIfReady()
