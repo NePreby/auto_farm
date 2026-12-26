@@ -1768,6 +1768,8 @@
             lastAliveBoxMobCount = 0,
             pedestalPos = nil,
             pedestalScanAt = 0,
+            hourlyClaimedHourKey = -1,
+            hourlyProbeHourKey = -1,
             chimneyState = "outside",
             chimneyEntryOutsidePos = nil,
             chimneyRoomOrigin = nil,
@@ -2477,6 +2479,8 @@
                 if clickStoreGiftDialog() then
                     task.wait(0.45)
                     if readPlayerTotalGifts() > baseGifts or not findHeldGiftBoxTool() then
+                        local uClaim = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+                        if uClaim then xmas.hourlyClaimedHourKey = math.floor((uClaim + 120) / 3600) end
                         xmas.hourlyClaimedThisWindow = true
                         xmas.hourlyDoneHoldUntil = os.clock() + 12
                         setXmasStatus("✅ Đã nhặt & Lưu Trữ 1 hộp Tặng Quà!")
@@ -2505,6 +2509,8 @@
             end
             RuntimeEnv.HAOTOOL_HOLD_UTILITY_TOOL_UNTIL = 0
             if (not findHeldGiftBoxTool()) or readPlayerTotalGifts() > baseGifts then
+                local uClaim = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+                if uClaim then xmas.hourlyClaimedHourKey = math.floor((uClaim + 120) / 3600) end
                 xmas.hourlyClaimedThisWindow = true
                 xmas.hourlyDoneHoldUntil = os.clock() + 12
                 setXmasStatus("✅ Đã nhận Tặng Quà & nhấn Lưu Trữ vào rương!")
@@ -2758,9 +2764,22 @@
             local bestPart, bestObj, bestDist, bestTier = nil, nil, math.huge, -1
             local seenCand = {}
 
-            local function evalPresentCandidate(obj)
+            local enemiesF = workspace:FindFirstChild("Enemies")
+            local npcsF = workspace:FindFirstChild("NPCs")
+            local charsF = workspace:FindFirstChild("Characters")
+            local boatsF = workspace:FindFirstChild("Boats")
+            local chestsF = workspace:FindFirstChild("ChestModels")
+
+            local function evalPresentCandidate(obj, forceExternalHighlight)
                 if not obj or not obj.Parent or obj == giftBreakFolder or seenCand[obj] then return end
                 if giftBreakFolder and obj:IsDescendantOf(giftBreakFolder) then return end
+                if (enemiesF and obj:IsDescendantOf(enemiesF)) or (npcsF and obj:IsDescendantOf(npcsF))
+                    or (charsF and obj:IsDescendantOf(charsF)) or (boatsF and obj:IsDescendantOf(boatsF))
+                    or (chestsF and obj:IsDescendantOf(chestsF)) then
+                    return
+                end
+                if char and (obj == char or obj:IsDescendantOf(char)) then return end
+                if Players:GetPlayerFromCharacter(obj) ~= nil then return end
                 local igExp = xmas.ignoredHourlyDrops[obj]
                 if igExp == true or (type(igExp) == "number" and nowT < igExp) then return end
                 if not (obj:IsA("Model") or obj:IsA("Tool") or obj:IsA("BasePart")) then return end
@@ -2770,20 +2789,20 @@
                     or ln:find("gacha", 1, true) or ln:find("shop", 1, true)
                     or ln:find("santa", 1, true) or ln:find("elf", 1, true)
                     or ln:find("sleigh", 1, true) or ln:find("presentpad", 1, true)
-                    or ln:find("giftpad", 1, true) then
+                    or ln:find("giftpad", 1, true) or ln:find("tree", 1, true)
+                    or ln:find("house", 1, true) or ln:find("bench", 1, true) then
                     return
                 end
                 local isBreakable = obj:FindFirstChildOfClass("Humanoid") ~= nil
                     or obj:FindFirstChild("Health") ~= nil or obj:FindFirstChild("HP") ~= nil
-                    or obj:FindFirstChild("BoxBody", true) ~= nil
                     or (obj.GetAttribute and (obj:GetAttribute("Health") ~= nil or obj:GetAttribute("HP") ~= nil or obj:GetAttribute("MaxHealth") ~= nil))
                 if isBreakable then return end
                 local p = obj:IsA("BasePart") and obj or (obj:IsA("Model") and obj.PrimaryPart) or obj:FindFirstChildWhichIsA("BasePart", true)
                 if not p or p.Transparency >= 0.95 or p.Size.Magnitude > 22 then return end
-                if p:IsA("MeshPart") and tostring(p.MeshId or ""):find("11916960988", 1, true) then return end
                 local nameHit = ln:find("present", 1, true) or ln:find("gift", 1, true)
                     or ln:find("tặng quà", 1, true) or ln:find("tang qua", 1, true)
-                local hasOwnerMatch, hasRingMarker, hasInteract = false, false, obj:IsA("Tool")
+                    or ln:find("box", 1, true)
+                local hasOwnerMatch, hasRingMarker, hasInteract = false, (forceExternalHighlight == true), obj:IsA("Tool")
                 if obj.GetAttributes then
                     for ak, av in pairs(obj:GetAttributes()) do
                         local al, vl = string.lower(tostring(ak)), string.lower(tostring(av))
@@ -2797,7 +2816,9 @@
                 for _, d in ipairs(obj:GetDescendants()) do
                     if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("TouchTransmitter") then
                         hasInteract = true
-                    elseif d:IsA("Highlight") or d:IsA("SelectionBox") or d:IsA("Beam") or d:IsA("BillboardGui") then
+                    elseif (d:IsA("Highlight") or d:IsA("SelectionBox")) and not string.upper(d.Name):find("HAOTOOL", 1, true) then
+                        hasRingMarker = true
+                    elseif d:IsA("Beam") or d:IsA("BillboardGui") then
                         hasRingMarker = true
                         if d:IsA("BillboardGui") then
                             for _, lbl in ipairs(d:GetDescendants()) do
@@ -2815,8 +2836,9 @@
                         end
                     end
                 end
-                if not nameHit and not hasOwnerMatch and not hasRingMarker then return end
-                if not hasInteract and not hasOwnerMatch and not hasRingMarker then return end
+                -- Chỉ giữ BoxBody/11916960988 khi nằm ngoài ChristmasGiftBoxes VÀ có đánh dấu vòng bo/Highlight/owner/nút tương tác!
+                if (not nameHit) and (not hasOwnerMatch) and (not hasRingMarker) then return end
+                if (not hasInteract) and (not hasOwnerMatch) and (not hasRingMarker) then return end
                 local distAnchor = (p.Position - anchorPos).Magnitude
                 if distAnchor > 480 then return end
                 seenCand[obj] = true
@@ -2830,13 +2852,31 @@
             local function scanGiftContainer(cont, maxChildrenDepth)
                 if not cont or cont == giftBreakFolder then return end
                 for _, obj in ipairs(cont:GetChildren()) do
-                    evalPresentCandidate(obj)
+                    evalPresentCandidate(obj, false)
                     if maxChildrenDepth and maxChildrenDepth > 1 and (obj:IsA("Folder") or obj:IsA("Model")) and obj ~= giftBreakFolder then
                         local onl = string.lower(obj.Name)
                         if onl:find("present", 1, true) or onl:find("gift", 1, true)
                             or onl:find("drop", 1, true) or onl:find("event", 1, true)
-                            or onl:find("bloxmas", 1, true) or onl:find("spawn", 1, true) then
+                            or onl:find("bloxmas", 1, true) or onl:find("spawn", 1, true)
+                            or onl:find("winter", 1, true) or onl:find("christmas", 1, true)
+                            or onl:find("holiday", 1, true) or onl:find("reward", 1, true)
+                            or onl:find("plaza", 1, true) or onl:find("center", 1, true) then
                             scanGiftContainer(obj, maxChildrenDepth - 1)
+                        end
+                    end
+                end
+            end
+
+            -- Quét trực tiếp mọi Highlight / SelectionBox (KHÔNG phải HAOTOOL ESP!) quanh BLOXMAS -> bắt trúng hộp quà tím viền xanh dương!
+            for _, src in ipairs({ workspace, npModel }) do
+                if src and src.Parent then
+                    for _, d in ipairs(src:GetDescendants()) do
+                        if (d:IsA("Highlight") or d:IsA("SelectionBox")) and d.Enabled ~= false
+                            and not string.upper(d.Name):find("HAOTOOL", 1, true) then
+                            local target = d.Adornee or d.Parent
+                            if target then
+                                evalPresentCandidate(target, true)
+                            end
                         end
                     end
                 end
@@ -2851,11 +2891,39 @@
                 workspace:FindFirstChild("ChristmasPresents"),
                 workspace:FindFirstChild("EventPresents"),
                 workspace:FindFirstChild("HolidayPresents"),
+                workspace:FindFirstChild("PresentSpawns"),
+                workspace:FindFirstChild("Winter26"),
             }) do
                 scanGiftContainer(root, 2)
             end
             if npModel then
                 scanGiftContainer(npModel, 3)
+            end
+
+            -- Nếu qua :00 (0:05 -> 4:00) tại Cực Bắc mà chưa bắt được hộp quà -> xuất 1 file probe chẩn đoán!
+            if (not bestObj) and type(writefile) == "function" then
+                local uNow = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+                local hKey = uNow and math.floor(uNow / 3600) or -1
+                local secInH = uNow and (uNow % 3600) or -1
+                if hKey > 0 and secInH >= 5 and secInH <= 240 and xmas.hourlyProbeHourKey ~= hKey then
+                    xmas.hourlyProbeHourKey = hKey
+                    pcall(function()
+                        local rows = { string.format("HAOTOOL v6.4.6 HOURLY GIFT PROBE | pos=%.0f,%.0f,%.0f | anchor=%.0f,%.0f,%.0f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, anchorPos.X, anchorPos.Y, anchorPos.Z) }
+                        for _, d in ipairs(workspace:GetDescendants()) do
+                            if d:IsA("Highlight") or d:IsA("SelectionBox") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+                                local host = (d:IsA("Highlight") or d:IsA("SelectionBox")) and (d.Adornee or d.Parent) or d.Parent
+                                local bp = host and (host:IsA("BasePart") and host or host:FindFirstChildWhichIsA("BasePart", true))
+                                if bp and (bp.Position - anchorPos).Magnitude <= 220 then
+                                    table.insert(rows, string.format("[%s d=%.0f] %s", d.ClassName, (bp.Position - anchorPos).Magnitude, host:GetFullName()))
+                                end
+                            end
+                        end
+                        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                            makefolder("HaoToolHub")
+                        end
+                        writefile("HaoToolHub/hourly_gift_probe.txt", table.concat(rows, "\n"))
+                    end)
+                end
             end
 
             if bestObj and bestPart then
@@ -2873,6 +2941,8 @@
                         return storeHeldGiftBoxIfPresent(beforeGiftTotal)
                     end
                     if readPlayerTotalGifts() > beforeGiftTotal then
+                        local uClaim = readUnixTime(function() return workspace:GetServerTimeNow() end) or readUnixTime(os.time)
+                        if uClaim then xmas.hourlyClaimedHourKey = math.floor((uClaim + 120) / 3600) end
                         xmas.hourlyClaimedThisWindow = true
                         xmas.hourlyDoneHoldUntil = os.clock() + 12
                         setXmasStatus("✅ Đã nhặt & Lưu Trữ 1 hộp Tặng Quà (h:00)!")
@@ -3623,7 +3693,7 @@
                         if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
                             makefolder("HaoToolHub")
                         end
-                        local header = string.format("HAOTOOL v6.4.5 CHIMNEY PROBE | pos=%.0f,%.0f,%.0f | origin=%.0f,%.0f,%.0f | roof=%s | exit=%s | count=%d",
+                        local header = string.format("HAOTOOL v6.4.6 CHIMNEY PROBE | pos=%.0f,%.0f,%.0f | origin=%.0f,%.0f,%.0f | roof=%s | exit=%s | count=%d",
                             hrp.Position.X, hrp.Position.Y, hrp.Position.Z,
                             origin.X, origin.Y, origin.Z, tostring(roofAbove),
                             exitPart and exitPart:GetFullName() or "nil", #probeRows)
@@ -5167,7 +5237,7 @@
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.4.5 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.4.6 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
@@ -5656,7 +5726,15 @@
             if unixNow and unixNow < EVENT_END then
                 local secInHour = unixNow % 3600
                 if secInHour >= 3540 or secInHour <= 300 then
-                    if xmas.hourlyClaimedThisWindow and now >= (xmas.hourlyDoneHoldUntil or 0) then
+                    local targetHourKey = math.floor((unixNow + 120) / 3600)
+                    if xmas.hourlyClaimedHourKey ~= targetHourKey and xmas.hourlyClaimedThisWindow then
+                        xmas.hourlyClaimedThisWindow = false
+                        xmas.hourlyDoneHoldUntil = 0
+                        xmas.lastSleighAt = 0
+                        xmas.sleighRideActiveUntil = 0
+                        table.clear(xmas.ignoredHourlyDrops)
+                    end
+                    if xmas.hourlyClaimedThisWindow and xmas.hourlyClaimedHourKey == targetHourKey and now >= (xmas.hourlyDoneHoldUntil or 0) then
                         return false, nil
                     end
                     local waitLeft = (secInHour >= 3540) and (3600 - secInHour) or 0
