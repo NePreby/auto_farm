@@ -1,6 +1,6 @@
 local HAOTOOL_SOURCE = [========[
 local RuntimeEnv = getgenv and getgenv() or _G
-local RequestedScriptVersion = "6.4.3"
+local RequestedScriptVersion = "6.4.4"
 RuntimeEnv.HAOTOOL_BOOTSTRAPPING = nil
 if RuntimeEnv.HAOTOOL_RUNNING then
     if RuntimeEnv.HAOTOOL_USER_ACTIVATED_AUTO == true and type(RuntimeEnv.HAOTOOL_CAPTURE_INPLACE_RELOAD) == "function" then
@@ -29,7 +29,7 @@ RuntimeEnv.HAOTOOL_UI_READY = false
 RuntimeEnv.HAOTOOL_TAB_COUNT = 0
 --[[
     ================================================================================
-    HAOTOOL | BLOX FRUITS v6.4.3 — CHIMNEY INTERIOR (FIGHT MOB / CLAIM NPC / EXIT UP) & SLEIGH TP
+    HAOTOOL | BLOX FRUITS v6.4.4 — GROUNDED CHIMNEY INTERIOR WALK, NO CEILING FLY-OUT & EXIT PROBE
     --------------------------------------------------------------------------------
     Developer   : HAOTOOL Team
     UI Library  : Fluent (Embedded Fast-Boot + Responsive Mobile/PC)
@@ -32090,6 +32090,8 @@ end)()
             chimneyRoomNpcDone = false,
             chimneyNpcTries = 0,
             chimneyActiveKey = nil,
+            chimneyProbeDone = false,
+            chimneyExitTries = 0,
             hourlyWaveSeqSeen = 0,
             hourlyClaimedThisWindow = false,
             hourlySleighClickedAt = 0,
@@ -33292,7 +33294,7 @@ end)()
             end
             return combined, #rings
         end
-        local function interactWithDeliverySpot(spotObj, spotPart, maxDist)
+        local function interactWithDeliverySpot(spotObj, spotPart, maxDist, maxAllowedY, skipPart)
             if spotObj then triggerPromptOrTouch(spotObj, true) end
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
@@ -33315,7 +33317,7 @@ end)()
                         for _, d in ipairs(items) do
                             if d:IsA("ProximityPrompt") and d.Enabled ~= false then
                                 local bp = d.Parent and (d.Parent:IsA("BasePart") and d.Parent or d.Parent:FindFirstChildWhichIsA("BasePart", true))
-                                if bp and (bp.Position - hrp.Position).Magnitude <= rad then
+                                if bp and bp ~= skipPart and (not maxAllowedY or bp.Position.Y <= maxAllowedY) and (bp.Position - hrp.Position).Magnitude <= rad then
                                     pcall(function()
                                         local oldH = d.HoldDuration
                                         if type(pFn) == "function" then
@@ -33526,27 +33528,90 @@ end)()
             xmas.chimneyRoomNpcDone = false
             xmas.chimneyNpcTries = 0
             xmas.chimneyActiveKey = nil
+            xmas.chimneyProbeDone = false
+            xmas.chimneyExitTries = 0
         end
         local isGhostOrCorpseMob, collectNearbyBrokenBoxDrops
+        local function hasCeilingAbove(hrp)
+            if not hrp or not hrp.Parent then return false end
+            local hit = false
+            pcall(function()
+                local params = RaycastParams.new()
+                params.FilterType = Enum.RaycastFilterType.Exclude
+                local ex = { Player.Character }
+                local en = workspace:FindFirstChild("Enemies")
+                local npcs = workspace:FindFirstChild("NPCs")
+                if en then table.insert(ex, en) end
+                if npcs then table.insert(ex, npcs) end
+                params.FilterDescendantsInstances = ex
+                local res = workspace:Raycast(hrp.Position, Vector3.new(0, 42, 0), params)
+                if res and res.Instance and res.Instance.CanCollide and res.Instance.Transparency < 0.85 then
+                    hit = true
+                end
+            end)
+            return hit
+        end
+        local function walkToInRoom(goalPos, maxWait)
+            local char = Player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not hrp or not hum or not goalPos then return false end
+            stopFarmMovement()
+            pcall(setNoclip, false)
+            pcall(function()
+                local bv = hrp:FindFirstChild("HAOTOOL_FlightBV")
+                if bv then bv:Destroy() end
+                local wbv = hrp:FindFirstChild("HAOTOOL_WaitHoverBV")
+                if wbv then wbv:Destroy() end
+            end)
+            local deadline = os.clock() + (tonumber(maxWait) or 2.8)
+            local lastPos = hrp.Position
+            local stuckAt = os.clock()
+            while os.clock() < deadline and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
+                char = Player.Character
+                hrp = char and char:FindFirstChild("HumanoidRootPart")
+                hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not hrp or not hum then return false end
+                local flat = Vector3.new(goalPos.X - hrp.Position.X, 0, goalPos.Z - hrp.Position.Z)
+                if flat.Magnitude <= 5.5 then
+                    hum:MoveTo(hrp.Position)
+                    return true
+                end
+                hum:MoveTo(Vector3.new(goalPos.X, hrp.Position.Y, goalPos.Z))
+                if (hrp.Position - lastPos).Magnitude < 0.45 then
+                    if (os.clock() - stuckAt) >= 0.7 then
+                        hum.Jump = true
+                        stuckAt = os.clock()
+                    end
+                else
+                    lastPos = hrp.Position
+                    stuckAt = os.clock()
+                end
+                task.wait(0.14)
+            end
+            return false
+        end
         local function runInsideChimneyRoom(npModel, npPos)
             local hrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
             if not hrp then return true end
             local now = os.clock()
             local origin = xmas.chimneyRoomOrigin or hrp.Position
             local entryOut = xmas.chimneyEntryOutsidePos
+            local roofAbove = hasCeilingAbove(hrp)
+            local floorMaxY = origin.Y + 14.0
             if (now - (xmas.chimneyRoomEnteredAt or 0)) > 1.2 then
-                if entryOut and (hrp.Position - entryOut).Magnitude <= 65 then
+                if entryOut and (hrp.Position - entryOut).Magnitude <= 55 and hrp.Position.Y >= entryOut.Y - 6 then
                     resetChimneyRoomState(true)
                     readChristmasInventory(true)
                     return true
                 end
-                if npPos and (origin - npPos).Magnitude > 500 and (hrp.Position - npPos).Magnitude <= 420 then
+                if (not roofAbove) and npPos and (origin - npPos).Magnitude > 500 and (hrp.Position - npPos).Magnitude <= 420 then
                     resetChimneyRoomState(true)
                     readChristmasInventory(true)
                     return true
                 end
             end
-            if (now - (xmas.chimneyRoomEnteredAt or 0)) >= 65.0 then
+            if (now - (xmas.chimneyRoomEnteredAt or 0)) >= 90.0 then
                 resetChimneyRoomState(true)
                 setXmasStatus("⏳ Hết thời gian trong nhà ống khói — trở lại quét ngoài đảo.")
                 return true
@@ -33554,14 +33619,16 @@ end)()
             xmas.activeDeliverySessionUntil = math.max(xmas.activeDeliverySessionUntil or 0, now + 60)
             local enemies = workspace:FindFirstChild("Enemies")
             if enemies then
-                local roomMob, bestMD = nil, 140
+                local roomMob, bestMD = nil, 130
                 for _, mob in ipairs(enemies:GetChildren()) do
                     if (not isGhostOrCorpseMob(mob)) and Players:GetPlayerFromCharacter(mob) == nil then
                         local mr = mob:FindFirstChild("HumanoidRootPart")
-                        local md = mr and (mr.Position - hrp.Position).Magnitude or math.huge
-                        if md < bestMD then
-                            bestMD = md
-                            roomMob = mob
+                        if mr and mr.Position.Y <= floorMaxY + 10 then
+                            local md = (mr.Position - hrp.Position).Magnitude
+                            if md < bestMD then
+                                bestMD = md
+                                roomMob = mob
+                            end
                         end
                     end
                 end
@@ -33585,16 +33652,18 @@ end)()
             local function isExitHint(txt)
                 return txt:find("chimney", 1, true) or txt:find("ống khói", 1, true) or txt:find("ong khoi", 1, true)
                     or txt:find("exit", 1, true) or txt:find("leave", 1, true) or txt:find("outside", 1, true)
-                    or txt:find("roof", 1, true) or txt:find("back", 1, true) or txt:find("up", 1, true)
-                    or txt:find("lên", 1, true) or txt:find("len", 1, true) or txt:find("ra ngoài", 1, true)
-                    or txt:find("thoát", 1, true) or txt:find("thoat", 1, true) or txt:find("fireplace", 1, true)
-                    or txt:find("hearth", 1, true) or txt:find("ladder", 1, true)
+                    or txt:find("climb", 1, true) or txt:find("go up", 1, true) or txt:find("return", 1, true)
+                    or txt:find("back", 1, true) or txt:find("up", 1, true) or txt:find("door", 1, true)
+                    or txt:find("lên", 1, true) or txt:find("len", 1, true) or txt:find("leo", 1, true)
+                    or txt:find("ra ngoài", 1, true) or txt:find("rời", 1, true) or txt:find("thoát", 1, true)
+                    or txt:find("thoat", 1, true) or txt:find("fireplace", 1, true) or txt:find("lò sưởi", 1, true)
+                    or txt:find("hearth", 1, true) or txt:find("ladder", 1, true) or txt:find("portal", 1, true)
             end
-            local npcObj, npcPart, npcDist = nil, nil, 125
-            local exitObj, exitPart, exitDist, exitTier = nil, nil, 135, 0
+            local npcObj, npcPart, npcDist = nil, nil, 120
+            local exitObj, exitPart, exitDist, exitTier = nil, nil, 130, 0
             local npcsF = workspace:FindFirstChild("NPCs")
             local mapF = workspace:FindFirstChild("Map")
-            local scanRoots = { npcsF, workspace }
+            local scanRoots = { npcsF, npModel, workspace }
             if mapF then
                 for _, m in ipairs(mapF:GetChildren()) do
                     if m ~= npModel then
@@ -33607,6 +33676,7 @@ end)()
             end
             local giftBreakF = workspace:FindFirstChild("ChristmasGiftBoxes")
             local seenI = {}
+            local probeRows = {}
             for _, root in ipairs(scanRoots) do
                 if root and root.Parent then
                     local list = (root == workspace) and root:GetChildren() or root:GetDescendants()
@@ -33616,12 +33686,13 @@ end)()
                             if isInteract and d.Parent and (not d:IsA("ProximityPrompt") or d.Enabled ~= false) then
                                 local host = d.Parent
                                 local bp = host:IsA("BasePart") and host or host:FindFirstChildWhichIsA("BasePart", true)
-                                if bp then
+                                if bp and bp ~= xmas.chimneyActiveKey and host ~= xmas.chimneyActiveKey and bp.Position.Y <= floorMaxY then
                                     local distO = (bp.Position - origin).Magnitude
-                                    if distO <= 135 then
+                                    if distO <= 125 then
                                         seenI[d] = true
                                         local pTxt = d:IsA("ProximityPrompt") and string.lower(tostring(d.ActionText or "") .. " " .. tostring(d.ObjectText or "")) or ""
                                         local hLow = string.lower(host.Name .. " " .. (host.Parent and host.Parent.Name or "") .. " " .. pTxt)
+                                        table.insert(probeRows, string.format("[%s dist=%.0f dy=%.1f] %s txt=%q", d.ClassName, distO, bp.Position.Y - origin.Y, host:GetFullName(), pTxt))
                                         if not (hLow:find("santa", 1, true) or hLow:find("tree elf", 1, true) or hLow:find("zioles", 1, true)) then
                                             if isExitHint(hLow) then
                                                 local tier = (d:IsA("ProximityPrompt") or d:IsA("ClickDetector")) and 3 or 2
@@ -33634,22 +33705,22 @@ end)()
                                         end
                                     end
                                 end
-                            elseif (d:IsA("Model") or d:IsA("BasePart")) and d ~= Player.Character then
+                            elseif (d:IsA("Model") or d:IsA("BasePart")) and d ~= Player.Character and d ~= xmas.chimneyActiveKey then
                                 local dl = string.lower(d.Name)
                                 if root == npcsF and d:IsA("Model") and not xmas.chimneyRoomNpcDone
                                     and not (dl:find("santa", 1, true) or dl:find("tree elf", 1, true) or dl:find("zioles", 1, true)) then
                                     local bp = d:FindFirstChild("HumanoidRootPart") or d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)
-                                    if bp then
+                                    if bp and bp.Position.Y <= floorMaxY then
                                         local distO = (bp.Position - origin).Magnitude
-                                        if distO <= 125 and distO < npcDist then
+                                        if distO <= 115 and distO < npcDist then
                                             npcDist, npcObj, npcPart = distO, d, bp
                                         end
                                     end
                                 elseif exitTier < 2 and isExitHint(dl) then
                                     local bp = d:IsA("BasePart") and d or d:FindFirstChildWhichIsA("BasePart", true)
-                                    if bp then
+                                    if bp and bp ~= xmas.chimneyActiveKey and bp.Position.Y <= floorMaxY then
                                         local distO = (bp.Position - origin).Magnitude
-                                        if distO <= 135 and distO < exitDist then
+                                        if distO <= 125 and distO < exitDist then
                                             exitTier, exitDist, exitObj, exitPart = 1, distO, d, bp
                                         end
                                     end
@@ -33659,21 +33730,16 @@ end)()
                     end
                 end
             end
-            if (not npcObj) and (not exitObj) and (now - (xmas.chimneyRoomEnteredAt or 0)) > 5.0 then
+            if (not roofAbove) and (not npcObj) and (not exitObj) and (now - (xmas.chimneyRoomEnteredAt or 0)) > 8.0 then
                 resetChimneyRoomState(true)
                 setXmasStatus("⚠️ Không thấy NPC/ống khói thoát quanh đây — quay lại đảo Cực Bắc.")
                 return true
             end
             if (not xmas.chimneyRoomNpcDone) and npcObj and npcPart then
-                setXmasStatus("🎁 Trong nhà ống khói: đang đưa quà / nhận quà từ " .. tostring(npcObj.Name) .. "...")
-                if (hrp.Position - npcPart.Position).Magnitude > 8 then
-                    toTarget(CFrame.new(npcPart.Position + Vector3.new(0, 2.0, 2.5)), function()
-                        return (not _G.AutoChristmasEvent and not _G.AutoFarmCandy) or (not npcObj.Parent)
-                    end)
-                end
-                stopFarmMovement()
+                setXmasStatus("🎁 Trong nhà ống khói: đi bộ đưa quà / nhận quà từ " .. tostring(npcObj.Name) .. "...")
+                walkToInRoom(npcPart.Position, 2.8)
                 xmas.chimneyNpcTries = (xmas.chimneyNpcTries or 0) + 1
-                interactWithDeliverySpot(npcObj, npcPart, 20)
+                interactWithDeliverySpot(npcObj, npcPart, 20, floorMaxY, xmas.chimneyActiveKey)
                 task.wait(0.32)
                 talkToSantaForDelivery(npcObj:IsA("Model") and npcObj or npcObj.Parent)
                 task.wait(0.55)
@@ -33681,7 +33747,7 @@ end)()
                     for _, mob in ipairs(enemies:GetChildren()) do
                         if (not isGhostOrCorpseMob(mob)) and Players:GetPlayerFromCharacter(mob) == nil then
                             local mr = mob:FindFirstChild("HumanoidRootPart")
-                            if mr and (mr.Position - hrp.Position).Magnitude <= 140 then
+                            if mr and mr.Position.Y <= floorMaxY + 10 and (mr.Position - hrp.Position).Magnitude <= 130 then
                                 xmas.chimneyRoomNpcDone = true
                                 return true
                             end
@@ -33700,23 +33766,51 @@ end)()
                 return true
             end
             local targetExitPos = (exitPart and exitPart.Position) or origin
-            setXmasStatus("🧗 Đã xong trong nhà — đang đi lại đường ống khói để lên...")
-            if (hrp.Position - targetExitPos).Magnitude > 7 then
-                toTarget(CFrame.new(targetExitPos + Vector3.new(0, 2.0, 0)), function()
-                    return (not _G.AutoChristmasEvent and not _G.AutoFarmCandy)
+            setXmasStatus("🚶 Đã xong trong nhà — đi bộ lại ống khói thoát" .. (exitPart and (" (" .. tostring(exitPart.Name) .. ")") or " (điểm vào)") .. "...")
+            walkToInRoom(targetExitPos, 3.0)
+            local beforeExit = hrp.Position
+            xmas.chimneyExitTries = (xmas.chimneyExitTries or 0) + 1
+            interactWithDeliverySpot(exitObj, exitPart, 20, floorMaxY, xmas.chimneyActiveKey)
+            if exitPart and exitPart.Parent and exitPart:FindFirstChildOfClass("TouchTransmitter") then
+                pcall(function()
+                    local cNow = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+                    local tFn = (type(firetouchinterest) == "function" and firetouchinterest)
+                        or (getgenv and type(getgenv().firetouchinterest) == "function" and getgenv().firetouchinterest)
+                    if cNow and type(tFn) == "function" then
+                        tFn(cNow, exitPart, 0)
+                        task.wait(0.05)
+                        if cNow.Parent and exitPart.Parent then tFn(cNow, exitPart, 1) end
+                    end
                 end)
             end
-            stopFarmMovement()
-            local beforeExit = hrp.Position
-            interactWithDeliverySpot(exitObj, exitPart, 22)
-            task.wait(0.75)
+            task.wait(0.85)
             local hrpAfter = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-            if hrpAfter and ((hrpAfter.Position - beforeExit).Magnitude > 70 or (entryOut and (hrpAfter.Position - entryOut).Magnitude <= 70) or (npPos and (origin - npPos).Magnitude > 500 and (hrpAfter.Position - npPos).Magnitude <= 420)) then
+            local exitedNow = hrpAfter and (
+                (hrpAfter.Position - beforeExit).Magnitude > 65
+                or (entryOut and (hrpAfter.Position - entryOut).Magnitude <= 55 and hrpAfter.Position.Y >= entryOut.Y - 6)
+                or ((not hasCeilingAbove(hrpAfter)) and npPos and (origin - npPos).Magnitude > 500 and (hrpAfter.Position - npPos).Magnitude <= 420)
+            )
+            if exitedNow then
                 resetChimneyRoomState(true)
                 readChristmasInventory(true)
                 if xmas.hadCarryingGiftThisBatch and not xmas.carryingGift then
                     finishChimneyDeliveryBatch("✅ Đã phát hết quà vào ống khói — dừng giao quà!")
                 end
+            elseif (not xmas.chimneyProbeDone) and xmas.chimneyExitTries >= 2 then
+                xmas.chimneyProbeDone = true
+                pcall(function()
+                    if type(writefile) == "function" then
+                        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("HaoToolHub") then
+                            makefolder("HaoToolHub")
+                        end
+                        local header = string.format("HAOTOOL v6.4.4 CHIMNEY PROBE | pos=%.0f,%.0f,%.0f | origin=%.0f,%.0f,%.0f | roof=%s | exit=%s | count=%d",
+                            hrp.Position.X, hrp.Position.Y, hrp.Position.Z,
+                            origin.X, origin.Y, origin.Z, tostring(roofAbove),
+                            exitPart and exitPart:GetFullName() or "nil", #probeRows)
+                        table.insert(probeRows, 1, header)
+                        writefile("HaoToolHub/chimney_probe.txt", table.concat(probeRows, "\n"))
+                    end
+                end)
             end
             return true
         end
@@ -33753,12 +33847,17 @@ end)()
                     local prevPos = hrp.Position
                     stopFarmMovement()
                     interactWithDeliverySpot(pendingSpot.obj, pendingSpot.part, 24)
+                    local function checkEnteredRoom(cHrp)
+                        if not cHrp then return false end
+                        if (cHrp.Position - prevPos).Magnitude > 85 then return true end
+                        if (prevPos.Y - cHrp.Position.Y) >= 14 and hasCeilingAbove(cHrp) then return true end
+                        return false
+                    end
                     local enteredRoom = false
                     local waitEnd = os.clock() + 1.8
                     while os.clock() < waitEnd and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                         task.wait(0.2)
-                        local cHrp = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                        if cHrp and (cHrp.Position - prevPos).Magnitude > 85 then
+                        if checkEnteredRoom(Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")) then
                             enteredRoom = true
                             break
                         end
@@ -33770,11 +33869,10 @@ end)()
                             cHrp.AssemblyLinearVelocity = Vector3.zero
                         end
                         interactWithDeliverySpot(pendingSpot.obj, pendingSpot.part, 24)
-                        local wait2 = os.clock() + 1.2
+                        local wait2 = os.clock() + 1.5
                         while os.clock() < wait2 and RuntimeEnv.HAOTOOL_RUN_TOKEN == CurrentRunToken do
                             task.wait(0.2)
-                            local cHrp2 = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                            if cHrp2 and (cHrp2.Position - prevPos).Magnitude > 85 then
+                            if checkEnteredRoom(Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")) then
                                 enteredRoom = true
                                 break
                             end
@@ -33788,8 +33886,10 @@ end)()
                         xmas.chimneyRoomEnteredAt = os.clock()
                         xmas.chimneyRoomNpcDone = false
                         xmas.chimneyNpcTries = 0
+                        xmas.chimneyExitTries = 0
+                        xmas.chimneyProbeDone = false
                         xmas.chimneyActiveKey = pendingSpot.key
-                        setXmasStatus("🏠 Đã vào trong nhà ống khói — kiểm tra NPC/quái để đưa quà...")
+                        setXmasStatus("🏠 Đã vào trong nhà ống khói — đi bộ gặp NPC/đánh quái...")
                         return true
                     end
                     xmas.visitedChimneys[pendingSpot.key] = os.clock()
@@ -35142,7 +35242,7 @@ end)()
                 return a.dist < b.dist
             end)
             local npModel = findNorthPoleIsland()
-            local out = { string.format("HAOTOOL v6.4.3 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
+            local out = { string.format("HAOTOOL v6.4.4 GIFT PROBE @ Sea%s | np=%s | pos=%.0f,%.0f,%.0f | matched=%d | near=%d",
                 tostring(WorldSea), npModel and npModel:GetFullName() or "nil", hrp.Position.X, hrp.Position.Y, hrp.Position.Z, tonumber(xmas.lastScanCount) or 0, #rows) }
             local top = {}
             for i = 1, math.min(25, #rows) do
